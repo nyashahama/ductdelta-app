@@ -1,17 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated';
 
+import type { Conclusion } from '@/api/schemas';
 import { assetText, commonText, repairText } from '@/messages';
 import { Button, color, Icon, IconButton, PressableScale, radius, SectionHeader, space, Text, TextField, touch, type } from '@/ui';
 import { useNewEntry } from '@/ui/useNewEntry';
 
 import { RepairSection, type useRepairScroll } from './RepairSection';
+import { ServiceCheckFields } from './ServiceCheckFields';
 import { enteredCodes, faultCodeError, fixLimits, remainingFixErrors, rowKey, type FixErrors, type FixForm, type PartRow, type RefrigerantRow } from './fixForm';
 import type { FormChange } from './useRepairEntry';
 
 type Props = {
+  followUp?: ReactNode;
   form: FixForm;
+  suggestedParts?: Conclusion['parts'];
+  measured?: boolean;
   busy?: boolean;
   scroll: ReturnType<typeof useRepairScroll>;
   onChange: (change: FormChange) => void;
@@ -32,7 +37,7 @@ function useSection(attempt: FixErrors, field: 'parts' | 'refrigerant' | 'fault_
   return { expanded, toggle: () => choose({ expanded: !expanded, attempt }) };
 }
 
-export function FixRecordForm({ form, busy = false, onChange: set, scroll, errors: submitted, symptom, symptomHint, mode = 'repair' }: Props) {
+export function FixRecordForm({ form, followUp, suggestedParts, measured, busy = false, onChange: set, scroll, errors: submitted, symptom, symptomHint, mode = 'repair' }: Props) {
   const { fontScale } = useWindowDimensions();
   const { reveal, invalid } = scroll;
   // Leave room for 99999999.99, both input borders and the text padding.
@@ -43,6 +48,10 @@ export function FixRecordForm({ form, busy = false, onChange: set, scroll, error
   const lastGas = useNewEntry(form.refrigerant.length, reveal);
   const errors = remainingFixErrors(form, submitted);
   const firstKey = Object.keys(errors)[0];
+  const notes = (
+    <TextField editable={!busy} label={commonText.serviceNotes} hint={repairText.noteAudience}
+      value={form.notes} onChangeText={text => set({ notes: text })} multiline maxLength={fixLimits.notes} style={styles.actionInput} />
+  );
   useEffect(() => {
     // Focus only on a save attempt. Typing must not jump to the next field.
     if (!Object.keys(submitted).length) return;
@@ -88,9 +97,9 @@ export function FixRecordForm({ form, busy = false, onChange: set, scroll, error
     set(current => ({ parts: current.parts.map(p => p.key === key ? { ...p, ...patch } : p) }));
   }
 
-  function addPart() {
+  function addPart(part?: Pick<PartRow, 'part_number' | 'description'>) {
     set(({ parts }) => parts.length < fixLimits.parts
-      ? { parts: [...parts, { key: rowKey(), part_number: '', description: '', quantity: '1' }] }
+      ? { parts: [...parts, { key: rowKey(), part_number: part?.part_number ?? '', description: part?.description ?? '', quantity: '' }] }
       : null);
   }
 
@@ -152,6 +161,7 @@ export function FixRecordForm({ form, busy = false, onChange: set, scroll, error
       <TextField
         editable={!busy}
         label={commonText.completed}
+        hint={repairText.workAudience(mode === 'repair' ? commonText.serviceNotes : repairText.codesAndNotes)}
         numberOfLines={previewLines}
         value={form.action}
         onChangeText={(text) => set({ action: text })}
@@ -164,6 +174,9 @@ export function FixRecordForm({ form, busy = false, onChange: set, scroll, error
         testID="fix-action"
       />
 
+      <ServiceCheckFields form={form} onChange={set} followUp={followUp} measured={measured} busy={busy}
+        editing={mode === 'edit'} invalid={invalid} errors={errors} />
+
       <RepairSection
         icon="layers-outline"
         title={commonText.parts}
@@ -173,6 +186,11 @@ export function FixRecordForm({ form, busy = false, onChange: set, scroll, error
       >
         <View style={styles.root}>
           <SectionHeader title={commonText.partsUsed} />
+          {suggestedParts?.map((part, index) => (
+            <Button key={index} variant="secondary" label={repairText.usedPart(part.part_number)}
+              disabled={busy || form.parts.length >= fixLimits.parts || form.parts.some(p => p.part_number === part.part_number)}
+              onPress={() => addPart(part)} />
+          ))}
           {form.parts.map((part, index) => (
             <View key={part.key} ref={index === form.parts.length - 1 ? lastPart : undefined} style={styles.rowCard}>
               <View style={styles.rowHead}>
@@ -222,7 +240,7 @@ export function FixRecordForm({ form, busy = false, onChange: set, scroll, error
               label={repairText.addPart}
               variant="ghost"
               icon="plus"
-              onPress={addPart}
+              onPress={() => addPart()}
               testID="add-part"
             />
           ) : null}
@@ -294,7 +312,7 @@ export function FixRecordForm({ form, busy = false, onChange: set, scroll, error
         </View>
       </RepairSection>
 
-      {mode === 'repair' ? <TextField editable={!busy} label={commonText.serviceNotes} value={form.notes} onChangeText={(text) => set({ notes: text })} multiline maxLength={fixLimits.notes} style={styles.actionInput} /> : null}
+      {mode === 'repair' ? notes : null}
       <RepairSection
         icon="notebook-outline"
         title={mode === 'repair' ? commonText.faultCodes : repairText.codesAndNotes}
@@ -342,7 +360,7 @@ export function FixRecordForm({ form, busy = false, onChange: set, scroll, error
             </View>
             <Button label={commonText.add} variant="secondary" onPress={addCode} disabled={busy || !code.trim() || !!codeError} style={styles.addButton} />
           </View>
-          {mode !== 'repair' ? <TextField editable={!busy} label={commonText.serviceNotes} value={form.notes} onChangeText={(text) => set({ notes: text })} multiline maxLength={fixLimits.notes} style={styles.actionInput} /> : null}
+          {mode !== 'repair' ? notes : null}
         </View>
       </RepairSection>
     </View>

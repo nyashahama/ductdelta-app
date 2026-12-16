@@ -9,11 +9,11 @@ import type { JobListItem } from '@/features/jobs/queuedJobs';
 import { assetText, commonText, jobText, statusText, timeText } from '@/messages';
 import { useOnline } from '@/offline/network';
 import { Banner, Button, color, EmptyState, Icon, IconButton, Loading, palette, PressableScale, ScreenFooter, Text } from '@/ui';
-import { Photo } from '@/ui/Photo';
 import { ResultsHeading } from '@/ui/SearchField';
 import { TopBar } from '@/ui/TopBar';
 import { equipmentName } from '@/ui/format';
 import { useWorkTime } from '@/ui/useWorkTime';
+import { usePullRefresh } from '@/ui/usePullRefresh';
 
 function PastVisit({ job, first, compact, reports, reference }: {
   job: JobListItem; first: boolean; compact: boolean; reports?: ReadonlyMap<string, string>; reference?: string;
@@ -38,7 +38,6 @@ function PastVisit({ job, first, compact, reports, reference }: {
         <Text variant="kicker" tone="secondary">{jobText.todayDate(day, month)}</Text>
         <PressableScale style={styles.latest} onPress={open} accessibilityRole="button" testID="history-latest">
           <View style={styles.site}>
-            <Photo kind="unit" style={styles.thumb} />
             <View style={styles.copy}>
               <Text variant="title3" tone="inverse">{title}</Text>
               <Text variant="footnote" style={styles.secondary}>{reference || job.external_ref || equipmentName(data.asset) || status}</Text>
@@ -74,6 +73,7 @@ export default function History() {
   const { user } = useSignedIn();
   const online = useOnline();
   const jobs = usePastVisits(scope === 'anyone' && user.role !== 'tech' ? 'anyone' : 'me');
+  const pull = usePullRefresh(() => jobs.refetch());
   const reports = useSavedReports(jobs.saved);
   const clock = useWorkTime();
   const failed = !!jobs.refusal || (jobs.isError && !jobs.isFetchNextPageError && !jobs.opening);
@@ -93,7 +93,7 @@ export default function History() {
           onPress={() => router.push({ pathname: '/find-job', params: { scope } })} />
       } />
       <FlatList data={history} keyExtractor={item => item.id} contentContainerStyle={styles.content}
-        initialNumToRender={6} windowSize={7} refreshing={jobs.isRefetching} onRefresh={() => void jobs.refetch()}
+        initialNumToRender={6} windowSize={7} {...pull}
         ListHeaderComponent={<View style={styles.heading}>
           <ResultsHeading title={checking ? assetText.savedVisits : jobText.pastVisits}
             variant={compact ? 'title2' : 'display'} checking={checking} />
@@ -123,7 +123,6 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 24, paddingVertical: 12, maxWidth: 720, width: '100%', alignSelf: 'center' },
   heading: { gap: 12, marginBottom: 21 },
   latest: { borderRadius: 22, backgroundColor: color.offline.bg, padding: 17, gap: 12 },
-  thumb: { height: 54, width: 54, borderRadius: 14 },
   site: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   copy: { flex: 1, gap: 4 },
   secondary: { color: palette.blue200 },

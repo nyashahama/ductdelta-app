@@ -2,17 +2,22 @@
 SELECT * FROM jobs WHERE id = $1;
 
 -- name: InsertFieldJob :one
-INSERT INTO jobs (id, tenant_id, asset_id, assigned_to, created_by, reported_fault, create_fingerprint)
+INSERT INTO jobs (id, tenant_id, asset_id, assigned_to, created_by, reported_fault, create_fingerprint, external_ref)
 VALUES (sqlc.arg(id), sqlc.arg(tenant_id), sqlc.narg(asset_id), sqlc.arg(assigned_to),
-        sqlc.arg(created_by), sqlc.narg(reported_fault), sqlc.arg(create_fingerprint))
-ON CONFLICT (id) DO NOTHING
+        sqlc.arg(created_by), sqlc.narg(reported_fault), sqlc.arg(create_fingerprint), sqlc.narg(external_ref))
+ON CONFLICT DO NOTHING
 RETURNING *;
 
 -- name: FieldAssetExists :one
 SELECT EXISTS (SELECT 1 FROM assets WHERE id = sqlc.arg(id));
 
 -- name: ActiveFieldAssignee :one
-SELECT EXISTS (SELECT 1 FROM users WHERE id = sqlc.arg(user_id) AND active);
+SELECT EXISTS (SELECT 1 FROM users WHERE id = sqlc.arg(user_id) AND active FOR SHARE);
+
+-- name: FieldJobAssignees :many
+SELECT j.id AS job_id, u.id, u.name, u.active
+FROM jobs j JOIN users u ON u.tenant_id=j.tenant_id AND u.id=j.assigned_to
+WHERE j.id=ANY(sqlc.arg(job_ids)::uuid[]);
 
 -- name: ListFieldJobs :many
 WITH ranked AS (
@@ -37,6 +42,10 @@ WITH ranked AS (
       OR strpos(lower(jobs.reported_fault), lower(sqlc.arg(query))) > 0
       OR strpos(lower(jobs.external_ref), lower(sqlc.arg(query))) > 0
       OR EXISTS (
+        SELECT FROM users u WHERE u.tenant_id = jobs.tenant_id AND u.id = jobs.assigned_to
+          AND strpos(lower(u.name), lower(sqlc.arg(query))) > 0
+      )
+      OR EXISTS (
         SELECT FROM assets a JOIN sites s ON s.tenant_id = a.tenant_id AND s.id = a.site_id
         WHERE a.tenant_id = jobs.tenant_id AND a.id = jobs.asset_id
           AND (strpos(lower(s.name), lower(sqlc.arg(query))) > 0
@@ -59,9 +68,15 @@ SELECT * FROM jobs WHERE id = $1 FOR UPDATE;
 -- name: CountJobSessions :one
 SELECT count(*) FROM sessions WHERE job_id = $1;
 
+-- name: JobAssignmentLocked :one
+SELECT (EXISTS (SELECT 1 FROM sessions WHERE sessions.job_id = sqlc.arg(job_id))
+    OR EXISTS (SELECT 1 FROM fix_records WHERE fix_records.job_id = sqlc.arg(job_id)))::boolean AS locked;
+
 -- name: JobEquipmentLocked :one
 SELECT (EXISTS (SELECT 1 FROM sessions WHERE sessions.job_id = sqlc.arg(job_id) AND status <> 'abandoned')
-    OR EXISTS (SELECT 1 FROM fix_records WHERE fix_records.job_id = sqlc.arg(job_id)))::boolean AS locked;
+    OR EXISTS (SELECT 1 FROM fix_records WHERE fix_records.job_id = sqlc.arg(job_id))
+    OR EXISTS (SELECT 1 FROM job_follow_ups f JOIN jobs j ON j.id = f.job_id
+               WHERE f.job_id = sqlc.arg(job_id) AND f.retired_at IS NULL AND j.asset_id IS NOT NULL))::boolean AS locked;
 
 -- name: SetJobStatus :one
 UPDATE jobs
@@ -86,7 +101,12 @@ ORDER BY s.job_id, (s.status IN ('active', 'concluded')) DESC, s.created_at DESC
 -- name: FieldJobEndedDiagnoses :many
 SELECT s.job_id, s.id, ending.created_at AS ended_at,
   CASE WHEN ending.payload->>'reason' IN ('fixed_without_app', 'wrong_asset', 'escalated', 'other', 'idle_timeout')
-    THEN ending.payload->>'reason' ELSE '' END::text AS reason
+    THEN ending.payload->>'reason' ELSE '' END::text AS reason,
+  EXISTS (
+    SELECT 1 FROM session_events risk WHERE risk.session_id = s.id AND
+      ((risk.kind = 'skip' AND risk.payload->>'reason' = 'unsafe') OR
+       (risk.kind = 'feedback' AND risk.payload->>'reason' = 'unsafe_suggestion'))
+  ) AS safety_reported
 FROM sessions s
 JOIN LATERAL (
   SELECT e.created_at, e.payload FROM session_events e

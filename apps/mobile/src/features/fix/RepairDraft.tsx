@@ -21,7 +21,8 @@ export type Restored = RepairDraft & { changedReading: boolean };
 
 export function DraftContents({ form }: { form: FixForm }) {
   const fields = [
-    [commonText.symptom, form.symptom], [commonText.cause, form.root_cause], [commonText.workDone, form.action], [commonText.notes, form.notes],
+    [repairText.serviceResult, form.service_result && repairText.serviceResults[form.service_result]],
+    [commonText.symptom, form.symptom], [commonText.cause, form.root_cause], [commonText.workDone, form.action], [repairText.verification, form.verification], [commonText.notes, form.notes],
     [commonText.faultCodes, [...form.fault_codes, form.pendingCode].filter(Boolean).join(' · ')],
     [commonText.parts, form.parts.map(p => `${p.quantity} × ${p.part_number} ${p.description}`).join('\n')],
     [commonText.refrigerant, form.refrigerant.map(r =>
@@ -115,7 +116,11 @@ export function RepairDraftGate({ context, children }: {
         </Banner>
         <Button label={commonText.resumeRepair} disabled={discarding}
           onPress={() => router.replace({ pathname: '/session/[id]/close', params: { id: context.id, manual: '1' } })} />
-      </> : saved.data.status === 'reopened' ? (
+      </> : saved.data.status === 'safety-stop' ? (
+        <Banner title={repairText.guidanceStopped} tone="danger">
+          {form.workReviewed ? repairText.hiddenCause : repairText.hiddenSuggestions}
+        </Banner>
+      ) : saved.data.status === 'reopened' ? (
         <Banner title={repairText.reopened} tone="unverified">
           {repairText.earlierNotes}
         </Banner>

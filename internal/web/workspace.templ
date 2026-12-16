@@ -1,0 +1,121 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+templ workspaceNav(office bool) {
+	<header class="site-header">
+		if office {
+			<a class="wordmark" href="/admin">DuctDelta</a>
+		} else {
+			<a class="wordmark" href="/app/jobs">DuctDelta</a>
+		}
+		<nav aria-label="Workspace">
+			if office {
+				<a href="/admin">Office</a>
+			} else {
+				<a href="/app/jobs">My jobs</a>
+			}
+			<details class="workspace-menu">
+				<summary>Menu</summary>
+				<div class="menu-links">
+					if office {
+						<div>
+							<strong>Office</strong>
+							<a href="/admin/jobs">Team jobs</a>
+							<a href="/admin/help">Lead inbox</a>
+							<a href="/admin/follow-ups">Follow-ups</a>
+							<a href="/admin/fixes">Fix reviews</a>
+						</div>
+						<div>
+							<strong>Equipment</strong>
+							<a href="/admin/sites">Sites</a>
+							<a href="/admin/assets">Assets</a>
+							<a href="/admin/models">Models</a>
+							<a href="/admin/documents">Manuals</a>
+						</div>
+						<div>
+							<strong>Company</strong>
+							<a href="/admin/setup">Company setup</a>
+							if isWorkspaceAdmin(ctx) {
+								<a href="/admin/users">Users</a>
+								<a href="/admin/imports">CSV imports</a>
+								<a href="/admin/exports">Data exports</a>
+							}
+						</div>
+					}
+					<div>
+						<strong>Field</strong>
+						if office {
+							<a href="/app/jobs">My jobs</a>
+						}
+						<a href="/app/library">Library</a>
+						<a href="/app/me">My devices</a>
+					</div>
+				</div>
+			</details>
+		</nav>
+	</header>
+}
+
+templ officeHome(counts domain.OfficeOverview) {
+	if counts.Units == 0 {
+		<div class="first-visit">
+			<h2>Prepare the first visit</h2>
+			<p>Invite the crew, check one manual and link the first unit before assigning a job.</p>
+			<a class="primary-link" href="/admin/setup">Start company setup</a>
+		</div>
+	}
+	<div class="work-grid">
+		<section>
+			<h2>Visit support</h2>
+			<a href="/admin/help">Lead inbox @queueCount(counts.Inbox)</a>
+			<p>Questions waiting for your reply.</p>
+			<a href="/admin/follow-ups">Follow-ups @queueCount(counts.FollowUps)</a>
+			if counts.Due > 0 {
+				<p><strong>Due today or overdue · { strconv.Itoa(counts.Due) }</strong></p>
+			} else {
+				<p>No customer updates due today.</p>
+			}
+			<a href="/admin/fixes?reviewed=false">Awaiting review @queueCount(counts.Unreviewed)</a>
+			<p>Completed work to check.</p>
+			<a href="/admin/fixes">All fix reviews</a>
+		</section>
+		<section>
+			<h2>Dispatch</h2>
+			<a href="/admin/jobs/new">Create work order</a>
+			<p>Choose a unit and assign a technician.</p>
+			<a href="/admin/jobs">Team jobs @queueCount(counts.OpenJobs)</a>
+			<p>Open and in progress.</p>
+			if isWorkspaceAdmin(ctx) {
+				<a href="/admin/imports">CSV imports</a>
+				<p>Preview work orders and correct rejected rows.</p>
+				<a href="/admin/exports">Data exports</a>
+				<p>Download service reports by work order.</p>
+			}
+		</section>
+		<section>
+			<h2>Company</h2>
+			<a href="/admin/setup">Company setup</a>
+			<p>Check the team and equipment.</p>
+			if counts.Units > 0 {
+				<a href="/admin/setup?missing=1#coverage">Manual gaps @queueCount(counts.UnitGaps)</a>
+				<p>Units with missing or partial manuals.</p>
+				if counts.Contact.Name!="" {
+					<a href="/admin/setup#manual-gaps">Manual owner · { counts.Contact.Name }</a>
+				}
+			}
+			<a href="/admin/documents">Manuals</a>
+			<p>Upload a manual or review processed pages.</p>
+			<a href="/app/library">Library</a>
+			<p>Look up a part, fault code or symptom.</p>
+		</section>
+	</div>
+}
+
+templ queueCount(n int) {
+	<span class="queue-count">{ strconv.Itoa(n) }</span>
+}

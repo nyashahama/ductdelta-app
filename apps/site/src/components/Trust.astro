@@ -4,9 +4,9 @@ import panel from "../assets/photos/panel-test.jpg";
 
 const checks = [
   { t: "Safety rules", d: "Lockout, PPE and refrigerant-handling notes are added on the server wherever a step needs them." },
-  { t: "Citation check", d: "Every source must be a page the system actually retrieved for this job, or the claim is marked unverified." },
+  { t: "Citation check", d: "Check the excerpt against the manual or prior repair. A citation identifies the source. Your technician checks that it applies." },
   { t: "Units and ranges", d: "Readings are checked against the expected unit and tolerance before they count." },
-  { t: "Escalation", d: "When the fault is beyond the manuals, the step says so and hands off to a senior tech." },
+  { t: "Escalation", d: "A prompt can flag when to involve a lead. Contact them directly. The prompt sends no notification." },
 ];
 const data = [
   { t: "Isolated per company", d: "Records are separated per customer at the database level." },
@@ -19,13 +19,13 @@ const data = [
   <div class="container split">
     <div class="intro">
       <span class="eyebrow" data-reveal>Safety and trust</span>
-      <h2 id="trust-title" class="h2" data-reveal="80">Every step is checked before it reaches the roof</h2>
+      <h2 id="trust-title" class="h2" data-reveal="80">Where the technician takes the lead</h2>
       <p class="lead" data-reveal="160">
-        The model suggests. The server checks. The technician decides. Four checks run on every step card before a tech ever sees it.
+        The server checks proposed steps. Your technician checks the evidence, follows site procedures and decides whether to proceed.
       </p>
       <figure class="photo" data-reveal="200">
         <Image src={panel} alt="Technician in a hard hat testing an electrical panel" widths={[560, 900, 1200]} sizes="(max-width: 900px) 100vw, 560px" class="photo-img" />
-        <figcaption>The technician takes every reading and confirms every cause.</figcaption>
+        <figcaption>Record the work performed and flag anything still uncertain.</figcaption>
       </figure>
       <div class="data" data-reveal="240">
         {data.map((x) => <div><h3>{x.t}</h3><p>{x.d}</p></div>)}

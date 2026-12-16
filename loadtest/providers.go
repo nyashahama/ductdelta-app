@@ -2,8 +2,9 @@ package main
 
 import (
 	"encoding/json"
-	"io"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,11 +43,24 @@ func fixtureEmbedding(w http.ResponseWriter, r *http.Request) {
 
 func fixtureMessage(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Stream bool `json:"stream"`
+		Stream       bool `json:"stream"`
+		OutputConfig struct {
+			Format struct {
+				Schema struct {
+					Required []string `json:"required"`
+				} `json:"schema"`
+			} `json:"format"`
+		} `json:"output_config"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&input); err != nil || !input.Stream {
 		http.Error(w, "invalid synthetic diagnostic request", http.StatusBadRequest)
 		return
+	}
+	// Match the requested output schema, never text from the conversation.
+	// Both calls traverse the streaming adapter with the same simulated delay.
+	output := syntheticObservation
+	if slices.Contains(input.OutputConfig.Format.Schema.Required, "source_support") {
+		output = syntheticReview
 	}
 	delay := time.NewTimer(200 * time.Millisecond)
 	defer delay.Stop()
@@ -56,8 +70,11 @@ func fixtureMessage(w http.ResponseWriter, r *http.Request) {
 	case <-delay.C:
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
-	_, _ = io.WriteString(w, diagnosticResponse)
+	_, _ = fmt.Fprintf(w, diagnosticResponse, output)
 }
+
+const syntheticObservation = `{"kind":"ask","title":"Synthetic provider observation","instruction":"Describe the symptom.","safety":[],"citations":[],"hypotheses":[]}`
+const syntheticReview = `{"source_support":true,"observations_consistent":true,"action_supported":true,"parts_supported":true}`
 
 const diagnosticResponse = `event: message_start
 data: {"type":"message_start","message":{"id":"synthetic-load","type":"message","role":"assistant","model":"claude-opus-5-5","content":[],"stop_reason":null,"usage":{"input_tokens":10,"output_tokens":0}}}
@@ -66,7 +83,7 @@ event: content_block_start
 data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"{\"kind\":\"ask\",\"title\":\"Synthetic provider observation\",\"instruction\":\"Describe the symptom.\",\"safety\":[],\"citations\":[],\"hypotheses\":[]}"}}
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":%q}}
 
 event: content_block_stop
 data: {"type":"content_block_stop","index":0}

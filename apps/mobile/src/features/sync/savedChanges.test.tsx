@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
-import { Dimensions } from 'react-native';
+import { Dimensions, View } from 'react-native';
 
 import Me from '@/app/(tabs)/me';
 import Drafts from '@/app/profile/drafts';
@@ -10,7 +10,7 @@ import SyncStatus from '@/app/sync/index';
 import UpdateRequired from '@/app/update';
 import type { DraftSummary } from '@/offline/draftIndex';
 
-import { SyncBanner, VisitConnection } from './SyncBanner';
+import { SyncBanner, useDaySync, VisitConnection } from './SyncBanner';
 
 const mockToast = jest.fn();
 const mockCopy = jest.fn();
@@ -102,6 +102,19 @@ beforeEach(() => {
   mockRows.mockReturnValue({ rows: [], loaded: true, failed: true, retry: mockRetry });
 });
 
+it.each([[0, 0], [2, 1]])('identifies the offline profile with %i waiting and %i needing attention', async (pending, needsAttention) => {
+  mockOnline.mockReturnValue(false);
+  mockSync.mockReturnValue({ pending, needsAttention, phase: 'offline' });
+  const client = testClient();
+  await render(<QueryClientProvider client={client}><Me /></QueryClientProvider>);
+  const status = screen.getByRole('button', {
+    name: new RegExp(`Sync status: Offline.*Waiting, ${pending}.*Needs attention, ${needsAttention}`),
+  });
+  expect(within(status).getByText('Offline')).toBeVisible();
+  await fireEvent.press(status);
+  expect(mockOpen).toHaveBeenCalledWith('/sync');
+});
+
 it('shows drafts alongside waiting and refused counts when large type pushes the list off screen', async () => {
   const dimensions = jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 1.375, fontScale: 1.5 });
   try {
@@ -159,6 +172,26 @@ it('rechecks the queue from On this phone and offers retry if the count still fa
   await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
   expect(mockEngine.refreshCounts).toHaveBeenCalledTimes(2);
   expect(mockRetry).toHaveBeenCalled();
+});
+
+it('distinguishes a stored recording from unsent work when only speech is waiting', async () => {
+  mockSync.mockReturnValue({ pending: 1, needsAttention: 0, phase: 'backoff', waitingForSpeech: true });
+  mockRows.mockReturnValue({ loaded: true, failed: false, rows: [{
+    id: 'voice', status: 'pending', attempts: 1, path: '/v1/sessions/s/events', method: 'POST',
+    body_json: '{"kind":"audio","payload":{"key":"protected","duration_ms":9000}}',
+  }] });
+  const client = testClient();
+  const view = await render(<QueryClientProvider client={client}><Me /></QueryClientProvider>);
+  expect(await screen.findByText('Transcript pending')).toBeVisible();
+  expect(screen.queryByText('Waiting to send')).toBeNull();
+  await view.rerender(<VisitConnection savedVisit={false} />);
+  await fireEvent.press(screen.getByRole('button', { name: /Transcript pending.*recording is saved/i }));
+  expect(mockOpen).toHaveBeenCalledWith('/sync');
+  await view.rerender(<QueryClientProvider client={client}><SyncStatus /></QueryClientProvider>);
+  expect(await screen.findByText('Saved recordings')).toBeVisible();
+  expect(screen.getByText('Voice note')).toBeVisible();
+  expect(screen.getByText(/You can keep working/)).toBeVisible();
+  expect(screen.queryByText('Waiting to send')).toBeNull();
 });
 
 it('announces the last confirmed sync and number of saved pages on the Profile action', async () => {
@@ -296,6 +329,26 @@ it('shows a saved job time once with offline status and keeps refused work actio
   expect(screen.getByText(savedCopy)).toBeVisible();
   await view.rerender(<SyncBanner />);
   expect(screen.queryByText(savedCopy)).toBeNull();
+});
+
+it('keeps routine changes in the Day header and gives refused work its own action', async () => {
+  function Day() {
+    const { status, alert } = useDaySync(true);
+    return <><View testID="header">{status}</View>{alert}</>;
+  }
+  mockSync.mockReturnValue({ pending: 3, needsAttention: 0, phase: 'offline' });
+  const view = await render(<Day />);
+  const header = () => within(screen.getByTestId('header'));
+  expect(header().getByText('Offline')).toBeVisible();
+  expect(header().getByText('3 waiting')).toBeVisible();
+  mockSync.mockReturnValue({ pending: 3, needsAttention: 0, phase: 'sending' });
+  await view.rerender(<Day />);
+  expect(header().getByText('Sending 3')).toBeVisible();
+  mockSync.mockReturnValue({ pending: 0, needsAttention: 1, phase: 'idle' });
+  await view.rerender(<Day />);
+  expect(header().queryByText('Sending 3')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: /1 change needs attention/ }));
+  expect(mockOpen).toHaveBeenLastCalledWith('/sync/attention');
 });
 
 it('keeps the saved visit distinct from confirmed, waiting and refused work', async () => {
@@ -460,13 +513,13 @@ it('warns on sign-out when the queue cannot be checked', async () => {
   expect(mockLeave).not.toHaveBeenCalled();
 });
 
-it('counts waiting and refused changes with drafts before sign-out, then opens the queue for review', async () => {
+it('counts unsent work and leaves the deletion prompt when reviewing the queue', async () => {
   mockRows.mockReturnValue({ rows: [{ status: 'pending' }, { status: 'needs_attention' }], loaded: true, failed: false });
   mockDraftCount.mockResolvedValueOnce(1);
   await render(<QueryClientProvider client={testClient()}><SignOut /></QueryClientProvider>);
   expect(await screen.findByRole('header', { name: 'Delete 1 draft and 2 unsent changes?' })).toBeVisible();
   await fireEvent.press(screen.getByText('Review unsent work'));
-  expect(mockOpen).toHaveBeenCalledWith('/sync');
+  expect(mockReplace).toHaveBeenCalledWith('/sync');
   expect(mockLeave).not.toHaveBeenCalled();
 });
 
@@ -713,7 +766,7 @@ it.each([['visit', undefined], ['step', 7]] as const)('opens the %s photo from i
   await fireEvent.press(open);
   const preview = await screen.findByTestId('review-preview');
   expect(preview).toHaveProp('source', { uri: 'file:///pending/held.jpg' });
-  expect(mockVisitPhoto).toHaveBeenCalledWith('visit', 'shot', 'expired');
+  expect(mockVisitPhoto).toHaveBeenCalledWith('visit', 'shot', 'refused');
   await fireEvent.press(screen.getByRole('button', { name: 'Close photo' }));
   expect(screen.queryByTestId('review-preview')).toBeNull();
   mockVisitPhoto.mockResolvedValue(null);
@@ -998,4 +1051,100 @@ it('warns and keeps sign-out available if the phone cannot clear its data', asyn
   await fireEvent.press(screen.getByTestId('confirm-sign-out'));
   expect(mockToast).toHaveBeenCalledWith(expect.any(String), 'warning');
   expect(screen.getByTestId('confirm-sign-out')).toBeEnabled();
+});
+
+it.each([undefined, 7])('shows evidence refused by the visit, with a retry only for an untargeted photo (step %s)', async step => {
+  mockVisitPhoto.mockResolvedValue('file:///pending/held.jpg');
+  mockOutbox.retry.mockResolvedValue(true);
+  const shot = {
+    ...visitShot, last_status_code: 409, last_error: 'invalid_transition: The diagnosis has moved on.',
+    body_json: JSON.stringify({ id: 'shot', kind: 'photo', payload: { v: 1, key: 't/a/uploads/old', for_card_seq: step } }),
+  };
+  mockRows.mockReturnValue({ rows: [shot], loaded: true, failed: false });
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
+  expect(screen.queryByText(/changed on the server/)).toBeNull();
+  expect(screen.getByText(/photo is still on this phone/i)).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: step ? 'View step photo' : 'View visit photo' }));
+  expect(await screen.findByTestId('review-preview')).toHaveProp('source', { uri: 'file:///pending/held.jpg' });
+  expect(mockVisitPhoto).toHaveBeenCalledWith('visit', 'shot', 'refused');
+  expect(mockPhotoApi.readPhoto).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Close photo' }));
+  if (step) {
+    expect(screen.queryByTestId('attention-retry')).toBeNull();
+  } else {
+    await fireEvent.press(screen.getByTestId('attention-retry'));
+    expect(mockOutbox.retry).toHaveBeenCalledWith('shot', undefined);
+  }
+});
+
+it('corrects a rejected service check offline with a new decision and keeps a cancelled edit out of the queue', async () => {
+  const body = JSON.stringify({ expected_asset_id: 'unit', expected_fix_count: 1, fix_record: {
+    id: 'report', action: 'Secured cover', root_cause: 'Loose cover', notes: 'Verification: Test failed.\nInternal note',
+    service_result: 'restored', accepted_brain_conclusion: false, fault_codes: [], parts_used: [], refrigerant: [],
+  } });
+  const refused = { ...refusedReport, body_json: body, idempotency_key: 'manual', last_status_code: 422,
+    last_error: 'validation: Check the result.', server_current: null };
+  mockRows.mockReturnValue({ rows: [refused], loaded: true, failed: false });
+  mockOutbox.retry.mockResolvedValue(true);
+  mockOnline.mockReturnValue(false);
+  await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
+  const correct = () => fireEvent.press(screen.getByRole('button', { name: 'Correct service check' }));
+  expect(screen.queryByTestId('attention-retry')).toBeNull();
+  await correct();
+  expect(screen.getByText('Secured cover')).toBeVisible();
+  expect(screen.getByTestId('service-restored')).not.toBeChecked();
+  const submit = () => screen.getByRole('button', { name: 'Save report offline' });
+  expect(submit()).toBeDisabled();
+  await fireEvent.press(screen.getByTestId('service-restored'));
+  await fireEvent.changeText(screen.getByTestId('fix-verification'), 'Test failed.');
+  expect(submit()).toBeDisabled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Close sheet' }));
+  expect(mockOutbox.retry).not.toHaveBeenCalled();
+  await correct();
+  await fireEvent.press(screen.getByTestId('service-unverified'));
+  expect(screen.getByTestId('fix-verification')).toHaveDisplayValue('');
+  await fireEvent.changeText(screen.getByTestId('fix-verification'), 'Site closed');
+  await fireEvent.press(screen.getByTestId('service-restored'));
+  expect(screen.getByTestId('fix-verification')).toHaveDisplayValue('');
+  await fireEvent.press(screen.getByTestId('service-unverified'));
+  await fireEvent.press(submit());
+  await waitFor(() => expect(mockOutbox.retry).toHaveBeenCalledWith('manual', {
+    correction: { reviewed: body, result: 'unverified', verification: 'Site closed' },
+  }));
+  expect(mockOutbox.retry).toHaveBeenCalledTimes(1);
+  expect(mockEngine.refreshCounts).toHaveBeenCalled();
+});
+
+it.each(['job', 'session'])('identifies the exact assigned %s in review and correction without the site address', async kind => {
+  const manual = kind === 'job';
+  const job = manual ? { ...assignedJob, status: 'open', session: null } : assignedJob;
+  const row = { ...refusedReport, resource_id: manual ? job.id : 'visit', idempotency_key: 'manual',
+    path: manual ? '/v1/jobs/job/close' : '/v1/sessions/visit/close', last_status_code: 422,
+    last_error: 'validation: Check the result.', server_current: null,
+    body_json: JSON.stringify({ ...(manual && { expected_asset_id: 'unit', expected_fix_count: 0 }), fix_record: {
+      id: 'report', action: 'Secured cover', root_cause: 'Loose cover', notes: 'Verification: Test failed.',
+      service_result: 'restored', accepted_brain_conclusion: !manual, fault_codes: [], parts_used: [], refrigerant: [],
+    } }),
+  };
+  mockRows.mockReturnValue({ rows: [row], loaded: true, failed: false });
+  mockVisits.mockResolvedValue([job]);
+  const title = 'West Laundry · S/N AC-7';
+  const view = await render(<QueryClientProvider client={testClient()}><Attention /></QueryClientProvider>);
+  expect(await screen.findByText(title)).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: 'Correct service check' }));
+  // The original card stays mounted behind the correction sheet.
+  expect(screen.getAllByText(title)).toHaveLength(2);
+  expect(screen.getByText('Original report')).toBeVisible();
+  expect(screen.queryByText(/Private driveway/)).toBeNull();
+  await view.unmount();
+  for (const patch of [{ assigned_to: 'other' }, { asset_id: 'other' }, { status: 'closed' },
+    manual ? { fix_record_ids: ['prior'] } : { session: { ...assignedJob.session, job_id: 'other' } }]) {
+    const saved = [{ ...job, ...patch }];
+    mockVisits.mockResolvedValue(saved);
+    const client = testClient();
+    const mismatched = await render(<QueryClientProvider client={client}><Attention /></QueryClientProvider>);
+    await waitFor(() => expect(client.getQueryData(['saved-visits', 'tech', 'me'])).toEqual(saved));
+    expect(screen.queryByText(title)).toBeNull();
+    await mismatched.unmount();
+  }
 });

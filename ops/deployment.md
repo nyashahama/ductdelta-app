@@ -35,6 +35,41 @@ just rollout-drill "$PREVIOUS_IMAGE" "$CANDIDATE_IMAGE"
 
 The drill signs in and creates a job with the previous release. For an expand migration it holds the last pending migration open, checks the old server can still serve the technician and confirms the candidate stays unready until the migration commits. It writes a job edit on the candidate, then starts the previous server and worker against the upgraded database. The same sign-in must work, the saved edit must replay once, and a second edit must advance the job. Both worker versions must process a new email job. Repeat the rollout and rollback through the actual staging ingress before the pilot.
 
+### Field work and repair review
+
+When upgrading from migration 97 through 105, rehearse the following in
+staging with a synthetic company. Keep the app's API address stable so
+saved work still belongs to the same account and server.
+
+1. Record the images and recovery point. Finish running imports, exports
+   and owner commands. Drain the old servers and workers, including active
+   diagnostic streams and outcome reviews. Keep phones with pending work
+   signed in. Do not clear local storage to resolve a retry.
+2. Use the new owner CLI to run `ductdelta-admin migrate up` and
+   `ductdelta-admin migrate status`. Check that migration 105 has applied
+   and nothing is pending. Migration 98 changes automated **held** labels
+   to **unknown**. Lead decisions remain. Check both against the records
+   from before the upgrade.
+3. Start the new worker and servers. Check readiness and the running image
+   on each instance. Route the test crew only to the upgraded pool. Run a
+   fresh asset preview if the last one lacks the missing-serial check.
+   Follow [one order](field-pilot.md) from assignment through the lead's
+   inbox, follow-up, close-out and CSV. Check a technician stop on a
+   separate visit. The disputed direction must stay hidden after reload.
+4. Upgrade a phone with a queued report, then reconnect. Check one report
+   on the original order. A report sent without a service result must
+   leave that CSV field blank. Also try an unfinished draft. Confirm the
+   work and parts with the technician before submitting it. Complete
+   [device acceptance](mobile-acceptance.md) before admitting the crew.
+
+**If the release fails**, leave the schema in place and keep the new
+worker and owner CLI. A successful rollback drill proves sign-in, job
+edits, replay and mail. The older server can still pass readiness without
+honouring a disputed step or protecting a new follow-up. Keep field and
+office traffic off that version. If the upgraded worker is unavailable,
+pause background processing and owner operations until it is restored.
+Recheck pending jobs and the order above before resuming service.
+
 ### Upgrading imports and final exports through migration 91
 
 Finish or drain the previous release's data workers and stop any running owner

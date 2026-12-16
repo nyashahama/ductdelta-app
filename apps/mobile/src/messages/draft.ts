@@ -6,6 +6,7 @@ export const draftText = {
   checkSpace: 'Check the free space on your phone.',
   retry: 'Draft not saved. Retry',
   saving: {
+    message: { title: 'Saving message', message: 'Waiting for this phone to save your draft.' },
     reading: { title: 'Saving reading', message: 'Waiting for this phone to save your reading.' },
     job: { title: 'Saving job draft', message: 'Waiting for this phone to save your job draft.' },
     repair: { title: 'Saving repair draft', message: 'Waiting for this phone to save your repair draft.' },

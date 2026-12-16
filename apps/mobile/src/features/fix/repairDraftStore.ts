@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { JobDetail } from '@/api/schemas';
+import { ServiceResultSchema, type JobDetail } from '@/api/schemas';
 import { ownsData, type LocalStore } from '@/offline/database';
 import { draftPrefix } from '@/offline/workOwner';
 
@@ -12,6 +12,7 @@ export type RepairContext = {
   assetId: string | null;
   fixCount?: number;
   proposal: number | null;
+  technicianStopped?: boolean;
   evidence: string | null;
 };
 
@@ -25,7 +26,7 @@ export function jobRepairContext(job: RepairJob, assetId: string | null) {
 
 export type RepairDraft = { form: FixForm; after: number | null };
 export type RepairSnapshot = { key: string; value: string };
-type SavedRepair = RepairDraft & { snapshot: RepairSnapshot; status: 'ready' | 'changed' | 'reopened' | 'manual-draft'; changedReading: boolean };
+type SavedRepair = RepairDraft & { snapshot: RepairSnapshot; status: 'ready' | 'changed' | 'reopened' | 'manual-draft' | 'safety-stop'; changedReading: boolean };
 export const repairDraftKey = (userId: string, kind: RepairContext['kind'], id: string) => `${draftPrefix(userId)}repair:${kind}:${id}`;
 
 // Keep text inputs verbatim, including incomplete decimal values. Row keys have
@@ -34,6 +35,9 @@ export const savedRepair = z.object({
   assetId: z.string().nullable(), proposal: z.number().nullable(), evidence: z.string().nullable(),
   fixCount: z.number().int().nonnegative().optional(), after: z.number().nullable(),
   form: z.object({
+    service_result: ServiceResultSchema.optional(),
+    verificationFor: ServiceResultSchema.optional(), otherVerification: z.string().optional(),
+    verification: z.string().optional(), workReviewed: z.boolean().optional(),
     symptom: z.string(), root_cause: z.string(), action: z.string(), notes: z.string(),
     fault_codes: z.array(z.string()), pendingCode: z.string().optional(), unitRefrigerant: z.string().nullable(),
     parts: z.array(z.object({ part_number: z.string(), description: z.string(), quantity: z.string() })),
@@ -73,17 +77,26 @@ export async function readRepairDraft(store: LocalStore, userId: string, context
     const sameUnit = draft.assetId === context.assetId;
     // Older job drafts can safely resume on the first visit only.
     const reopened = context.kind === 'job' && (draft.fixCount ?? 0) !== (context.fixCount ?? 0);
-    const changed = reopened || !sameUnit || draft.proposal !== context.proposal;
+    const stopped = context.kind === 'session' && context.technicianStopped && draft.proposal !== null;
+    const changed = stopped || reopened || !sameUnit || draft.proposal !== context.proposal;
     const manual = sameUnit && context.kind === 'session' && draft.proposal === null && context.proposal !== null;
-    const changedReading = draft.after !== null && draft.evidence !== context.evidence;
+    const changedReading = draft.after !== null && (context.technicianStopped || draft.evidence !== context.evidence);
     return {
       snapshot: { key, value: row.value },
-      status: manual ? 'manual-draft' : reopened ? 'reopened' : changed ? 'changed' : 'ready',
+      status: stopped ? 'safety-stop' : manual ? 'manual-draft' : reopened ? 'reopened' : changed ? 'changed' : 'ready',
       changedReading,
       after: changed || changedReading ? null : draft.after,
       form: {
         ...draft.form,
-        parts: draft.form.parts.map(part => ({ ...part, key: rowKey() })),
+        // Never present a disputed suggestion as the technician's finding.
+        // Older releases also prefilled work and parts. Keep the original
+        // bytes for compare-and-discard, including the technician's notes.
+        ...(stopped ? { root_cause: '' } : {}),
+        ...(stopped && !draft.form.workReviewed ? { action: '' } : {}),
+        ...(changed || changedReading ? {
+          service_result: undefined, verificationFor: draft.form.service_result ?? draft.form.verificationFor,
+        } : {}),
+        parts: stopped && !draft.form.workReviewed ? [] : draft.form.parts.map(part => ({ ...part, key: rowKey() })),
         refrigerant: draft.form.refrigerant.map(entry => ({ ...entry, key: rowKey() })),
       },
     };

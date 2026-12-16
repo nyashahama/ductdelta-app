@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { AssetSchema, JobDetailSchema, PartUsedSchema, RefrigerantEntrySchema } from '@/api/schemas';
+import { AssetSchema, JobDetailSchema } from '@/api/schemas';
 import { sameUnit } from '@/features/assets/identification';
 import type { FixForm } from '@/features/fix/fixForm';
 import { fixFromRecord } from '@/features/fix/fixRecord';
@@ -9,6 +9,7 @@ import { jobRepairContext, repairDraftKey, savedRepair } from '@/features/fix/re
 import type { SqlDatabase } from './database';
 import { duplicateUnit } from './duplicateUnit';
 import type { AttachmentRow, OutboxRow, Submission } from './outbox';
+import { queuedFix } from './repairCheck';
 import { workOwner } from './workOwner';
 
 export type UnitReplacement = {
@@ -22,11 +23,7 @@ export type UnitReplacement = {
 const manualClose = z.strictObject({
   expected_asset_id: z.string().min(1),
   expected_fix_count: z.literal(0),
-  fix_record: z.strictObject({
-    id: z.string().min(1), symptom: z.string().optional(), root_cause: z.string(), action: z.string(),
-    notes: z.string().nullish(), fault_codes: z.array(z.string()), accepted_brain_conclusion: z.literal(false),
-    parts_used: z.array(PartUsedSchema.strict()), refrigerant: z.array(RefrigerantEntrySchema.strict()),
-  }),
+  fix_record: queuedFix.extend({ accepted_brain_conclusion: z.literal(false) }),
 });
 
 /** Only a single, held first repair can become an editable draft. Other
@@ -94,10 +91,16 @@ export async function prepareUnitReplacement(db: SqlDatabase, userId: string, in
         stored.proposal !== null || stored.after !== null || stored.evidence !== null ||
         JSON.stringify(stored.form) !== JSON.stringify(savedRepair.shape.form.parse(ids.draft))) throw new ReviewChanged();
     // Preserve incomplete decimals, spelling and unsubmitted fault codes.
-    await db.runAsync(`UPDATE sync_meta SET value = json_set(value, '$.assetId', ?, '$.form.unitRefrigerant', ?)
+    await db.runAsync(`UPDATE sync_meta SET value = json_set(json_remove(value, '$.form.service_result'), '$.assetId', ?, '$.form.unitRefrigerant', ?)
       WHERE key = ?`, [unit.id, unit.refrigerant ?? null, key]);
   } else if (review.fix) {
     const form = fixFromRecord(review.fix, unit.refrigerant ?? null);
+    // Restore the separate verification entry without duplicating it on retry.
+    const [line, ...notes] = form.notes.split('\n');
+    if (line?.startsWith('Verification: ')) {
+      form.verification = line.slice('Verification: '.length);
+      form.notes = notes.join('\n');
+    }
     form.symptom = review.fix.symptom ?? '';
     const draft = { ...jobRepairContext(job, unit.id), after: null, form };
     await db.runAsync('INSERT INTO sync_meta (key, value) VALUES (?, ?)', [key, JSON.stringify(draft)]);

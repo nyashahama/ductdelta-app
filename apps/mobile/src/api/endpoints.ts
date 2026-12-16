@@ -1,13 +1,12 @@
 import { z } from 'zod';
 
-import type { ApiClient } from './client';
+import type { ApiClient, ReadOptions } from './client';
 import {
   AssetDetailSchema,
   AssetIdentificationSchema,
   AssetSchema,
   AuthSessionSchema,
   EquipmentModelSchema,
-  FixRecordDraftSchema,
   FixRecordSchema,
   type FixRecordInput,
   JobDetailSchema,
@@ -23,7 +22,6 @@ import {
   UploadSlotSchema,
   VerifyResponseSchema,
   pageOf,
-  type FixRecordDraft,
 } from './schemas';
 
 /**
@@ -50,19 +48,27 @@ export const endpointCatalog: readonly { method: string; path: string; query?: r
   { method: 'GET', path: '/v1/jobs/{id}' },
   { method: 'PATCH', path: '/v1/jobs/{id}' },
   { method: 'POST', path: '/v1/jobs/{id}/cancel' },
+  { method: 'GET', path: '/v1/jobs/{id}/follow-up' },
+  { method: 'POST', path: '/v1/jobs/{id}/follow-up' },
   { method: 'POST', path: '/v1/jobs/{id}/close' },
   { method: 'POST', path: '/v1/jobs/{id}/symptom-transcript' },
   { method: 'POST', path: '/v1/sessions' },
   { method: 'GET', path: '/v1/sessions/{id}' },
+  { method: 'GET', path: '/v1/sessions/{id}/help' },
+  { method: 'POST', path: '/v1/sessions/{id}/help' },
+  { method: 'POST', path: '/v1/sessions/{id}/help/{request}/cancel' },
+  { method: 'GET', path: '/v1/help', query: ['offset'] },
+  { method: 'GET', path: '/v1/help/{request}' },
+  { method: 'POST', path: '/v1/help/{request}/respond' },
   { method: 'POST', path: '/v1/sessions/{id}/events' },
   { method: 'GET', path: '/v1/sessions/{id}/events/{event}/photos/{number}' },
   { method: 'GET', path: '/v1/sessions/{id}/stream' },
   { method: 'POST', path: '/v1/sessions/{id}/conclusion' },
   { method: 'POST', path: '/v1/sessions/{id}/abandon' },
   { method: 'POST', path: '/v1/sessions/{id}/close' },
-  { method: 'GET', path: '/v1/sessions/{id}/fix-draft' },
   { method: 'GET', path: '/v1/fix-records/{id}' },
   { method: 'PATCH', path: '/v1/fix-records/{id}' },
+  { method: 'GET', path: '/v1/documents', query: ['limit'] },
   { method: 'GET', path: '/v1/library/search', query: ['q', 'equipment_model_id', 'kind'] },
   { method: 'GET', path: '/v1/library/pages/{id}' },
   { method: 'GET', path: '/v1/library/prefetch', query: ['asset_ids'] },
@@ -125,16 +131,25 @@ export const startSession = (
   signal?: AbortSignal,
 ) => api.post('/v1/sessions', body, SessionPositionSchema, { timeoutMs: 30_000, signal, retryBriefRefusal: true });
 
-export async function getFixDraft(api: ApiClient, sessionId: string): Promise<{ draft: FixRecordDraft; fallback: boolean }> {
-  const response = await api.request('GET', `/v1/sessions/${sessionId}/fix-draft`, { schema: FixRecordDraftSchema, timeoutMs: 30_000 });
-  return { draft: response.data, fallback: response.headers.get('X-DuctDelta-Draft') === 'fallback' };
-}
-
-export const getFixRecord = (api: ApiClient, id: string, signal?: AbortSignal) => api.get(`/v1/fix-records/${id}`, FixRecordSchema, { signal });
-export const updateFixRecord = (api: ApiClient, id: string, version: number, idempotencyKey: string, body: Pick<FixRecordInput, 'root_cause' | 'action' | 'notes' | 'fault_codes' | 'parts_used' | 'refrigerant'>) =>
+export const getFixRecord = (api: ApiClient, id: string, options: ReadOptions) =>
+  api.get(`/v1/fix-records/${id}`, FixRecordSchema, options);
+export const updateFixRecord = (api: ApiClient, id: string, version: number, idempotencyKey: string, body: Pick<FixRecordInput, 'root_cause' | 'action' | 'notes' | 'fault_codes' | 'parts_used' | 'refrigerant' | 'service_result'>) =>
   api.request('PATCH', `/v1/fix-records/${id}`, {
     body, ifMatch: version, idempotencyKey, schema: FixRecordSchema, retryBriefRefusal: true,
   }).then(({ data }) => data);
+
+export const getManualContact = (api: ApiClient, signal: AbortSignal) =>
+  api.get('/v1/library/contact', z.object({
+    name: z.string().trim().min(1),
+    role: z.enum(['lead', 'admin']),
+  }).or(z.strictObject({})), { signal, timeoutMs: 3_500 });
+
+export async function hasCompanyManuals(api: ApiClient, signal: AbortSignal) {
+  const page = await api.get('/v1/documents', z.object({ items: z.array(z.object({ id: z.string() })) }), {
+    query: { limit: 1 }, signal,
+  });
+  return page.items.length > 0;
+}
 
 export const searchLibrary = (api: ApiClient, q: string, equipmentModelId: string | undefined, kind: Page['kind'] | null, signal: AbortSignal) =>
   api.get('/v1/library/search', LibrarySearchSchema.refine(result => result.equipment_model_id === equipmentModelId), {

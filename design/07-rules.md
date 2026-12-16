@@ -26,9 +26,47 @@ Session:  active ──conclude card accepted──▶ concluded ──fix recor
           concluded ──tech rejects conclusion, or corrects an answer──▶ active
 Document: uploaded ──▶ processing ──▶ ready | ready_with_gaps | failed
           ready_with_gaps/failed ──retry──▶ processing
-Fix outcome: pending ──labeller──▶ held | callback | unknown
+Fix outcome: pending ──labeller──▶ callback | unknown
              any ──lead override (audited, outcome_source=lead)──▶ held | callback | unknown
 ```
+
+Editing reviewed repair facts withdraws approval of that version. Remove its
+team note from the current report and downgrade a held outcome to unknown.
+Keep a recorded callback, the prior review and the technician's edit lock.
+A new decision needs evidence for the amended report. An unchanged form
+does not withdraw approval.
+
+Confirming the same fault on a return visit records a lead callback and locks
+technician edits. It never signs off on the quality of the original report.
+Preserve any prior review, including its original reviewer and date.
+
+Record the service result at the visit independently of the long-term
+outcome. Only a person may select **Repaired and checked** or **Unable to
+verify**. A restored result needs a recorded test or an after-repair reading.
+An unverified result needs a written reason even if a reading exists. The
+existing notes format carries that evidence. Older queued reports can omit
+the result and remain unclassified. An edit that changes the evidence without
+reconfirming the service result clears it. Do not infer it from an outcome,
+proposed work, diagnosis or free text.
+
+Keep the test result separate from a reason that service could not be
+verified. Switching the selection never transfers text to the other field.
+On an edit, a changed classification needs new evidence even if a user
+also changed the internal notes. Reject explicit no-test statements such
+as “Not tested, site locked” or “Couldn’t verify operation” as positive
+verification, including when a reading is present. Also reject explicit
+failed tests and unresolved faults such as “Test failed” or “Unit still
+not working”. Keep a description of the earlier fault such as “Unit was
+not working before arrival. Cooling restored.” valid. Recognize a separate
+reason after punctuation, “because” or “due to”. A bare dash or “N/A”
+supplies neither a result nor a reason. Check whole statements so a note
+such as “No test failures” remains valid. Apply the
+[same cases](../internal/web/testdata/service-verification.json) before
+queueing offline. If an older report fails that check, omit the
+restoration claim from customer updates and service summaries (including
+offline copies) and leave `service_result` blank in the work-order CSV.
+Keep the original notes and selection available for correction. This
+narrow conflict check cannot determine whether a written claim is true.
 
 Any other transition is rejected by the domain function with `ErrInvalidTransition`
 (HTTP 409).
@@ -100,12 +138,23 @@ being stored or streamed:
    `conclude` cards must carry `conclusion` and omit `expected`/`choices`; `ask` cards
    with `choices` must have 2–6 non-empty unique choices; at the 40-step session cap
    (03 §Limits), replace the card with a deterministic escalation card (`escalation = true`).
-2. **Citation verification:** every citation's `id` must exist in
-   `state.sources_seen ∪ current_turn_tool_sources`. Unmatched citations are marked
-   `verified = false` (`unverified_claims = true`) and styled differently; matched
-   citations are enriched with canonical `label` and their page's `warnings[]`.
-3. **Cited conclusion gate:** a `conclude` card with zero verified citations is
-   downgraded to an `ask` card suggesting escalation (`conclusion = null`, `escalation = true`).
+2. **Citation verification.** Every cited source must be available to this
+   company and applicable to the identified unit on this turn. The claim must
+   be an exact, complete sentence or adjacent sentences from that source, up
+   to 300 characters. Normalize whitespace only. A retrieval limit is never
+   a sentence boundary. Drop the unfinished sentence from the tool response
+   and the evidence check, including a cut through a part number, its suffix
+   or a condition. Use the server label and disregard model-supplied verification.
+3. **Evidence gate.** Require citations for tests, inspections and conclusions.
+   Only an observation question can be uncited. An invalid citation invalidates
+   the whole proposal. Every suggested part number must occur as a complete
+   identifier in a cited manual passage. When support is missing, replace the
+   entire proposal with a server-written request to review the evidence. Drop
+   model wording, choices, likelihoods, citations, directions and part numbers.
+   Check the original proposal for unsafe directions before replacing it.
+   Require a separate tool-free review of the source, observations, action
+   and parts before publishing a draft, including uncited questions. Only
+   four explicit affirmative checks pass. See [evidence review](brain.md#evidence-review).
 4. **Page warning propagation:** every warning stored on any verified cited page is
    merged into `card.safety` (deduplicated) and shown before the instruction.
 5. **Hazard keyword and unit injection (`domain/safety`):** text and expected units are
@@ -125,6 +174,15 @@ being stored or streamed:
    provenance but cannot authorize a proposed bypass. The brain regenerates once
    with refusal feedback (`regenerated = true`); if the retry still violates, the
    server emits the deterministic escalation `ask` card (`escalation = true`).
+7. **Technician safety stop.** An `unsafe` skip or `unsafe_suggestion`
+   feedback on a real step immediately ends automated guidance for that
+   visit, even when the phone also requests an alternative. Record the
+   report and server stop in one transaction, clear pending generation and
+   acknowledge the original event ID. Late replies remain audit-only. On
+   all field reads suppress the disputed direction and subsequent proposals,
+   including older sessions. Keep the original evidence and allow notes,
+   corrections, lead help, manual close-out and abandonment. None of these
+   restarts guidance. Lack of a tool or access alone does not report a risk.
 
 Every rule has table-driven unit tests and bench cases (brain.md §6). The exact
 unit-conversion matrix, physical out-of-range thresholds, verbatim safety notes,

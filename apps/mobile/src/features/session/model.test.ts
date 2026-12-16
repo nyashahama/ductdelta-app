@@ -1,6 +1,6 @@
 import type { SessionEvent } from '@/api/schemas';
 
-import { visitPreview, answersCurrentCard, isVisitObservation, deriveSession, leadingHypothesis } from './model';
+import { visitPreview, answersCurrentCard, isVisitObservation, deriveSession, storedCard, leadingHypothesis } from './model';
 import { checkReading, compareToExpected, compatibleUnits, pressKey } from './units';
 
 let seq = 0;
@@ -23,7 +23,7 @@ const testCard = {
 };
 
 function card(forSeq: number, step: number, overrides: Record<string, unknown> = {}) {
-  return event('step_card', { card: { ...testCard, ...overrides }, for_seq: forSeq, step_number: step, validation: { unverified_claims: false } }, 'brain');
+  return event('step_card', { card: { ...testCard, ...overrides }, for_seq: forSeq, step_number: step, validation: { unverified_claims: false, evidence_reviewed: true } }, 'brain');
 }
 
 beforeEach(() => {
@@ -225,4 +225,54 @@ it('keeps the originating event for a photo answer without exposing the storage 
   const shot = event('photo', { key: 'private/unit', for_card_seq: inspection.seq });
   const result = deriveSession([issue, inspection, shot]);
   expect(result.steps[0]?.response).toEqual({ kind: 'photo', seq: shot.seq, eventId: shot.id });
+});
+
+it('withholds a cached card with conflicting source status', () => {
+  const c = card(1, 1, { citations: [{ source: 'page', id: 'p1', claim: 'Bad excerpt', verified: false }] });
+  expect(storedCard(c)).toMatchObject({ escalation: true, citations: [] });
+});
+
+it.each([{}, { unverified_claims: true }, { escalation: true }])('hides unreviewed directions from saved visits, including the log %j', validation => {
+  const symptom = event('symptom', { text: 'No cooling' });
+  const earlier = card(1, 1, {
+    kind: 'conclude', title: 'Replace display', instruction: 'Fit the display.',
+    hypotheses: [{ cause: 'Display failure', likelihood: 0.98 }],
+    conclusion: { cause: 'Display failure', action: 'Fit new display', confidence: 0.98 },
+  });
+  const blocked = { ...earlier, payload: { ...earlier.payload, validation } };
+  const view = deriveSession([symptom, blocked]);
+  expect(view.conclusion).toBeNull();
+  expect(view.awaiting?.escalation).toBe(true);
+  expect(visitPreview(view, false)).toMatchObject({ detail: view.awaiting?.instruction, action: 'View visit' });
+  expect(view.hypotheses).toEqual([]);
+  expect(JSON.stringify(view)).not.toMatch(/display|0\.98/i);
+});
+
+it('preserves the safety stop separately from a request for better evidence', () => {
+  const step = card(1, 1, { kind: 'ask', safety: ['Stop the check'], choices: ['Escalate to lead', 'Continue'] });
+  const held = { ...step, payload: { ...step.payload, validation: { escalation: true } } };
+  expect(visitPreview(deriveSession([held]), true)).toMatchObject({ detail: expect.stringMatching(/ask a lead/), action: 'View visit' });
+  expect(storedCard({ ...step, payload: { ...step.payload, validation: { escalation: true } } })).toMatchObject({
+    escalation: true, unverified_claims: false, safety: ['Stop the check'], choices: [],
+  });
+});
+
+it('withdraws an accepted proposal as soon as it is reported unsafe and keeps the prior evidence', () => {
+  const events = [
+    event('symptom', { text: 'Noise' }), card(1, 1), event('reading', { for_card_seq: 2, quantity: { value: 24, unit: 'VAC' } }),
+    card(3, 2, { kind: 'conclude', title: 'Disputed cause', conclusion: { cause: 'Unreliable', confidence: 0.8, action: 'Bad advice' } }),
+    event('conclusion_accepted', { card_seq: 4 }),
+  ];
+  expect(deriveSession(events).accepted).toBe(true);
+  const report = event('feedback', { for_card_seq: 4, reason: 'unsafe_suggestion', request_alternative: false });
+  const view = deriveSession([...events, report], 'concluded');
+  expect(view).toMatchObject({ status: 'active', conclusion: null, accepted: false, pending: false });
+  expect(view.steps[0]).toMatchObject({ card: { title: testCard.title }, response: { kind: 'reading' } });
+  expect(visitPreview(view, false)).toMatchObject({ title: 'Safety concern reported', action: 'View visit' });
+  expect(JSON.stringify(view)).not.toMatch(/Disputed cause|Bad advice/);
+});
+
+it('still requests another check for a missing tool', () => {
+  const view = deriveSession([event('symptom', {}), card(1, 1), event('skip', { for_card_seq: 2, reason: 'no_tool' })]);
+  expect(view).toMatchObject({ status: 'active', position: 'pending', awaiting: null });
 });

@@ -15,17 +15,57 @@ type manualPagesFixture struct {
 	docs   []domain.Manual
 	page   domain.ManualPage
 	cursor string
+	model  string
+	next   *string
 }
 
 func (f *manualPagesFixture) Documents(_ context.Context, _ auth.Principal, filter domain.ManualFilter) (domain.ManualList, error) {
 	f.cursor = filter.BeforeID
-	return domain.ManualList{Items: f.docs}, nil
+	f.model = filter.Model
+	return domain.ManualList{Items: f.docs, NextCursor: f.next}, nil
 }
 func (f *manualPagesFixture) Document(_ context.Context, _ auth.Principal, _ domain.DocumentID) (domain.Manual, error) {
 	return f.docs[0], nil
 }
 func (f *manualPagesFixture) Page(_ context.Context, _ auth.Principal, _ domain.PageID) (domain.ManualPage, error) {
 	return f.page, nil
+}
+
+func TestManualCoverageKeepsTheLinkedFamilyOnRefreshAndNextPage(t *testing.T) {
+	const model = "01999724-7596-7707-8a20-fd53f31d5ca1"
+	const cursor = "01999724-7596-7707-8a20-fd53f31d5ca2"
+	next := "01999724-7596-7707-8a20-fd53f31d5ca3"
+	fixture := &manualPagesFixture{docs: []domain.Manual{{ID: next, Title: "AR-48 Rev B", Kind: "service", Status: "processing"}}, next: &next}
+	mux := http.NewServeMux()
+	tenant, _ := domain.ParseTenantID(model)
+	user, _ := domain.ParseUserID(cursor)
+	registerLibraryPages(mux, fixture, func(*http.Request) (auth.Principal, error) {
+		return auth.Principal{TenantID: tenant, UserID: user, Role: auth.Lead}, nil
+	}, nil)
+	for _, fragment := range []bool{false, true} {
+		req := httptest.NewRequest(http.MethodGet, "/admin/documents?cursor="+cursor+"&equipment_model_id="+model, nil)
+		if fragment {
+			req.Header.Set("HX-Request", "true")
+			req.Header.Set("HX-Target", "manual-list")
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		body := w.Body.String()
+		if w.Code != 200 || fixture.model != model || fixture.cursor != cursor {
+			t.Fatalf("filtered request returned %d for model %q and cursor %q", w.Code, fixture.model, fixture.cursor)
+		}
+		for _, want := range []string{`hx-get="/admin/documents?cursor=` + cursor + `&amp;equipment_model_id=` + model + `"`,
+			`href="/admin/documents?cursor=` + next + `&amp;equipment_model_id=` + model + `"`, "AR-48 Rev B", "service"} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("missing %q in %s", want, body)
+			}
+		}
+	}
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/admin/documents?equipment_model_id=bad", nil))
+	if w.Code < 400 || w.Code >= 500 {
+		t.Fatalf("bad family widened the search: %d", w.Code)
+	}
 }
 
 func TestManualListPollsOnlyWhileVisibleIngestionIsPending(t *testing.T) {

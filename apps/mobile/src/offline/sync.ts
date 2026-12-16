@@ -26,6 +26,8 @@ export type SyncSnapshot = {
   pending: number;
   needsAttention: number;
   nextAttemptAt: number | null;
+  /** The server stored these recordings. Only their transcripts are pending. */
+  waitingForSpeech?: boolean;
   /** Earliest retry requested by the server. Local backoff may be longer. */
   retryAllowedAt: number | null;
   lastError: string | null;
@@ -43,9 +45,9 @@ export type WireMutation = {
 };
 
 export type SyncTransport = {
-  createUpload(body: { kind: 'photo' | 'audio'; content_type: string; bytes: number }): Promise<UploadSlot>;
+  createUpload(body: { kind: 'photo' | 'audio'; content_type: string; bytes: number }, signal: AbortSignal): Promise<UploadSlot>;
   put(attachment: AttachmentRow, slot: UploadSlot, signal: AbortSignal): Promise<void>;
-  sync(mutations: WireMutation[]): Promise<SyncResult[]>;
+  sync(mutations: WireMutation[], signal: AbortSignal): Promise<SyncResult[]>;
 };
 
 export type MutationOutcome =
@@ -164,6 +166,15 @@ function batchMessage(error: unknown) {
   return error instanceof NetworkError ? unconfirmed : describeError(error);
 }
 
+// Only this per-event problem comes from the server's post-commit speech
+// step. A general 503 or an unsuccessful upload may precede the write.
+function needsTranscript(row: OutboxRow, result: SyncResult): boolean {
+  return result.status === 503 && result.problem?.code === 'degraded' &&
+    result.problem.degraded_features?.includes('typed_input') === true &&
+    row.method === 'POST' && /^\/v1\/sessions\/[^/]+\/events$/.test(row.path) &&
+    parseBody(row).kind === 'audio';
+}
+
 type Waiter = (outcome: MutationOutcome) => void;
 
 export class SyncEngine {
@@ -172,8 +183,11 @@ export class SyncEngine {
   private readonly waiters = new Map<string, Waiter>();
   private readonly submitting = new Set<string>();
   private running: Promise<void> | null = null;
+  private transfer: AbortController | null = null;
   private rerun = false;
   private failures = 0;
+  private speechFailures = 0;
+  private speech?: { ids: Set<string>; retryAt: number; message: string };
   private paused = false;
   private interrupted = false;
   private cancelTimer: (() => void) | null = null;
@@ -197,7 +211,9 @@ export class SyncEngine {
   }
 
   private set(patch: Partial<SyncSnapshot>): void {
-    this.state = { ...this.state, ...patch };
+    const next = { ...this.state, ...patch };
+    next.waitingForSpeech = next.phase === 'backoff' && next.pending > 0 && next.pending === this.speech?.ids.size;
+    this.state = next;
     for (const listener of this.listeners) {
       listener(this.state);
     }
@@ -214,6 +230,13 @@ export class SyncEngine {
     }
     this.set({ ...counts, countsFailed: false });
     return true;
+  }
+
+  /** Leave the old connection without starting a second writer to the queue. */
+  connectionLost(): void {
+    // Let the queue worker settle sends. A new save may still be writing
+    // locally and must get a chance to start replay after it commits.
+    this.transfer?.abort();
   }
 
   /** Stop replay before signing out, including a batch waiting on an upload. */
@@ -277,7 +300,7 @@ export class SyncEngine {
     if (!this.deps.isOnline()) {
       this.set({ phase: 'offline' });
       this.resolve(input.id, { state: 'queued', reason: 'offline' });
-    } else if (this.paused || this.state.phase === 'backoff' || this.state.phase === 'blocked') {
+    } else if (this.paused || (this.state.phase === 'backoff' && !this.speech) || this.state.phase === 'blocked') {
       this.resolve(input.id, { state: 'queued', reason: 'retrying' });
     } else {
       if (waitFor === 'local') {
@@ -321,7 +344,7 @@ export class SyncEngine {
       if (!this.cancelTimer) this.scheduleRetry(remaining);
       return this.running ?? Promise.resolve();
     }
-    if (this.state.phase === 'backoff' && reason === 'enqueue') {
+    if (this.state.phase === 'backoff' && reason === 'enqueue' && !this.speech) {
       return this.running ?? Promise.resolve();
     }
     if (this.running) {
@@ -330,6 +353,9 @@ export class SyncEngine {
     }
     this.cancelTimer?.();
     this.cancelTimer = null;
+    // A fresh change can pass a committed recording. Keep the original
+    // speech deadline so edits neither hammer nor starve the provider.
+    if (reason !== 'enqueue') this.speech = undefined;
     this.running = (async () => {
       try {
         do {
@@ -355,6 +381,7 @@ export class SyncEngine {
 
   private backoff(error: unknown, message = describeError(error)): void {
     if (this.paused) return;
+    this.speech = undefined;
     const now = this.now();
     const requested = error instanceof ApiError ? (error.retryAfterSeconds ?? 0) * 1000 : 0;
     const delay = Math.max(backoffDelayMs(this.failures++, this.random), requested);
@@ -401,26 +428,45 @@ export class SyncEngine {
         this.resolveAllQueued('offline');
         return;
       }
-      const candidates = await outbox.pending(batchLimit * 2 - 1);
+      const deferred = this.speech?.ids;
+      const pending = await outbox.pending(batchLimit * 2 - 1 + (deferred?.size ?? 0));
+      if (this.paused) return;
+      const candidates = deferred ? pending.filter(row => !deferred.has(row.id)) : pending;
+      if (!this.deps.isOnline()) continue;
       if (candidates.length === 0) {
+        if (this.speech && pending.length) {
+          if (this.rerun) {
+            this.rerun = false;
+            continue;
+          }
+          const { retryAt, message } = this.speech;
+          this.set({ phase: 'backoff', nextAttemptAt: retryAt, retryAllowedAt: null, lastError: message });
+          this.scheduleRetry(Math.max(0, retryAt - this.now()));
+          return;
+        }
+        this.speech = undefined;
+        this.speechFailures = 0;
         this.set({ phase: 'idle', nextAttemptAt: null, retryAllowedAt: null, lastError: null });
         return;
       }
+      this.transfer = new AbortController();
       try {
-        if (await this.replayBatch(trimBatch(candidates)) === 'stop') return;
+        if (await this.replayBatch(trimBatch(candidates), this.transfer.signal) === 'stop') return;
       } finally {
+        this.transfer = null;
         if (!this.paused) this.deps.onBatchEnd?.();
       }
     }
   }
 
-  private async replayBatch(batch: OutboxRow[]): Promise<'next' | 'stop'> {
+  private async replayBatch(batch: OutboxRow[], signal: AbortSignal): Promise<'next' | 'stop'> {
     const { outbox } = this.deps;
     this.set({ phase: 'uploading' });
     const waiting = (await outbox.attachments(batch.map((r) => r.id))).filter((a) => a.uploaded_key === null);
     const refused = new Set<string>();
     for (const attachment of waiting) {
       if (this.paused) return 'stop';
+      if (signal.aborted) return 'next';
       if (refused.has(attachment.mutation_id)) {
         continue;
       }
@@ -429,17 +475,22 @@ export class SyncEngine {
           kind: attachment.kind,
           content_type: attachment.content_type,
           bytes: attachment.bytes,
-        });
+        }, signal);
         if (this.paused) return 'stop';
+        if (signal.aborted) return 'next';
         const controller = new AbortController();
-        const cancel = this.schedule(() => controller.abort(), uploadTimeoutMs);
+        const abort = () => controller.abort();
+        signal.addEventListener('abort', abort);
+        const cancel = this.schedule(abort, uploadTimeoutMs);
         try {
           await this.deps.transport.put(attachment, slot, controller.signal);
         } finally {
           cancel();
+          signal.removeEventListener('abort', abort);
         }
         await outbox.markUploaded(attachment, slot.key);
       } catch (error) {
+        if (signal.aborted && !(error instanceof ApiError)) return 'next';
         if (error instanceof ApiError && (error.status === 401 || error.status === 426)) {
           this.block(error);
           return 'stop';
@@ -460,21 +511,27 @@ export class SyncEngine {
       }
     }
     batch = (await outbox.rows(batch.map((r) => r.id))).filter((r) => r.status === 'pending');
-    if (batch.length === 0) return 'next';
+    if (batch.length === 0 || signal.aborted) return 'next';
 
     this.set({ phase: 'replaying' });
     const ids = batch.map((r) => r.id);
     await outbox.markSyncing(ids);
-    if (this.paused) {
+    if (this.paused || signal.aborted) {
       await outbox.retryLater(ids, null, null);
-      return 'stop';
+      return this.paused ? 'stop' : 'next';
     }
     let results: SyncResult[];
     try {
-      results = await this.deps.transport.sync(batch.map(toWire));
+      results = await this.deps.transport.sync(batch.map(toWire), signal);
       if (this.paused) return 'stop';
     } catch (error) {
       if (this.paused) return 'stop';
+      // A late response may still carry a refusal or a Retry-After.
+      // Only an interrupted send can resume immediately on the new link.
+      if (signal.aborted && !(error instanceof ApiError)) {
+        await outbox.retryLater(ids, null, unconfirmed);
+        return 'next';
+      }
       const message = batchMessage(error);
       await outbox.retryLater(ids, error instanceof ApiError ? error.status : null, message);
       if (error instanceof ApiError && (error.status === 401 || error.status === 426)) {
@@ -529,6 +586,14 @@ export class SyncEngine {
         publish?.();
         this.deps.onApplied?.(row, result);
         this.resolve(row.id, { state: 'applied', status: result.status, body: result.body });
+      } else if (needsTranscript(row, result)) {
+        const message = describeError(new ApiError(result.status, result.problem ?? null));
+        await outbox.retryLater([row.id], result.status, message);
+        this.speech ??= {
+          ids: new Set(), message, retryAt: this.now() + backoffDelayMs(this.speechFailures++, this.random),
+        };
+        this.speech.ids.add(row.id);
+        this.resolve(row.id, { state: 'queued', reason: 'retrying' });
       } else if (result.status >= 500 || result.status === 429 || result.status === 408 ||
         (result.status === 424 && delayed.has(row.resource_id))) {
         const error = new ApiError(result.status, result.problem ?? null);

@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 
+import { uuidv7 } from '@/api/ids';
 import { AssetSchema, type Problem } from '@/api/schemas';
 
 import { repairDraftKey } from '@/features/fix/repairDraftStore';
@@ -9,9 +10,11 @@ import { ownsData, type LocalStore, type SqlDatabase } from './database';
 import { refusedNameplate } from './duplicateUnit';
 import { fileExists } from './files';
 import { prepareUnitReplacement, reviewUnit, type UnitReplacement } from './replaceUnit';
+import { correctedCheck, refusedCheck, type ServiceCorrection } from './repairCheck';
 import { newJobDraftKey, siteDraftKey, type SiteChoice } from './siteDrafts';
 import { workOwner } from './workOwner';
 
+export type RetryOptions = { withoutPhoto: UnitReplacement } | { correction: ServiceCorrection };
 export type MutationMethod = 'POST' | 'PATCH';
 export type MutationStatus = 'pending' | 'syncing' | 'needs_attention';
 export type AttachmentKind = 'photo' | 'audio';
@@ -160,7 +163,7 @@ export class Outbox {
 
   // Keep a photo readable through upload, until the visit acknowledges it.
   // Never trust a file path or storage key from the rendered event.
-  visitPhoto(sessionId: string, eventId: string, source: 'queued' | 'expired' = 'queued'): Promise<string | null> {
+  visitPhoto(sessionId: string, eventId: string, source: 'queued' | 'refused' = 'queued'): Promise<string | null> {
     return this.store.write(async db => {
       if (!await ownsData(db, this.userId)) return null;
       const row = await db.getFirstAsync<{ local_uri: string }>(
@@ -168,8 +171,9 @@ export class Outbox {
          WHERE m.user_id = ? AND m.resource_id = ? AND m.id = ? AND m.method = 'POST' AND m.path = ?
            AND a.kind = 'photo'
            AND ((? = 'queued' AND m.status IN ('pending', 'syncing'))
-             OR (? = 'expired' AND m.status = 'needs_attention' AND m.last_status_code = 404
-                 AND m.last_error GLOB 'upload_not_found:*' AND a.uploaded_key IS NULL))
+             OR (? = 'refused' AND m.status = 'needs_attention' AND (
+               (m.last_status_code = 404 AND m.last_error GLOB 'upload_not_found:*' AND a.uploaded_key IS NULL)
+               OR (m.last_status_code = 409 AND m.last_error GLOB 'invalid_transition:*' AND a.uploaded_key IS NOT NULL))))
            AND json_extract(m.body_json, '$.id') = m.id AND json_extract(m.body_json, '$.kind') = 'photo'
            AND json_extract(m.body_json, '$.payload.key') = coalesce(a.uploaded_key, a.local_ref)`,
         [this.owner, sessionId, eventId, `/v1/sessions/${sessionId}/events`, source, source],
@@ -350,15 +354,25 @@ export class Outbox {
   }
 
   /** Requeues a rejected mutation and the later ones that failed because of it. */
-  async retry(id: string, options?: { withoutPhoto: UnitReplacement }): Promise<boolean> {
+  async retry(id: string, options?: RetryOptions): Promise<boolean> {
     return this.store.transaction(async (db) => {
       if (!await ownsData(db, this.userId)) return false;
-      const row = await db.getFirstAsync<Pick<OutboxRow, 'seq' | 'resource_id' | 'last_status_code'>>(
-        `SELECT seq, resource_id, last_status_code FROM outbox_mutations
+      const row = await db.getFirstAsync<OutboxRow>(
+        `SELECT * FROM outbox_mutations
          WHERE user_id = ? AND id = ? AND status = 'needs_attention'`, [this.owner, id],
       );
       if (!row) return false;
-      if (options && !await this.omitMissingPhoto(db, row.resource_id, id, options.withoutPhoto)) return false;
+      const review = refusedCheck(row);
+      if (options && 'correction' in options) {
+        if (!review || options.correction.reviewed !== row.body_json) return false;
+        const body = correctedCheck(review, options.correction);
+        if (!body || await db.getFirstAsync('SELECT 1 FROM local_attachments WHERE mutation_id = ?', [id])) return false;
+        // A new request needs its own key. Keep the original queue position
+        // so dependent changes cannot pass it before the transaction commits.
+        const fresh = uuidv7();
+        await db.runAsync(`UPDATE outbox_mutations SET id = ?, idempotency_key = ?, body_json = ?, created_at = ?
+          WHERE user_id = ? AND id = ?`, [fresh, fresh, JSON.stringify(body), this.now().toISOString(), this.owner, id]);
+      } else if (review || (options && !await this.omitMissingPhoto(db, row.resource_id, id, options.withoutPhoto))) return false;
       const rejected = `FROM outbox_mutations WHERE user_id = ? AND resource_id = ? AND status = 'needs_attention'`;
       const params = [this.owner, row.resource_id, row.seq];
       if (row.last_status_code === 424 && await db.getFirstAsync(`SELECT 1 ${rejected} AND seq < ?`, params)) return false;

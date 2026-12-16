@@ -194,6 +194,19 @@ type FixRecord struct {
 	Version                 int32
 	CreateFingerprint       []byte
 	OutcomeRecheckAt        pgtype.Timestamptz
+	ServiceResult           pgtype.Text
+}
+
+type FixReview struct {
+	TenantID    pgtype.UUID
+	FixRecordID pgtype.UUID
+	FixVersion  int32
+	ReviewedBy  pgtype.UUID
+	ReviewedAt  pgtype.Timestamptz
+	Decision    pgtype.Text
+	Note        string
+	TeamNote    string
+	Minutes     pgtype.Int4
 }
 
 type IdempotencyKey struct {
@@ -225,6 +238,8 @@ type Import struct {
 	SourceSha256          []byte
 	AssetPreviewRows      pgtype.Int4
 	AssetPreviewCompleted bool
+	RowsWithoutSerial     pgtype.Int4
+	MissingSerialRows     []int32
 }
 
 type ImportAssetPreviewChange struct {
@@ -260,6 +275,46 @@ type Job struct {
 	UpdatedAt         pgtype.Timestamptz
 	Version           int32
 	CreateFingerprint []byte
+}
+
+type JobFollowUp struct {
+	TenantID   pgtype.UUID
+	JobID      pgtype.UUID
+	JobVersion int32
+	Result     string
+	Summary    string
+	NextAction string
+	OwnerID    pgtype.UUID
+	UpdateBy   pgtype.Date
+	RecordedBy pgtype.UUID
+	RecordedAt pgtype.Timestamptz
+	RetiredAt  pgtype.Timestamptz
+}
+
+type JobReopening struct {
+	TenantID      pgtype.UUID
+	JobID         pgtype.UUID
+	ClosedVersion int32
+	ActorID       pgtype.UUID
+	OccurredAt    pgtype.Timestamptz
+	Kind          string
+	Reason        string
+	AssetID       pgtype.UUID
+	FixRecordID   pgtype.UUID
+}
+
+type LeadRequest struct {
+	TenantID       pgtype.UUID
+	ID             pgtype.UUID
+	SessionID      pgtype.UUID
+	RequestedBy    pgtype.UUID
+	RecipientID    pgtype.UUID
+	Question       string
+	RequestedAt    pgtype.Timestamptz
+	AcknowledgedAt pgtype.Timestamptz
+	AnsweredAt     pgtype.Timestamptz
+	Reply          pgtype.Text
+	CancelledAt    pgtype.Timestamptz
 }
 
 type LlmCall struct {
@@ -302,6 +357,12 @@ type ManualBatchCall struct {
 	QueuedAfter   pgtype.Timestamptz
 	DispatchedAt  pgtype.Timestamptz
 	UpdatedAt     pgtype.Timestamptz
+}
+
+type ManualContact struct {
+	TenantID pgtype.UUID
+	UserID   pgtype.UUID
+	Version  int32
 }
 
 type Manufacturer struct {

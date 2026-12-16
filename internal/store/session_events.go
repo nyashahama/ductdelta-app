@@ -61,16 +61,50 @@ func (s *Sessions) Append(ctx context.Context, p auth.Principal, id domain.Sessi
 		if row.Status == domain.SessionClosed || row.Status == domain.SessionAbandoned {
 			return domain.ErrInvalidTransition
 		}
+		if err := domain.ValidateFieldAction(row.State, row.Events, event); err != nil {
+			return err
+		}
 		takeLease, err := techEventLease(ctx, tx, row, event, p.UserID)
 		if err != nil {
 			return err
+		}
+		stopped := domain.UnsafeFrom(row.Events) != 0
+		report := domain.UnsafeTarget(event) != 0
+		if stopped || report {
+			takeLease = false
 		}
 		if takeLease && row.State.StepNumber > domain.MaxSessionSteps {
 			return domain.ErrInvalidTransition
 		}
 		result, err = appendEvent(ctx, tx, p.TenantID, row, event, takeLease)
+		if err == nil && ((report && !stopped) || (stopped && event.Kind == domain.EventCorrection && result.State.Awaiting == nil)) {
+			result, err = appendSafetyStop(ctx, tx, p.TenantID, result)
+		}
 		return err
 	})
+	return result, err
+}
+
+// Save both events under the session lock. The stop revokes any outstanding
+// lease and wakes stream readers. The receipt must acknowledge the phone's ID.
+func appendSafetyStop(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, change SessionChange) (SessionChange, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return SessionChange{}, err
+	}
+	card := domain.TechnicianStop()
+	payload, err := json.Marshal(domain.StepCardPayload{
+		PayloadVersion: domain.PayloadVersion{V: 1}, ForSeq: change.Event.Seq, StepNumber: change.StepCount + 1,
+		Card: card.StepCard, Validation: card.CardValidation, SourcesSeen: []string{}, LLMCallIDs: []string{},
+	})
+	if err != nil {
+		return SessionChange{}, err
+	}
+	row := sessionRow{StoredSession: change.StoredSession, nextSeq: change.Event.Seq + 1}
+	result, err := appendEvent(ctx, tx, tenant, row, domain.Event{
+		ID: domain.EventID(id), Kind: domain.EventStepCard, Actor: domain.ActorSystem, Payload: payload,
+	}, false)
+	result.Event = change.Event
 	return result, err
 }
 
@@ -181,7 +215,9 @@ func techEventLease(ctx context.Context, tx pgx.Tx, row sessionRow, event domain
 		if err := json.Unmarshal(event.Payload, &p); err != nil {
 			return false, domain.ErrBadRequest
 		}
-		if row.Status != domain.SessionActive {
+		// A proposed cause still leaves the visit open for documentation.
+		// A photograph can never answer or implicitly accept a proposal.
+		if row.Status != domain.SessionActive && (row.Status != domain.SessionConcluded || p.ForCardSeq != 0) {
 			return false, domain.ErrInvalidTransition
 		}
 		if err := referenceUploads(ctx, tx, user, "photo", []domain.UploadKey{p.Key}); err != nil {

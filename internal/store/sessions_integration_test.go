@@ -217,15 +217,17 @@ func TestSessionLeaseFencesAWorkerAfterRecovery(t *testing.T) {
 		t.Fatalf("stored usage budget = %v, want budget limit", err)
 	}
 
+	prior := uuidText(t, ctx, owner)
+	runSQL(t, ctx, owner, `INSERT INTO jobs(id,tenant_id,asset_id,created_by,status,closed_at) VALUES($1,$2,$3,$4,'closed',now())`, prior, tenant, asset, user)
 	runSQL(t, ctx, owner, `INSERT INTO fix_records (id,tenant_id,job_id,asset_id,symptom,root_cause,action,confirmed_by,editable_until,outcome,outcome_source)
 	VALUES (uuidv7(),$1,$2,$3,'Indoor rattle','Fan bearing failure','Recorded inspection',$4,now(),'callback','labeller'),
-	       (uuidv7(),$1,$2,$3,'Indoor rattle','Loose motor bracket','Recorded inspection',$4,now(),'held','lead')`, tenant, webJob, asset, user)
+	       (uuidv7(),$1,$2,$3,'Indoor rattle','Loose motor bracket','Recorded inspection',$4,now(),'held','lead')`, tenant, prior, asset, user)
 	assetID, _ := domain.ParseAssetID(asset)
 	fixes, err := sessions.BrainFixes(ctx, principal.TenantID, nil, assetID, "rattle")
-	if err != nil || len(fixes) != 2 || fixes[0].Outcome != domain.OutcomeHeld || fixes[1].Outcome != domain.OutcomeCallback {
+	if err != nil || len(fixes) != 1 || fixes[0].Outcome != domain.OutcomeHeld {
 		t.Fatalf("database-ranked fixes = %+v, %v", fixes, err)
 	}
-	held, err := sessions.BrainFixByIDs(ctx, principal.TenantID, []domain.FixRecordID{fixes[0].ID})
+	held, err := sessions.BrainFixByIDsForUnit(ctx, principal.TenantID, nil, assetID, []domain.FixRecordID{fixes[0].ID})
 	if err != nil || len(held) != 1 || held[0].Outcome != domain.OutcomeHeld {
 		t.Fatalf("reload prior citation = %+v, %v", held, err)
 	}
@@ -250,7 +252,12 @@ func TestSessionLeaseFencesAWorkerAfterRecovery(t *testing.T) {
 
 type syntheticStepModel struct{}
 
-func (syntheticStepModel) Turn(context.Context, llm.TurnRequest) (llm.TurnResult, error) {
+const acceptedEvidenceReview = `{"source_support":true,"observations_consistent":true,"action_supported":true,"parts_supported":true}`
+
+func (syntheticStepModel) Turn(_ context.Context, req llm.TurnRequest) (llm.TurnResult, error) {
+	if req.ReviewEvidence {
+		return llm.TurnResult{Output: json.RawMessage(acceptedEvidenceReview), Usage: llm.TurnUsage{Model: "synthetic", InputTokens: 10, OutputTokens: 10, CostUSD: 0.01}}, nil
+	}
 	return llm.TurnResult{Output: json.RawMessage(`{"kind":"ask","title":"Synthetic card","instruction":"Record the symptom.","safety":[],"citations":[],"hypotheses":[]}`),
 		Usage: llm.TurnUsage{Model: "synthetic", InputTokens: 20, OutputTokens: 15, CostUSD: 0.02}}, nil
 }

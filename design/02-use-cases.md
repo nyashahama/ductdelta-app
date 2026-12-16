@@ -45,7 +45,7 @@ Examples
 | Inputs | Query text; optional equipment model; optional page kind |
 | Rules | Fault codes and part numbers are matched exactly first; then a hybrid text + semantic ranking (brain.md §2). Only the tenant's documents are searched |
 | Result | Up to 20 hits with document, page number, kind and snippet; tapping opens the page image with its text and the page's safety warnings |
-| Failure | No hits → "Nothing found for 'X' in your manuals" plus a link to upload |
+| Failure | No hits → show the search miss. Help technicians ask the company contact for a missing manual. Offer upload to leads and administrators. |
 
 Example: given the 48TC manual is ready, when a tech searches "E33" with model 48TC, then the first hit is the fault-code row for E33 with its source page.
 
@@ -59,6 +59,11 @@ Example: given the 48TC manual is ready, when a tech searches "E33" with model 4
 | Failure | Unreadable photo or confidence < 0.8 → fields left blank or highlighted for manual entry; no equipment model match → asset saved with free-text model and a "No manuals for this model yet" notice |
 
 Example: given a clear photo of a Trane YSC060 nameplate, then manufacturer = Trane, model = YSC060…, the serial matches the plate, and the asset links to the Trane Voyager equipment model.
+
+When correcting the manufacturer or model in Assets, match the corrected
+nameplate again. Remove the old family when nothing matches. An explicit
+family must match both the manufacturer and the model. Keep a deliberate
+choice among matching families when only letter case or other details change.
 
 ### UC5 Start a diagnostic session [I1]
 | | |
@@ -80,24 +85,33 @@ Examples
 | Actor | Tech |
 | Inputs | Depending on the card: a reading (number + unit), a choice, a photo, free text or voice; or "Skip / can't do this" with a reason |
 | Rules | Readings must have a unit compatible with the card's expected unit (V, A, Ω, µF, psig, °F/°C, inWC …); out-of-range values (e.g. 4,000 V) need a confirm. "Correct last answer" appends a correction event, never edits; the brain re-plans from the corrected history |
-| Result | The next card appears. Previous cards stay visible above in a history list |
+| Result | The next card appears. Previous cards stay in history. A safety report replaces the disputed check and later instructions with a stop for this visit. A correction still updates the record but cannot restart checks after this stop. |
 | Failure | Answer saved but the brain fails → answer kept, "Retry" shown; double tap → one answer recorded |
 
 Examples
 - Given the card "Measure coil voltage A1–A2, expect 24 VAC ±3", when the tech enters 24.6 VAC, then the next card is about the contactor contacts.
+- Given a step the technician marks unsafe, stop guided checks even offline. Offer lead contact and manual documentation. The technician must still send a request to notify a lead.
 - Given a photo attached to a fault, a step or a visit note, the technician can reopen it from that visit, enlarge it and return to the same place. A reader without access to the session cannot retrieve the photo.
+- A proposed cause leaves the visit open for evidence. A technician can add a visit photo without accepting, rejecting or changing the proposal. A photo cannot answer a proposed cause.
 - Given the tech entered 2.4 instead of 24, when they tap "Correct last answer" and enter 24, then both events are stored and the next card is based on 24.
 
 ### UC7 Conclude and close [I1]
 | | |
 |---|---|
 | Actor | Tech |
-| Inputs | Accept the brain's conclusion or write their own; what was done; parts used (number, description, qty); refrigerant recovered/charged (type, lb); notes |
+| Inputs | Accept the brain's conclusion or write their own; what was done; test result or reason verification was unavailable; parts used (number, description, qty); refrigerant recovered/charged (type, lb); notes |
 | Rules | The tech accepts the conclusion, or rejects it with a reason, which sends the brain back to diagnosing (12 §Kinds). A conclusion needs at least one citation or it is presented as "unverified, consider escalating". The tech's confirmed cause is authoritative; the brain's top causes are stored alongside. Closing sets the session to *closed* and the job to *closed* in one transaction. The tech can edit their fix record for 24 hours or until a lead reviews it |
 | Result | Fix record saved; confirmation screen with a summary to copy into the FSM job notes |
-| Failure | Missing required fields (cause, action) → inline errors |
+| Failure | Missing cause, action, verification or part quantity → inline errors |
 
-Example: given the session concluded "pitted contactor contacts" citing page 88, when the tech accepts it and adds part HN52KC024 ×1, then a fix record with outcome *pending* exists for the asset.
+Accepting a cause never records a proposed repair or parts as used. Web and mobile
+require the technician to enter the work, any installed parts and quantities, and
+a verification result or reason. Store verification in notes, prefixed with
+`Verification: `. A mobile follow-up measurement also satisfies this requirement.
+
+Example: the tech accepts "pitted contactor contacts", records replacing the
+contactor, adds HN52KC024 ×1 and reports that the unit restarted normally.
+The fix record starts with outcome *pending*.
 
 ### UC8 Work offline and sync [R1, mobile]
 | | |
@@ -115,7 +129,7 @@ Example: given a tech is offline on a roof, when they record 3 readings and a ph
 |---|---|
 | Actor | Lead |
 | Inputs | Fix record; edits to cause, action, parts; review decision; outcome override (R1) |
-| Rules | Edits are versioned (conflicting edit → 412, both versions shown); every change is audited; an outcome override is never replaced by the automatic labeller |
+| Rules | Edits are versioned (conflicting edit → 412, both versions shown). Every change is audited. An outcome override requires evidence in a private note. The automatic labeller never replaces a lead decision. Record each review once with optional whole minutes. Keep the latest team note visible on the repair to authorized staff. Neither note belongs in service or customer copy. |
 | Result | Record marked *reviewed*; the session transcript with cards and citations is viewable alongside |
 
 Examples
@@ -128,12 +142,12 @@ Examples
 |---|---|
 | Actor | System (daily) |
 | Inputs | Fix records 30 and 90 days old; later jobs on the same asset |
-| Rules | Check same-asset jobs for relatedness through local day 90, inclusive (brain.md §5). A related visit means *callback*. At day 90, an unrelated same-asset visit or proven tenant job coverage means *held*. Missing coverage means *unknown*. New evidence can correct a machine result. Lead overrides win |
+| Rules | Check same-asset jobs for relatedness through local day 90, inclusive (brain.md §5). A related visit means *callback*. At day 90 without a related visit, the outcome is *unknown*. Only a lead can confirm *held* (UC9). New evidence can correct a machine result. Lead overrides win |
 | Result | Outcome and callback rows stored with the rationale |
 
 Examples
 - Given F (contactor replaced on asset A, day 0) and a later job on A on day 21 reporting "no cooling, contactor buzzing", when the labeller runs on day 30, then F becomes *callback* with a rationale and a callbacks row with `days_after = 21`.
-- Given F with a later job on A on day 40 for "dirty filter, scheduled PM", when the labeller runs at day 90, then the later job is judged unrelated and F becomes *held*.
+- Given F with a later job on A on day 40 for "dirty filter, scheduled PM", when the labeller runs at day 90, then the later job is judged unrelated and F becomes *unknown*. After confirming with the customer that the repair lasted, the lead can select *Held* and document the follow-up in the review note.
 - Given a tenant that never imports or creates later jobs, when F reaches 90 days, then F becomes *unknown*.
 
 ### UC11 Manage users [I1]
@@ -149,17 +163,18 @@ Examples
 - Given the only admin tries to change their own role to lead, then the request is rejected with "A tenant needs at least one admin".
 - Given a tech is deactivated while signed in on two phones, then their next request on either phone returns 401.
 
-### UC12 Import assets and job history [R1]
+### UC12 Import sites, assets and work orders [R1]
 | | |
 |---|---|
 | Actor | Admin |
 | Inputs | CSV files in the formats in 08 §Files |
 | Rules | Dry run first: shows counts of rows to create, update and reject, with reasons. Rows are matched on `external_ref`; re-importing the same file changes nothing |
-| Result | Assets, sites and closed historical jobs created; history visible on assets and used for callback labelling |
+| Result | Open jobs appear on the assigned technician’s Day screen. Closed jobs appear in asset history for review |
 | Failure | Rejected rows downloadable as a CSV with an error column; valid rows still import |
 
 Examples
 - Given `assets.csv` with 120 valid rows and 3 rows missing `site_external_ref`, when run as a dry run, then the result shows 120 to create and 3 rejected with reasons, and nothing is written.
+- Given an open work order for a known asset and active teammate, only that person receives it in their own queue after apply. A missing, inactive or other-company assignment is rejected.
 - Given the same file applied twice, then the second run reports 0 created, 0 updated.
 - Given `jobs.csv` history for imported assets, then those jobs appear in asset history (UC17) and are used by the labeller (UC10).
 
@@ -167,14 +182,16 @@ Examples
 | | |
 |---|---|
 | Actor | Tech (cancel own job with no session); Lead (reopen any closed job) |
-| Inputs | Job; a reason for reopening |
-| Rules | Cancel only when the job has no session; reopening sets the job to *in_progress*, keeps prior fix records intact, and audits the reason; a new session and subsequent close-out record a new fix record on the job |
+| Inputs | Job, reason and the office's choice of paperwork, planned visit, unexpected visit or confirmed return for the same fault |
+| Rules | Cancel only when the job has no session; reopening sets the job to *in_progress*, retains the repair history and audits the reason; a new session and subsequent close-out record a new fix record on the job |
 | Result | Job cancelled (hidden from active lists) or reopened |
 | Failure | Cancel with a session → 409 "This job has a diagnosis; close or abandon it instead" |
 
 Examples
 - Given a job created by mistake with no session, when the tech cancels it, then it disappears from Jobs and is listed under Cancelled.
-- Given a closed job, when a lead reopens it with reason "customer reports same fault", then the job is *in_progress* and the audit log has the reason.
+- Given a closed job, when a lead reopens it with reason "customer reports same fault", then the job is *in_progress* and the audit log has the reason. Text alone never changes a repair outcome.
+- A lead who confirms a return for the same fault within 90 local days marks the latest repair as a lead-decided callback in the same transaction. Record the repair ID and prior outcome in the audit. Reject that choice outside the window or without a repair.
+- Require an explicit choice in the office. Paperwork is not a visit. A planned or unexpected visit alone cannot decide relatedness. Keep the original classification, tenant, closed version, order, unit, repair if present, date, lead and reason in the company archive. Earlier clients that omit the choice produce an unclassified event. An identical retry records one reopening.
 
 ### UC14 Manage documents [I1]
 | | |
@@ -236,3 +253,20 @@ Example: given an offline tech replaces a belt without starting a session, when 
 | Result | That device's next request returns 401 |
 
 Example: given a tech lost their phone, when they sign it out from the web, then the phone's token stops working at once.
+
+### UC20 Ask a lead during a diagnosis [R1]
+
+A technician chooses an active lead or administrator and sends a question
+from a live visit. Show the recipient and the visit details they can see.
+The request appears in that person's company inbox. Sending leaves the
+diagnostic step unchanged. No email, call or push notification is implied.
+
+- One question can be open at a time. Retry with the same request ID.
+  A technician can cancel before a reply and choose a new recipient.
+- Acknowledging and replying are separate actions. A reply also acknowledges
+  the request. The technician sees the answer and who sent it.
+- If a lead becomes unavailable, show that state. A completed or abandoned
+  diagnosis removes pending questions from the inbox and preserves history.
+- A help request does not record work, advance guidance or change a repair.
+  Offline drafts do not contact anyone. Urgent issues require direct contact
+  under the contractor's procedures.

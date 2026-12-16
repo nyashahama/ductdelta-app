@@ -1,14 +1,16 @@
 import { useSignedIn } from '@/auth/session';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
+import { jobRepairContext } from '@/features/fix/repairDraftStore';
 import { useSavedVisits } from '@/features/jobs/useSavedVisits';
 import { commonText } from '@/messages';
 import { refusedNameplate } from '@/offline/duplicateUnit';
 import { reviewUnit, type UnitReplacement } from '@/offline/replaceUnit';
-import { localRefPrefix, parseBody, type OutboxRow } from '@/offline/outbox';
+import { parseBody, type OutboxRow } from '@/offline/outbox';
+import { refusedCheck } from '@/offline/repairCheck';
 import { useWorkTime } from '@/ui/useWorkTime';
 import { distinctVisitTimes } from '@/ui/workTime';
 
-import { describeMutation, type MutationLabel } from './describeMutation';
+import { describeMutation, refusedPhoto, type MutationLabel } from './describeMutation';
 
 export type DisplayChange = {
   row: OutboxRow;
@@ -27,34 +29,39 @@ function visitEvent(row: OutboxRow) {
   return row.method === 'POST' && !!row.resource_id && row.path === `/v1/sessions/${row.resource_id}/events` && parseBody(row).id === row.id;
 }
 
+function visitKey(row: OutboxRow) {
+  if (visitEvent(row)) return 'session:' + row.resource_id;
+  const check = refusedCheck(row);
+  if (!check) return;
+  const { body } = check;
+  return 'expected_asset_id' in body && 'expected_fix_count' in body
+    ? JSON.stringify([row.resource_id, body.expected_asset_id, body.expected_fix_count])
+    : 'session:' + row.resource_id;
+}
+
 function useVisitNames(rows: OutboxRow[]) {
   const { user } = useSignedIn();
-  const sessions = new Set(rows.filter(visitEvent).map(row => row.resource_id));
-  const visits = useSavedVisits('me', sessions.size > 0);
+  const keys = new Set(rows.map(visitKey).filter(key => key !== undefined));
+  const visits = useSavedVisits('me', keys.size > 0);
   const names = new Map<string, string | undefined>();
-  if (!sessions.size || visits.isError || !visits.data) return names;
+  if (!keys.size || visits.isError || !visits.data) return names;
   for (const job of visits.data) {
     const { session, asset } = job;
-    if (!session || !sessions.has(session.id) || session.job_id !== job.id ||
-        (session.status !== 'active' && session.status !== 'concluded') || job.status !== 'in_progress' ||
-        job.assigned_to !== user.id || !asset?.id || asset.id !== job.asset_id) continue;
+    if (job.assigned_to !== user.id || !asset?.id || asset.id !== job.asset_id ||
+        (job.status !== 'open' && job.status !== 'in_progress')) continue;
+    const guided = session?.status === 'active' || session?.status === 'concluded';
+    if (guided && (session.job_id !== job.id || job.status !== 'in_progress')) continue;
+    const key = guided ? 'session:' + session.id
+      : JSON.stringify([job.id, asset.id, jobRepairContext(job, asset.id).fixCount]);
+    if (!keys.has(key)) continue;
     const serial = asset.serial?.trim();
     const order = job.external_ref?.trim();
     const site = [asset.site_name?.trim(), serial && commonText.serialShort(serial)].filter(Boolean).join(' · ');
     // Ambiguous session links must never identify another visit.
     const label = site || (order && commonText.workOrder(order));
-    names.set(session.id, names.has(session.id) ? undefined : label);
+    names.set(key, names.has(key) ? undefined : label);
   }
   return names;
-}
-
-function expiredPhoto(row: OutboxRow): DisplayChange['photo'] {
-  if (row.status !== 'needs_attention' || row.last_status_code !== 404 ||
-      !row.last_error?.startsWith('upload_not_found:') || !visitEvent(row)) return;
-  const { kind, payload } = parseBody(row);
-  if (kind !== 'photo' || !payload || typeof payload !== 'object' ||
-      !('key' in payload) || typeof payload.key !== 'string' || !payload.key.startsWith(localRefPrefix)) return;
-  return 'for_card_seq' in payload && payload.for_card_seq ? 'step' : 'visit';
 }
 
 export function isNewJob(row: OutboxRow) {
@@ -90,8 +97,9 @@ export function useDisplayChanges(rows: OutboxRow[]): DisplayChange[] {
     if (detail) label.detail = detail;
     // A site stays local until the technician links the unit. Never attach
     // it to a different job, or copy its address into a queue summary.
+    const visit = visitKey(row);
     const site = isNewJob(row) && !sites.isError && row.resource_id && parseBody(row).id === row.resource_id
-      ? sites.data?.[row.resource_id]?.name : visitEvent(row) ? visits.get(row.resource_id) : undefined;
+      ? sites.data?.[row.resource_id]?.name : visit ? visits.get(visit) : undefined;
     const group = JSON.stringify([label.title, site?.toLowerCase(), label.detail?.replace(/\s+/g, ' ').toLowerCase()]);
     counts.set(group, (counts.get(group) ?? 0) + 1);
     return { row, label, site, group, unit, heldSerial, nameplate };
@@ -99,5 +107,5 @@ export function useDisplayChanges(rows: OutboxRow[]): DisplayChange[] {
   const times = distinctVisitTimes(changes.flatMap(({ row, group }) =>
     counts.get(group) === 1 ? [] : [{ id: row.id, at: row.created_at, sequence: row.seq, group }]
   ), dateTime);
-  return changes.map(({ row, label, site, unit, heldSerial, nameplate }) => ({ row, label, site, unit, heldSerial, nameplate, photo: expiredPhoto(row), savedAt: times.get(row.id) }));
+  return changes.map(({ row, label, site, unit, heldSerial, nameplate }) => ({ row, label, site, unit, heldSerial, nameplate, photo: refusedPhoto(row), savedAt: times.get(row.id) }));
 }

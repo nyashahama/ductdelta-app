@@ -158,3 +158,25 @@ it('keeps the draft tied to one technician and unit during handoff', async () =>
   await cache.putMeta(cacheOwnerKey, 'me');
   expect(await readRepairDraft(store, 'me', manual)).toMatchObject({ form: { symptom: '' } });
 });
+
+it('restores the separate reason and test entry after restart', async () => {
+  const { store } = await setup();
+  const form = { ...repair.form, service_result: 'restored' as const, verification: 'Ran quietly',
+    verificationFor: 'restored' as const, otherVerification: 'Could not start' };
+  await writeRepairDraft(store, 'me', visit, { ...repair, form });
+  expect((await readRepairDraft(store, 'me', visit))?.form).toMatchObject({
+    verification: 'Ran quietly', verificationFor: 'restored', otherVerification: 'Could not start',
+  });
+});
+
+it('retains the service result only for the same unit, proposal and check', async () => {
+  const { store } = await setup();
+  const form = { ...repair.form, service_result: 'restored' as const };
+  await writeRepairDraft(store, 'me', visit, { ...repair, form });
+  expect((await readRepairDraft(store, 'me', visit))?.form.service_result).toBe('restored');
+  for (const changed of [{ assetId: 'another' }, { evidence: 'new-reading' }, { proposal: 99 }]) {
+    const draft = await readRepairDraft(store, 'me', { ...visit, ...changed });
+    expect(draft?.form.service_result).toBeUndefined();
+    expect(draft?.form.action).toBe(form.action);
+  }
+});

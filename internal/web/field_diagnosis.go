@@ -11,17 +11,22 @@ import (
 )
 
 type fieldSessionData struct {
-	ID      domain.SessionID
-	JobID   domain.JobID
-	CSRF    string
-	Pending bool
-	State   domain.State
-	Card    *storedStep
-	Events  []domain.Event
-	Message string
+	ID                domain.SessionID
+	JobID             domain.JobID
+	FollowUpJob       domain.JobID
+	CSRF              string
+	Pending           bool
+	State             domain.State
+	Card              *storedStep
+	Events            []domain.Event
+	Message           string
+	ReadOnly          bool
+	LatestHelp        *domain.LeadRequest
+	OriginalEquipment string
 }
 
 func (h fieldHandlers) registerDiagnosisPages(mux *http.ServeMux) {
+	h.registerHelpPages(mux)
 	mux.HandleFunc("POST /app/jobs/{id}/start", h.startDiagnosisPage)
 	mux.HandleFunc("GET /app/sessions/{id}", h.diagnosisPage)
 	mux.HandleFunc("POST /app/sessions/{id}/events", h.diagnosisEventPage)
@@ -64,7 +69,7 @@ func (h fieldHandlers) sessionData(r *http.Request, id domain.SessionID) (fieldS
 	}
 	data := fieldSessionData{
 		ID: id, JobID: stored.JobID, Pending: stored.Pending, State: stored.State, Events: stored.Events,
-		CSRF: h.creds.CSRF(actor.SessionID.String()),
+		CSRF: h.creds.CSRF(actor.SessionID.String()), ReadOnly: stored.ReadOnly,
 	}
 	if data.State.Awaiting != nil {
 		for _, event := range data.Events {
@@ -76,6 +81,15 @@ func (h fieldHandlers) sessionData(r *http.Request, id domain.SessionID) (fieldS
 				data.Card = &card
 				break
 			}
+		}
+	}
+	if !data.ReadOnly && stored.FollowUpAvailable {
+		data.FollowUpJob = data.JobID
+	}
+	if unit := stored.EquipmentAtStart; unit != nil {
+		data.OriginalEquipment = strings.TrimSpace(unit.ManufacturerText + " " + unit.ModelText)
+		if unit.Serial != nil && *unit.Serial != "" {
+			data.OriginalEquipment += " · S/N " + *unit.Serial
 		}
 	}
 	return data, nil
@@ -99,7 +113,15 @@ func (h fieldHandlers) diagnosisPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h fieldHandlers) renderDiagnosis(w http.ResponseWriter, r *http.Request, data fieldSessionData, status int) {
+	if !data.ReadOnly {
+		if state, err := h.features.Diagnosis.VisitHelp(r.Context(), fieldActor(r), data.ID); err == nil && len(state.Requests) > 0 {
+			data.LatestHelp = &state.Requests[0]
+		}
+	}
 	component := fieldDiagnosisPage(data)
+	if data.ReadOnly {
+		component = fieldTranscript(data, false)
+	}
 	if r.Header.Get("HX-Request") != "true" {
 		component = fieldPage("Diagnosis", data.CSRF, requireBackOffice(r) == nil, component)
 	}
@@ -165,12 +187,16 @@ func buildDiagnosisEvent(r *http.Request) (domain.EventKind, any, error) {
 		if err != nil || corrected < 1 {
 			return "", nil, domain.ErrBadRequest
 		}
+		current, err := domain.ParseEventID(form.Get("expected_result_id"))
+		if err != nil {
+			return "", nil, err
+		}
 		replacement, err := fieldReadingOrAnswer(r, domain.EventKind(form.Get("replacement")), card)
 		if err != nil {
 			return "", nil, err
 		}
 		raw, err := json.Marshal(replacement)
-		return kind, domain.CorrectionPayload{PayloadVersion: version, CorrectsSeq: corrected, Replacement: raw}, err
+		return kind, domain.CorrectionInput{PayloadVersion: version, CorrectsSeq: &corrected, ExpectedResultID: &current, Replacement: raw}, err
 	}
 	return "", nil, domain.ErrInvalidTransition
 }
@@ -205,7 +231,11 @@ func (h fieldHandlers) diagnosisConclusionPage(w http.ResponseWriter, r *http.Re
 		default:
 			return "", nil, domain.ErrValidation
 		}
-		return kind, domain.ConclusionPayload{PayloadVersion: domain.PayloadVersion{V: 1}, Reason: r.PostForm.Get("reason")}, nil
+		card, err := strconv.ParseInt(r.PostForm.Get("for_card_seq"), 10, 64)
+		if err != nil || card < 1 {
+			return "", nil, domain.ErrBadRequest
+		}
+		return kind, domain.ConclusionPayload{PayloadVersion: domain.PayloadVersion{V: 1}, CardSeq: card, Reason: r.PostForm.Get("reason")}, nil
 	})
 	if err != nil {
 		WriteProblem(w, r, err)
@@ -267,54 +297,47 @@ func domainValidationMessage(err error) (string, bool) {
 	return "", false
 }
 
+// Accepting a cause supplies no evidence of work, checks or materials.
 func diagnosisFixDraft(data fieldSessionData) domain.FixDraft {
 	draft := domain.FixDraft{FaultCodes: []string{}, PartsUsed: []domain.FixPart{}}
-	if !data.conclusionAccepted() {
-		return draft
-	}
-	conclusion := data.State.Conclusion
-	draft.RootCause, draft.Action = conclusion.Cause, conclusion.Action
-	for _, part := range conclusion.Parts {
-		description := part.Description
-		draft.PartsUsed = append(draft.PartsUsed, domain.FixPart{PartNumber: part.PartNumber, Description: &description, Quantity: 1})
+	if data.conclusionAccepted() {
+		draft.RootCause = data.State.Conclusion.Cause
 	}
 	return draft
 }
 
 func (h fieldHandlers) fixDraft(w http.ResponseWriter, r *http.Request) {
 	data, err := h.sessionByPath(r)
+	if data.ReadOnly {
+		err = domain.ErrForbidden
+	}
 	if err != nil {
 		WriteProblem(w, r, err)
 		return
 	}
-	draft, err := h.features.Assistant.Draft(r.Context(), fieldActor(r), data.ID, data.draftState())
-	if err != nil {
-		w.Header().Set("X-DuctDelta-Draft", "fallback")
-		draft = diagnosisFixDraft(data)
-	}
-	identityJSON(w, http.StatusOK, draft)
+	identityJSON(w, http.StatusOK, diagnosisFixDraft(data))
 }
 
 func (h fieldHandlers) closeDiagnosisPage(w http.ResponseWriter, r *http.Request) {
 	data, err := h.sessionByPath(r)
+	if data.ReadOnly {
+		err = domain.ErrForbidden
+	}
 	if err != nil {
 		WriteProblem(w, r, err)
 		return
 	}
 	form := h.newFixForm(r, "/app/sessions/"+data.ID.String()+"/close")
+	form.useVisit(data)
 	if data.State.Symptom != nil {
 		form.Fix.Symptom = data.State.Symptom.Text
 	}
-	draft, err := h.features.Assistant.Draft(r.Context(), fieldActor(r), data.ID, data.draftState())
-	if err != nil {
-		draft = diagnosisFixDraft(data)
-		form.Message = "The assistant draft is unavailable. Review the details and enter the repair you performed."
-	}
-	form.Fix.FaultCodes = draft.FaultCodes
-	form.Fix.RootCause, form.Fix.Action = draft.RootCause, draft.Action
+	draft := diagnosisFixDraft(data)
+	form.Fix.RootCause = draft.RootCause
 	form.Fix.AcceptedBrainConclusion = data.conclusionAccepted()
-	// Suggested parts may be useful context, but the confirmed ledger must
-	// represent parts actually installed by the technician.
+	if form.Fix.AcceptedBrainConclusion {
+		form.Suggestions = data.State.Conclusion.Parts
+	}
 	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Confirm fix", form.CSRF, requireBackOffice(r) == nil, fixForm(form)))
 }
 
@@ -336,16 +359,37 @@ func diagnosisLabel(kind domain.EventKind) string {
 }
 
 type diagnosisHistoryEntry struct {
-	Title   string
-	Text    string
-	Event   domain.Event
-	Reading *domain.ReadingPayload
-	Answer  *domain.AnswerPayload
-	Card    *domain.StepCard
+	Title       string
+	Text        string
+	Event       domain.Event
+	Reading     *domain.ReadingPayload
+	Answer      *domain.AnswerPayload
+	Card        *domain.StepCard
+	PhotoCount  int
+	OriginalSeq int64
+	Replaced    bool
+}
+
+func (item *diagnosisHistoryEntry) result(kind domain.EventKind, raw json.RawMessage) {
+	switch kind {
+	case domain.EventReading:
+		var payload domain.ReadingPayload
+		if json.Unmarshal(raw, &payload) == nil {
+			item.Text = quantityValue(payload.Quantity.Value) + " " + string(payload.Quantity.Unit)
+			item.Reading = &payload
+		}
+	case domain.EventAnswer:
+		var payload domain.AnswerPayload
+		if json.Unmarshal(raw, &payload) == nil {
+			item.Text = strings.TrimSpace(payload.Choice + " " + payload.Text)
+			item.Answer = &payload
+		}
+	}
 }
 
 func diagnosisHistory(events []domain.Event) []diagnosisHistoryEntry {
-	out := []diagnosisHistoryEntry{}
+	out := make([]diagnosisHistoryEntry, 0, len(events))
+	latest := make(map[int64]int)
 	for _, event := range events {
 		item := diagnosisHistoryEntry{Title: diagnosisLabel(event.Kind), Event: event}
 		switch event.Kind {
@@ -353,6 +397,7 @@ func diagnosisHistory(events []domain.Event) []diagnosisHistoryEntry {
 			var payload domain.SymptomPayload
 			if json.Unmarshal(event.Payload, &payload) == nil {
 				item.Text = payload.Text
+				item.PhotoCount = len(payload.PhotoKeys)
 			}
 		case domain.EventStepCard:
 			var payload domain.StepCardPayload
@@ -360,17 +405,35 @@ func diagnosisHistory(events []domain.Event) []diagnosisHistoryEntry {
 				item.Title, item.Text = payload.Card.Title, payload.Card.Instruction
 				item.Card = &payload.Card
 			}
-		case domain.EventReading:
-			var payload domain.ReadingPayload
-			if json.Unmarshal(event.Payload, &payload) == nil {
-				item.Text = quantityValue(payload.Quantity.Value) + " " + string(payload.Quantity.Unit)
-				item.Reading = &payload
+		case domain.EventReading, domain.EventAnswer:
+			latest[event.Seq] = len(out)
+			item.OriginalSeq = event.Seq
+			item.result(event.Kind, event.Payload)
+		case domain.EventCorrection:
+			var edit domain.CorrectionPayload
+			if json.Unmarshal(event.Payload, &edit) == nil {
+				if index, ok := latest[edit.CorrectsSeq]; ok {
+					old := &out[index]
+					old.Replaced = true
+					item.OriginalSeq = edit.CorrectsSeq
+					kind := domain.EventAnswer
+					if old.Reading != nil {
+						kind = domain.EventReading
+					}
+					item.Title = "Corrected " + string(kind)
+					item.result(kind, edit.Replacement)
+					latest[edit.CorrectsSeq] = len(out)
+				}
 			}
-		case domain.EventAnswer:
-			var payload domain.AnswerPayload
-			if json.Unmarshal(event.Payload, &payload) == nil {
-				item.Text = strings.TrimSpace(payload.Choice + " " + payload.Text)
-				item.Answer = &payload
+		case domain.EventPhoto:
+			var photo domain.PhotoPayload
+			if json.Unmarshal(event.Payload, &photo) == nil {
+				item.PhotoCount, item.Text = 1, photo.Caption
+			}
+		case domain.EventTranscript:
+			var transcript domain.TranscriptPayload
+			if json.Unmarshal(event.Payload, &transcript) == nil {
+				item.Text = transcript.Text
 			}
 		case domain.EventNote:
 			var payload domain.NotePayload
@@ -417,12 +480,4 @@ func fieldCitationURL(citation domain.Citation) string {
 
 func (data fieldSessionData) conclusionAccepted() bool {
 	return domain.AcceptedFieldConclusion(data.State, data.Events)
-}
-
-func (data fieldSessionData) draftState() domain.State {
-	state := data.State
-	if !data.conclusionAccepted() {
-		state.Conclusion = nil
-	}
-	return state
 }

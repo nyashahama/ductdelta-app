@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { BackHandler, Dimensions, Keyboard, Platform } from 'react-native';
+import { BackHandler, Dimensions, Keyboard, Linking, Platform } from 'react-native';
 
 import SignIn from '@/app/sign-in';
 import { ApiError, NetworkError } from '@/api/errors';
@@ -234,4 +234,16 @@ it('allows a different technician to request a code if the first address is rate
   await fireEvent.changeText(screen.getByTestId('email'), 'other@example.test');
   await fireEvent.press(screen.getByTestId('send-code'));
   expect(mockRequest).toHaveBeenCalledWith('other@example.test');
+});
+
+it('offers a private invitation request and keeps instructions if mail cannot open', async () => {
+  const open = jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no mail'));
+  await render(<SignIn />);
+  await fireEvent.changeText(screen.getByTestId('email'), 'alex@example.test');
+  await fireEvent.press(screen.getByText('No invite or code?'));
+  await fireEvent.press(screen.getByText('Email your administrator'));
+  expect(open).toHaveBeenCalledWith(expect.stringMatching(/^mailto:\?subject=/));
+  expect(open.mock.calls[0]?.[0]).not.toContain('alex');
+  expect(await screen.findByText(/Couldn’t open email/)).toBeVisible();
+  expect(mockRequest).not.toHaveBeenCalled();
 });

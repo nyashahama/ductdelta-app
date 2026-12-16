@@ -1,0 +1,75 @@
+---
+import { summarizeRepairs } from "../lib/pilot-worksheet";
+
+const repairs = [
+  { closed: 1, returns: [{ after: 22, related: false }] },
+  { closed: 7, returns: [], missingHistory: true },
+  { closed: 12, returns: [{ after: 50, related: true }] },
+  { closed: 26, returns: [{ after: 17, related: true }] },
+  { closed: 42, returns: [] },
+];
+const windows = [[42, 30], [42, 90], [72, 30], [132, 90]] as const;
+const reviews = windows.map(([day, window]) => summarizeRepairs(repairs, day, window));
+---
+
+<section class="examples" id="examples" aria-labelledby="examples-title">
+  <div class="container">
+    <span class="eyebrow">Illustrative · Fictional data</span>
+    <h2 class="h2" id="examples-title">From service note to follow-up</h2>
+    <div class="samples">
+      <article class="receipt on-night">
+        <span class="eyebrow">Sample service note</span>
+        <h3>OPS-42 · Aurora Comfort AR-48TC</h3>
+        <p>The fan stopped. The display didn’t match the manual, so the technician asked a lead to review the model and left the job open.</p>
+        <p>On the return visit the technician found a loose display cable, refitted it and replaced two CLIP-2 fasteners. Both the screen and fan worked at close-out on day 12.</p>
+        <footer>Day 42 · No related return recorded in the first 30 days. The 90-day outcome is pending.</footer>
+      </article>
+      <article class="sheet">
+        <h3>Sample pilot results worksheet</h3>
+        <p>Five repairs closed on days 1, 7, 12, 26 and 42. One has incomplete history. Each fraction counts repairs with a return out of those with a full, documented follow-up window.</p>
+        <table>
+          <thead>
+            <tr><th scope="col">Review day</th>{windows.map(([day]) => <th scope="col">{day}</th>)}</tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Window</th>{windows.map(([, days]) => <td>{days}d</td>)}</tr>
+            <tr><th scope="row">Any return</th>{reviews.map(n => <td>{n.eligible ? n.any + "/" + n.eligible : "—"}</td>)}</tr>
+            <tr><th scope="row">Related</th>{reviews.map(n => <td>{n.eligible ? n.related + "/" + n.eligible : "—"}</td>)}</tr>
+            <tr><th scope="row">Waiting</th>{reviews.map(n => <td>{n.waiting}</td>)}</tr>
+            <tr><th scope="row">Gaps</th>{reviews.map(n => <td>{n.incomplete}</td>)}</tr>
+          </tbody>
+        </table>
+        <p>Any return includes planned service. Related counts callbacks for the same fault. Waiting means the window is still open. Gaps mean records are missing after it closes.</p>
+        <details>
+          <summary>How to read the results</summary>
+          <p>At six weeks, no repair has 90 days of follow-up. A dash means there is no eligible repair yet. For the last repair on day 42, check 30 days on day 72 and 90 days on day 132. In this example, the unit on OPS-42 needs another visit for the same fault 50 days after repair, so it counts only in the 90-day figures.</p>
+          <p>Compare similar jobs in your own records, including calls where the crew skipped the app. Check missing visits with your lead. Only a lead can confirm that a repair held.</p>
+        </details>
+      </article>
+    </div>
+  </div>
+</section>
+
+<style>
+  .examples { padding: var(--section) 0; background: white; }
+  h2 { margin: 20px 0 48px; }
+  .samples { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: clamp(32px, 5vw, 72px); align-items: start; }
+  .receipt { background: var(--night); color: white; padding: clamp(24px, 3vw, 40px); }
+  h3 { font-size: clamp(22px, 2vw, 28px); }
+  .receipt h3 { margin-top: 24px; }
+  p, footer { margin-top: 16px; line-height: 1.6; }
+  .receipt p, footer { font: 14px/1.65 var(--mono); color: var(--paper-2); }
+  footer { padding-top: 20px; border-top: 1px dashed var(--night-mute); color: var(--signal-soft); }
+  .sheet p { color: var(--mute); }
+  table { width: 100%; margin: 24px 0; border-collapse: collapse; text-align: right; }
+  th, td { padding: 12px 2px; border-bottom: 1px solid var(--line); }
+  th { font-weight: 550; font-size: 14px; }
+  th:first-child { text-align: left; }
+  td { font: 14px var(--mono); }
+  details { margin-top: 18px; }
+  summary { cursor: pointer; font-weight: 550; text-decoration: underline var(--signal); text-underline-offset: 4px; }
+  @media (max-width: 960px) { .samples { grid-template-columns: 1fr; } }
+  @media (max-width: 520px) {
+    th, td { padding: 10px 0; font-size: 13px; }
+  }
+</style>

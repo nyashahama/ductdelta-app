@@ -22,6 +22,12 @@ func isWorkspaceAdmin(ctx context.Context) bool {
 	return auth.Require(actor, auth.ManageUsers, auth.Resource{TenantID: actor.TenantID}) == nil
 }
 
+func isOfficeUser(ctx context.Context) bool {
+	session, _ := AuthenticatedSession(ctx)
+	actor := session.Principal
+	return auth.Require(actor, auth.ViewTenantJobs, auth.Resource{TenantID: actor.TenantID}) == nil
+}
+
 func (h fieldHandlers) adminUsersPage(w http.ResponseWriter, r *http.Request) {
 	var cursor domain.UserID
 	if err := readFieldCursor(r.URL.Query().Get("cursor"), &cursor); err != nil {

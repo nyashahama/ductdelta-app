@@ -1,10 +1,11 @@
 ---
 // Pilot request form. Rendered on the server so it works without JavaScript; a valid POST is
 // emailed to the support inbox through Resend and redirected to /pilot/thanks.
-import { createHash } from "node:crypto";
+import PilotEvidence from "../components/PilotEvidence.astro";
 import Page from "../layouts/Page.astro";
 import roofWalk from "../assets/photos/roof-walk.jpg";
 import {
+  PILOT_REPLY_TARGET,
   TECHNICIAN_BANDS,
   buildPilotEmail,
   loadMailConfig,
@@ -21,10 +22,21 @@ let values: Record<string, string> = {};
 let failure = "";
 
 if (Astro.request.method === "POST") {
+  Astro.response.headers.set("Cache-Control", "private, no-store");
   const ip = Astro.clientAddress;
   if (!pilotLimiter.allow(ip)) {
     Astro.response.status = 429;
-    failure = "Too many requests from this connection. Please try again in a few minutes.";
+    Astro.response.headers.set("Retry-After", "600");
+    failure = "Too many requests from this connection. Please try again in ten minutes.";
+    // Preserve ordinary browser entries without parsing large or multipart
+    // bodies once the rate limit has been reached.
+    const length = Number(Astro.request.headers.get("content-length"));
+    const type = Astro.request.headers.get("content-type")?.split(";")[0];
+    if (length > 0 && length <= 32 * 1024 && type === "application/x-www-form-urlencoded") {
+      const parsed = parsePilotForm(await Astro.request.formData());
+      if (parsed.kind === "ok") values = { ...parsed.request };
+      if (parsed.kind === "invalid") values = parsed.values;
+    }
   } else {
     const form = await Astro.request.formData();
     const parsed = parsePilotForm(form);
@@ -44,35 +56,36 @@ if (Astro.request.method === "POST") {
         failure = "We couldn't send your request just now. Please try again shortly.";
       } else {
         const r = parsed.request;
-        const idempotencyKey = createHash("sha256").update([r.email, r.company, r.message].join("\n")).digest("hex");
         try {
           await sendPilotEmail(buildPilotEmail(r, { from: mail.config.from, to: mail.config.inbox }), {
             apiKey: mail.config.apiKey,
             apiUrl: mail.config.apiUrl,
-            idempotencyKey,
           });
           console.info(JSON.stringify({ event: "pilot_request_sent", technicians: r.technicians }));
           return Astro.redirect("/pilot/thanks", 303);
         } catch (err) {
           console.error(JSON.stringify({ event: "pilot_request_failed", error: String(err) }));
           Astro.response.status = 502;
-          failure = "We couldn't send your request just now. Please try again shortly.";
+          failure = "We couldn’t confirm delivery. Your details are still below. Please try sending them again.";
         }
       }
     }
   }
 }
 
+const invalid = Object.keys(errors).length > 0;
 const bands: Record<string, string> = { "1-5": "1–5", "6-15": "6–15", "16-50": "16–50", "51+": "51 or more" };
 const v = (k: string) => values[k] ?? "";
 ---
 
 <Page
-  title="Book a pilot call | DuctDelta"
+  title="Request a pilot call | DuctDelta"
   description="Apply for the DuctDelta pilot: guided HVAC/R diagnosis tested on your own jobs with three to five of your technicians."
   eyebrow="Pilot programme"
-  heading="Prove it on your own jobs."
-  intro="We are working with a small number of commercial HVAC/R service contractors. Tell us about your team and we'll set up a 30-minute call."
+  heading={failure ? "Please try again." : invalid ? "Check your details." : "Try it on your own jobs."}
+  intro={failure || (invalid
+    ? "We haven’t sent your request yet. Correct the highlighted fields below and send it again."
+    : `Tell us about your crew. ${PILOT_REPLY_TARGET} We’ll arrange a 30-minute call by email. Your time is reserved once we both confirm it.`)}
   image={roofWalk}
   cta={false}
 >
@@ -81,16 +94,16 @@ const v = (k: string) => values[k] ?? "";
       <aside class="what">
         <h2>What the pilot looks like</h2>
         <ol>
-          <li><span>01</span><div><h3>Load your manuals</h3><p>Service, wiring and parts manuals for the units you see most.</p></div></li>
-          <li><span>02</span><div><h3>Three to five techs, six weeks</h3><p>Live calls, with a lead reviewing every fix record.</p></div></li>
-          <li><span>03</span><div><h3>Measured against your baseline</h3><p>Time to diagnosis, first-time fix and callbacks from your own job history.</p></div></li>
+          <li><span>01</span><div><h3>Agree on a fixed quote</h3><p>Choose one equipment family and estimate call volume. We’ll quote a fixed fee and spell out the setup work, manual preparation, usage allowance, support and follow-up. Agree on extra costs and renewal terms before you commit.</p></div></li>
+          <li><span>02</span><div><h3>Prepare the first job</h3><p>Gather authorised manuals, unit IDs and job history. We help match the manuals to one model family. Have your lead check coverage, import an assigned job by CSV and export the practice report back to the office.</p></div></li>
+          <li><span>03</span><div><h3>Three to five techs, six weeks</h3><p>Your lead reviews each fix. Compare diagnosis time with similar calls, including office and review time. Check returns against your full job history at 30 and 90 days after each repair.</p></div></li>
         </ol>
-        <p class="note">No long-term commitment. Your manuals and records stay in your company's account.</p>
+        <p class="note"><a href="#examples">See a sample note and results worksheet ↓</a></p>
       </aside>
 
-      <form method="post" action="/pilot" class="form" novalidate>
+      <form method="post" action="/pilot" class:list={["form", { retry: failure || invalid }]} novalidate>
         {failure && <p class="alert" role="alert">{failure}</p>}
-        {Object.keys(errors).length > 0 && <p class="alert" role="alert">Please check the highlighted fields.</p>}
+        {invalid && <p class="alert" role="alert">Please check the highlighted fields.</p>}
 
         <div class="row">
           <label class:list={["field", { bad: errors.name }]}>
@@ -112,8 +125,8 @@ const v = (k: string) => values[k] ?? "";
           </label>
           <label class:list={["field", { bad: errors.phone }]}>
             <span>Phone <em>(optional)</em></span>
-            <input name="phone" type="tel" autocomplete="tel" maxlength="40" value={v("phone")} aria-invalid={errors.phone ? "true" : undefined} />
-            {errors.phone && <small>{errors.phone}</small>}
+            <input name="phone" type="tel" autocomplete="tel" maxlength="40" value={v("phone")} aria-invalid={errors.phone ? "true" : undefined} aria-describedby={errors.phone ? "e-phone" : undefined} />
+            {errors.phone && <small id="e-phone">{errors.phone}</small>}
           </label>
         </div>
         <fieldset class:list={["field", "bands", { bad: errors.technicians }]} aria-describedby={errors.technicians ? "e-tech" : undefined}>
@@ -130,18 +143,19 @@ const v = (k: string) => values[k] ?? "";
         </fieldset>
         <label class:list={["field", { bad: errors.message }]}>
           <span>What equipment do your crews service most? <em>(optional)</em></span>
-          <textarea name="message" rows="4" maxlength="2000">{v("message")}</textarea>
-          {errors.message && <small>{errors.message}</small>}
+          <textarea name="message" rows="4" maxlength="2000" aria-invalid={errors.message ? "true" : undefined} aria-describedby={errors.message ? "e-message" : undefined}>{v("message")}</textarea>
+          {errors.message && <small id="e-message">{errors.message}</small>}
         </label>
         <label class="hp" aria-hidden="true">Website <input name="website" tabindex="-1" autocomplete="off" /></label>
 
         <div class="submit">
           <button class="btn btn--signal" type="submit">Request a pilot call <span class="arrow" aria-hidden="true">↳</span></button>
-          <p>We use these details only to reply about the pilot. See our <a href="/privacy">privacy notice</a>.</p>
+          <p>Please leave out customer details. We use this information to reply about the pilot. See our <a href="/privacy">privacy notice</a>.</p>
         </div>
       </form>
     </div>
   </section>
+  <PilotEvidence />
 </Page>
 
 <style>
@@ -184,6 +198,7 @@ const v = (k: string) => values[k] ?? "";
     font-size: 15px;
     line-height: 1.55;
   }
+  .note a { color: var(--ink); text-decoration: underline var(--signal); text-underline-offset: 4px; }
   .what .note {
     margin-top: 24px;
     font-family: var(--mono);
@@ -320,6 +335,9 @@ const v = (k: string) => values[k] ?? "";
     text-decoration-color: var(--signal);
   }
   @media (max-width: 900px) {
+    .form.retry {
+      grid-row: 1;
+    }
     .split,
     .row {
       grid-template-columns: 1fr;

@@ -35,8 +35,12 @@
   access. Use it to compare a downloaded entry with the same job from a
   later workday or detail read. A change to the job does not change the
   equipment version. Each destination checks access again.
+- Leads and administrators may set an immutable `external_ref` on `POST /v1/jobs`.
+  Trim it to 1–100 characters. Each company can use a reference once across
+  office jobs and CSV imports. A duplicate returns 409. Change the assignee only
+  on an open job without a session or a fix, with the current job version.
 - `GET /v1/jobs?q=…` searches the caller's accessible visits by site name, address,
-  work order, reported fault, manufacturer, model or serial. Match a literal
+  work order, assigned technician, reported fault, manufacturer, model or serial. Match a literal
   case-insensitive substring up to 201 characters. Apply assignment, asset and
   status filters before the existing cursor. Blank queries list all matches.
 - `GET /v1/jobs?view=day` puts work in progress first, then open jobs,
@@ -52,9 +56,13 @@
 - `GET /v1/jobs?include=details` adds a `details` object to each job on
   the same scoped page. It includes the unit, current or latest session
   header and confirmed report IDs, newest first, as in `GET /v1/jobs/{id}`.
+  For assigned jobs include `assignee` with the same ID as `assigned_to`,
+  name and active status. Omit email and other account fields.
   When present, `ended_diagnoses` lists confirmed abandoned visits on that
-  job, newest end first. Include only the session and job IDs, end time and
-  reason code. Read the log through the authorized session endpoint. Starting
+  job, newest end first. Include only the session and job IDs, end time,
+  reason code and an optional `safety_reported` flag for visits where a technician
+  reported a risk. Keep the actual report and the original equipment in the
+  log. Read it through the authorized session endpoint. Starting
   another visit or closing the job keeps earlier logs reachable. Read the
   job, current diagnosis and earlier visits from one consistent snapshot.
   Apply assignment and tenant checks before looking up related records.
@@ -105,11 +113,67 @@ client's types are generated from or tested against it.
 | Auth | `/v1/auth/email/start`, `/v1/auth/email/verify`, `/v1/auth/sign-out`, `/v1/auth/sessions[/{id}]`, `/v1/me` |
 | Users (admin) | `/v1/users[/{id}]` |
 | Sites, assets, catalogue | `/v1/sites[/{id}]`, `/v1/assets[/{id}]`, `/v1/assets/identify`, `/v1/assets/{id}/nameplate`, `/v1/equipment-models` |
-| Jobs | `/v1/jobs[/{id}]`, `/v1/jobs/{id}/cancel`, `/v1/jobs/{id}/reopen`, `/v1/jobs/{id}/close` |
+| Jobs | `/v1/jobs[/{id}]`, `/v1/jobs/{id}/cancel`, `/v1/jobs/{id}/reopen`, `/v1/jobs/{id}/close`, `/v1/jobs/{id}/follow-up` |
 | Sessions | `/v1/sessions[/{id}]`, `/v1/sessions/{id}/events`, `…/stream`, `…/conclusion`, `…/abandon`, `…/close`, `…/fix-draft` |
+| Lead questions | `/v1/sessions/{id}/help`, `…/help/{request}/cancel`, `/v1/help[/{request}]`, `/v1/help/{request}/respond` |
 | Fix records | `/v1/fix-records[/{id}]`, `/v1/fix-records/{id}/review` |
-| Library and documents | `/v1/library/search`, `/v1/library/pages/{id}`, `/v1/library/prefetch`, `/v1/documents[/{id}]`, `/v1/documents/{id}/retry` |
+| Library and documents | `/v1/library/contact`, `/v1/library/search`, `/v1/library/pages/{id}`, `/v1/library/prefetch`, `/v1/documents[/{id}]`, `/v1/documents/{id}/retry` |
 | Files and data | `/v1/uploads`, `/v1/imports[/{id}]`, `/v1/exports[/{id}]`, `/v1/sync` |
+
+`GET /v1/jobs/{id}/follow-up` returns the assigned open job, current plan
+(if any) and eligible active owners. A technician may name themselves or
+an active lead or admin. Leads and admins can choose any active teammate.
+`POST` requires the job version in `If-Match` and a UUIDv7 `Idempotency-Key`.
+The visit result, customer-safe work summary, next action, owner and update
+date are required. The date cannot precede today in company time. Saving
+increments the job version without changing its status. Closing or cancelling
+retires the plan. Reopening does not revive it.
+
+Once a planned visit has a unit, a job edit or nameplate scan cannot move
+that plan to another unit. A visit without a unit can still receive its
+first one. A lead can transfer an open visit before the first session or
+repair. Transferring the visit does not change who owes the customer an
+update.
+
+The office lists active plans by update date at `/admin/follow-ups`.
+Leads and admins can revise a plan at `/admin/follow-ups/{id}`. On each
+read, `overdue` is true if the date has passed in company time. Keep the
+date and owner visible for the team. Withhold the customer preview and copy
+action until an active owner and a current date are on file. A date due
+today remains valid through the company day. The customer preview uses
+only the saved visit result, summary, next step and date, or the confirmed
+work action for a completed visit. Copy is explicit and never sends a
+message. For an open visit, check access, job version, active owner and
+date again on Copy. If the plan changed or a temporary error prevents
+verification, leave the clipboard and any form edits intact. Offer a way
+to review the saved plan before a new copy attempt. On a browser refusal
+(401, 403, 404 or 410), clear the plan and form without copying.
+
+When entering or editing a repair on the web or phone, identify which
+text the customer may read. Link the work field to a visible hint that
+points to the internal notes. Mark notes as team information. Include
+the notes in the office copy and keep them out of the customer text.
+
+For a completed visit, read the report again on Copy. On each read,
+`current_for_job` is true only for the latest report on a closed job
+with the same unit. A reopening can change this flag without changing
+the report version. A saved receipt reflects the original response.
+Do not use an old receipt to confirm that the job is still closed.
+Show earlier reports as history. Keep their internal notes available
+and withhold the customer update. A changed report or lost access
+must leave the clipboard untouched.
+
+Use **Copy office notes** for the full service record and **Copy customer
+update** for the shorter message. Show only the confirmation for the
+latest action. Keep both actions unavailable until the check and the
+clipboard write finish. If either action fails, never substitute the
+other text.
+
+If the phone receives a `429` with `Retry-After` of at most one second
+during either Copy check, retry only that read. Wait one second before
+the first retry and two before the last. Keep the original account,
+request deadline and cancellation signal. Require a fresh match before
+writing to the clipboard.
 
 When closing a job without diagnosis, a phone sends `expected_asset_id`
 and `expected_fix_count`. Count the confirmed reports on that job, including
@@ -127,6 +191,16 @@ correction in `expected_result_id`. This is in addition to `corrects_seq` or
 the expectation under the session lock after recognizing exact retries.
 A changed result returns `409 invalid_transition` on direct writes and the
 corresponding item failure in a sync batch. Older clients may omit this field.
+
+The assigned technician reads the visit's help history and active recipients
+at `GET /v1/sessions/{id}/help`. Sending a question uses a client UUID,
+one recipient and the question. The server returns 201 once and 200 for
+the same request. Changed payloads and competing open requests return 409.
+Only the sender may cancel. No diagnostic event or external notification
+is produced. Only the named active lead or administrator can open the
+inbox item, acknowledge or reply. Acknowledgments and identical replies
+are safe to retry. Answered, cancelled and ended visits leave the inbox.
+Status and receipts are server-confirmed. See UC20.
 
 For an abandoned diagnosis, `GET /v1/sessions/{id}` can return
 `equipment_at_start`. After checking session read access, return only the
@@ -152,6 +226,11 @@ with a retry interval if both image processing slots are busy. Use
 the same image and cache limits. Require permission to read the unit.
 Resolve the referenced upload in the caller's company. A missing unit or
 label returns 404. Never accept an object key from the viewer.
+
+`GET /v1/library/contact` returns only the name and role of the active
+company contact for missing manuals (see [company setup](16-web.md#company-setup)).
+All signed-in team members can read it. Return an empty object when no one
+is available. Never include email, user ID or setting version.
 
 `GET /v1/library/search` accepts one to 300 characters. Look up the complete
 identifier first. A single code such as E33.2 must never be split into
@@ -281,8 +360,85 @@ CSV formats (R1):
 ```
 sites.csv:  external_ref,name,address
 assets.csv: external_ref,site_external_ref,manufacturer,model,serial,refrigerant,installed_on
-jobs.csv:   external_ref,asset_external_ref,opened_at,closed_at,reported_fault,resolution_notes
+jobs.csv:   external_ref,asset_external_ref,opened_at,closed_at,reported_fault,resolution_notes,assigned_email
 ```
+
+For an open work order leave `closed_at` and `resolution_notes` empty. Supply
+the fault and the email of an active company member. Closed history can omit
+`assigned_email`. Import sites first, then assets, then work orders. Keep the
+same reference for each record on later runs. See [import rules](15-jobs.md#4-csv-import-specification-uc12-run_import).
+
+Administrators can download header-only templates under
+`/admin/imports/templates/{sites|assets|jobs}`. After applying the preview,
+`GET /admin/exports/work-orders.csv` reconciles each work order by external
+reference and DuctDelta job ID. Optional `from` and `through` dates apply to the
+opening date in company time, inclusive. Downloads are private and audited.
+For both work order and service history comparison CSVs, write timestamps
+in the company's time zone with the RFC 3339 offset at that instant. This
+keeps dates aligned with the filter and distinguishes repeated hours during
+clock changes. Keep UTC for historical offsets that include seconds and
+cannot be represented exactly. Leave missing times blank.
+There is one row per job, including jobs without a diagnosis or linked unit.
+Current follow-ups include visit_result, visit_summary, next_action,
+follow_up_owner and customer_update_by. The archive also retains prior entries.
+The latest confirmed repair appears only on a closed job. Previous reports
+remain in the archive. The CSV separates imported notes from actual work, parts
+(JSON quantities and descriptions), technician notes, confirmation and outcome.
+The final `service_result` column records restored or unverified at that
+visit. It stays blank for older or reopened orders without a current result
+and for a restoration claim missing [valid evidence](07-rules.md).
+The office and technician use the same confirmed work and visit result for
+the customer preview. Do not include private notes or a long-term verdict.
+It is an office report with internal notes, not a customer handout or upload
+template. CSVs over 50,000 jobs require a shorter date range. No dispatch
+provider connection is required.
+
+### Service history comparison CSV
+
+Use the company's visit export independently of the active work-order import.
+One row per visit, including work outside DuctDelta. Include ineligible calls
+and later visits as evidence. The order and unit references use the company's
+stable identifiers. The file has at most 5,000 rows and 900 KiB.
+
+```csv
+visit_ref,external_ref,asset_external_ref,opened_at,closed_at,family,difficulty,eligible,return_of,relation
+V1,W1,U1,2026-01-02T08:00:00Z,2026-01-02T09:00:00Z,Fan,routine,yes,,unknown
+V2,W1,U1,2026-01-04T11:00:00Z,,Fan,complex,no,V1,same_fault
+```
+
+Give each visit a unique reference even when the work order stays the same.
+Use timestamps with offsets. Leave the close time blank for an open visit.
+Mark eligibility yes or no using the partner's agreed scope. Use routine,
+complex or unknown difficulty. A planned, unrelated or same_fault return
+must reference an earlier closed visit on the same unit. Use unknown for
+initial or unresolved visits. Paperwork is never eligible. Missing order
+and unit references stay visible. Reject the entire comparison on a row or
+link error so a missing return cannot improve results.
+
+The comparison reads a consistent company snapshot. Admins can reconcile
+visit times against work orders, guidance sessions, named requests, review
+minutes and recorded per-session charges. Mark abandoned sessions and
+unsettled reservations separately. Count each charge once, including retries.
+Do not include private review text, questions, transcripts or customer details.
+Treat costs as the recorded subset. Exclude manual preparation, unlinked calls,
+storage and other overhead from that subtotal.
+
+The comparison download contains visit, reopening, unmatched_order,
+unassigned_session and unassigned_report rows. Count only visit rows marked
+in_scope for the cohort. Keep supporting rows for investigation. Include
+file identity, expected and observed counts, time zone, observation cutoff
+and generation time. Show only recorded costs and distinguish unknown
+review minutes from zero. Time from starting a session to accepting a
+conclusion measures app activity. It cannot establish arrival time or savings.
+
+Comparison requires an admin. It records the operator, time, range, coverage
+declaration, expected and actual counts and SHA-256 of the file in the audit.
+Do not store the comparison file or change any order, repair or outcome.
+In Data exports, open Compare service visits (`GET /admin/visits`) and
+download the template (`GET /admin/visits/template.csv`). The protected
+multipart form posts to the same page. Validate the file before showing
+counts. Return line-specific errors and keep the date and count inputs.
+The private download uses the exact snapshot shown on screen.
 
 ## External integrations
 

@@ -136,6 +136,8 @@ export const AssetSchema = z.object({
   version: z.number(),
 });
 
+const decisionSource = z.enum(['labeller', 'lead']).nullish().catch(null);
+
 export const AssetHistoryItemSchema = z.object({
   job_id: id,
   // Older saved histories have summaries only. Don't infer permission from a job ID.
@@ -148,6 +150,7 @@ export const AssetHistoryItemSchema = z.object({
   reported_fault: z.string().nullish(),
   root_cause: z.string().nullish(),
   outcome: z.enum(outcomes).nullish().catch(null),
+  outcome_source: decisionSource,
 });
 
 export const AssetDetailSchema = AssetSchema.extend({
@@ -177,6 +180,7 @@ export const JobSchema = z.object({
 export const EndedDiagnosisSchema = z.object({
   id: id.min(1),
   job_id: id,
+  safety_reported: z.boolean().optional(),
   ended_at: z.iso.datetime({ offset: true }),
   reason: z.enum([...abandonReasons, 'idle_timeout', '']).catch(''),
 });
@@ -188,24 +192,30 @@ function logsMatch(jobId: string, { session, ended_diagnoses: logs }: LogLinks) 
     logs.every(log => log.job_id === jobId && (log.id !== session?.id || session.status === 'abandoned')));
 }
 
+const JobAssigneeSchema = z.object({ id, name: z.string(), active: z.boolean() });
+
 export const JobDetailSchema = JobSchema.extend({
+  assignee: JobAssigneeSchema.optional(),
   asset: AssetSchema.nullish(),
   session: SessionSchema.nullish(),
   ended_diagnoses: z.array(EndedDiagnosisSchema).optional(),
   fix_record_id: id.nullish(),
   fix_record_ids: z.array(id).optional(),
-}).refine(job => logsMatch(job.id, job), 'The visit logs do not match this job.');
+}).refine(job => !job.assignee || job.assignee.id === job.assigned_to, 'The technician does not match this job.')
+  .refine(job => logsMatch(job.id, job), 'The visit logs do not match this job.');
 
 /** Servers predating include=details return only the list fields. */
 export const WorkdayJobSchema = JobSchema.extend({
   details: z.object({
+    assignee: JobAssigneeSchema.optional(),
     asset: AssetSchema.nullable(),
     session: SessionSchema.nullable(),
     ended_diagnoses: z.array(EndedDiagnosisSchema).optional(),
     fix_record_id: id.nullable(),
     fix_record_ids: z.array(id),
   }).optional(),
-}).refine(({ id, asset_id, details }) => !details || (
+}).refine(({ id, asset_id, assigned_to, details }) => !details || (
+  (!details.assignee || details.assignee.id === assigned_to) &&
   details.asset?.id === (asset_id ?? undefined) &&
   (!details.session || details.session.job_id === id) && logsMatch(id, details) &&
   details.fix_record_id === (details.fix_record_ids[0] ?? null)
@@ -247,8 +257,10 @@ export const StoredStepCardSchema = StepCardSchema.extend({
   step_number: z.number(),
   for_seq: z.number(),
   unverified_claims: z.boolean(),
+  evidence_reviewed: z.boolean().optional(),
   safety_added_by_server: z.boolean(),
   escalation: z.boolean().optional(),
+  technician_stopped: z.boolean().optional(),
 });
 
 export const SessionEventSchema = z.object({
@@ -322,7 +334,10 @@ export const RepairConflictSchema = z.object({
   action: z.string().min(1),
 });
 
+export const ServiceResultSchema = z.enum(['restored', 'unverified']);
 export const FixRecordSchema = z.object({
+  current_for_job: z.boolean().optional(),
+  service_result: ServiceResultSchema.optional(),
   id,
   job_id: id,
   session_id: id.nullish(),
@@ -340,6 +355,8 @@ export const FixRecordSchema = z.object({
   confirmed_at: timestamp,
   editable_until: timestamp,
   reviewed_at: timestamp.nullish(),
+  team_note: z.string().optional(),
+  outcome_source: decisionSource,
   outcome: z.enum(outcomes).catch('unknown'),
   version: z.number(),
 });
@@ -500,6 +517,7 @@ export type SyncResult = z.infer<typeof SyncResultSchema>;
 
 /** Request bodies (validated by the server; typed here for the call sites). */
 export type FixRecordInput = {
+  service_result?: z.infer<typeof ServiceResultSchema>;
   id: string;
   symptom?: string;
   root_cause: string;

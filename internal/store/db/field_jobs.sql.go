@@ -12,7 +12,7 @@ import (
 )
 
 const activeFieldAssignee = `-- name: ActiveFieldAssignee :one
-SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND active)
+SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND active FOR SHARE)
 `
 
 func (q *Queries) ActiveFieldAssignee(ctx context.Context, userID pgtype.UUID) (bool, error) {
@@ -44,10 +44,53 @@ func (q *Queries) FieldAssetExists(ctx context.Context, id pgtype.UUID) (bool, e
 	return exists, err
 }
 
+const fieldJobAssignees = `-- name: FieldJobAssignees :many
+SELECT j.id AS job_id, u.id, u.name, u.active
+FROM jobs j JOIN users u ON u.tenant_id=j.tenant_id AND u.id=j.assigned_to
+WHERE j.id=ANY($1::uuid[])
+`
+
+type FieldJobAssigneesRow struct {
+	JobID  pgtype.UUID
+	ID     pgtype.UUID
+	Name   string
+	Active bool
+}
+
+func (q *Queries) FieldJobAssignees(ctx context.Context, jobIds []pgtype.UUID) ([]FieldJobAssigneesRow, error) {
+	rows, err := q.db.Query(ctx, fieldJobAssignees, jobIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FieldJobAssigneesRow
+	for rows.Next() {
+		var i FieldJobAssigneesRow
+		if err := rows.Scan(
+			&i.JobID,
+			&i.ID,
+			&i.Name,
+			&i.Active,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const fieldJobEndedDiagnoses = `-- name: FieldJobEndedDiagnoses :many
 SELECT s.job_id, s.id, ending.created_at AS ended_at,
   CASE WHEN ending.payload->>'reason' IN ('fixed_without_app', 'wrong_asset', 'escalated', 'other', 'idle_timeout')
-    THEN ending.payload->>'reason' ELSE '' END::text AS reason
+    THEN ending.payload->>'reason' ELSE '' END::text AS reason,
+  EXISTS (
+    SELECT 1 FROM session_events risk WHERE risk.session_id = s.id AND
+      ((risk.kind = 'skip' AND risk.payload->>'reason' = 'unsafe') OR
+       (risk.kind = 'feedback' AND risk.payload->>'reason' = 'unsafe_suggestion'))
+  ) AS safety_reported
 FROM sessions s
 JOIN LATERAL (
   SELECT e.created_at, e.payload FROM session_events e
@@ -59,10 +102,11 @@ ORDER BY s.job_id, ending.created_at DESC, s.id DESC
 `
 
 type FieldJobEndedDiagnosesRow struct {
-	JobID   pgtype.UUID
-	ID      pgtype.UUID
-	EndedAt pgtype.Timestamptz
-	Reason  string
+	JobID          pgtype.UUID
+	ID             pgtype.UUID
+	EndedAt        pgtype.Timestamptz
+	Reason         string
+	SafetyReported bool
 }
 
 func (q *Queries) FieldJobEndedDiagnoses(ctx context.Context, jobIds []pgtype.UUID) ([]FieldJobEndedDiagnosesRow, error) {
@@ -79,6 +123,7 @@ func (q *Queries) FieldJobEndedDiagnoses(ctx context.Context, jobIds []pgtype.UU
 			&i.ID,
 			&i.EndedAt,
 			&i.Reason,
+			&i.SafetyReported,
 		); err != nil {
 			return nil, err
 		}
@@ -190,10 +235,10 @@ func (q *Queries) GetFieldJob(ctx context.Context, id pgtype.UUID) (Job, error) 
 }
 
 const insertFieldJob = `-- name: InsertFieldJob :one
-INSERT INTO jobs (id, tenant_id, asset_id, assigned_to, created_by, reported_fault, create_fingerprint)
+INSERT INTO jobs (id, tenant_id, asset_id, assigned_to, created_by, reported_fault, create_fingerprint, external_ref)
 VALUES ($1, $2, $3, $4,
-        $5, $6, $7)
-ON CONFLICT (id) DO NOTHING
+        $5, $6, $7, $8)
+ON CONFLICT DO NOTHING
 RETURNING id, tenant_id, asset_id, assigned_to, created_by, external_ref, reported_fault, source, status, opened_at, closed_at, resolution_notes, created_at, updated_at, version, create_fingerprint
 `
 
@@ -205,6 +250,7 @@ type InsertFieldJobParams struct {
 	CreatedBy         pgtype.UUID
 	ReportedFault     pgtype.Text
 	CreateFingerprint []byte
+	ExternalRef       pgtype.Text
 }
 
 func (q *Queries) InsertFieldJob(ctx context.Context, arg InsertFieldJobParams) (Job, error) {
@@ -216,6 +262,7 @@ func (q *Queries) InsertFieldJob(ctx context.Context, arg InsertFieldJobParams) 
 		arg.CreatedBy,
 		arg.ReportedFault,
 		arg.CreateFingerprint,
+		arg.ExternalRef,
 	)
 	var i Job
 	err := row.Scan(
@@ -239,9 +286,23 @@ func (q *Queries) InsertFieldJob(ctx context.Context, arg InsertFieldJobParams) 
 	return i, err
 }
 
+const jobAssignmentLocked = `-- name: JobAssignmentLocked :one
+SELECT (EXISTS (SELECT 1 FROM sessions WHERE sessions.job_id = $1)
+    OR EXISTS (SELECT 1 FROM fix_records WHERE fix_records.job_id = $1))::boolean AS locked
+`
+
+func (q *Queries) JobAssignmentLocked(ctx context.Context, jobID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, jobAssignmentLocked, jobID)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
+}
+
 const jobEquipmentLocked = `-- name: JobEquipmentLocked :one
 SELECT (EXISTS (SELECT 1 FROM sessions WHERE sessions.job_id = $1 AND status <> 'abandoned')
-    OR EXISTS (SELECT 1 FROM fix_records WHERE fix_records.job_id = $1))::boolean AS locked
+    OR EXISTS (SELECT 1 FROM fix_records WHERE fix_records.job_id = $1)
+    OR EXISTS (SELECT 1 FROM job_follow_ups f JOIN jobs j ON j.id = f.job_id
+               WHERE f.job_id = $1 AND f.retired_at IS NULL AND j.asset_id IS NOT NULL))::boolean AS locked
 `
 
 func (q *Queries) JobEquipmentLocked(ctx context.Context, jobID pgtype.UUID) (bool, error) {
@@ -273,6 +334,10 @@ WITH ranked AS (
     AND ($10::text = ''
       OR strpos(lower(jobs.reported_fault), lower($10)) > 0
       OR strpos(lower(jobs.external_ref), lower($10)) > 0
+      OR EXISTS (
+        SELECT FROM users u WHERE u.tenant_id = jobs.tenant_id AND u.id = jobs.assigned_to
+          AND strpos(lower(u.name), lower($10)) > 0
+      )
       OR EXISTS (
         SELECT FROM assets a JOIN sites s ON s.tenant_id = a.tenant_id AND s.id = a.site_id
         WHERE a.tenant_id = jobs.tenant_id AND a.id = jobs.asset_id

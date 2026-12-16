@@ -25,13 +25,15 @@ func NewTenantData(pool *pgxpool.Pool, queue LibraryQueue) *TenantData {
 
 var errImportPreviewRequired = fmt.Errorf("%w: run a new dry run before applying this CSV", domain.ErrConflict)
 
-const importCols = `id::text,kind,file_key,mode,status,rows_total,rows_created,rows_updated,rows_rejected,error_report_key,failure_reason`
+const importCols = `id::text,kind,file_key,mode,status,rows_total,rows_created,rows_updated,rows_rejected,error_report_key,failure_reason,
+ rows_without_serial, missing_serial_rows`
 const exportCols = `id::text,status,archive_key,failure_reason,created_at,finished_at,expires_at,encode(archive_sha256,'hex')`
 
 func importRecord(row pgx.Row) (domain.ImportRecord, error) {
 	var out domain.ImportRecord
 	var id, file string
-	err := row.Scan(&id, &out.Kind, &file, &out.Mode, &out.Status, &out.RowsTotal, &out.RowsCreated, &out.RowsUpdated, &out.RowsRejected, &out.ErrorReportKey, &out.FailureReason)
+	err := row.Scan(&id, &out.Kind, &file, &out.Mode, &out.Status, &out.RowsTotal, &out.RowsCreated, &out.RowsUpdated,
+		&out.RowsRejected, &out.ErrorReportKey, &out.FailureReason, &out.WithoutSerial, &out.MissingSerialRows)
 	if problem, ok := errors.AsType[*pgconn.PgError](err); ok && problem.ConstraintName == "imports_asset_preview_required" {
 		return out, errImportPreviewRequired
 	}

@@ -9,10 +9,7 @@ import (
 )
 
 func conversation(unit Context, events []domain.Event) []llm.TurnMessage {
-	asset := unit.PromptContext
-	if asset == "" {
-		asset = "{}"
-	}
+	asset := promptAsset(unit.PromptContext)
 	messages := []llm.TurnMessage{{Role: "user", Text: asset, Cached: true}}
 	previousTurnEnd := 0
 	steps := make(map[int64]json.RawMessage)
@@ -81,4 +78,33 @@ func labelResult(steps map[int64]json.RawMessage, event domain.Event, payload ma
 		payload["step_number"] = steps[seq]
 		steps[event.Seq] = steps[seq]
 	}
+}
+
+// Keep the session-start nameplate and reported symptoms stable. Repair
+// evidence can be corrected or recalled while this visit is open. Retrieve
+// it through the current, scoped repair tools instead of the frozen copy.
+func promptAsset(raw string) string {
+	var asset map[string]json.RawMessage
+	if json.Unmarshal([]byte(raw), &asset) != nil || asset == nil {
+		return "{}"
+	}
+	if data, ok := asset["recent_jobs"]; ok {
+		var jobs []map[string]json.RawMessage
+		if json.Unmarshal(data, &jobs) != nil {
+			delete(asset, "recent_jobs")
+		} else {
+			for _, job := range jobs {
+				for key := range job {
+					switch key {
+					case "job_id", "opened_at", "status", "reported_fault":
+					default:
+						delete(job, key)
+					}
+				}
+			}
+			asset["recent_jobs"], _ = json.Marshal(jobs)
+		}
+	}
+	result, _ := json.Marshal(asset)
+	return string(result)
 }

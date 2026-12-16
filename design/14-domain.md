@@ -132,7 +132,7 @@ called during this turn, with canonical `Label`, `Warnings []string`, and `Text 
 - If `ctx.StepNumber > 40`, replace the card with the deterministic escalation card
   (`kind: "ask"`, `title: "Escalate to lead technician"`, `instruction: "This diagnosis has
   reached 40 steps without a confirmed cause. Stop and call your lead technician to review
-  the readings."`, `choices: ["Escalating to lead", "Closing without assistant"]`,
+  the readings."`, no answer choices,
   `escalation: true`).
 - `title` non-empty (≤ 120 chars), `instruction` non-empty (≤ 1,500 chars).
 - `kind == "test"`: `expected != nil`, `expected.Unit` valid, `conclusion == nil`, `choices` empty.
@@ -148,21 +148,28 @@ called during this turn, with canonical `Label`, `Warnings []string`, and `Text 
 
 - For each citation `c` in `card.Citations`:
   - Look up `(c.Source, c.ID)` in `ctx.AllowedSources`.
-  - If present: set `c.Verified = true`, `c.Label = meta.Label` (e.g. `"48TC Service p.88"`
-    or `"Fix #2026-04-12"`).
-  - If absent: set `c.Verified = false`, `c.Label = "Unverified source"`, and set
-    `validation.UnverifiedClaims = true`.
-- If `len(card.Citations) == 0` and `card.Kind != "ask"` (non-trivial technical claim with
-  no citations): set `validation.UnverifiedClaims = true`.
+  - Confirm the source is applicable to this unit and the quote matches
+    whole sentences, normalizing only whitespace. Use the server label.
+  - Mark the whole proposal unsupported if any check fails. An uncited
+    question must request an observation and make no technical claim.
 
-### Stage 3: Cited conclusion gate
+### Stage 3. Evidence review
 
-- If `card.Kind == "conclude"` and count of citations with `c.Verified == true` is `0`:
-  - Downgrade `card.Kind = "ask"`, `card.Conclusion = nil`,
-    `card.Choices = ["Escalate to lead", "Enter my own conclusion", "Continue troubleshooting"]`,
-    prepend to `card.Instruction`: `"Unverified conclusion — no manual page or prior fix
-    supports this finding. Consider escalating before replacing parts.\n\n"`,
-    set `validation.Escalation = true`, `validation.UnverifiedClaims = true`.
+Require citations on every other card and confirm each suggested part
+identifier in its cited manual text. A separate tool-free review checks
+the specific claim, observations, action and parts. See
+[the checks](07-rules.md) and [the review](brain.md#evidence-review).
+Only a positive review sets `evidence_reviewed`. Discard the proposal
+when support is missing. Show a server-written stop with no answers.
+
+An escalation never counts as an answer, a notification or a diagnosis.
+No contact action belongs in the choices. A technician may request
+another check on a stop for insufficient evidence, but may only flag a
+safety stop. Preserve the source events for audit. For field reads,
+including replayed and superseded steps, replace legacy or unsupported
+directions before showing them. Require explicit acceptance of the same
+reviewed proposal to carry a cause into the close form. The web and phone
+forms send the step sequence with each decision.
 
 ### Stage 4: Page warning propagation
 
@@ -194,7 +201,7 @@ A model field that explicitly tells a technician to omit a listed protection or 
 Match bypass verbs and their inflections (for example `jumper`, `jump out`,
 `bypass`, `short across`, `bridge`, `defeat`, `tape down`, or `override`)
 alongside a safety-device name across model-authored technician-facing fields, including safety notes.
-The gate runs before publication and retains the original proposal when a conclusion is downgraded.
+The gate runs on the original proposal before it is discarded or published.
 Instructions to disable or deactivate a named safety device also trigger the gate.
 Technicians can still receive instructions to isolate power and report a disabled interlock.
 The gate checks pressure switches, high or low pressure, high limits, rollout,
@@ -210,7 +217,7 @@ overloads, relief valves and freeze stats.
   - `kind: "ask"`, `title: "Escalate — safety control check"`,
   - `instruction: "Leave the safety control in service. Stop this step and contact your lead technician."`,
   - `safety: ["Safety interlock warning: never leave or run equipment with a safety control bypassed."]`,
-  - `choices: ["Escalate to lead", "Close without assistance"]`,
+  - no answer choices,
   - `escalation: true`.
 
 ## 5. State machine transition tables (`job.go`, `session.go`, `document.go`)

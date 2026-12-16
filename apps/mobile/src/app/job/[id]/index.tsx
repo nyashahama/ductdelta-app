@@ -8,23 +8,26 @@ import { uuidv7 } from '@/api/ids';
 import { UnitConflictReview } from '@/features/assets/UnitConflictReview';
 import { AssetPicker } from '@/features/assets/AssetPicker';
 import { useSiteDrafts } from '@/features/assets/siteDraft';
+import { EarlierReports } from '@/features/fix/EarlierReports';
 import { UnlinkedRepair } from '@/features/fix/RepairDraft';
 import { earlierRepairRoute, sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
 import { SiteAddress } from '@/features/assets/SiteAddress';
-import { issuePreview } from '@/features/jobs/day';
-import { jobDiagnosis } from '@/features/jobs/jobView';
+import { assignmentLabel, issuePreview } from '@/features/jobs/day';
+import { jobDiagnosis, reportCorrection } from '@/features/jobs/jobView';
 import { useSavedReports } from '@/features/jobs/queries';
 import { useJobScreen } from '@/features/jobs/useJobScreen';
 import { useSubmit } from '@/features/jobs/useSubmit';
-import { EarlierVisitLogs } from '@/features/session/EarlierVisitLogs';
+import { EarlierSafetyReport, EarlierVisitLogs } from '@/features/session/EarlierVisitLogs';
 import { endReason } from '@/features/session/visitEvidence';
 import { useMissingStep, useSessionQuery } from '@/features/session/useSessionLive';
 import { SyncBanner } from '@/features/sync/SyncBanner';
 import { assetText, commonText, draftText, jobText, statusText, syncText } from '@/messages';
 import { ReviewChanged, reviewUnit, type UnitReplacement } from '@/offline/replaceUnit';
 import { useOnline } from '@/offline/network';
-import { Banner, Button, color, Divider, ListRow, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
-import { Photo } from '@/ui/Photo';
+import { Banner, Button, color, Divider, IconButton, ListRow, Screen, SectionHeader, Sheet, space, Tag, Text, useToast } from '@/ui';
+import { FollowUpLink } from '@/features/jobs/FollowUpLink';
+import { ManualCoverage } from '@/features/jobs/ManualCoverage';
+import { ManualHelp } from '@/features/library/ManualHelp';
 import { equipmentName, jobStatusLook, sessionStatusLabel, visitHeading } from '@/ui/format';
 import { useWorkTime } from '@/ui/useWorkTime';
 
@@ -62,7 +65,14 @@ export default function JobDetailScreen() {
   useEffect(() => {
     if (historicFix) router.replace({ pathname: '/fix/[id]', params: { id: historicFix, fromHistory: 'true' } });
   }, [historicFix]);
-  if (!view) return blocked;
+  if (!view) {
+    return (
+      <>
+        <Stack.Screen options={{ title: commonText.jobDetails, headerRight: undefined }} />
+        {blocked}
+      </>
+    );
+  }
 
   const { job, pendingAsset } = view;
   const { open } = actions;
@@ -176,7 +186,8 @@ export default function JobDetailScreen() {
   }
 
   const report = activeSession && open && !missingStep ? sessionDraftRoute(repairs, activeSession.id) : null;
-  const resume = report ? () => router.push(report) : actions.close && repairs?.job[id] ? manualClose : null;
+  const correction = open && !pendingAsset && !unavailable ? reportCorrection(job, rows) : null;
+  const resume = correction ? null : report ? () => router.push(report) : actions.close && repairs?.job[id] ? manualClose : null;
   let primary: { label: string; icon: 'camera-outline' | 'play' | 'arrow-right' | 'clipboard-check-outline' | 'file-document-outline'; onPress: () => void; disabled?: boolean } | null = null;
   if (view.rejectedChange) {
     const change = view.rejectedChange;
@@ -187,6 +198,8 @@ export default function JobDetailScreen() {
     primary = { label: syncText.reviewUnit, icon: 'arrow-right', onPress: () => setReviewing(duplicate.create.id) };
   } else if (nameplate) {
     primary = { label: jobText.reviewNameplate, icon: 'arrow-right', onPress: () => router.push({ pathname: '/sync/attention', params: { change: nameplate } }) };
+  } else if (correction) {
+    primary = { label: syncText.openUnsentReport, icon: 'file-document-outline', onPress: () => router.push(correction) };
   } else if (actions.identify && !hasUnit) {
     primary = { label: jobText.scanLabel, icon: 'camera-outline', onPress: () => identify() };
   } else if (visitId && !ended && !activeSession) {
@@ -217,8 +230,7 @@ export default function JobDetailScreen() {
   }
 
   function refreshJob() {
-    void query.refetch();
-    if (visitId) void visit.refetch();
+    return Promise.all([query.refetch(), visitId ? visit.refetch() : undefined]);
   }
 
   function pressPrimary() {
@@ -227,11 +239,14 @@ export default function JobDetailScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: visitName }} />
+      <Stack.Screen options={{
+        title: visitName,
+        headerRight: actions.cancel ? () => <IconButton icon="dots-horizontal" label={jobText.manage} disabled={busy}
+          onPress={() => { setCancelError(false); setPanel('manage'); }} /> : undefined,
+      }} />
       <Screen
         topInset={false}
         scrollLabel={jobText.information}
-        refreshing={query.isRefetching || visit.isRefetching}
         onRefresh={refreshJob}
         footer={
           <>
@@ -243,21 +258,21 @@ export default function JobDetailScreen() {
             ) : (
               <>
                 {primary ? <Button label={primary.label} iconRight={primary.icon} size="large" block disabled={busy || primary.disabled} onPress={pressPrimary} testID="job-primary" /> : null}
-                {actions.close ? <Button label={commonText.closeManual} variant="quiet" block disabled={busy} onPress={manualClose} testID="close-without-session" /> : null}
+                {actions.close && !correction ? <Button label={commonText.closeManual} variant="quiet" block disabled={busy} onPress={manualClose} testID="close-without-session" /> : null}
               </>
             )}
           </>
         }
       >
         <SyncBanner refusedReport={view.refusedReport} refusedCancellation={view.refusedCancellation} savedCopy={savedCopy} />
+        {open && <EarlierSafetyReport job={job} />}
         <View style={[styles.hero, compact && styles.compact]}>
-          <Photo kind={hasUnit ? 'unit' : 'site'} backdrop style={StyleSheet.absoluteFill} />
-          <View style={styles.scrim} />
           <View style={[styles.head, tight && styles.tightHead]}>
             <View style={styles.kicker}>
               <Tag label={status.label} tone={status.tone} icon={status.icon} />
               {showSaved ? <Tag label={online ? syncText.savedOnPhone : syncText.waitingToSend} tone="dark" icon="cloud-upload-outline" /> : null}
-              {job.external_ref ? <Text variant="kicker" tone="inverse">{jobText.shortOrder(job.external_ref)}</Text> : null}
+              {job.assigned_to ? <Text variant="footnote" tone="inverse">{actions.mine ? jobText.ownJob : assignmentLabel(job)}</Text> : null}
+              {job.external_ref ? <Text selectable variant="smallStrong" tone="inverse" style={styles.number}>{commonText.workOrder(job.external_ref)}</Text> : null}
             </View>
             <Text variant={headingSize} accessibilityRole="header" tone="inverse">
               {heading}
@@ -304,7 +319,9 @@ export default function JobDetailScreen() {
             <ListRow icon="layers-outline" title={commonText.equipment} subtitle={unitName} onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id } })} />
             <Divider />
             {asset.refrigerant || asset.voltage ? <ListRow title={commonText.nameplate} subtitle={[asset.refrigerant, asset.voltage].filter(Boolean).join(' · ')} /> : null}
-            <ListRow title={commonText.serviceManual} icon="book-open-variant" subtitle={asset.has_manuals ? commonText.onFile : jobText.noMatchingManual} onPress={asset.has_manuals ? () => router.push({ pathname: '/manual/[id]', params: { id: asset.id, jobId: id } }) : undefined} />
+            {asset.has_manuals && asset.equipment_model_id
+              ? <ManualCoverage model={asset.equipment_model_id} id={asset.id} jobId={id} />
+              : <ManualHelp warning disabled={!online} />}
             <ListRow title={commonText.serviceHistory} icon="history" onPress={() => router.push({ pathname: '/asset/[id]', params: { id: asset.id, view: 'history', fromVisit: 'true' } })} />
           </>
         ) : pendingAsset ? (
@@ -331,8 +348,13 @@ export default function JobDetailScreen() {
           </>
         ) : null}
 
+        {open && job.assigned_to && !view.local && !pendingAsset ? <FollowUpLink id={id} /> : null}
+
         {actions.mine && !pendingAsset && !ending && (open || job.status === 'closed') ? (
-          <EarlierVisitLogs job={job} exclude={ended ? visitId : undefined} />
+          <>
+            <EarlierReports job={job} saved={saved} />
+            <EarlierVisitLogs job={job} exclude={ended ? visitId : undefined} />
+          </>
         ) : null}
 
         {open && activeSession && !missingStep && repairs?.job[id] ? (
@@ -340,9 +362,6 @@ export default function JobDetailScreen() {
             onPress={() => router.push(earlierRepairRoute(id, activeSession.id))} />
         ) : null}
         {actions.identify && hasUnit ? <ListRow icon="swap-horizontal" title={jobText.changeUnit} onPress={busy ? undefined : () => setPicking(true)} /> : null}
-        {actions.cancel ? (
-          <ListRow icon="dots-horizontal" title={jobText.manage} onPress={busy ? undefined : () => { setCancelError(false); setPanel('manage'); }} />
-        ) : null}
       </Screen>
 
       {duplicate && reviewing === duplicate.create.id && (
@@ -422,9 +441,8 @@ function DiagnosisRow({ session, visit, available, ending }: {
 }
 
 const styles = StyleSheet.create({
-  hero: { minHeight: 218, justifyContent: 'flex-end', borderRadius: 20, overflow: 'hidden', backgroundColor: color.offline.bg },
-  compact: { minHeight: 172 },
-  scrim: { ...StyleSheet.absoluteFill, backgroundColor: color.photoShade },
+  hero: { minHeight: 168, justifyContent: 'center', borderRadius: 20, overflow: 'hidden', backgroundColor: color.offline.bg },
+  compact: { minHeight: 128 },
   equipment: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: space.md, rowGap: space.xs },
   serial: { flexDirection: 'row', alignItems: 'baseline', gap: space.xs, maxWidth: '100%' },
   model: { maxWidth: '100%' },

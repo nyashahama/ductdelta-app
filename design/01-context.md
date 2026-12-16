@@ -33,6 +33,31 @@ Without them we cannot tell whether v2 helped.
 | Senior interruptions | Calls from juniors per senior per week | Self-log | 2 weeks |
 | Lookup time | Minutes spent finding manual information per job | Ride-alongs | Stopwatch |
 
+### Comparing visits
+
+Count visits separately from work orders and units. Follow each eligible closed
+visit from its close time to the end of local day 30 and day 90. A later visit
+on the same unit counts once for any return, including a planned visit or an
+unrelated repair. A related callback needs an explicit link to the earlier
+visit and the same fault. Paperwork is excluded. Compare all eligible calls,
+including those without DuctDelta activity, by family and difficulty.
+
+Report the first supporting reference, whether the window has elapsed and
+the state of the evidence separately. A confirmed return counts even in a
+partial file. A missing unit, an unmatched job or an unclassified visit can
+prevent a negative conclusion. Show open visits and immature windows. Only a
+complete, elapsed window can say no return was recorded. This calculation
+never marks a fix held or changes retrieval. Direct lead decisions stay separate.
+
+Use an independent expected count of eligible visits and a statement that
+the history covers the period without gaps. If either is absent or the count
+differs, withhold negative findings. Match app activity on the exact work
+order, unit reference and a single visit interval. Leave ambiguous sessions
+and repairs unassigned. Separate guided visits (a step was issued), attempted
+sessions without a step, matched orders with no guidance, external calls and
+unlinked records. Account for every visit in scope. A callback without a
+matching dated return needs investigation even if a later report says held.
+
 Interview script (5–10 service managers, 3–5 techs): walk through the last hard job;
 where the time went; what was looked up and where; what part was ordered and whether
 it was right; what a callback costs; which OEM families dominate their work; which

@@ -5,7 +5,10 @@ processes against a disposable PostgreSQL 18 cluster on a private Unix socket.
 It discards inherited PostgreSQL connection settings before creating the fixture.
 It uses the normal bearer authentication, tenant policies, River queues,
 provider adapters, and cross-instance SSE. A loopback HTTP substitute returns
-deterministic embeddings and a diagnostic response after 200 ms.
+deterministic embeddings. Each answered step makes two simulated streaming
+requests. The first returns an observation question and the second returns
+the evidence verdict for that question. Each takes 200 ms. This exercises
+the real publication path without measuring live model quality or latency.
 
 ## Run locally
 

@@ -30,6 +30,7 @@ jest.mock('@/offline/files', () => ({
   fileExists: (file: string) => file === 'pending/capture.jpg',
   previewUri: (file: string) => 'file:///' + file,
 }));
+jest.mock('@/features/jobs/FollowUpLink', () => ({ FollowUpLink: () => null }));
 jest.mock('@/features/jobs/queries', () => ({
   useSavedReports: () => mockReports(), useAsset: () => ({ refetch: mockRefetchUnit }),
 }));
@@ -40,7 +41,7 @@ const mockReplace = jest.fn();
 const mockPush = jest.fn();
 const mockRefetch = jest.fn();
 jest.mock('expo-router', () => ({
-  useIsFocused: () => true, Stack: { Screen: () => null }, useLocalSearchParams: () => ({ id: 'job' }),
+  useIsFocused: () => true, Stack: { Screen: ({ options }: { options: { headerRight?: () => React.ReactNode } }) => options.headerRight?.() ?? null }, useLocalSearchParams: () => ({ id: 'job' }),
   router: { push: (path: unknown) => mockPush(path), back: () => mockBack(), canGoBack: () => false, replace: (path: string) => mockReplace(path) },
 }));
 jest.mock('@/api/ids', () => ({ uuidv7: () => 'mutation' }));
@@ -71,6 +72,7 @@ jest.mock('@/features/sync/SyncBanner', () => ({ SyncBanner: () => null }));
 jest.mock('@/offline/network', () => ({ useOnline: () => mockOnline() }));
 jest.mock('@/ui/Feedback', () => ({ ...jest.requireActual('@/ui/Feedback'), useToast: () => mockToast }));
 jest.mock('@/auth/session', () => ({ useSignedIn: () => ({ user: { id: 'alex' }, tenant: { unit_system: 'imperial' } }) }));
+jest.mock('@/features/library/ManualHelp', () => ({ ManualHelp: () => null }));
 jest.mock('@/features/capture/PhotoViewer', () => ({}));
 jest.mock('@/ui/Photo', () => ({ Photo: () => null }));
 jest.mock('@/ui/Sheet', () => ({
@@ -438,7 +440,7 @@ it('leaves unit selection available after a local write fails', async () => {
 it('keeps a failed cancellation on screen and returns to Day after a successful retry from a direct link', async () => {
   mockSubmit.mockRejectedValueOnce(new Error('database full')).mockResolvedValueOnce({ state: 'queued' });
   await render(<JobDetailScreen />);
-  await fireEvent.press(screen.getByText('Manage job'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Manage job' }));
   await fireEvent.press(screen.getByText('Cancel job'));
   await fireEvent.press(screen.getByTestId('confirm-cancel'));
   expect(screen.getByText(/couldn’t save the cancellation/i)).toBeTruthy();
@@ -463,7 +465,7 @@ it('identifies the selected cancelled visit by both times without needing to man
 it('shows the opening second on the job and its cancellation confirmation', async () => {
   mockVisit.mockReturnValue({ job: { ...mockVisit().job, opened_at: '2026-12-11T06:04:37.218Z' } });
   await render(<JobDetailScreen />);
-  await fireEvent.press(screen.getByText('Manage job'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Manage job' }));
   expect(screen.getByText('Opened 11 Dec 2026, 06:04:37')).toBeVisible();
   await fireEvent.press(screen.getByText('Cancel job'));
   expect(screen.getByText('Opened 11 Dec 2026, 06:04:37')).toBeVisible();
@@ -472,7 +474,7 @@ it('shows the opening second on the job and its cancellation confirmation', asyn
 it('confirms cancellation on Day only after a quick server receipt', async () => {
   mockSubmit.mockResolvedValueOnce({ state: 'applied' });
   await render(<JobDetailScreen />);
-  await fireEvent.press(screen.getByText('Manage job'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Manage job' }));
   await fireEvent.press(screen.getByText('Cancel job'));
   await fireEvent.press(screen.getByTestId('confirm-cancel'));
   expect(mockSubmit).toHaveBeenCalledWith(expect.objectContaining({ path: '/v1/jobs/job/cancel' }), { replyWithinMs: 1500 });
@@ -480,10 +482,36 @@ it('confirms cancellation on Day only after a quick server receipt', async () =>
   expect(mockReplace).toHaveBeenCalledWith('/');
 });
 
+it.each([false, true])('opens the refused check from the matching job instead of a new editor, guided = %s', async guided => {
+  const session = guided ? { id: 'visit', status: 'concluded', job_id: 'job', step_count: 1 } : null;
+  const job = { id: 'job', status: guided ? 'in_progress' : 'open', asset_id: 'unit', session };
+  const report = {
+    id: 'saved', status: 'needs_attention', method: 'POST', last_status_code: 422, last_error: 'validation: Check the result.',
+    idempotency_key: 'saved', resource_id: guided ? 'visit' : 'job',
+    path: guided ? '/v1/sessions/visit/close' : '/v1/jobs/job/close',
+    body_json: JSON.stringify({
+      ...(!guided && { expected_asset_id: 'unit', expected_fix_count: 0 }),
+      fix_record: { id: 'fix', root_cause: 'Loose grille', action: 'Secured grille', service_result: 'restored',
+        notes: 'Verification: Test failed.', accepted_brain_conclusion: guided, fault_codes: [], parts_used: [], refrigerant: [] },
+    }),
+  };
+  const actions = { mine: true, open: true, start: !guided, close: !guided };
+  mockVisit.mockReturnValue({ job, actions, refusedReport: 'saved', rows: [report] });
+  const view = await render(<JobDetailScreen />);
+  expect(screen.getByTestId('job-primary')).toHaveTextContent('Open unsent report');
+  expect(screen.queryByTestId('close-without-session')).toBeNull();
+  await fireEvent.press(screen.getByTestId('job-primary'));
+  expect(mockPush).toHaveBeenCalledWith({ pathname: '/sync/attention', params: { change: 'saved' } });
+  const later = guided ? { session: { ...session, id: 'other' } } : { fix_record_ids: ['earlier'] };
+  mockVisit.mockReturnValue({ job: { ...job, ...later }, actions, refusedReport: 'saved', rows: [report] });
+  await view.rerender(<JobDetailScreen />);
+  expect(screen.queryByText('Open unsent report')).toBeNull();
+});
+
 it('keeps a refused cancellation on its job without covering the review link', async () => {
   mockSubmit.mockResolvedValueOnce({ state: 'rejected', status: 409, message: 'Changed' });
   await render(<JobDetailScreen />);
-  await fireEvent.press(screen.getByText('Manage job'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Manage job' }));
   await fireEvent.press(screen.getByText('Cancel job'));
   await fireEvent.press(screen.getByTestId('confirm-cancel'));
   expect(mockToast).not.toHaveBeenCalled();
@@ -496,7 +524,7 @@ it('never leaves the next visit when an earlier cancellation finishes writing', 
   let complete!: () => void;
   mockSubmit.mockReturnValue(new Promise(resolve => { complete = () => resolve({ state: 'queued', reason: 'sending' }); }));
   const view = await render(<JobDetailScreen />);
-  await fireEvent.press(screen.getByText('Manage job'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Manage job' }));
   await fireEvent.press(screen.getByText('Cancel job'));
   await fireEvent.press(screen.getByTestId('confirm-cancel'));
   await view.unmount();

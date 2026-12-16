@@ -35,13 +35,18 @@ src/app/
 │   ├── new.tsx                  Modal: reported fault (quick chips) → create, offline too
 │   ├── [id]/index.tsx           Job: unit card, primary action by state, cancel while empty
 │   ├── [id]/identify.tsx        Nameplate camera frame → review/edit fields → confirm asset
+│   ├── [id]/follow-up.tsx       Incomplete visit and next customer update
 │   ├── [id]/start.tsx           Modal: confirm the symptom, then start the diagnosis
 │   └── [id]/close.tsx           Close without session (UC18)
 ├── session/
 │   ├── [id]/index.tsx           Step card, answer sheets, history, hold-to-talk, photo, notes
+│   ├── [id]/help.tsx            Question for a named lead and visit receipts
 │   └── [id]/close.tsx           Conclusion & fix-record close-out (UC7) + FSM summary copy
+├── help/
+│   ├── index.tsx                Signed-in lead's or administrator's inbox
+│   └── [id].tsx                 Synced evidence, acknowledgement and reply
 ├── fix/
-│   └── [id].tsx                 Fix record with "Copy for FSM"
+│   └── [id].tsx                 Fix record with "Copy office notes"
 ├── asset/
 │   └── [id].tsx                 Unit detail + service history newest first (UC17)
 ├── manual/
@@ -77,6 +82,8 @@ src/app/
   verified sign-in for the same user ID. Never claim an unowned row.
   If a known server changes, tell the technician to keep the installation
   and ask the lead to restore the original connection for earlier work.
+  Repeat the guidance on signed-out restarts while another server still
+  owns a queued change or a draft. Check only whether such work exists.
   Preserve the issuing origin across interrupted cleanup and retry.
   Never show the prior account or server address on the sign-in screen.
   Changing back to the original server restores access to its work after
@@ -120,10 +127,13 @@ src/app/
   failed. When text is large, show a nonzero draft count with the waiting
   and attention counts so the technician can see all three before scrolling.
   Never claim all work has synced while the draft check is incomplete.
+  If the counts are known and the phone is offline, label the Profile sync
+  button Offline at every text size. Show the waiting and attention counts.
   The Profile sync button announces the same details it displays, including
   the time of the last sync and the number of saved pages when available.
-  Opening the drafts list from sign-out replaces the confirmation and keeps
-  the technician signed in. Return to the new job, equipment, reading or
+  Reviewing drafts or unsent changes from sign-out replaces the deletion
+  prompt and keeps the technician signed in. Done or Back must not bring
+  the prompt back. Return to the new job, equipment, reading or
   repair report through its regular access checks. Preserve manual entry.
   Opening a draft never accepts a suggestion or sends a measurement.
   Refresh after leaving a form and when replay confirms changes.
@@ -179,6 +189,11 @@ src/app/
   Show the unsent change count from storage and the
   most recent local save when available. Warn that uninstalling or clearing
   app data deletes unsent work. Never verify stale counts after a read error.
+- A technician who marks a step unsafe or flags a suggestion as unsafe sees
+  an immediate stop, even before upload. Day, history and the visit hide the
+  disputed check and later instructions, including cached proposals. Keep
+  the stop through a refusal awaiting review. Keep notes, earlier evidence,
+  lead help and manual close-out. Never imply a lead received the report.
 - A read that receives HTTP 429 with a one-second `Retry-After` keeps its
   current query and retries up to twice, after one and two seconds.
   Longer limits display the requested wait.
@@ -216,6 +231,10 @@ src/app/
     Never start from a recording alone. Show that audio will be attached
     and let the technician remove it while keeping the approved text.
     Reuse an uploaded clip when retrying transcription on this screen.
+    If transcription fails, offer a direct way to discard the clip and
+    type in the existing issue field. Keep the technician's current text
+    and attach no voice file to a typed issue. Open the keyboard when
+    the recording dialog releases focus. Do not steal focus on another screen.
     Discarding or leaving deletes the temporary local copy.
   - Network state (`@react-native-community/netinfo` or `expo-network`): offline banner & sync trigger.
   - The Android system photo picker grants access to the chosen image.
@@ -378,7 +397,12 @@ CREATE TABLE sync_meta (
   old list when assignments, account or connectivity change. Before a
   background download starts, recheck that the app is active. Recheck
   an incomplete list when it returns. A departing browser page must not
-  start another automatic download.
+  start another automatic download or replay queued work. A slow reload
+  can leave the outgoing page visible and deliver a reconnect event.
+  Leave the saved changes for the new page. Allow the current page to
+  continue if navigation is cancelled, or the browser restores the page.
+  Moving between app screens in the same document, following a download
+  link or receiving a no-content response to a link must not suspend sync.
   Each model refresh replaces its fault codes and pages. Remove scans and text
   only when no other saved model references them. Retry failed downloads on
   reconnect. Give concurrent downloads separate files, even if two models
@@ -453,6 +477,15 @@ stateDiagram-v2
    Read the current connection, keep newer network events, and explain when
    the phone is still offline or the check failed. A restored connection uses
    normal replay and its retry limits. Only a server receipt confirms delivery.
+   On loss of connectivity, cancel the current upload request, file transfer
+   or batch request. Keep the change, its IDs and any saved upload keys.
+   Finish processing receipts that already arrived. Wait for the same
+   queue worker to release the interrupted batch, then retry on the new
+   connection without waiting out the old request timeout. A server refusal
+   or explicit retry delay still applies.
+   On Android, before reusing a connection, discard idle connections if
+   the default network changed. This applies to installed builds. Expo Go
+   does not include the app's native network configuration.
 2. **Attachment phase:** for each `local_attachments` row where `uploaded_key IS NULL`
    belonging to the next batch of up to 25 `pending` mutations:
    - `POST /v1/uploads {kind, content_type, bytes}` → `PUT` file directly to R2 with
@@ -494,6 +527,13 @@ stateDiagram-v2
    later items for the same resource with 424, including when a service is
    temporarily unavailable. Post-commit transcription failure does not undo
    a successful write.
+   Only an audio event with its own 503 `degraded` result naming
+   `typed_input` confirms that recording while transcription is pending.
+   Keep the original event ID, upload and retry time. Let other queued items
+   and new changes proceed, even past a full batch of these recordings.
+   On a new connection, restart or manual retry, replay the same IDs.
+   Label a queue waiting only on speech as saved recordings. Ordinary
+   upload, network or batch errors still pause replay.
    If the bytes have yet to arrive, retrying after the PUT checks storage again.
 4. **Per-item result handling:**
    - Expect one result per sent ID, with an integer status in 200–299 or
@@ -531,6 +571,11 @@ stateDiagram-v2
      restored reference. Do not request a server preview for that event.
      Closing the photo returns to the same change. Keep **Try again**
      above the full details and wait for a connection to enable it.
+     If the server refused an uploaded photo with `409 invalid_transition`,
+     offer the same local review against the exact uploaded key. A standalone
+     visit photo can retry under its original ID and key while the visit is
+     open. Never retarget a step photo or retry a stale answer. Keep missing
+     visits, revoked access and identity mismatches out of this recovery.
      Show a retained nameplate beside the corrected unit details. Let
      the technician zoom it offline and return to the same change.
      Keep the retry next to the photo, above the full list of fields.
@@ -766,6 +811,16 @@ date has no time of day and does not move. If the phone cannot recognise the
 company zone, use UTC. In a sentence, write “saved just now” or “saved
 yesterday”. Keep names in dates capitalised, as in “saved 1 May”.
 
+Include the company time zone on questions, replies and logged evidence.
+Day shows the last saved visit event, including a queued observation or
+photo, or the reading draft if newer. Include the date for an older day.
+
+When the keyboard is closed, both stages offer help for a missing invitation
+or code. Explain how to check the work address and spam folder. Let the user
+open an email draft and choose their company administrator. Do not infer
+a recipient, include account data or send a message. Keep the instructions
+visible if email is unavailable.
+
 Sign-in uses the system email and one-time-code fields. The address stays visible
 beside Change email. With the keyboard open, make room for the field and
 the primary action by hiding the illustration, logo and footer hint.
@@ -868,12 +923,19 @@ warning. Keep the full site name readable in the job. Reserve space for
 Back on both sides of a centred web title.
 
 Keep Search and History within reach on an empty Day or when the list
-is temporarily unavailable. Leave room to create a job on a small phone.
+is temporarily unavailable. Leave room to create a job on a small phone,
+including when the lead inbox is visible. Drop the illustration before
+reducing the size of any touch target.
 Distinguish no saved visits from an empty live schedule.
 
-When two visits have the same visible name on Day, show the work order,
-street and unit serial if known. Include that context in the button name,
-including on the next visit and the current visit in the list. Use the site
+Show Open jobs on Day. Do not promote an arbitrary call as the next stop.
+Show the work order, street, equipment, serial and whether the visit is
+assigned to the signed-in technician when known. On the team view show
+the other technician's name and whether the account is inactive. Only
+use a name matching the assignment on the current job version. Include the identifying
+details in the button name, including for the current visit in the list.
+Use icons or text in place of stock photos on job and manual screens.
+Keep real nameplate photos available. Use the site
 selected for an unfinished job or the unit waiting to send. Do not pull an
 address or serial from an earlier assignment. If those details still match,
 add the opening time in the company time zone. Apply the same rule to
@@ -917,6 +979,9 @@ unavailable, allow a retry. After an access refusal, keep that list or
 search filter hidden for the rest of this signed-in session until a fresh
 response allows it. Keep it hidden while offline and during retries.
 Do not store search terms on disk or erase unrelated saved work.
+If an open job, diagnosis setup, unit or report becomes unavailable,
+clear the customer and equipment details from the navigation bar and
+remove its record actions along with the body of the screen.
 Give each loading indicator one accessible name for the pending action.
 Keep progress in the heading so the same first match stays under the
 technician's finger as saved results give way to live results.
@@ -933,10 +998,16 @@ On older servers
 fetch missing job details individually. Searching and opening History use
 the same scoped records. During a slow first load, show the signed-in
 technician's saved workday, job details and diagnosis while the requests
-continue. Wait for the live session snapshot before opening the event
+continue. While Day checks the saved list, show the status in the existing
+header. Keep ordinary offline and sending notices in that space too. If
+the assignments are unchanged, finishing the check, losing coverage or
+reconnecting must not move a job or draft out from under a finger. Reserve
+space for both status lines at larger text sizes. Show
+an action to review refused changes and explain a failed refresh separately.
+Wait for the live session snapshot before opening the event
 stream so that its cursor matches the server response. Show a saved
 report and transcript during a slow read. Show the saved time above the
-report title so a long finding cannot hide it while Copy summary is visible.
+report title so a long finding cannot hide it while Copy office notes is visible.
 Keep the edit action off that copy until the current report arrives and
 the technician can edit it.
 Label the saved copy on Day and on the step itself. On an offline job,
@@ -959,12 +1030,17 @@ forget the list and all its saved pages for that assignment filter. Keep
 other lists, individually authorized visits and unsent changes separate.
 
 Loading Day must not spend the API request allowance on a separate read
-of every row. On return from the background or reconnection, refresh the
+of every row. Offer a refresh button on an empty online Day. When the
+technician returns to Day from another tab or screen, check for changed
+assignments without interrupting a read in progress. Skip this extra read
+offline and on first mount. On return from the background or reconnection, refresh the
 workday as a list and keep the currently open visit up to date. Do this
 even when there is nothing to send. A network event takes precedence
 over an older connection check that finishes later.
 The other tabs keep a shortcut to the active visit or today’s latest report.
 Show the site and the next action, including a conclusion still to review.
+Start the shortcut title with the work order when available. Use that same
+title for Day’s closed report so an open return to the same site is distinct.
 Allow the site two lines and make room by hiding the thumbnail at large text.
 Day and the shortcuts share the same visit read, including saved decisions.
 Hide shortcuts to a visit that has ended or is no longer accessible.
@@ -1028,6 +1104,10 @@ returns to the job. Starting a new diagnosis stays a separate action.
 Keep earlier ended logs on the assigned job. List the end reason and
 company time, newest first. Distinguish matching times. Open a single log
 directly or expand the list to choose one. Load the selected log only.
+When a technician reported a safety concern, keep a notice on the open job,
+the issue confirmation and the manual close form. Open the most recent
+flagged log directly with its original unit. Never infer that it was about
+the current unit. Keep the safety flag offline after a confirmed end.
 Never offer correction or capture tools in an earlier log. Keep Resume
 diagnosis tied to the current session.
 Only open a matching, readable log. Offer a retry or ask the technician
@@ -1047,12 +1127,55 @@ the job already shows a different unit. Only return to the editor when
 the phone could not save the report.
 Show the report in field language. Let the technician copy their work
 without IDs. Copying neither discards the original nor submits a new one.
+Use the same service check for this internal copy as for the customer
+update. If an older queued report claims service worked but its evidence
+fails that check, show **Needs review** in the details and the copy.
+Keep the original test and team notes so the technician can correct it.
+
+If a job or diagnosis close from an older app failed validation (422)
+and its service check conflicts with the selected result, offer
+**Correct service check** instead of repeating the same request.
+Identify the original report on the card and in the correction form.
+Show its site and serial only from a matching saved assignment. Match
+the active diagnosis or the original job, unit and prior repair count.
+Leave out the address and do not guess when the match is ambiguous.
+Show the saved work. Require a new decision and a new test or reason,
+even with a reading. Keep each choice's text separate. Cancelling
+leaves the original report in review. On explicit save, replace only
+the service result and verification, retaining the reading, parts,
+notes, work and visit preconditions. Recheck the owner and exact
+refused entry under the queue lock. Use fresh request and report IDs
+in the same queue position. A second tap must not create another
+report. Keep the corrected report offline until it can sync. Do not
+apply this action to a timeout, changed job, attachment or unknown
+report format.
+
+When the failed check still matches this visit, **Open unsent report**
+takes priority over starting another report. Day, its job list, the
+job itself, Library and Profile must open the same refused entry.
+Opening a saved link to the close form goes to that entry too. Keep the
+visit log available. Leave a different diagnosis or a reopened visit
+alone. A changed unit or repair count must not redirect a later close.
+
 A missing server record for a new, unsent job shows the local entry alone.
 Never reveal a cached server job after access is denied.
 Identify the unit and work order when writing the repair. Give the full
 serial its own line when known. Keep the original unit on the receipt
 through reconnect. When reading or editing a completed report or viewing
 its transcript, use only the unit on that record if still accessible.
+On a job with a return visit, let the assigned technician open earlier
+repair reports from job details and from the newer report. A reopened job
+has no current repair. Include the last report among its earlier reports.
+Number confirmed reports from the first visit and show the newest first.
+Open a single earlier report directly. For several, expand a list and
+load only the selection. Back returns to the report or job it came from.
+
+Use the job's ordered report IDs and verify the original unit and job
+when opening the report. Withhold the links on refusal, reassignment or
+an inconsistent list. Offline, offer only reports saved for this job and
+unit. Explain when to reconnect. An earlier report stays labelled as
+such and has no customer copy action, even if it was saved before reopening.
+
 Offer the assigned technician earlier visit logs from the completed report
 when the matching job still includes that report on that unit. Only include
 diagnoses that ended by the report time. A refusal in service history
@@ -1119,6 +1242,9 @@ After a failed write, offer Retry on the form. Save the same report and
 follow-up without submitting either. Require a separate choice to leave
 unsaved edits.
 The previous draft stays available. Access revocation still locks the form.
+Before ending a diagnosis, explain that unsent report and reading drafts
+for that visit will be deleted. If a draft is present, name the deletion
+on the action. Dismissing the confirmation keeps the draft.
 Cancelling a job or abandoning a diagnosis retires
 the matching draft once confirmed. A confirmed session close also retires
 that technician's site and manual repair drafts for the closed job, even
@@ -1154,11 +1280,27 @@ chosen entry when earlier reports contain repeated codes.
 Wait up to 1.5 seconds after the phone saves a decision for a server
 reply. Keep sending if the screen stops waiting. Use the reply when it
 arrives in time. Keep the busy indicator centred without resizing the action.
-When the acceptance is queued, use the accepted conclusion on this phone
-for the repair report. Request a server draft only after the server records
-acceptance for that same proposal. A blank draft cannot remove the accepted
-cause. Later sync must not replace an open form or the technician's edits.
-Keep a short proposed cause and repair readable without scrolling inside
+Use the accepted cause on this phone, including while the decision is queued.
+Open the repair form without a model or draft request. Later sync must not
+replace an open form or the technician's edits. Start fault codes, work,
+verification and parts empty. Preserve the symptom and prior readings.
+Choosing a suggested part adds an editable row with no quantity. Keep
+verification text in the local draft. Ask whether the technician verified
+working service or could not verify it, with neither choice preselected.
+For working service require the test result or a follow-up reading. Always
+ask for the reason when the technician could not verify service. Keep that
+reason in the technical report. When editing a report, separate the recorded
+check from internal notes and ask for a fresh decision if the evidence changes.
+Save the reason and the successful test as separate draft entries, including
+on restart. Restore the matching text when switching the result. Send only
+the selected entry. Keep the check on one line in the report so the next
+edit cannot split it into evidence and private notes. Reject an explicit
+no-test statement before queueing a restored result. A receipt without
+supporting evidence cannot supply a restoration sentence for the customer.
+Older guided drafts may include prefilled
+work. Preserve the text and require separate confirmation of the work and
+quantities before allowing close.
+Keep a short cause and technician-entered repair readable without scrolling inside
 the fields. In a browser, grow each field with the text up to six lines.
 Let long entries scroll within it so the other fields remain in reach.
 
@@ -1232,6 +1374,11 @@ the unsaved fields. A version conflict can supply the saved copy even when
 a follow-up read fails. Check that the job, unit, session and report match.
 Never overwrite another editor’s changes. Retrying an unchanged
 edit after a lost reply uses the same idempotency key.
+
+When returning to the app online, a Day list or repair report refresh
+already in progress with a copy on screen may predate a reassignment
+or another editor's save. Replace that read with a fresh one. Keep the
+technician's edits and avoid refreshing each job in the list.
 
 Open a direct link without previous screens and the back arrow returns to
 Day. Within the app, Back restores the previous screen and its search text.
@@ -1478,8 +1625,8 @@ until the keyboard closes. Give the site name and electrical details a
 full row when large type or a narrow screen leaves too little space.
 
 For a job without equipment, keep one nameplate action and put the
-existing unit and manual entry options together. On short screens, reduce
-the job heading to keep Manage job in reach. Open its actions in a sheet
+existing unit and manual entry options together. Place Manage job in
+the fixed header on every screen size. Open its actions in a sheet
 with the work order, site or issue and opening time to the second so the
 technician can check which of two calls they selected. Repeat that context
 when confirming cancellation. Show the selected unit's serial next to
@@ -1586,8 +1733,23 @@ Offline, check both the job and report against the saved unit and signed-in
 account. Show the shared summary without a link when no destination is
 available. Indicate when reconnecting will restore access to more details.
 
-An empty online Library or an unfiltered search with no results helps a
-technician ask the lead for a missing manual. Leads and admins can open
+On Day and in job details, check saved pages for the unit’s model. Distinguish
+no matching manual, no local pages, text only, some scans and scans for all
+saved pages. Check local files before reporting saved scans. A storage error
+leaves coverage unknown. Opening the service manual online requests a copy
+for offline use. When disconnected, offer to read saved pages immediately.
+Ask for a connection to download pages when no copy is present. Do not
+promise the whole manual or offline guided checks.
+
+Only a successful unfiltered `GET /v1/documents?limit=1` with an empty list
+establishes that a company has no manuals. A failed check or a local miss
+cannot establish that. Cache only the presence flag.
+An empty online Library, a search miss or an unmatched unit helps the
+technician ask the manual owner for a missing manual. Resolve the name
+using `GET /v1/library/contact`. Keep the lookup separate from search.
+Scope it to the signed-in user. Offline or on failure, refer to the lead
+without naming anyone. Preserve the warning about unverified checks.
+Leads and admins can open
 the PDF upload form at `/admin/documents/new` on the same service. Open
 it in the browser with its own sign-in. Do not include phone credentials,
 search terms or job details in the link. The upload and confirmation
@@ -1607,8 +1769,9 @@ when a technician pastes it, including any zeros and punctuation.
 
 In short manual previews, keep the matching term near the start so
 the number of an earlier part does not displace the result.
-Manual results keep page numbers beside the reference, or below the
-title at large text sizes. Keep the Open manual action inside the cover.
+Manual results keep page numbers beside the reference. When space is
+tight, omit the decorative icon and move the page number below the title.
+Keep the Open manual action inside the cover.
 In Filter by model, remove old choices as soon as the technician changes
 or clears the text. A temporary error must offer a retry with the same
 text. Apply the model only when the technician picks a matching row.
@@ -1803,9 +1966,16 @@ In the visit log,
 show the complete step title, current answer and most recently replaced
 answer. Keep all earlier answers in order in the completed transcript.
 Check each citation separately. Link only pages and previous repairs the
-server confirmed for this session. Show any unconfirmed claim and label it
-as such, even beside a confirmed source. For a measurement or observation
-with no confirmed link, open the visit log.
+server confirmed for this session. Hide unsupported directions, claims,
+parts and hypotheses, including on older cached steps that lack evidence
+review. Keep observations and corrections in order. A paused step offers
+human review or a manual report. Day shows the same pause, reason and
+warnings. Offer to view the visit without implying an answer, instructions
+or sources are available. A request for another check is explicit.
+Never record these actions as an observation. Show all choices equally,
+without preselection or an example answer inferred from the title.
+Offer a way to skip an unsafe check. With no confirmed reference for a
+reading, open the visit log.
 Label the suggested cause with a visible Details action. Show the latest
 measurement and observation or answer, including corrections. Tap Your
 answer to read it in the visit log. Allow the full cause to wrap on a
@@ -1814,7 +1984,7 @@ warnings before the proposed work. Give each part number a full line
 above its description. Offer one tap to copy only the identifier. Confirm
 success in the sheet. If the clipboard is unavailable, keep the number
 selectable and explain how to copy it manually.
-Identify the assistant’s confidence separately from confirmation of a source.
+Keep model confidence and likelihood percentages out of the field UI.
 From there, a technician can open the cited manual page or past repair.
 Hide the sheet while that record is open.
 Back returns to the same suggestion without submitting a decision.
@@ -1826,6 +1996,56 @@ return to review without submitting the same decision twice. If a manual
 draft for this unit exists when they choose the suggestion, show their
 notes and offer to resume the manual draft. Require confirmation before
 replacing it. A changed unit never gets that shortcut.
+
+For an assigned job already on the server, Visit follow-up opens a plan
+without ending the job or diagnosis. Show the current result, named owner
+and next update date on the job when available. Wait for an outstanding
+unit change or closing action before editing. Record temporary work, a
+needed part, approval or lead review, or an inability to verify. Ask for
+the work and current service, next action, owner and update date.
+
+When a technician chooses **Unable to verify** during close-out, explain
+that closing ends any active follow-up. On a synced, assigned job, offer
+**Plan a follow-up** once the repair draft is saved. Open the job plan,
+including from a guided session. Keep the unsubmitted repair separate,
+so the technician can go back to it without sharing or losing their work.
+
+Store an unfinished plan as an account-scoped draft that can be resumed
+from Profile. Preserve the job version, unit and retry key across restarts.
+Offline edits remain on the phone until the technician checks the current
+plan and explicitly saves online. A changed version or unit blocks posting.
+Keep the draft for comparison until the user confirms discard. Never use
+a draft as a customer update. Offer selectable text and explicit copy from
+the current saved plan or the work action and explicit service result in a
+confirmed repair. Keep technical notes separate. Copy never sends a message.
+
+At **Work completed**, explain that the text can appear in a customer
+update and point to **Service notes** or **Codes & notes**. At the notes
+field, identify the team as the audience. Make both hints available to
+screen readers. A validation error takes precedence until corrected.
+
+Label the full internal summary **Copy office notes** on both repair
+screens. Use one labelled action for it. Keep the two copy buttons
+locked through the clipboard write. A pending or failed office check
+must replace any earlier customer confirmation. Dismissing the office
+preview, changing reports or leaving the screen also clears that
+confirmation. After returning from the saved report, keep the updated
+facts and review status. Clear any copy failure from the earlier screen.
+
+From the close-out receipt and the saved report, check the confirmed repair
+again before copying either message online. A newer version or different
+handoff text must update the displayed report and require a second tap.
+Keep the clipboard unchanged on lost access, connection failure, a mismatched
+unit or a switch away from the report during the check. Offer the customer
+message only when online. The separate internal summary is still available
+for a queued close-out or a saved report offline. On a refusal, remove
+the confirmed report from the receipt as well as the saved record. Never
+fall back to showing its earlier local draft.
+
+Use the same service result in the offline report preview and after sync.
+Keep the technician's selection in the draft for the same unit, proposal and
+check. If these change or a refused unit is replaced, retain the written
+work for review and require a fresh decision on restoration.
 
 A technician can enter a follow-up measurement in the original unit during
 repair review. The report encodes it as the first line of the service notes
@@ -1858,6 +2078,87 @@ displays the copied text and offers a return to the report or the queue.
 Mark the summary sensitive on Android. When clipboard access fails, leave
 the full summary selectable for manual copying.
 
+### Reviewing a saved follow-up
+
+On the job, check this person's local draft on each return. Offer to
+continue a draft offline. When the office already has a plan, distinguish
+that owner's commitment from any unsent edit, including for screen readers.
+
+Use the company calendar for Today and Tomorrow even if the phone is in
+another time zone. Accept eight digits in year, month, day order or a
+YYYY-MM-DD date. Keep incomplete input in the local draft and prevent
+submission of impossible dates. Check for a past date in company time on
+the phone and on the server. A date is still valid today. Flag an overdue
+update on both the job and plan if either clock says the date has passed.
+Keep the old date and action for correction. Do not offer the customer
+message until an active owner and a current date are confirmed.
+
+Show the current owner and customer update first. While the phone checks
+the office plan, identify the check and keep any previous customer promise
+out of view. Do not offer to copy or replace it until the check succeeds.
+Keep local drafts available. On return to the app, supersede an outstanding
+refresh of a saved plan. The office may have changed it in the meantime.
+Check the saved plan again on **Copy customer update**, even when the app
+has stayed open. If it changed, show the revised plan for review and wait
+for a new tap. If the check fails or the technician leaves the screen,
+leave the clipboard untouched. Copying never sends an update. Keep the
+result beside the copy button and offer manual selection if the verified
+update cannot be copied. Require **Edit follow-up**
+to change a saved plan. If the job changed, show the current plan beside
+the unsent draft before discard.
+Even when the job version matches, show the office plan before a restored
+or offline draft can replace it. Require a separate choice to continue
+editing. Compare using the selected result, owner, date and unsent text.
+Identify any missing details. Keep the unsent draft out of the customer
+preview. Leave the owner unset on a new draft started without the office
+plan. A response for a different job cannot supply a customer preview.
+Only clear a submitted draft after a newer revision for the same job and unit.
+
+### Asking for help during a visit
+
+Label stopped cards as Paused. A technician has no question to answer
+until the session receives a new supported step.
+
+Offer **Ask a lead** on a stopped step, when guidance is unavailable and
+in the visit menu. Keep the previous observation and its correction button
+visible below safety information. A stop cannot accept a new diagnostic answer. A safety stop
+can accept feedback but cannot solicit an alternative step. A technician
+can still open the manual, record their own report or leave a follow-up.
+For an assigned job, offer **Plan a follow-up** directly on the safety
+stop and in the manual report. Repeat the stop before the repair fields.
+Keep earlier observations in the log without prompting a new measurement.
+Exclude any draft follow-up reading and ask for a fresh service decision.
+Use neutral prompts. If an older draft used the disputed suggestion, hide
+its cause and any unreviewed work and parts. Show the technician’s notes,
+keep the original on the phone until discard or confirmed end, and never submit
+the old draft. Identify the unit by its recorded details throughout the report.
+
+Only a deliberate send to another active lead or administrator creates a
+request. Explain that this is an in-app inbox. For urgent help, use the
+company's direct contact procedure. Show the recipient and distinguish a
+server receipt, an explicit acknowledgement and a reply. Refresh while a
+question is waiting. Cancellation requires confirmation. A closed visit or
+an unavailable recipient must never cause automatic rerouting.
+
+Day and Profile link leads and administrators to requests addressed to them.
+Opening a request changes nothing. Show the latest synced evidence read-only,
+including corrections, notes and protected photo links. Keep replies outside
+the model transcript and customer report. Restrict all of these routes and
+visit follow-up to the signed-in navigator, including direct links.
+
+Save unsent questions by visit and replies by request on the current account's
+phone. Drafts lists the destination without the message body. Never enqueue
+or send on reconnect. Retain the request ID on an unchanged retry. Clear a
+draft only on explicit discard or a matching receipt, including a later read
+after a lost response. Preserve a competing edit for copying or discard.
+
+When the technician opens a visit or checks requests, keep confirmed replies
+with its saved copy. Offline, show the question, author, reply and company
+times under **Saved replies**. A copy can be out of date. Reconnect for
+pending requests, recipients, new replies, sending or cancellation. Do not
+save a directory or a lead's inbox. Remove the copy on refusal of the job,
+session or request history, or when the account's read cache is cleared.
+
 ## 7. Web verification build
 
 `npx expo export --platform web` produces a single-page build that exercises the same
@@ -1865,6 +2166,9 @@ screens against a real server in Chromium. It is a verification target, not a pr
 
 - One bundle: `expo-router` `asyncRoutes.web` is off, so every screen is in the first
   download and works offline after it loads, as on a phone.
+- Serve the verification build's route HTML with `Cache-Control: no-store`.
+  Replacing a bundle on the same origin must preserve saved work and load
+  the chosen build on every route, even if the new export has an older timestamp.
 - `expo-sqlite` runs as WebAssembly, which needs cross-origin isolation:
   `metro.config.js` sends `Cross-Origin-Opener-Policy: same-origin` and
   `Cross-Origin-Embedder-Policy: credentialless`, and a server hosting the build must too.
@@ -1890,8 +2194,17 @@ screens against a real server in Chromium. It is a verification target, not a pr
 - `just mobile-check`: frozen install, `tsc --noEmit`, `expo lint` with no warnings, and
   the Jest suites (offline cache and outbox against SQLite, sync engine, SSE parsing,
   step model, units, formatting, OpenAPI contract).
-- `just mobile-e2e`: exports the web build and runs `TestMobileFieldFlow`
-  (`cmd/server/mobile_e2e_test.go`). It starts a disposable PostgreSQL 18 cluster and the
+- `TestFieldToOfficeFlow` covers CSV preview, rejected rows, assignment,
+  signed-out deep links, an unsupported part, offline help, lost receipt,
+  a second signed-in phone, a copied customer update, a return visit,
+  parts used, the exported work order and same-fault reopening. A second
+  company starts with an administrator alone. Invite a lead and technician,
+  link a model to a PDF rendered locally with scripted analysis, import
+  sites, equipment and jobs, read the page offline, save an unverified
+  report without signal and reconcile it to the original reference.
+- `just mobile-e2e` and the mobile browser job in CI export the web build
+  and run both journeys in `cmd/server/mobile_e2e_test.go`.
+  `TestMobileFieldFlow` starts a disposable PostgreSQL 18 cluster and the
   real server with a scripted model provider and an in-memory object store, seeds one
   synthetic tenant, then `scripts/mobile-e2e.py` drives Chromium through a field day:
   sign in with an emailed code; identify a unit from a fake-camera nameplate; diagnose
@@ -1913,3 +2226,13 @@ screens against a real server in Chromium. It is a verification target, not a pr
   request and keeps the screenshots as an artifact.
 - Native builds are checked on devices with `npx expo run:ios` / `run:android`; the
   e2e run does not cover the camera, haptics, secure storage or hold-to-talk on phones.
+
+### Review decisions on the phone
+
+Refresh a report when opening it, including from a new receipt. A lead may
+already have reviewed it and ended the technician's edit window.
+Keep the review date separate from the repair outcome. A held label requires
+a lead decision, even for a saved record. Show older held labels without a
+source as unknown. Distinguish a possible automatic callback from a confirmed
+one. Show the field team note with the report. Keep it out of the service
+summary, clipboard handoff and customer copy.

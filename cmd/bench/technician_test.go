@@ -72,8 +72,8 @@ func TestLiveTechnicianUsesExactFactsAndSharedCeiling(t *testing.T) {
 		t.Fatalf("deterministic matching used the provider: %q %v", answer, err)
 	}
 	got, usage, err := run.evaluate(t.Context(), s, unit, 2)
-	if err != nil || len(got.Cards) != 2 || selectionCalls != 1 || usage.InputTokens != 20 ||
-		usage.OutputTokens != 5 || math.Abs(usage.CostUSD-.000010) > 1e-12 || run.unresolved != 0 {
+	if err != nil || len(got.Cards) != 2 || selectionCalls != 1 || usage.InputTokens != 30 ||
+		usage.OutputTokens != 9 || math.Abs(usage.CostUSD-.000012) > 1e-12 || run.unresolved != 0 {
 		t.Fatalf("run error=%v, cards=%d, selections=%d, usage=%+v, outstanding=%d",
 			err, len(got.Cards), selectionCalls, usage, run.unresolved)
 	}

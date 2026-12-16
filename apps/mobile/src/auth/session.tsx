@@ -245,9 +245,10 @@ type SessionProps = {
   children: ReactNode;
   clearPhone: ClearPhone;
   bindWork: (previousOrigin: string) => Promise<void>;
+  otherServerWork: (origin: string) => Promise<boolean>;
 };
 
-export function SessionProvider({ children, clearPhone, bindWork }: SessionProps) {
+export function SessionProvider({ children, clearPhone, bindWork, otherServerWork }: SessionProps) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<SessionState>({ status: 'loading' });
   const [upgradeRequired, setUpgradeRequired] = useState(false);
@@ -283,7 +284,8 @@ export function SessionProvider({ children, clearPhone, bindWork }: SessionProps
         return core.end(userId ? { userId, apiOrigin } : null, apiOrigin);
       }
       if (!storedToken) {
-        setState({ status: 'signedOut', reason: null });
+        const elsewhere = await otherServerWork(apiBaseUrl);
+        if (!cancelled) setState({ status: 'signedOut', reason: elsewhere ? 'serverChanged' : null });
         return;
       }
       const profile = profileSchema.safeParse(record);
@@ -297,7 +299,7 @@ export function SessionProvider({ children, clearPhone, bindWork }: SessionProps
     return () => {
       cancelled = true;
     };
-  }, [core, attempt, bindWork]);
+  }, [core, attempt, bindWork, otherServerWork]);
 
   const retryStorage = useCallback(async () => {
     if (state.status === 'cleanupFailed') return core.end();

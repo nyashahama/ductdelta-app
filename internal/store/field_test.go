@@ -682,6 +682,11 @@ func TestEquipmentHistoryLinksRespectJobAndReportAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.app.ReviewFix(ctx, f.lead, domain.FixReview{
+		ID: fix.ID, Version: fix.Version, OutcomeOverride: domain.OutcomeHeld, Note: "Confirmed at follow-up",
+	}, "review"); err != nil {
+		t.Fatal(err)
+	}
 	check := func(viewer auth.Principal, jobAccess, reportAccess bool) {
 		t.Helper()
 		unit, err := f.app.Asset(ctx, viewer, fix.AssetID)
@@ -689,6 +694,9 @@ func TestEquipmentHistoryLinksRespectJobAndReportAccess(t *testing.T) {
 			t.Fatalf("history: %v, %v", unit.History, err)
 		}
 		record := unit.History[0]
+		if record.OutcomeSource == nil || *record.OutcomeSource != domain.OutcomeLead {
+			t.Fatalf("repair outcome missing provenance: %+v", record)
+		}
 		data, err := json.Marshal(record)
 		if err != nil {
 			t.Fatal(err)

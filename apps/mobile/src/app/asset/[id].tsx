@@ -16,8 +16,8 @@ import { useOnline } from '@/offline/network';
 import { localRefPrefix } from '@/offline/outbox';
 import { Banner, Button, color, Divider, Icon, IconButton, ListRow, Loading, PressableScale, ScreenFooter, space, Tag, Text } from '@/ui';
 import { equipmentName, jobStatusLook, outcomeLook } from '@/ui/format';
-import { Photo } from '@/ui/Photo';
 import { useWorkTime } from '@/ui/useWorkTime';
+import { usePullRefresh } from '@/ui/usePullRefresh';
 import { distinctVisitTimes } from '@/ui/workTime';
 
 function Spec({ label, value, onPress }: { label: string; value: string; onPress?: () => void }) {
@@ -44,7 +44,7 @@ function HistoryEntry({ item, full, saved, opened }: {
   item: AssetDetail['history'][number]; full: boolean; saved?: SavedLinks | null; opened: string;
 }) {
   const status = jobStatusLook(item.status);
-  const outcome = item.outcome ? outcomeLook(item.outcome) : null;
+  const outcome = item.outcome ? outcomeLook(item.outcome, item.outcome_source) : null;
   const target = saved === null ? null : historyTarget(item, saved);
   const summaryOnly = !target && full;
   const cause = summaryOnly ? item.root_cause : issuePreview(item.root_cause);
@@ -88,6 +88,7 @@ export default function AssetScreen() {
   const [plate, setPlate] = useState<string | null>(null);
   const closePlate = () => setPlate(null);
   const links = useSavedUnitLinks(id, saved);
+  const pull = usePullRefresh(() => Promise.all([asset.refetch(), saved ? links.refetch() : undefined]));
   const insets = useSafeAreaInsets();
   const full = view === 'history';
   const { width, fontScale } = useWindowDimensions();
@@ -101,7 +102,12 @@ export default function AssetScreen() {
   }, [dateTime, entries, full]);
   if (asset.isPending && !asset.data) return <Loading label={assetText.loading} />;
   if (!asset.data || recordUnavailable(asset.error)) {
-    return <RecordUnavailable title={assetText.missing} error={asset.error} retry={() => void asset.refetch()} />;
+    return (
+      <>
+        <Stack.Screen options={{ title: commonText.unit, headerRight: undefined }} />
+        <RecordUnavailable title={assetText.missing} error={asset.error} retry={() => void asset.refetch()} />
+      </>
+    );
   }
   const unit = asset.data;
   const backLabel = full && (!canGoBack || fromVisit !== 'true') ? commonText.backToUnit
@@ -112,7 +118,6 @@ export default function AssetScreen() {
   const serviceHistory = () => router.push({ pathname: '/asset/[id]', params: { id, view: 'history' } });
   const header = (
     <View style={[styles.header, compact && styles.tight]}>
-      {!full && !hasPlate ? <Photo kind="unit" style={styles.photo} /> : null}
       <View style={styles.heading}>
         {family ? <Text variant="kicker" tone="action">{family}</Text> : null}
         <Text variant={compact ? 'title2' : 'display'} accessibilityRole="header">{full ? commonText.serviceHistory : name}</Text>
@@ -174,11 +179,7 @@ export default function AssetScreen() {
         ListEmptyComponent={<Text variant="callout" tone="secondary">{unit._offline?.partial ? assetText.noOtherSaved : full ? assetText.noJobs : assetText.noRepairs}</Text>}
         contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, space.lg) }]}
         refreshControl={(
-          <RefreshControl refreshing={asset.isRefetching || (saved && links.isRefetching)}
-            onRefresh={() => {
-              void asset.refetch();
-              if (saved) void links.refetch();
-            }} tintColor={color.action.primary} colors={[color.action.primary]} />
+          <RefreshControl {...pull} tintColor={color.action.primary} colors={[color.action.primary]} />
         )}
         windowSize={7}
         initialNumToRender={8}
@@ -204,7 +205,6 @@ const styles = StyleSheet.create({
   historyHeader: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
   historyTitle: { flexGrow: 1 },
   plate: { paddingTop: space.md },
-  photo: { width: '100%', height: 152, borderRadius: 20, overflow: 'hidden' },
   spec: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm, minHeight: 53, paddingVertical: space.lg },
   label: { flex: 1 },
   value: { flex: 1.1, fontFamily: 'Geist-600', textAlign: 'right' },

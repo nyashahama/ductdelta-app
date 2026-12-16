@@ -19,6 +19,8 @@ import {
 
 import { commonText, jobText, syncText, visitText } from '@/messages';
 
+import { safetyStop, stopFrom } from './safety';
+
 export type Response =
   | { kind: 'reading'; seq: number; quantity: Quantity }
   | { kind: 'answer'; seq: number; choice?: string; text?: string }
@@ -50,6 +52,7 @@ export type SessionView = {
   steps: StepRecord[];
   lastAnswer: { seq: number; cardSeq: number; kind: 'reading' | 'answer'; target: CorrectionTarget } | null;
   lastSeq: number;
+  lastSavedAt?: string;
 };
 
 type Payload = Record<string, unknown>;
@@ -71,11 +74,29 @@ export function storedCard(event: SessionEvent): StoredStepCard | null {
     seq: event.seq,
     step_number: p.step_number,
     for_seq: p.for_seq,
+    evidence_reviewed: validation.evidence_reviewed === true,
     unverified_claims: validation.unverified_claims === true,
     safety_added_by_server: validation.safety_added_by_server === true,
     escalation: validation.escalation === true,
   });
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) return null;
+  const saved = parsed.data;
+  if (validation.technician_stopped === true) return safetyStop(saved);
+  const supported = (saved.kind === 'ask' || saved.citations.length > 0) &&
+    saved.citations.every(source => source.verified === true);
+  if (saved.evidence_reviewed && !saved.escalation && !saved.unverified_claims && supported) return saved;
+  // Older app versions stored the original wording on downgraded cards.
+  // Keep sequence numbers so observations and corrections still reconcile.
+  const stopped = saved.escalation && !saved.unverified_claims && saved.kind === 'ask';
+  return {
+    seq: saved.seq, step_number: saved.step_number, for_seq: saved.for_seq,
+    kind: 'ask', escalation: true, unverified_claims: !stopped,
+    title: stopped ? visitText.pausedCheck : visitText.unsupportedTitle,
+    instruction: stopped ? visitText.stoppedAdvice : visitText.unsupportedHint,
+    safety: stopped || (saved.escalation && saved.safety_added_by_server) ? saved.safety : [],
+    safety_added_by_server: !!saved.escalation && saved.safety_added_by_server,
+    hypotheses: [], citations: [], choices: [], conclusion: null,
+  };
 }
 
 function response(event: SessionEvent): Response | null {
@@ -95,6 +116,7 @@ function response(event: SessionEvent): Response | null {
 }
 
 export function deriveSession(events: SessionEvent[], serverStatus?: SessionStatus): SessionView {
+  const stoppedAt = stopFrom(events);
   let status: SessionStatus = 'active';
   let symptom: string | null = null;
   let awaiting: StoredStepCard | null = null;
@@ -137,10 +159,11 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
         lastTrigger = event.seq;
         break;
       case 'step_card': {
-        const card = storedCard(event);
-        if (!card) {
+        const stored = storedCard(event);
+        if (!stored) {
           break;
         }
+        const card = event.seq >= stoppedAt ? safetyStop(stored) : stored;
         latest = card;
         lastError = null;
         awaiting = card;
@@ -255,6 +278,16 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
     }
   }
 
+  if (Number.isFinite(stoppedAt)) {
+    if (status !== 'abandoned') status = 'active';
+    if (latest && !latest.technician_stopped) latest = safetyStop(latest);
+    awaiting = latest;
+    hypotheses = [];
+    spokenFor = null;
+    conclusion = null;
+    lastError = null;
+    lastTrigger = 0;
+  }
   if (serverStatus === 'closed' || serverStatus === 'abandoned') {
     status = serverStatus;
   }
@@ -272,6 +305,8 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
     position = 'unavailable';
   }
 
+  const lastEvent = events.reduce<SessionEvent | undefined>(
+    (latest, next) => !latest || next.seq > latest.seq ? next : latest, undefined);
   return {
     status,
     position,
@@ -290,11 +325,12 @@ export function deriveSession(events: SessionEvent[], serverStatus?: SessionStat
       e.kind === 'conclusion_accepted' && e.payload.card_seq === conclusion?.cardSeq),
     steps: [...steps.values()].sort((a, b) => a.card.seq - b.card.seq),
     lastAnswer,
-    lastSeq: events.reduce((max, e) => Math.max(max, e.seq), 0),
+    lastSeq: lastEvent?.seq ?? 0,
+    lastSavedAt: lastEvent?.created_at,
   };
 }
 
-/** The leading hypothesis, as "Likely: <cause> 45%". */
+/** Rank possible causes without displaying model scores. */
 export function leadingHypothesis(hypotheses: Hypothesis[]): Hypothesis | null {
   return [...hypotheses].sort((a, b) => b.likelihood - a.likelihood)[0] ?? null;
 }
@@ -334,6 +370,9 @@ export function visitPreview(view: SessionView, online: boolean) {
       detail: visitText.reviewPrompt, action: view.accepted ? commonText.reviewRepair : commonText.reviewConclusion };
   }
   if (view.position === 'card' && view.awaiting) {
+    if (view.awaiting.escalation) {
+      return { card: view.awaiting, title: view.awaiting.title, detail: view.awaiting.instruction, action: commonText.viewVisit };
+    }
     return { card: view.awaiting, title: view.awaiting.title, detail: visitText.openStep, action: jobText.continueVisit };
   }
   if (view.waitingToSend) {

@@ -152,8 +152,12 @@ function RootNavigator({ ready }: { ready: boolean }) {
           <Stack.Screen name="job/[id]/identify" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
           <Stack.Screen name="job/[id]/start" options={{ presentation: 'modal', title: commonText.startDiagnosis }} />
           <Stack.Screen name="job/[id]/close" options={{ title: commonText.closeJob }} />
+          <Stack.Screen name="job/[id]/follow-up" options={{ title: 'Visit follow-up' }} />
           <Stack.Screen name="session/[id]/index" options={{ title: '' }} />
           <Stack.Screen name="session/[id]/close" options={{ title: commonText.closeOut }} />
+          <Stack.Screen name="session/[id]/help" options={{ title: 'Ask a lead' }} />
+          <Stack.Screen name="help/index" options={{ title: 'Lead inbox' }} />
+          <Stack.Screen name="help/[id]" options={{ title: 'Lead request' }} />
           <Stack.Screen name="fix/[id]" options={{ title: commonText.fixRecord }} />
           <Stack.Screen name="asset/[id]" options={{ title: commonText.unit }} />
           <Stack.Screen name="manual/[id]" options={{ title: commonText.serviceManual }} />

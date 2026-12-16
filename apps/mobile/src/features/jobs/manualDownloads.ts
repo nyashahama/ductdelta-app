@@ -1,4 +1,5 @@
 import type { Asset } from '@/api/schemas';
+import type { Cache } from '@/offline/cache';
 
 type Unit = Pick<Asset, 'id' | 'equipment_model_id' | 'has_manuals'>;
 type Manual = [model: string, asset: string];
@@ -40,4 +41,27 @@ export async function loadDayManuals(
     if (!result) complete = false;
   }
   return complete && !signal.aborted;
+}
+
+// A page can outlive its scan after the OS clears cache storage. Count only
+// scans still present and never imply that every page of a manual was saved.
+export async function savedCoverage(
+  cache: Pick<Cache, 'listSavedPages' | 'pagesWithoutImages'>,
+  model: string,
+  images: () => ReadonlySet<string> | null,
+) {
+  const pages = await cache.listSavedPages(model);
+  if (!pages.length) return 'none';
+  const candidates = pages.filter(page => page.has_scan).map(page => page.id);
+  if (!candidates.length) return 'text';
+  // Take the file snapshot under the cache write lock. A scan downloaded
+  // between the two reads must not be removed as missing.
+  let files: ReadonlySet<string> | null | undefined;
+  const missing = await cache.pagesWithoutImages(candidates, uri => {
+    if (files === undefined) files = images();
+    return files?.has(uri) ?? true;
+  });
+  if (!files) return 'text';
+  const count = candidates.length - missing.length;
+  return count === 0 ? 'text' : count === pages.length ? 'scans' : 'partial';
 }

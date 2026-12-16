@@ -1,4 +1,24 @@
 (() => {
+  const progress = document.querySelector("[data-import-progress]");
+  if (progress) {
+    let delay = 1000;
+    const check = async () => {
+      try {
+        const response = await fetch("/v1/imports/" + progress.dataset.importProgress, { cache: "no-store" });
+        if (!response.ok) return;
+        const result = await response.json();
+        if (result.status === "done" || result.status === "failed") {
+          window.location.replace(progress.href);
+          return;
+        }
+      } catch {
+        // Leave the refresh link usable during a connection failure.
+      }
+      delay = Math.min(delay * 2, 15000);
+      window.setTimeout(check, delay);
+    };
+    window.setTimeout(check, delay);
+  }
   const form = document.getElementById("import-upload");
   if (!form) return;
   const button = form.querySelector("button");
@@ -53,4 +73,10 @@
       button.disabled = false;
     }
   });
+  if (window.crypto?.subtle) {
+    status.textContent = "";
+    button.disabled = false;
+  } else {
+    status.textContent = "File checks need a secure connection. Open this page over HTTPS.";
+  }
 })();

@@ -60,8 +60,8 @@ describe('jobDiagnosis', () => {
   const session = { id: 's', job_id: jobId, status: 'active' as const, step_count: 2, created_at: server.opened_at };
   const job = { id: jobId, session };
   const event = { id: 'e6', seq: 6, kind: 'step_card' as const, actor: 'brain' as const, created_at: server.opened_at, payload: {
-    v: 1, for_seq: 5, step_number: 3, validation: {},
-    card: { kind: 'conclude', title: 'Inspect filter', instruction: 'Check filter', safety: [], citations: [], hypotheses: [],
+    v: 1, for_seq: 5, step_number: 3, validation: { evidence_reviewed: true },
+    card: { kind: 'conclude', title: 'Inspect filter', instruction: 'Check filter', safety: [], citations: [{ source: 'page', id: 'p1', claim: 'Filter inspection', verified: true }], hypotheses: [],
       conclusion: { cause: 'Blocked filter', action: 'Replace filter', confidence: 0.8 } },
   } };
   const detail = { ...session, events: [event] };

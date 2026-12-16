@@ -4,11 +4,13 @@ import { useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { describeError } from '@/api/errors';
+import { CustomerUpdate } from '@/features/jobs/CustomerUpdate';
 import { uuidv7 } from '@/api/ids';
-import { FixRecordSchema, type FixRecord, type FixRecordInput } from '@/api/schemas';
+import { FixRecordSchema, type Conclusion, type FixRecord, type FixRecordInput } from '@/api/schemas';
 import { useSignedIn } from '@/auth/session';
 import { DraftExitSheet } from '@/features/DraftExitSheet';
 import { DraftRetry } from '@/features/DraftRetry';
+import { RecordUnavailable } from '@/features/RecordUnavailable';
 import { VisitIssue } from '@/features/session/VisitNotes';
 import { repairConflict } from '@/features/sync/describeMutation';
 import { commonText, draftText, jobText, repairText, statusText, syncText } from '@/messages';
@@ -16,16 +18,17 @@ import { useOnline } from '@/offline/network';
 import { parseBody } from '@/offline/outbox';
 import type { MutationOutcome } from '@/offline/sync';
 import { useOutboxRows } from '@/offline/useOutbox';
-import { Banner, Button, Card, color, Divider, haptics, Icon, IconButton, ListRow, Loading, Screen, shadow, space, Tag, Text } from '@/ui';
+import { Banner, Button, Card, color, Divider, haptics, Icon, ListRow, Loading, Screen, SectionHeader, shadow, space, Tag, Text } from '@/ui';
 import { outcomeLook } from '@/ui/format';
 import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
 
 import { ReportUnit } from './ReportUnit';
-import { ServiceSummary, useServiceSummary } from './ServiceSummary';
+import { ServiceSummary } from './ServiceSummary';
+import { useRepairHandoff } from './useRepairHandoff';
 import { useRepairScroll } from './RepairSection';
 import { FixRecordForm } from './FixRecordForm';
-import { fixLimits, fsmPreview, toFixInput, validateFix, type FixErrors, type FixForm, type HandoffContext } from './fixForm';
-import { refForParts } from './fixRecord';
+import { checkVerification, fixLimits, fsmPreview, toFixInput, validateFix, withVerification, type FixErrors, type FixForm, type HandoffContext } from './fixForm';
+import { customerRepair, refForParts, serviceSummary } from './fixRecord';
 import { useCanEditFix } from './useCanEditFix';
 import { FollowUpReading } from './FollowUpReading';
 import { encodeRecheck } from './recheck';
@@ -42,8 +45,9 @@ type Receipt = Pick<Props, 'unitName' | 'serial' | 'siteName' | 'externalRef' | 
 
 type Props = HandoffContext & {
   context: RepairContext;
-  loadingInitial?: ReactNode;
+  followUpJobId?: string;
   initial: FixForm;
+  suggestedParts?: Conclusion['parts'];
   symptom: 'required' | 'optional' | 'hidden';
   symptomHint?: string;
   siteName?: string | null;
@@ -62,13 +66,13 @@ export function CloseOut(props: Props) {
   if (receipt) return <FixDone {...receipt} />;
   return (
     <RepairDraftGate context={props.context}>
-      {saved => !saved && props.loadingInitial ? props.loadingInitial :
-        <Report key={JSON.stringify(props.context)} {...props} restored={saved} onDone={setReceipt} />}
+      {saved => <Report key={JSON.stringify(props.context)} {...props} restored={saved} onDone={setReceipt} />}
     </RepairDraftGate>
   );
 }
 
-function Report({ context, restored, initial, symptom, symptomHint, unitName, serial, defaultSymptom, siteName, externalRef, evidence, intro, submitLabel, accepted, onSubmit, onDone }: Props & { restored: Restored | null; onDone: (value: Receipt) => void }) {
+function Report({ context, followUpJobId, restored, initial, suggestedParts, symptom, symptomHint, unitName, serial, defaultSymptom, siteName, externalRef, evidence: priorReading, intro, submitLabel, accepted, onSubmit, onDone }: Props & { restored: Restored | null; onDone: (value: Receipt) => void }) {
+  const evidence = context.technicianStopped ? null : priorReading;
   const { form, after, read, changeForm, changeAfter, status, exit, retry } = useRepairDraft(context, initial, restored);
   const sending = useRef(false);
   const [errors, setErrors] = useState<FixErrors>({});
@@ -78,18 +82,24 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
   const scroll = useRepairScroll();
   const { width, fontScale } = useWindowDimensions();
   const compact = useKeyboardOpen() && width / fontScale < 300;
+  const followUp = followUpJobId ? <Button label={repairText.planFollowUp} variant="secondary"
+    disabled={busy || status === 'saving' || status === 'failed'}
+    onPress={() => router.push({ pathname: '/job/[id]/follow-up', params: { id: followUpJobId } })} /> : null;
 
   async function submit() {
     if (sending.current) return;
     const { form, after } = read();
-    const report = evidence && after !== null
-      ? { ...form, notes: encodeRecheck(form.notes, evidence.card, evidence.quantity, after) }
-      : form;
+    const verificationError = checkVerification(form, !!evidence && after !== null);
+    const { notes } = withVerification(form);
+    const report = { ...form, notes: evidence && after !== null
+      ? encodeRecheck(notes, evidence.card, evidence.quantity, after) : notes };
     if (report.notes.length > fixLimits.notes) {
       setError(repairText.shortenNotes);
       return;
     }
     const found = validateFix(report, { symptomRequired: symptom === 'required' });
+    if (!form.service_result) found.service_result = repairText.chooseResult;
+    if (verificationError) found.verification = verificationError;
     setErrors(found);
     if (Object.keys(found).length > 0) {
       setError(null);
@@ -140,7 +150,10 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
           <>
             {status === 'failed' && <DraftRetry retry={retry} />}
             {error ? <Banner tone="danger">{error}</Banner> : null}
-            <Button label={saveLabel} iconRight={guided && !compact ? 'check' : undefined} size="large" block loading={busy} onPress={submit} testID="submit-fix" />
+            {accepted && restored && !form.workReviewed ? <>
+              <Banner tone="unverified">{repairText.checkLegacy}</Banner>
+              <Button label={repairText.confirmWork} block onPress={() => changeForm({ workReviewed: true })} testID="confirm-work" />
+            </> : <Button label={saveLabel} iconRight={guided && !compact ? 'check' : undefined} size="large" block loading={busy} onPress={submit} testID="submit-fix" />}
           </>
         }
       >
@@ -151,16 +164,21 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
           </View>
         )}
         {intro}
+        {context.technicianStopped && <>
+          <Banner tone="danger" title={repairText.guidanceStopped}>{repairText.stoppedReport}</Banner>
+          {followUp}
+        </>}
         {guided && defaultSymptom && defaultSymptom.trim() !== restored?.form.symptom.trim() ? (
           <VisitIssue text={defaultSymptom} />
         ) : null}
         {status !== 'clean' && status !== 'failed' && <Text variant="footnote" tone="secondary" testID="repair-draft-status">
           {status === 'saving' ? draftText.savingLabel : draftText.savedLabel}
         </Text>}
-        {restored?.changedReading && after === null && <Banner tone="unverified">{repairText.newReading}</Banner>}
+        {restored?.changedReading && after === null && <Banner tone="unverified">{context.technicianStopped ? repairText.stoppedReading : repairText.newReading}</Banner>}
         {evidence && <FollowUpReading evidence={evidence} after={after} changeAfter={changeAfter} busy={busy} />}
         {!online ? <Banner tone="offline">{repairText.sendLater}</Banner> : null}
-        <FixRecordForm scroll={scroll} form={form} onChange={next => { if (!sending.current) changeForm(next); }} errors={errors}
+        <FixRecordForm suggestedParts={suggestedParts} measured={!!evidence && after !== null} scroll={scroll} form={form} onChange={next => { if (!sending.current) changeForm(next); }} errors={errors}
+          followUp={context.technicianStopped ? null : followUp}
           symptom={carriedSymptom ? 'optional' : symptom}
           symptomHint={carriedSymptom ? repairText.diagnosisSymptom : symptomHint} mode={guided ? 'review' : 'repair'} />
       </Screen>
@@ -170,12 +188,18 @@ function Report({ context, restored, initial, symptom, symptomHint, unitName, se
 }
 
 function FixDone({ id, record, form, summary: preview, unitName, serial, siteName, externalRef, evidence }: Receipt) {
-  const handoff = useServiceSummary();
   const { user } = useSignedIn();
   const online = useOnline();
-  const { data: fix } = useQuery<FixRecord>({ queryKey: ['fix-record', id], initialData: record, enabled: false });
+  const { data: fix } = useQuery<FixRecord | null>({ queryKey: ['fix-record', id], initialData: record, enabled: false });
+  const handoff = useRepairHandoff(fix);
   const { rows, loaded, failed } = useOutboxRows();
-  const canEdit = useCanEditFix(fix, user);
+  const canEdit = useCanEditFix(fix ?? undefined, user);
+  // A refused read clears a previously confirmed report. Do not fall
+  // back to its local preview as if the close-out were still in flight.
+  if (fix === null) return <>
+    <Stack.Screen options={{ title: commonText.repairReport, headerRight: () => null }} />
+    <RecordUnavailable title={repairText.unavailable} message="This report is no longer available. Nothing copied." />
+  </>;
   const waiting = !fix && rows.find(row => {
     if (!row.path.endsWith('/close')) return false;
     const report = parseBody(row).fix_record;
@@ -183,12 +207,13 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
   });
   const refused = waiting && waiting.status === 'needs_attention' ? waiting.id : null;
   const conflict = waiting && repairConflict(waiting);
-  const summary = fix?.fsm_summary ?? preview;
+  const summary = fix ? serviceSummary(fix) : preview;
   const { root_cause, action, notes } = fix ?? form;
   const parts = fix ? refForParts(fix.parts_used) : '';
   if (!fix && !loaded && !failed) return <Loading label={repairText.checkingSaved} />;
-  const title = fix ? repairText.closed : refused ? statusText.reportReview : waiting ? syncText.savedOnPhone : repairText.checkStatus;
-  const detail = fix ? (fix.outcome === 'pending' ? repairText.outcomePending : outcomeLook(fix.outcome).label)
+  const earlier = fix?.current_for_job === false;
+  const pendingTitle = refused ? statusText.reportReview : waiting ? syncText.savedOnPhone : repairText.checkStatus;
+  const detail = fix ? (fix.outcome === 'pending' ? repairText.outcomePending : outcomeLook(fix.outcome, fix.outcome_source).label)
     : conflict ? repairText.conflict(conflict.reason)
     : refused ? repairText.refused
     : waiting ? repairText.waiting
@@ -198,18 +223,24 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
   return (
     <>
       <ServiceSummary {...handoff} site={siteName} unit={unitName} />
-      <Stack.Screen options={{ title: fix ? repairText.complete : commonText.repairReport, headerRight: () => canCopy ? <IconButton icon="content-copy" label={repairText.copySummary} onPress={() => void handoff.copy(summary)} /> : null }} />
+      <Stack.Screen options={{ title: fix && !earlier ? repairText.complete : commonText.repairReport, headerRight: () => null }} />
       <Screen topInset={false} scrollLabel={commonText.repairReport} contentStyle={{ backgroundColor: color.bg.surface, flexGrow: 1 }} footer={
         <>
-          {canCopy ? <Button label={repairText.copySummary} iconRight="content-copy" size="large" block onPress={() => void handoff.copy(summary)} testID="copy-fsm" /> :
+          {handoff.notice ? <Text variant="smallStrong" tone="unverified" accessibilityLiveRegion="polite">{handoff.notice}</Text> : null}
+          {earlier ? <Button label={commonText.viewJob} size="large" block
+            onPress={() => router.dismissTo({ pathname: '/job/[id]', params: { id: fix.job_id } })} /> : null}
+          {canCopy ? <Button label={repairText.copySummary} iconRight="content-copy" variant={earlier ? 'quiet' : 'primary'}
+            size="large" block disabled={handoff.checking} onPress={() => void handoff.copy(summary)} testID="copy-fsm" /> :
             <Button label={refused ? syncText.reviewUnsentReport : syncText.viewStatus} size="large" block onPress={() => router.replace(refused
               ? { pathname: '/sync/attention', params: { change: refused } } : '/sync')} />}
-          <Button label={commonText.backJobs} variant="quiet" block onPress={() => router.dismissTo('/(tabs)')} testID="back-to-jobs" />
+          {!earlier ? <Button label={commonText.backJobs} variant="quiet" block onPress={() => router.dismissTo('/(tabs)')} testID="back-to-jobs" /> : null}
         </>
       }>
         <Card tone="canvas" style={styles.receipt} testID="fix-done">
           <View style={styles.row}>
-            <Tag label={title} tone={fix ? 'verified' : canCopy ? 'dark' : 'danger'} icon={fix ? 'check' : canCopy ? 'clock-outline' : 'alert-circle-outline'} />
+            {earlier ? <Tag label={repairText.earlierVisit} icon="history" />
+              : fix ? <Tag label={repairText.closed} tone="verified" icon="check" />
+                : <Tag label={pendingTitle} tone={canCopy ? 'dark' : 'danger'} icon={canCopy ? 'clock-outline' : 'alert-circle-outline'} />}
             {externalRef ? <Text variant="kicker" tone="secondary">{jobText.shortOrder(externalRef)}</Text> : null}
           </View>
           <View>
@@ -230,6 +261,10 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
           <Divider />
           <Text variant="subhead" tone="secondary">{detail}</Text>
         </Card>
+        {earlier ? <Banner tone="info">{repairText.checkJob}</Banner> : null}
+        {fix && handoff.showCustomer ? (
+          <CustomerUpdate key={fix.version} text={customerRepair(fix)} verify={handoff.verify} guard={handoff} />
+        ) : null}
         {fix && online && canEdit ? (
           <ListRow
             icon="pencil-outline"
@@ -239,6 +274,7 @@ function FixDone({ id, record, form, summary: preview, unitName, serial, siteNam
           />
         ) : null}
         {fix ? <Button label={commonText.viewFix} variant="quiet" icon="file-document-outline" onPress={() => router.push({ pathname: '/fix/[id]', params: { id: fix.id } })} /> : null}
+        <SectionHeader title={repairText.serviceSummary} />
         <Text variant="callout" selectable testID="fsm-summary" style={styles.preview}>{summary}</Text>
       </Screen>
     </>

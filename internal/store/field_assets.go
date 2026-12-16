@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -53,7 +54,7 @@ func createFieldAsset(ctx context.Context, tx pgx.Tx, q *db.Queries, actor auth.
 			input.EquipmentModelID = &match.ID
 		}
 	}
-	if err := checkAssetLinks(ctx, q, pgUUID(input.SiteID), nullableFieldID(input.EquipmentModelID)); err != nil {
+	if err := checkAssetLinks(ctx, q, pgUUID(input.SiteID), nullableFieldID(input.EquipmentModelID), input.ManufacturerText, input.ModelText); err != nil {
 		return none, false, err
 	}
 	var photo pgtype.Text
@@ -116,19 +117,21 @@ func assetInsertConflict(ctx context.Context, q *db.Queries, input domain.AssetI
 	return domain.AssetRecord{}, &domain.ConflictError{Current: fieldAsset(row)}
 }
 
-func checkAssetLinks(ctx context.Context, q *db.Queries, site, model pgtype.UUID) error {
+func checkAssetLinks(ctx context.Context, q *db.Queries, site, model pgtype.UUID, manufacturer, nameplate string) error {
 	if site.Valid {
 		if _, err := q.GetFieldSite(ctx, site); err != nil {
 			return fieldNotFound(err)
 		}
 	}
 	if model.Valid {
-		exists, err := q.FieldEquipmentExists(ctx, model)
+		family, err := q.CatalogueModelByID(ctx, model)
 		if err != nil {
-			return err
+			return fieldNotFound(err)
 		}
-		if !exists {
-			return domain.ErrNotFound
+		if !strings.EqualFold(manufacturer, family.Manufacturer) || !modelMatches(family.ModelPattern, nameplate) {
+			return &domain.ValidationError{Fields: []domain.FieldError{{
+				Field: "equipment_model_id", Message: "Select a family that matches the manufacturer and model on the nameplate.",
+			}}}
 		}
 	}
 	return nil
@@ -165,6 +168,10 @@ func (f *Field) GetAsset(ctx context.Context, actor auth.Principal, id domain.As
 			if item.Outcome != "" {
 				outcome := domain.Outcome(item.Outcome)
 				entry.Outcome = &outcome
+			}
+			if item.OutcomeSource.Valid {
+				source := domain.OutcomeSource(item.OutcomeSource.String)
+				entry.OutcomeSource = &source
 			}
 			detail.History = append(detail.History, entry)
 		}
@@ -241,8 +248,26 @@ func (f *Field) UpdateAsset(ctx context.Context, actor auth.Principal, patch dom
 				}
 				return domain.AssetRecord{}, 0, &domain.VersionMismatchError{Current: fieldAsset(row)}
 			}
+			manufacturer, nameplate := current.ManufacturerText, current.ModelText
+			if patch.ManufacturerText != nil {
+				manufacturer = *patch.ManufacturerText
+			}
+			if patch.ModelText != nil {
+				nameplate = *patch.ModelText
+			}
+			changed := !strings.EqualFold(manufacturer, current.ManufacturerText) || !strings.EqualFold(nameplate, current.ModelText)
+			if changed && !patch.EquipmentModelID.Present {
+				match, err := matchEquipmentModel(ctx, q, manufacturer, nameplate)
+				if err != nil {
+					return domain.AssetRecord{}, 0, err
+				}
+				patch.EquipmentModelID.Present = true
+				if match != nil {
+					patch.EquipmentModelID.Value = &match.ID
+				}
+			}
 			site, model := nullableFieldID(patch.SiteID), nullableFieldID(patch.EquipmentModelID.Value)
-			if err := checkAssetLinks(ctx, q, site, model); err != nil {
+			if err := checkAssetLinks(ctx, q, site, model, manufacturer, nameplate); err != nil {
 				return domain.AssetRecord{}, 0, err
 			}
 			err = q.PatchFieldAsset(ctx, db.PatchFieldAssetParams{

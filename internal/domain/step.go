@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -80,6 +81,8 @@ type ValidationContext struct {
 }
 
 type CardValidation struct {
+	TechnicianStopped   bool `json:"technician_stopped,omitempty"`
+	EvidenceReviewed    bool `json:"evidence_reviewed,omitempty"`
 	UnverifiedClaims    bool `json:"unverified_claims"`
 	SafetyAddedByServer bool `json:"safety_added_by_server"`
 	Escalation          bool `json:"escalation"`
@@ -107,34 +110,22 @@ func ValidateCard(card StepCard, ctx ValidationContext) (ValidatedCard, error) {
 	result := ValidatedCard{StepCard: card}
 	result.UnverifiedClaims = len(card.Citations) == 0 && card.Kind != StepAsk
 	var pageWarnings []string
-	verified := 0
 	for i := range result.Citations {
 		citation := &result.Citations[i]
 		meta, ok := ctx.AllowedSources[SourceRef{Source: citation.Source, ID: citation.ID}]
-		citation.Verified = ok
-		if !ok {
-			citation.Label = "Unverified source"
+		if ok && citation.Source == SourcePage {
+			pageWarnings = append(pageWarnings, meta.Warnings...)
+		}
+		citation.Verified = ok && quotePresent(meta.Text, citation.Claim)
+		if !citation.Verified {
 			result.UnverifiedClaims = true
 			continue
 		}
 		citation.Label = meta.Label
-		verified++
-		if citation.Source == SourcePage {
-			pageWarnings = append(pageWarnings, meta.Warnings...)
-		}
 	}
 
-	// Check the model's original fields even if the conclusion is downgraded.
+	// Check the original card and warnings even when the finding will be hidden.
 	text := card.technicianText()
-	if card.Kind == StepConclude && verified == 0 {
-		result.Kind = StepAsk
-		result.Conclusion = nil
-		result.Choices = []string{"Escalate to lead", "Enter my own conclusion", "Continue troubleshooting"}
-		result.Instruction = "Unverified conclusion — no manual page or prior fix supports this finding. Consider escalating before replacing parts.\n\n" + card.Instruction
-		result.Escalation = true
-		result.UnverifiedClaims = true
-	}
-
 	var unit Unit
 	if result.Expected != nil {
 		unit = result.Expected.Unit
@@ -143,9 +134,23 @@ func ValidateCard(card StepCard, ctx ValidationContext) (ValidatedCard, error) {
 	if err := validateSafetyDirections(modelText, pageWarnings); err != nil {
 		return ValidatedCard{}, err
 	}
+	for _, choice := range card.Choices {
+		if contactChoice.MatchString(choice) {
+			return ValidatedCard{}, fmt.Errorf("%w: choices must describe observations", ErrInvalidCard)
+		}
+	}
+	if result.UnverifiedClaims || !partsSupported(result.StepCard) {
+		blocked := InsufficientEvidence()
+		blocked.Safety, blocked.SafetyAddedByServer = applySafety(nil, nil, text, unit)
+		return blocked, nil
+	}
 	result.Safety, result.SafetyAddedByServer = applySafety(result.Safety, pageWarnings, text, unit)
 	return result, nil
 }
+
+// A choice records an observation. Only the separate help workflow contacts
+// another person. Reject common contact controls even on otherwise valid asks.
+var contactChoice = regexp.MustCompile(`(?i)\b(?:escalat(?:e|ing|ion)|(?:call|contact|ask|message|notify|request|send|page|get)\b.{0,48}\b(?:lead|help|supervisor|senior|support|manager|assistance))\b`)
 
 func validateCardStructure(card StepCard) error {
 	if !nonBlankAtMost(card.Title, 120) || !nonBlankAtMost(card.Instruction, 1500) {
@@ -247,7 +252,6 @@ func EscalationCard(cause error) ValidatedCard {
 		Kind:        StepAsk,
 		Title:       "Escalate to lead technician",
 		Instruction: "This diagnosis has reached 40 steps without a confirmed cause. Stop and call your lead technician to review the readings.",
-		Choices:     []string{"Escalating to lead", "Closing without assistant"},
 		Safety:      []string{},
 		Citations:   []Citation{},
 		Hypotheses:  []Hypothesis{},
@@ -256,7 +260,6 @@ func EscalationCard(cause error) ValidatedCard {
 	case errors.Is(cause, ErrProhibitedBypass):
 		card.Title = "Escalate — safety control check"
 		card.Instruction = "Leave the safety control in service. Stop this step and contact your lead technician."
-		card.Choices = []string{"Escalate to lead", "Close without assistance"}
 		card.Safety = []string{"Safety interlock warning: never leave or run equipment with a safety control bypassed."}
 	case cause != nil:
 		card.Instruction = "DuctDelta could not produce a valid diagnostic step. Call your lead technician to review the readings."

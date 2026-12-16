@@ -52,6 +52,26 @@ func TestFinalizeTenantOffboarding(t *testing.T) {
 	}
 	user := uuidText(t, ctx, owner)
 	runSQL(t, ctx, owner, `INSERT INTO users(id,tenant_id,name,email,role) VALUES ($1,$2,'Synthetic admin','offboard@example.test','admin')`, user, key)
+	workOrder := uuidText(t, ctx, owner)
+	runSQL(t, ctx, owner, "INSERT INTO jobs(id,tenant_id,assigned_to,created_by) VALUES($1,$2,$3,$3)", workOrder, key, user)
+	runSQL(t, ctx, owner, `INSERT INTO job_follow_ups(tenant_id,job_id,job_version,result,summary,next_action,owner_id,update_by,recorded_by)
+ VALUES($1,$2,1,'awaiting_part','Still down','Get fan',$3,current_date,$3)`, key, workOrder, user)
+	lead, visit := uuidText(t, ctx, owner), uuidText(t, ctx, owner)
+	runSQL(t, ctx, owner, `INSERT INTO users(id,tenant_id,name,email,role) VALUES($1,$2,'Synthetic lead','lead-purge@example.test','lead')`, lead, key)
+	runSQL(t, ctx, owner, `INSERT INTO manual_contacts(tenant_id,user_id) VALUES($1,$2)`, key, lead)
+	runSQL(t, ctx, owner, `INSERT INTO sessions(id,tenant_id,job_id,started_by) VALUES($1,$2,$3,$4)`, visit, key, workOrder, user)
+	runSQL(t, ctx, owner, `INSERT INTO lead_requests(id,tenant_id,session_id,requested_by,recipient_id,question)
+    VALUES(uuidv7(),$1,$2,$3,$4,'Confirm reading')`, key, visit, user, lead)
+	runSQL(t, ctx, owner, `WITH s AS (
+	 INSERT INTO sites(id,tenant_id,name) VALUES (uuidv7(),$1,'Synthetic') RETURNING id
+	), a AS (
+	 INSERT INTO assets(id,tenant_id,site_id,manufacturer_text,model_text) SELECT uuidv7(),$1,id,'Synthetic','Bench' FROM s RETURNING id
+	), f AS (
+	 INSERT INTO fix_records(id,tenant_id,job_id,asset_id,symptom,root_cause,action,confirmed_by,editable_until)
+	 SELECT uuidv7(),$1,$2,id,'Noise','Mount','Secured',$3,now() FROM a RETURNING id
+	)
+	INSERT INTO fix_reviews(tenant_id,fix_record_id,fix_version,reviewed_by,note,team_note,minutes)
+	 SELECT $1,id,1,$4,'Private evidence','Thanks',7 FROM f`, key, workOrder, user, lead)
 	upload := "t/" + key + "/uploads/" + uuidText(t, ctx, owner)
 	runSQL(t, ctx, owner, `INSERT INTO uploads(key,tenant_id,kind,content_type,bytes,uploaded_by) VALUES ($1,$2,'photo','image/png',10,$3)`, upload, key, user)
 	purger.tenant = ""

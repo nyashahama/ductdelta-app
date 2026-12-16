@@ -1,4 +1,4 @@
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { focusManager, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider, useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 import { SQLiteStorage } from 'expo-sqlite/kv-store';
@@ -16,7 +16,7 @@ import { LaunchScreen } from '@/ui/LaunchScreen';
 import { browserRemovals } from './browserRemovals';
 import { Cache, cacheOwnerKey } from './cache';
 import { deleteUnusedCaptures } from './captures';
-import { bindLegacyWork, LocalStore, migrate, wipeTenantData } from './database';
+import { bindLegacyWork, hasWorkOnAnotherServer, LocalStore, migrate, wipeTenantData } from './database';
 import { captureFiles, deleteFiles, uploadFile } from './files';
 import { onlineNow, refreshNetwork, subscribeNetwork, watchNetwork } from './network';
 import { Outbox, type OutboxRow } from './outbox';
@@ -64,9 +64,9 @@ async function initialize(db: SQLiteDatabase): Promise<void> {
 
 function transport(api: ApiClient): SyncTransport {
   return {
-    createUpload: (body) => createUpload(api, body),
+    createUpload: (body, signal) => createUpload(api, body, { signal }),
     put: (attachment, slot, signal) => uploadFile(attachment.local_uri, slot.put_url, slot.required_headers, signal),
-    sync: async (mutations) => (await api.post('/v1/sync', { mutations }, SyncResponseSchema, { timeoutMs: 30_000 })).results,
+    sync: async (mutations, signal) => (await api.post('/v1/sync', { mutations }, SyncResponseSchema, { signal, timeoutMs: 30_000 })).results,
   };
 }
 
@@ -134,13 +134,14 @@ function Accounts({ children, onFailure, onOpen, refusals }: LayerProps & { onOp
   const store = useMemo(() => new LocalStore(db), [db]);
   const queryClient = useQueryClient();
   const bindWork = useCallback((origin: string) => bindLegacyWork(store, origin), [store]);
+  const otherServerWork = useCallback((origin: string) => hasWorkOnAnotherServer(store, origin), [store]);
   const clear = useCallback(async (discardFor: WorkAccount | null) => {
     queryClient.clear();
     await clearPhone(store, discardFor);
   }, [queryClient, store]);
 
   return (
-    <SessionProvider clearPhone={clear} bindWork={bindWork}>
+    <SessionProvider clearPhone={clear} bindWork={bindWork} otherServerWork={otherServerWork}>
       <DataLayer store={store} onFailure={onFailure} refusals={refusals}>{children}</DataLayer>
     </SessionProvider>
   );
@@ -218,11 +219,24 @@ function DataLayer({ children, onFailure, refusals, store }: LayerProps & { stor
     // A temporary network failure leaves the last verified expiry in force.
     const checkAccess = () => void refreshProfile().catch(() => undefined);
     if (onlineNow()) checkAccess();
+    const stopFocus = focusManager.subscribe(focused => {
+      if (!focused || !onlineNow()) return;
+      // Focus normally joins an in-flight read. Its response can predate
+      // a reassignment or another editor's save while the app was away.
+      void queryClient.refetchQueries({
+        type: 'active', fetchStatus: 'fetching',
+        predicate: ({ queryKey, state }) => !!state.data && (
+          (queryKey.length === 2 && (queryKey[0] === 'jobs' || queryKey[0] === 'fix-record')) ||
+          (queryKey[0] === 'follow-up' && queryKey[2] === userId)
+        ),
+      });
+    });
     const unsubscribe = subscribeNetwork((online) => {
       if (online) {
         checkAccess();
         void data.engine.trigger('online');
       } else {
+        data.engine.connectionLost();
         void data.engine.refreshCounts();
       }
     });
@@ -235,9 +249,10 @@ function DataLayer({ children, onFailure, refusals, store }: LayerProps & { stor
     });
     return () => {
       unsubscribe();
+      stopFocus();
       appState.remove();
     };
-  }, [data, readyFor, userId, refreshProfile]);
+  }, [data, readyFor, userId, refreshProfile, queryClient]);
 
   const gated = userId !== null && readyFor !== data.outbox;
   return <DataContext.Provider value={data}>{gated ? <LaunchScreen /> : children}</DataContext.Provider>;

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -40,7 +41,7 @@ func TestDiagnosticStreamRetriesReserveEveryAttempt(t *testing.T) {
 		attempts, openReservations, logs int
 		stopReason, errCode              string
 	}{
-		{"completed retry", 50, 2, 1, 1, "end_turn", ""},
+		{"completed retry", 50, 3, 1, 2, "end_turn", ""},
 		{"budget stops retry", 4, 1, 1, 0, "", "budget_exceeded"},
 		{"attempt cap", 50, 3, 3, 0, "", "brain_unavailable"},
 		{"retry cannot fit caller window", 50, 1, 1, 0, "", "brain_unavailable"},
@@ -61,7 +62,12 @@ func TestDiagnosticStreamRetriesReserveEveryAttempt(t *testing.T) {
 				n := int(attempts.Add(1))
 				var open int
 				err := owner.QueryRow(r.Context(), "SELECT count(*) FROM model_call_reservations WHERE tenant_id=$1 AND session_id=$2 AND maximum_usd=$3", tenant, session, llm.StepCallMaximumUSD).Scan(&open)
-				if err != nil || open != n {
+				wantOpen := n
+				if tc.name == "completed retry" && n == 3 {
+					// The retry settled. The unconfirmed first call and review are reserved.
+					wantOpen = 2
+				}
+				if err != nil || open != wantOpen {
 					t.Errorf("attempt %d held %d reservations: %v", n, open, err)
 					w.WriteHeader(http.StatusBadRequest)
 					return
@@ -100,7 +106,10 @@ func TestDiagnosticStreamRetriesReserveEveryAttempt(t *testing.T) {
 						return
 					}
 					if tc.stopReason != "refusal" {
-						const card = `{"kind":"ask","title":"Synthetic card","instruction":"Record the symptom.","safety":[],"citations":[],"hypotheses":[]}`
+						card := `{"kind":"ask","title":"Synthetic card","instruction":"Record the symptom.","safety":[],"citations":[],"hypotheses":[]}`
+						if n == 3 {
+							card = acceptedEvidenceReview
+						}
 						_, _ = fmt.Fprintf(w, "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":%q}}\n\n", card)
 					}
 					_, _ = fmt.Fprintf(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":%q},\"usage\":{\"output_tokens\":8}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n", tc.stopReason)
@@ -136,11 +145,12 @@ func TestDiagnosticStreamRetriesReserveEveryAttempt(t *testing.T) {
 				t.Fatal(err)
 			}
 			var reservations, logs int
-			var callID, stopReason, requestID string
+			var callIDs []string
+			var stopReason, requestID string
 			err = owner.QueryRow(ctx, `SELECT
 				(SELECT count(*) FROM model_call_reservations WHERE tenant_id=$1 AND session_id=$2),
-				count(*),coalesce(min(id::text),''),coalesce(min(stop_reason),''),coalesce(min(request_id),'')
-				FROM llm_calls WHERE tenant_id=$1 AND session_id=$2`, tenant, session).Scan(&reservations, &logs, &callID, &stopReason, &requestID)
+				count(*),array_agg(id::text ORDER BY request_id),coalesce(min(stop_reason),''),coalesce(max(request_id),'')
+				FROM llm_calls WHERE tenant_id=$1 AND session_id=$2`, tenant, session).Scan(&reservations, &logs, &callIDs, &stopReason, &requestID)
 			if err != nil || int(attempts.Load()) != tc.attempts || reservations != tc.openReservations || logs != tc.logs || stopReason != tc.stopReason {
 				t.Fatalf("attempts=%d reservations=%d logs=%d stop=%q, error=%v", attempts.Load(), reservations, logs, stopReason, err)
 			}
@@ -155,7 +165,7 @@ func TestDiagnosticStreamRetriesReserveEveryAttempt(t *testing.T) {
 			}
 			var card domain.StepCardPayload
 			err = json.Unmarshal(got.Events[len(got.Events)-1].Payload, &card)
-			if err != nil || got.State.StepNumber != 1 || len(card.LLMCallIDs) != 1 || card.LLMCallIDs[0] != callID {
+			if err != nil || got.State.StepNumber != 1 || !card.Validation.EvidenceReviewed || !slices.Equal(card.LLMCallIDs, callIDs) {
 				t.Fatalf("published card did not reference settled call: %+v, %v", card, err)
 			}
 		})

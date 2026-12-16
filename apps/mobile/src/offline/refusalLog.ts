@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Cache, type RecordKey } from './cache';
+import { Cache, type RemovalKey } from './cache';
 import type { LocalStore } from './database';
 
 type RemovalStore = {
@@ -11,7 +11,7 @@ type RemovalStore = {
 
 export type ListOrPage = readonly ['workday', 'me' | 'anyone'] | readonly ['page', string];
 const removal = z.union([
-  z.tuple([z.string(), z.enum(['session', 'job', 'asset', 'fix-record', 'page']), z.string(), z.int().nonnegative()]),
+  z.tuple([z.string(), z.enum(['session', 'job', 'asset', 'fix-record', 'page', 'replies']), z.string(), z.int().nonnegative()]),
   z.tuple([z.string(), z.literal('workday'), z.enum(['me', 'anyone']), z.int().nonnegative()]),
 ]);
 
@@ -23,7 +23,7 @@ export class RefusalLog {
 
   constructor(private readonly storage: RemovalStore, readonly onFailure: () => void) {}
 
-  remember(user: string, [kind, id]: RecordKey | ListOrPage, startedAt: number) {
+  remember(user: string, [kind, id]: RemovalKey | ListOrPage, startedAt: number) {
     const key = JSON.stringify([user, kind, id, startedAt]);
     try {
       this.storage.setItemSync(key, '1');

@@ -17,7 +17,7 @@ import { TopBar } from '@/ui/TopBar';
 import { useRetryLabel } from '@/ui/useRetryDelay';
 
 type Visit = { sessionId: string; eventId: string };
-type Entry = (Visit & ({ photo: number } | { expired: true })) | { assetId: string } | { previewUri: string };
+type Entry = (Visit & ({ photo: number } | { refused: true })) | { assetId: string } | { previewUri: string };
 
 /** Native image loaders hide HTTP status and Retry-After. Give the decoder
  * only the server's bounded preview, without writing a file to disk. */
@@ -69,8 +69,8 @@ function Preview({ path, local, visit, label, retry }: {
         setSource({ uri: local });
         return;
       }
-      // An expired upload is local only. It has no confirmed event to fetch.
-      const file = sessionId && eventId && await outbox.visitPhoto(sessionId, eventId, path ? 'queued' : 'expired');
+      // A refused photo is local only. It has no confirmed event to fetch.
+      const file = sessionId && eventId && await outbox.visitPhoto(sessionId, eventId, path ? 'queued' : 'refused');
       if (signal.aborted) return;
       if (file && fileExists(file)) {
         setSource({ uri: previewUri(file) });
@@ -133,7 +133,7 @@ export function PhotoViewer({ entries, title, initial = 0, close }: {
   const count = entries.length;
   const [attempt, setAttempt] = useState(0);
   const multiple = count > 1;
-  const path = 'previewUri' in entry || 'expired' in entry ? undefined : 'assetId' in entry
+  const path = 'previewUri' in entry || 'refused' in entry ? undefined : 'assetId' in entry
     ? `/v1/assets/${encodeURIComponent(entry.assetId)}/nameplate`
     : `/v1/sessions/${encodeURIComponent(entry.sessionId)}/events/${encodeURIComponent(entry.eventId)}/photos/${entry.photo}`;
   const label = title + (multiple ? ` ${commonText.position(index + 1, count)}` : '');
@@ -147,9 +147,9 @@ export function PhotoViewer({ entries, title, initial = 0, close }: {
           {multiple ? <IconButton icon="chevron-right" label={captureText.next} tone="tinted" disabled={index === count - 1} onPress={() => setIndex(index + 1)} /> : null}
         </View>
       }>
-        <Preview key={`${'expired' in entry ? entry.eventId : path}:${index}:${attempt}`} path={path} label={label}
+        <Preview key={`${'refused' in entry ? entry.eventId : path}:${index}:${attempt}`} path={path} label={label}
           local={'previewUri' in entry ? entry.previewUri : undefined}
-          visit={'sessionId' in entry && ('expired' in entry || entry.photo === 1) ? entry : undefined}
+          visit={'sessionId' in entry && ('refused' in entry || entry.photo === 1) ? entry : undefined}
           retry={() => setAttempt(attempt + 1)} />
       </Screen>
     </GestureHandlerRootView>

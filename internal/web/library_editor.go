@@ -23,6 +23,10 @@ type manualProgressData struct {
 	Models  []domain.EquipmentModel
 }
 
+func manualUploadURL(model domain.EquipmentModelID) string {
+	return "/admin/documents/new?equipment_model_id=" + model.String()
+}
+
 func registerLibraryEditor(mux *http.ServeMux, service *app.Library,
 	identify func(*http.Request) (auth.Principal, error), credentials *auth.Credentials) {
 	mux.HandleFunc("GET /static/manual-editor.js", func(w http.ResponseWriter, _ *http.Request) {
@@ -44,7 +48,18 @@ func registerLibraryEditor(mux *http.ServeMux, service *app.Library,
 		})
 	}
 	handle("GET /admin/documents/new", func(w http.ResponseWriter, r *http.Request, actor auth.Principal) error {
-		renderIdentityHTML(w, r, http.StatusOK, manualUploadView(credentials.CSRF(actor.SessionID.String()), newFieldKey(), manualKinds))
+		var selected domain.EquipmentModel
+		if raw := r.URL.Query().Get("equipment_model_id"); raw != "" {
+			model, err := domain.ParseEquipmentModelID(raw)
+			if err != nil {
+				return err
+			}
+			selected, err = service.UploadModel(r.Context(), actor, model)
+			if err != nil {
+				return err
+			}
+		}
+		renderIdentityHTML(w, r, http.StatusOK, manualUploadView(credentials.CSRF(actor.SessionID.String()), newFieldKey(), manualKinds, selected))
 		return nil
 	})
 	handle("GET /admin/documents/{id}/status", func(w http.ResponseWriter, r *http.Request, actor auth.Principal) error {

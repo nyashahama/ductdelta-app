@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 type FixPart struct {
 	PartNumber  string  `json:"part_number"`
@@ -15,6 +18,7 @@ type FixRefrigerant struct {
 }
 
 type FixInput struct {
+	ServiceResult           ServiceResult    `json:"service_result,omitempty"`
 	ID                      FixRecordID      `json:"id"`
 	Symptom                 string           `json:"symptom,omitempty"`
 	RootCause               string           `json:"root_cause"`
@@ -49,6 +53,7 @@ type RepairConflict struct {
 type ConfirmedFix struct {
 	FixInput
 	JobID          JobID          `json:"job_id"`
+	CurrentForJob  bool           `json:"current_for_job"`
 	SessionID      *SessionID     `json:"session_id"`
 	AssetID        AssetID        `json:"asset_id"`
 	FSMSummary     string         `json:"fsm_summary"`
@@ -58,6 +63,7 @@ type ConfirmedFix struct {
 	EditableUntil  time.Time      `json:"editable_until"`
 	ReviewedBy     *UserID        `json:"reviewed_by"`
 	ReviewedAt     *time.Time     `json:"reviewed_at"`
+	TeamNote       string         `json:"team_note,omitempty"`
 	Outcome        Outcome        `json:"outcome"`
 	OutcomeSource  *OutcomeSource `json:"outcome_source"`
 	Callbacks      []FixCallback  `json:"callbacks"`
@@ -87,12 +93,29 @@ type FixEdit struct {
 }
 
 type FixPatch struct {
-	RootCause   *string             `json:"root_cause"`
-	Action      *string             `json:"action"`
-	Notes       FieldChange[string] `json:"notes"`
-	FaultCodes  *[]string           `json:"fault_codes"`
-	PartsUsed   *[]FixPart          `json:"parts_used"`
-	Refrigerant *[]FixRefrigerant   `json:"refrigerant"`
+	ServiceResult *ServiceResult      `json:"service_result,omitempty"`
+	RootCause     *string             `json:"root_cause"`
+	Action        *string             `json:"action"`
+	Notes         FieldChange[string] `json:"notes"`
+	FaultCodes    *[]string           `json:"fault_codes"`
+	PartsUsed     *[]FixPart          `json:"parts_used"`
+	Refrigerant   *[]FixRefrigerant   `json:"refrigerant"`
+}
+
+// ChangesEvidence compares values, including nested descriptions. The office
+// submits the whole form even when the lead has changed just one field.
+func (p FixPatch) ChangesEvidence(f FixInput) bool {
+	sameText := func(a, b *string) bool { return a == b || a != nil && b != nil && *a == *b }
+	samePart := func(a, b FixPart) bool {
+		return a.PartNumber == b.PartNumber && a.Quantity == b.Quantity && sameText(a.Description, b.Description)
+	}
+	return p.ServiceResult != nil && *p.ServiceResult != f.ServiceResult ||
+		p.RootCause != nil && *p.RootCause != f.RootCause ||
+		p.Action != nil && *p.Action != f.Action ||
+		p.Notes.Present && !sameText(p.Notes.Value, f.Notes) ||
+		p.FaultCodes != nil && !slices.Equal(*p.FaultCodes, f.FaultCodes) ||
+		p.PartsUsed != nil && !slices.EqualFunc(*p.PartsUsed, f.PartsUsed, samePart) ||
+		p.Refrigerant != nil && !slices.Equal(*p.Refrigerant, f.Refrigerant)
 }
 
 type FixReview struct {
@@ -101,4 +124,18 @@ type FixReview struct {
 	Key             IdempotencyKey
 	OutcomeOverride Outcome
 	Note            string
+	TeamNote        *string `json:",omitempty"`
+	Minutes         *int    `json:",omitempty"`
+}
+
+// ReviewEntry includes the private basis for the decision. It is never
+// embedded in a service report or returned to technicians.
+type ReviewEntry struct {
+	Version  int
+	Reviewer string
+	At       time.Time
+	Decision Outcome
+	Note     string
+	TeamNote string
+	Minutes  *int
 }

@@ -225,6 +225,97 @@ describe('SyncEngine', () => {
     expect((await outbox.status()).pending).toBe(0);
   });
 
+  it.each(['slot', 'upload', 'replay'] as const)('leaves a stalled %s on the old network and retries the same work', async phase => {
+    const { outbox } = await setup();
+    const t = transport();
+    const online = { value: true };
+    const { e, timers, applied, released } = engine(outbox, t, online);
+    const item = mutation({
+      path: '/v1/assets',
+      body: { nameplate_photo_key: 'local://p' },
+      attachments: [{ localRef: 'local://p', kind: 'photo', contentType: 'image/jpeg', localUri: 'file:///p.jpg', bytes: 9 }],
+    });
+    await outbox.enqueue(item);
+    const started = Promise.withResolvers<AbortSignal>();
+    const stall = (signal: AbortSignal) => new Promise<never>((_, reject) => {
+      started.resolve(signal);
+      signal?.addEventListener('abort', () => reject(new Error('Aborted')));
+    });
+    const { createUpload, put, sync } = t;
+    const sent: WireMutation[][] = [];
+    if (phase === 'slot') t.createUpload = (_, signal) => stall(signal);
+    if (phase === 'upload') t.put = (_, __, signal) => stall(signal);
+    if (phase === 'replay') t.sync = (batch, signal) => {
+      sent.push(batch);
+      return stall(signal);
+    };
+    const sending = e.trigger('start');
+    const old = await started.promise;
+    expect(old).toBeDefined();
+    online.value = false;
+    e.connectionLost();
+    expect(old.aborted).toBe(true);
+    expect(released).toEqual([]);
+    Object.assign(t, { createUpload, put, sync });
+    // The new network can come up before cancellation finishes unwinding.
+    online.value = true;
+    await Promise.all([sending, e.trigger('online')]);
+    expect(timers).toEqual([]);
+    expect(applied).toEqual([item.id]);
+    expect(t.puts).toHaveLength(1);
+    expect(released).toEqual(['file:///p.jpg']);
+    if (phase === 'replay') expect(t.batches).toEqual(sent);
+    expect(e.snapshot()).toMatchObject({ phase: 'idle', pending: 0, needsAttention: 0 });
+  });
+
+  it('sends a save whose local transaction finished after a brief disconnect', async () => {
+    const { outbox } = await setup();
+    const t = transport();
+    const online = { value: true };
+    const { e, applied } = engine(outbox, t, online);
+    const item = mutation();
+    const commit = Promise.withResolvers<void>();
+    const enqueue = outbox.enqueue.bind(outbox);
+    jest.spyOn(outbox, 'enqueue').mockImplementationOnce(async input => {
+      await commit.promise;
+      return enqueue(input);
+    });
+    const saving = e.submit(item);
+    online.value = false;
+    e.connectionLost();
+    online.value = true;
+    await e.trigger('online');
+    commit.resolve();
+    await expect(saving).resolves.toMatchObject({ state: 'applied' });
+    expect(applied).toEqual([item.id]);
+  });
+
+  it.each([201, 401, 429])('honors a late %s while switching networks', async status => {
+    const { outbox } = await setup();
+    const t = transport();
+    const online = { value: true };
+    const { e, timers, applied } = engine(outbox, t, online, () => 3000);
+    const item = mutation();
+    await outbox.enqueue(item);
+    const reply = Promise.withResolvers<SyncResult[]>();
+    const started = Promise.withResolvers<void>();
+    t.sync = jest.fn(async () => { started.resolve(); return reply.promise; });
+    const sending = e.trigger('start');
+    await started.promise;
+    online.value = false;
+    e.connectionLost();
+    online.value = true;
+    const retry = e.trigger('online');
+    if (status === 201) reply.resolve([{ id: item.id, status, body: item.body }]);
+    else reply.reject(new ApiError(status, null, 8));
+    await Promise.all([sending, retry]);
+    expect(t.sync).toHaveBeenCalledTimes(1);
+    expect(applied).toEqual(status === 201 ? [item.id] : []);
+    expect(timers.map(timer => timer.delay)).toEqual(status === 429 ? [8000] : []);
+    if (status === 401) expect(e.snapshot().phase).toBe('blocked');
+    if (status === 429) expect(e.snapshot().retryAllowedAt).toBe(11000);
+  });
+
   it('cannot send an old queue after leaving the account during an upload', async () => {
     const { outbox } = await setup();
     const t = transport();
@@ -258,8 +349,8 @@ describe('SyncEngine', () => {
     const send = t.sync;
     const reply = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
-    t.sync = async rows => {
-      const results = await send(rows);
+    t.sync = async (rows, signal) => {
+      const results = await send(rows, signal);
       started.resolve();
       await reply.promise;
       return results;
@@ -539,6 +630,63 @@ describe('SyncEngine', () => {
     expect(e.snapshot()).toMatchObject({ phase: 'idle', pending: 0, lastError: null });
   });
 
+  it('sends new work during a transcription outage without retrying the recording early', async () => {
+    const { outbox } = await setup();
+    const path = '/v1/sessions/session/events';
+    const voice = mutation({ path, body: { kind: 'audio', payload: { key: 'stored' } } });
+    let now = 10_000;
+    let ready = false;
+    const t = transport(m => m.id === voice.id && !ready
+      ? { id: m.id, status: 503, problem: { code: 'degraded', degraded_features: ['typed_input'] } }
+      : { id: m.id, status: 200, body: m.body });
+    const { e, timers, applied } = engine(outbox, t, { value: true }, () => now);
+    await outbox.enqueue(voice);
+    await e.trigger('online');
+    now += 300;
+    const reading = mutation({ path, resourceId: voice.resourceId, body: { kind: 'reading', payload: { for_card_seq: 2 } } });
+    await expect(e.submit(reading)).resolves.toMatchObject({ state: 'applied' });
+    await e.trigger('enqueue');
+    expect(t.batches.map(batch => batch.map(row => row.id))).toEqual([[voice.id], [reading.id]]);
+    expect(e.snapshot()).toMatchObject({ pending: 1, phase: 'backoff', nextAttemptAt: 11_000 });
+    expect(timers.map(timer => timer.delay)).toEqual([700]);
+    ready = true;
+    now += 700;
+    timers.shift()!.task();
+    await e.trigger('enqueue');
+    expect(applied).toEqual([reading.id, voice.id]);
+    expect(e.snapshot()).toMatchObject({ pending: 0, phase: 'idle' });
+  });
+
+  it('keeps draining an offline queue even when the first 25 recordings are awaiting speech', async () => {
+    const { outbox } = await setup();
+    const path = '/v1/sessions/session/events';
+    for (let i = 0; i < 25; i++) {
+      await outbox.enqueue(mutation({ path, body: { kind: 'audio', payload: { key: 'clip-' + i } } }));
+    }
+    const job = mutation();
+    await outbox.enqueue(job);
+    const t = transport(m => m.id === job.id
+      ? { id: m.id, status: 201, body: m.body }
+      : { id: m.id, status: 503, problem: { code: 'degraded', degraded_features: ['typed_input'] } });
+    const { e, timers, applied } = engine(outbox, t);
+    await e.trigger('online');
+    expect(applied).toEqual([job.id]);
+    expect(t.batches.map(batch => batch.length)).toEqual([25, 1]);
+    expect(timers).toHaveLength(1);
+    expect(e.snapshot()).toMatchObject({ pending: 25, phase: 'backoff' });
+  });
+
+  it.each([429, 503])('does not treat a general %s as permission to skip a failed audio write', async status => {
+    const { outbox } = await setup();
+    const path = '/v1/sessions/session/events';
+    await outbox.enqueue(mutation({ path, body: { kind: 'audio', payload: { key: 'stored' } } }));
+    const t = transport(m => ({ id: m.id, status, problem: { code: 'degraded' } }));
+    const { e } = engine(outbox, t);
+    await e.trigger('online');
+    await expect(e.submit(mutation())).resolves.toEqual({ state: 'queued', reason: 'retrying' });
+    expect(t.batches).toHaveLength(1);
+  });
+
   it('confirms later notes while speech is unavailable and retries the same audio without a second upload', async () => {
     const { outbox } = await setup();
     const voice = mutation({
@@ -685,8 +833,8 @@ describe('SyncEngine', () => {
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     const send = t.sync;
-    t.sync = async rows => {
-      const receipt = await send(rows);
+    t.sync = async (rows, signal) => {
+      const receipt = await send(rows, signal);
       entered.resolve();
       await release.promise;
       return receipt;

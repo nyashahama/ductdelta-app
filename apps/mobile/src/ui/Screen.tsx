@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { revealInForm } from './reveal';
 import { useKeyboardOpen } from './useKeyboardOpen';
+import { usePullRefresh } from './usePullRefresh';
 import { afterFormLayout } from './useNewEntry';
 import { Text } from './Text';
 import { color, space } from './tokens';
@@ -44,7 +45,6 @@ export function Screen({
   footer,
   secondaryAction,
   topInset = true,
-  refreshing,
   onRefresh,
   contentStyle,
   scrollLabel,
@@ -58,8 +58,7 @@ export function Screen({
   /** A second footer button that returns when the keyboard is dismissed on small phones. */
   secondaryAction?: ReactNode;
   topInset?: boolean;
-  refreshing?: boolean;
-  onRefresh?: () => void;
+  onRefresh?: () => Promise<unknown>;
   contentStyle?: StyleProp<ViewStyle>;
   /** Make a text-only region keyboard scrollable when its controls are in the footer. */
   scrollLabel?: string;
@@ -75,6 +74,7 @@ export function Screen({
 }) {
   const insets = useSafeAreaInsets();
   const padding = [styles.content, contentStyle];
+  const pull = usePullRefresh(onRefresh);
   const Frame = Platform.OS === 'ios' ? IOSForm : View;
   const ownScroll = useRef<ScrollViewInstance>(null);
   const scroller = scrollProps?.ref ?? ownScroll;
@@ -117,7 +117,7 @@ export function Screen({
           keyboardShouldPersistTaps="handled"
           // On web even scrolling a programmatically focused input into view dismisses it.
           keyboardDismissMode={Platform.OS === 'web' ? 'none' : 'on-drag'}
-          refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={color.action.primary} colors={[color.action.primary]} /> : undefined}
+          refreshControl={onRefresh ? <RefreshControl {...pull} tintColor={color.action.primary} colors={[color.action.primary]} /> : undefined}
         >
           {children}
         </ScrollView>

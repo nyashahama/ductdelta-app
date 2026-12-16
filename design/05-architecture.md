@@ -33,6 +33,11 @@
 | Marketing site (`apps/site`) | Public landing pages and pilot inquiry form (Astro) | Static HTML/CSS + Resend for pilot inquiries | Decoupled static/edge deploy; no DB access |
 | bench | Eval runs | Calls the brain packages directly | Run on demand, never deployed |
 
+The pilot form and receipt give the same reply target as the support email
+(one business day). A call requires mutual confirmation. An unchanged request
+reuses the exact message and delivery key on retry. A corrected request has a
+new key. A delivery error keeps the form editable.
+
 **Live step flow:** the tech's answer is appended with a fencing token (`pending_step_attempt`,
 07 T1); the server runs the brain (Claude calls happen outside any DB transaction, renewing
 the lease every 20 s); progress and thin card notices (`{type: "card", seq}`, avoiding

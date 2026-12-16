@@ -47,6 +47,12 @@ func RegisterSessions(mux *http.ServeMux, diagnosis *app.Diagnosis, hub SessionN
 	mux.HandleFunc("POST /v1/sessions/{id}/conclusion", protect(s.conclusion))
 	mux.HandleFunc("POST /v1/sessions/{id}/abandon", protect(s.abandon))
 	mux.HandleFunc("GET /v1/sessions/{id}/stream", protect(s.stream))
+	mux.HandleFunc("GET /v1/sessions/{id}/help", protect(s.visitHelp))
+	mux.HandleFunc("POST /v1/sessions/{id}/help", protect(s.askLead))
+	mux.HandleFunc("POST /v1/sessions/{id}/help/{request}/cancel", protect(s.cancelHelp))
+	mux.HandleFunc("GET /v1/help", protect(s.leadInbox))
+	mux.HandleFunc("GET /v1/help/{request}", protect(s.assignedHelp))
+	mux.HandleFunc("POST /v1/help/{request}/respond", protect(s.respondToHelp))
 }
 
 func readSessionBody[T any](w http.ResponseWriter, r *http.Request) (T, error) {
@@ -78,6 +84,7 @@ type storedStep struct {
 func storedStepFrom(event domain.Event) (storedStep, error) {
 	var p domain.StepCardPayload
 	err := json.Unmarshal(event.Payload, &p)
+	p = p.FieldStep()
 	return storedStep{StepCard: p.Card, Seq: event.Seq, StepNumber: p.StepNumber, ForSeq: p.ForSeq, CardValidation: p.Validation}, err
 }
 
@@ -98,6 +105,13 @@ func writePosition(w http.ResponseWriter, result app.DiagnosisChange) error {
 }
 
 func writePositionWithTranscript(w http.ResponseWriter, result app.DiagnosisChange, transcript string) error {
+	if domain.UnsafeFrom(result.Events) != 0 {
+		session, err := app.FieldSession(result.StoredSession)
+		if err != nil {
+			return err
+		}
+		result.StoredSession = session
+	}
 	pos := struct {
 		Session    app.DiagnosisSession `json:"session"`
 		Event      *domain.Event        `json:"event,omitempty"`

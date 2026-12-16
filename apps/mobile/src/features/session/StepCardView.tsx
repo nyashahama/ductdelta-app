@@ -44,7 +44,6 @@ export function Citations({ card, compact = false, testIDPrefix }: { card: Store
               <Icon name="alert-circle-outline" size={20} tint={color.unverified.text} />
               <View style={styles.sourceText}>
                 <Text variant="subhead" tone="unverified">{visitText.unconfirmed}</Text>
-                {!compact && citation.claim ? <Text variant="callout" tone="secondary">{citation.claim}</Text> : null}
               </View>
             </View>
           );
@@ -120,47 +119,27 @@ export function CardNotices({ card, includeSafety = true }: { card: StoredStepCa
   return (
     <>
       {includeSafety ? <SafetyNote card={card} /> : null}
-      {card.unverified_claims ? (
+      {card.unverified_claims && !card.escalation ? (
         <Banner tone="unverified" title={visitText.checkFirst}>{visitText.unverified}</Banner>
-      ) : null}
-      {card.escalation ? (
-        <Banner tone="info" icon="account-hard-hat-outline" title={visitText.escalate}>{visitText.mayNeedHelp}</Banner>
       ) : null}
     </>
   );
 }
 
-function ExampleDisplay() {
-  return (
-    <View style={styles.displayExample}>
-      <View style={styles.controller}>
-        <View style={styles.display}>
-          <Text style={styles.displayCaption}>{visitText.controllerExample}</Text>
-          <View style={styles.displayAlert}><Icon name="alert-outline" size={17} tint="#91F5D0" /><Text style={styles.displayMessage}>{visitText.filterExample}</Text></View>
-        </View>
-        <View style={styles.keys}>
-          {Array.from({ length: 5 }, (_, index) => <View key={index} style={styles.key} />)}
-        </View>
-      </View>
-      <Text variant="footnote" tone="secondary">{visitText.exampleDisplay}</Text>
-    </View>
-  );
-}
 
 export function StepCardView({ card, expected }: { card: StoredStepCard; expected?: ReactNode }) {
-  const look = stepKindLook[card.kind];
+  const label = card.escalation ? visitText.paused : stepKindLook[card.kind].label;
   return (
     <View key={card.seq} style={styles.card} testID="step-card">
       <CardNotices card={card} />
 
       <Text variant="kicker" tone="action" accessibilityRole="header" style={styles.kicker}>
-        {visitText.stepLabel(card.step_number, look.label)}
+        {visitText.stepLabel(card.step_number, label)}
       </Text>
       <Text variant="title1" testID="step-title" style={styles.title}>{card.title}</Text>
       <Text variant="body" tone="secondary">{card.instruction}</Text>
       {expected}
-      {card.kind === 'inspect' && /alert|display|controller/i.test(card.title) && /filter/i.test(card.title) ? <ExampleDisplay /> : null}
-      <Citations card={card} />
+      {!card.escalation && <Citations card={card} />}
     </View>
   );
 }
@@ -174,14 +153,6 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   kicker: { fontFamily: 'GeistMono-500', fontSize: 12, letterSpacing: 0.55 },
   title: { fontSize: 30, lineHeight: 35, letterSpacing: -1.25 },
-  displayExample: { alignItems: 'center', backgroundColor: '#F0F3FE', paddingVertical: 18, paddingHorizontal: 16, borderRadius: 22, gap: 9 },
-  controller: { width: '80%', maxWidth: 250, backgroundColor: color.bg.canvas, borderRadius: 16, padding: 12, gap: 9 },
-  display: { backgroundColor: color.offline.bg, borderRadius: 8, padding: 10, gap: 6 },
-  displayAlert: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  displayCaption: { color: '#C6D0E2', fontFamily: 'GeistMono-500', fontSize: 12, lineHeight: 16 },
-  displayMessage: { color: '#91F5D0', fontFamily: 'GeistMono-500', fontSize: 14, lineHeight: 18, flexShrink: 1 },
-  keys: { flexDirection: 'row', gap: 7 },
-  key: { flex: 1, height: 13, borderRadius: 4, backgroundColor: color.bg.sunken },
   sourceRow: { flexDirection: 'row', gap: space.md, alignItems: 'center', minHeight: touch.min, paddingVertical: space.xs, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.border.subtle },
   sourceText: { flex: 1, gap: space.xs },
 });

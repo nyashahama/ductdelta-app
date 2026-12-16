@@ -38,15 +38,17 @@ type SessionEquipment struct {
 }
 
 type StoredSession struct {
-	EquipmentAtStart *SessionEquipment    `json:"equipment_at_start,omitempty"`
-	ID               domain.SessionID     `json:"id"`
-	JobID            domain.JobID         `json:"job_id"`
-	Status           domain.SessionStatus `json:"status"`
-	CreatedAt        time.Time            `json:"created_at"`
-	StepCount        int                  `json:"step_count"`
-	Events           []domain.Event       `json:"events"`
-	State            domain.State         `json:"-"`
-	Pending          bool                 `json:"-"`
+	EquipmentAtStart  *SessionEquipment    `json:"equipment_at_start,omitempty"`
+	ID                domain.SessionID     `json:"id"`
+	JobID             domain.JobID         `json:"job_id"`
+	Status            domain.SessionStatus `json:"status"`
+	CreatedAt         time.Time            `json:"created_at"`
+	StepCount         int                  `json:"step_count"`
+	Events            []domain.Event       `json:"events"`
+	State             domain.State         `json:"-"`
+	Pending           bool                 `json:"-"`
+	ReadOnly          bool                 `json:"-"`
+	FollowUpAvailable bool                 `json:"-"`
 }
 
 type SessionChange struct {
@@ -74,13 +76,15 @@ func getSessionRow(ctx context.Context, tx pgx.Tx, id domain.SessionID, write bo
 
 func selectSessionRow(ctx context.Context, tx pgx.Tx, id domain.SessionID, lock string) (sessionRow, error) {
 	query := `SELECT s.job_id::text,s.status,s.created_at,s.next_seq,s.pending_step_for_seq,
-	                 s.pending_step_attempt::text,coalesce(j.assigned_to,j.created_by)::text
+	                 s.pending_step_attempt::text,coalesce(j.assigned_to,j.created_by)::text,
+	                 j.assigned_to IS NOT NULL AND j.status IN ('open','in_progress')
 	          FROM sessions s JOIN jobs j ON j.id=s.job_id WHERE s.id=$1` + lock
 	var row sessionRow
 	row.ID = id
 	var job string
 	var owner *string
-	err := tx.QueryRow(ctx, query, id.String()).Scan(&job, &row.Status, &row.CreatedAt, &row.nextSeq, &row.leaseSeq, &row.attempt, &owner)
+	err := tx.QueryRow(ctx, query, id.String()).Scan(&job, &row.Status, &row.CreatedAt, &row.nextSeq,
+		&row.leaseSeq, &row.attempt, &owner, &row.FollowUpAvailable)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return row, domain.ErrNotFound
 	}
@@ -127,6 +131,7 @@ func (s *Sessions) Get(ctx context.Context, p auth.Principal, id domain.SessionI
 			}
 		}
 		result = row.StoredSession
+		result.ReadOnly = row.owner != p.UserID
 		return nil
 	})
 	return result, err
@@ -347,8 +352,10 @@ func findOpenSession(ctx context.Context, tx pgx.Tx, input StartSession) (domain
 }
 
 func loadSessionEvents(ctx context.Context, tx pgx.Tx, id domain.SessionID, after int64) ([]domain.Event, error) {
+	// A partial stream still needs earlier safety reports for the field
+	// projection. Replay removes all prefix rows before returning to the caller.
 	rows, err := tx.Query(ctx, `SELECT id::text,seq,actor,actor_user_id::text,kind,payload,client_created_at,created_at
-		FROM session_events WHERE session_id=$1 AND seq>$2 ORDER BY seq`, id.String(), after)
+		FROM session_events WHERE session_id=$1 AND (seq>$2 OR kind IN ('skip','feedback')) ORDER BY seq`, id.String(), after)
 	if err != nil {
 		return nil, err
 	}

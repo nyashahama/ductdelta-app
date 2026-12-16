@@ -91,7 +91,7 @@ func TestSessionFixAndLeadReview(t *testing.T) {
 		t.Fatalf("session close = %+v, %v", fix, err)
 	}
 	closed, err := f.sessions.Get(ctx, f.tech, sessionID)
-	if err != nil || closed.Status != domain.SessionClosed || closed.Pending {
+	if err != nil || closed.Status != domain.SessionClosed || closed.Pending || closed.FollowUpAvailable {
 		t.Fatalf("session after close = %+v, %v", closed, err)
 	}
 	newCause := "Worn mount"
@@ -173,6 +173,17 @@ func TestManualRepairMustNotCloseALaterVisit(t *testing.T) {
 	if _, _, err := f.app.CloseFix(ctx, f.tech, previous, "second-phone"); err != nil {
 		t.Fatal(err)
 	}
+	checkHandoff := func(id domain.FixRecordID, current bool) {
+		t.Helper()
+		report, err := f.app.Fix(ctx, f.tech, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.CurrentForJob != current {
+			t.Errorf("report %s: expected current_for_job=%t", id, current)
+		}
+	}
+	checkHandoff(first, true)
 	checkConflict := func(status domain.JobStatus) {
 		t.Helper()
 		_, _, err := f.app.CloseFix(ctx, f.tech, offline, "stale-replay")
@@ -202,6 +213,7 @@ func TestManualRepairMustNotCloseALaterVisit(t *testing.T) {
 		t.Fatalf("other tenant replay = %v", err)
 	}
 	checkConflict(domain.JobInProgress)
+	checkHandoff(first, false)
 	current, err := f.app.Job(ctx, f.tech, id)
 	if err != nil || current.Status != domain.JobInProgress || current.Version != reopened.Version {
 		t.Fatalf("stale report changed the reopened job: %+v, %v", current, err)
@@ -222,6 +234,8 @@ func TestManualRepairMustNotCloseALaterVisit(t *testing.T) {
 		detail.FixRecordIDs[0] != waiting || detail.FixRecordIDs[1] != first {
 		t.Fatalf("repair history = %+v, %v", detail, err)
 	}
+	checkHandoff(first, false)
+	checkHandoff(waiting, true)
 }
 
 func TestManualRepairRequiresTheUnitReviewedOnThePhone(t *testing.T) {
@@ -254,5 +268,142 @@ func TestManualRepairRequiresTheUnitReviewedOnThePhone(t *testing.T) {
 		if err != nil || status != http.StatusCreated || fix.ID != fixID || fix.AssetID != *job.AssetID {
 			t.Fatalf("correct repair = %+v, %d, %v", fix, status, err)
 		}
+	}
+}
+
+func TestOnlyCurrentHeldRepairCanSupportDiagnosis(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id := createFixJob(t, f)
+	job, err := f.app.Job(ctx, f.tech, id)
+	if err != nil || job.AssetID == nil {
+		t.Fatal("missing unit", err)
+	}
+	tenant := f.tech.TenantID
+	var ids []domain.FixRecordID
+	closeVisit := func(cause string) domain.FixRecordID {
+		t.Helper()
+		fix, _ := domain.ParseFixRecordID(uuidText(t, ctx, f.owner))
+		count := len(ids)
+		_, _, err := f.app.CloseFix(ctx, f.tech, domain.FixClose{JobID: id, ExpectedFixCount: &count, Fix: domain.FixInput{ID: fix, RootCause: cause, Action: "Replaced part"}}, "close")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, fix)
+		return fix
+	}
+	check := func(want domain.FixRecordID) {
+		t.Helper()
+		found, err := f.sessions.BrainFixes(ctx, tenant, nil, *job.AssetID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		reloaded, err := f.sessions.BrainFixByIDsForUnit(ctx, tenant, nil, *job.AssetID, ids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, result := range [][]store.BrainFix{found, reloaded} {
+			if want == (domain.FixRecordID{}) {
+				if len(result) != 0 {
+					t.Errorf("untrusted fix in sources: %+v", result)
+				}
+			} else if len(result) != 1 || result[0].ID != want {
+				t.Errorf("wrong fix in sources: %+v", result)
+			} else {
+				_, meta := result[0].Source()
+				if meta.Text != result[0].RootCause+"\nReplaced part\n"+result[0].Symptom {
+					t.Errorf("missing repair evidence: %+v", meta)
+				}
+			}
+		}
+		history, err := f.sessions.BrainHistory(ctx, tenant, *job.AssetID)
+		if err != nil || len(history) != 1 {
+			t.Fatalf("history = %+v, %v", history, err)
+		}
+		h := history[0]
+		if want == (domain.FixRecordID{}) {
+			if h.FixID != nil || h.Action != "" || h.RootCause != "" {
+				t.Errorf("untrusted repair in history: %+v", h)
+			}
+		} else if h.FixID == nil || *h.FixID != want {
+			t.Errorf("wrong repair in history: %+v", h)
+		}
+	}
+	var none domain.FixRecordID
+	first := closeVisit("First cause")
+	check(none)
+	label := func(fix domain.FixRecordID, outcome string) {
+		runSQL(t, ctx, f.owner, "UPDATE fix_records SET outcome=$2,outcome_source='lead' WHERE id=$1", fix.String(), outcome)
+	}
+	label(first, "held")
+	check(first)
+	closed, err := f.app.Job(ctx, f.tech, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.app.ReopenJob(ctx, f.lead, domain.JobAction{ID: id, Version: closed.Version}, "Continue inspection", "reopen"); err != nil {
+		t.Fatal(err)
+	}
+	check(none)
+	second := closeVisit("Corrected cause")
+	check(none)
+	for _, outcome := range []string{"unknown", "callback"} {
+		label(second, outcome)
+		check(none)
+	}
+	label(second, "held")
+	check(second)
+	wrongAsset, _ := domain.ParseAssetID(uuidText(t, ctx, f.owner))
+	wrongModel, _ := domain.ParseEquipmentModelID(uuidText(t, ctx, f.owner))
+	if result, err := f.sessions.BrainFixByIDsForUnit(ctx, tenant, nil, wrongAsset, ids); err != nil || len(result) != 0 {
+		t.Fatalf("prior source on another asset: %+v %v", result, err)
+	}
+	if result, err := f.sessions.BrainFixByIDsForUnit(ctx, tenant, &wrongModel, *job.AssetID, ids); err != nil || len(result) != 0 {
+		t.Fatalf("prior source on another model: %+v %v", result, err)
+	}
+}
+
+func TestConfirmedSameFaultReopen(t *testing.T) {
+	f := openFieldTest(t)
+	ctx := t.Context()
+	id := createFixJob(t, f)
+	fixID, _ := domain.ParseFixRecordID(uuidText(t, ctx, f.owner))
+	if _, _, err := f.app.CloseFix(ctx, f.tech, domain.FixClose{JobID: id, Fix: domain.FixInput{ID: fixID, RootCause: "Belt", Action: "Replaced belt"}}, "close"); err != nil {
+		t.Fatal(err)
+	}
+	job, err := f.app.Job(ctx, f.tech, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := domain.ParseIdempotencyKey(uuidText(t, ctx, f.owner))
+	input := domain.JobAction{ID: id, Version: job.Version, Key: key, SameFault: true}
+	reason := "Fan stopped again"
+	if _, err := f.app.ReopenJob(ctx, f.tech, input, reason, "denied"); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("tech reopen = %v", err)
+	}
+	runSQL(t, ctx, f.owner, "UPDATE fix_records SET confirmed_at=now()-interval '92 days' WHERE id=$1", fixID.String())
+	if _, err := f.app.ReopenJob(ctx, f.lead, input, reason, "late"); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("outside window = %v", err)
+	}
+	runSQL(t, ctx, f.owner, "UPDATE fix_records SET confirmed_at=now()-interval '17 days' WHERE id=$1", fixID.String())
+	for range 2 {
+		if _, err := f.app.ReopenJob(ctx, f.lead, input, reason, "return"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	input.SameFault = false
+	if _, err := f.app.ReopenJob(ctx, f.lead, input, reason, "changed"); !errors.Is(err, domain.ErrIdempotencyMismatch) {
+		t.Fatalf("changed confirmation = %v", err)
+	}
+	fix, err := f.app.Fix(ctx, f.lead, fixID)
+	if err != nil || fix.Outcome != domain.OutcomeCallback || fix.OutcomeSource == nil || *fix.OutcomeSource != domain.OutcomeLead {
+		t.Fatalf("same fault = %+v %v", fix, err)
+	}
+	if fix.ReviewedAt != nil || fix.ReviewedBy != nil {
+		t.Fatal("identifying a callback must not mark the report as reviewed")
+	}
+	var count int
+	if err := f.owner.QueryRow(ctx, "SELECT count(*) FROM audit_log WHERE subject_id=$1 AND action='job_reopened' AND detail->>'callback_fix_id'=$2", id.String(), fixID.String()).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("audits = %d %v", count, err)
 	}
 }

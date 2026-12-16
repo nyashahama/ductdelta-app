@@ -17,7 +17,7 @@ const words = ["Identify", "Diagnose", "Fix", "Record"];
       <span aria-hidden="true" data-typer={JSON.stringify(words)}>{words[1]}</span><b aria-hidden="true"></b>
     </h2>
     <p class="lead" data-reveal="160">
-      From the nameplate photo to the fix record: one technician, one phone, every source cited.
+      Check the unit, compare the evidence and leave a service note your office can use.
     </p>
   </div>
 
@@ -25,34 +25,34 @@ const words = ["Identify", "Diagnose", "Fix", "Record"];
     <div class="grid">
       <article class="g" data-reveal>
         <span class="k">Arrive</span>
-        <div><h3>Photo of the plate</h3><p>Unit, manuals and service history open together.</p></div>
+        <div><h3>Photo of the plate</h3><p>Confirm the unit and check the linked manuals.</p></div>
       </article>
       <article class="g" data-reveal="80">
-        <span class="k">Every claim cited</span>
-        <div><b class="num">1 tap</b><p>Opens the manual page behind any step</p></div>
+        <span class="k">Check the source</span>
+        <div><b class="num">1 tap</b><p>Open a cited manual page and check the recommendation.</p></div>
       </article>
       <article class="g wide img" data-reveal="160">
         <Image src={rows} alt="Rows of condensing units on a commercial roof" widths={[640, 1000]} sizes="(max-width: 640px) 100vw, 50vw" class="tile-img" />
         <span class="k">Callback check</span>
-        <div><b class="num">30 / 90 days</b><p>Every fix is checked for a repeat job on the same unit, automatically</p></div>
+        <div><b class="num">30 / 90 days</b><p>Review recorded returns on the same unit. Missing history leaves the outcome uncertain.</p></div>
       </article>
       <article class="g signal" data-reveal>
         <span class="k">Offline</span>
-        <div><b class="num">0 bars</b><p>Readings, photos and close-outs queue until signal returns.</p></div>
+        <div><b class="num">0 bars</b><p>Keep recording offline. Reconnect to start or continue guided checks.</p></div>
       </article>
       <article class="g wide" data-reveal="80">
-        <span class="k">Close</span>
+        <span class="k">Example close-out</span>
         <div class="closeout">
           <div><h3>A record that lasts</h3><p>Cause, action, parts and refrigerant, with a summary ready to paste into your job system.</p></div>
-          <pre aria-label="Example job summary">Cause: pitted contactor contacts
-Action: replaced contactor (2P 40 A)
-Readings: coil 24.6 VAC, contacts 0 V
-Refrigerant: none recovered or added</pre>
+          <pre aria-label="Example job summary">Unit: Aurora Comfort AR-48TC
+Cause: failed fan capacitor
+Replaced: CAP-4505 × 1
+Verified: outdoor fan running</pre>
         </div>
       </article>
       <article class="g" data-reveal="160">
         <span class="k">Safety first</span>
-        <div><b class="num">Lockout</b><p>PPE and lockout notes come before every live step</p></div>
+        <div><b class="num">Lockout</b><p>Check the safety notes and follow your site procedures.</p></div>
       </article>
     </div>
   </div>

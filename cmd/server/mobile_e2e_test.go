@@ -34,6 +34,7 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/domain"
 	"github.com/nyashahama/ductdelta-app/internal/providers/embed"
 	"github.com/nyashahama/ductdelta-app/internal/store"
+	"github.com/nyashahama/ductdelta-app/internal/store/browserseed"
 	"github.com/nyashahama/ductdelta-app/internal/testkit"
 )
 
@@ -43,6 +44,17 @@ import (
 // Everything is synthetic and local: a disposable PostgreSQL cluster, an
 // in-memory object store and a scripted diagnostic model.
 func TestMobileFieldFlow(t *testing.T) {
+	runMobileFixture(t, "../../scripts/mobile-e2e.py")
+}
+
+const officeScript = "../../scripts/field-to-office.py"
+
+func TestFieldToOfficeFlow(t *testing.T) {
+	runMobileFixture(t, officeScript)
+}
+
+func runMobileFixture(t *testing.T, script string) {
+	t.Helper()
 	dist := os.Getenv("MOBILE_WEB_DIST")
 	if dist == "" {
 		t.Skip("set MOBILE_WEB_DIST to the output of `npx expo export --platform web`")
@@ -71,6 +83,7 @@ func TestMobileFieldFlow(t *testing.T) {
 
 	objects := &memoryObjects{items: map[string]storedObject{}}
 	assistant := &scriptedModel{day: day}
+	assistant.wrongPart.Store(script == officeScript)
 	model := httptest.NewServer(assistant)
 	defer model.Close()
 	// One origin serves the app, the API and the object store, so the page can
@@ -92,9 +105,11 @@ func TestMobileFieldFlow(t *testing.T) {
 	// Exercise the separate web sign-in when a manager follows the
 	// manual upload link. Never let the mobile fallback answer these.
 	mux.Handle("/admin/", proxy)
+	mux.Handle("/admin", proxy)
 	mux.Handle("/app/", proxy)
 	mux.Handle("/static/", proxy)
 	mux.Handle("/assets/library.css", proxy)
+	mux.Handle("/assets/tenant-data.js", proxy)
 	mux.Handle("/fixture/", http.StripPrefix("/fixture/", objects))
 	// Reproduce the state after the daily sweep while the phone is offline.
 	// Only unclaimed photos in this disposable field day are eligible.
@@ -113,13 +128,13 @@ func TestMobileFieldFlow(t *testing.T) {
 	})
 	mux.HandleFunc("POST /__e2e/assistant", func(w http.ResponseWriter, r *http.Request) {
 		assistant.down.Store(r.URL.Query().Get("down") == "1")
+		if r.URL.Query().Get("normal") == "1" {
+			assistant.wrongPart.Store(false)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("GET /__e2e/code", func(w http.ResponseWriter, r *http.Request) {
-		var sealed string
-		err := owner.QueryRow(r.Context(), `SELECT args->'vars'->>'SealedCode' FROM river.river_job
-			WHERE kind='send_email' AND args->>'template'='sign_in_code' AND args->>'to'=$1 ORDER BY id DESC LIMIT 1`,
-			r.URL.Query().Get("email")).Scan(&sealed)
+		sealed, err := browserseed.SealedCode(r.Context(), owner, r.URL.Query().Get("email"))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
@@ -132,18 +147,30 @@ func TestMobileFieldFlow(t *testing.T) {
 		_, _ = io.WriteString(w, code)
 	})
 	mux.Handle("/", singlePage(dist))
+	if script == officeScript {
+		if _, err := store.ProvisionTenant(ctx, pg.OwnerDSN, store.TenantSetup{
+			Name: "First day", AdminName: "First admin", AdminEmail: "first@example.test",
+			TimeZone: "Africa/Johannesburg", Units: "metric", Budget: "25",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		startOfficeFixture(t, pg.AppDSN, front.URL, tenant, day.Asset)
+	}
 
 	input, err := json.Marshal(day)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// #nosec G204 -- the executable and script are fixed and the URL is a local test server.
-	cmd := exec.CommandContext(ctx, "python3", "../../scripts/mobile-e2e.py", front.URL)
+	cmd := exec.CommandContext(ctx, "python3", script, front.URL)
 	cmd.Stdin = bytes.NewReader(input)
 	out, err := cmd.CombinedOutput()
 	t.Logf("%s", out)
 	if err != nil {
 		t.Fatalf("mobile field flow: %v", err)
+	}
+	if assistant.unexpected.Load() {
+		t.Fatal("unexpected model call outside diagnosis or nameplate identification")
 	}
 }
 
@@ -335,6 +362,9 @@ func singlePage(dir string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := filepath.Join(dir, filepath.FromSlash(path.Clean("/"+r.URL.Path)))
 		if info, err := os.Stat(name); err != nil || info.IsDir() {
+			// An upgrade can swap in an export built earlier. A cached route
+			// must not load the old entry script after revisiting Day.
+			w.Header().Set("Cache-Control", "no-store")
 			http.ServeFile(w, r, filepath.Join(dir, "index.html"))
 			return
 		}
@@ -406,9 +436,11 @@ func (m *memoryObjects) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // reads the manual through the server's tools before each card, so citations
 // verify, and adapts its conclusion to the capacitor reading.
 type scriptedModel struct {
-	day   fieldDay
-	tools atomic.Int64
-	down  atomic.Bool
+	day        fieldDay
+	tools      atomic.Int64
+	down       atomic.Bool
+	wrongPart  atomic.Bool
+	unexpected atomic.Bool
 }
 
 type modelRequest struct {
@@ -470,14 +502,8 @@ func (m *scriptedModel) structured(w http.ResponseWriter, req modelRequest) {
 			"manufacturer": field("Aurora Comfort", 0.97), "model": field("AR-48TC", 0.94), "serial": field("AC2304418", 0.62),
 			"refrigerant": field("R-454B", 0.95), "voltage": field("208-230/1/60", 0.9),
 		}
-	case strings.HasPrefix(prompt, "Draft a concise service note"):
-		output = map[string]any{
-			"root_cause":  "Failed outdoor fan run capacitor. The fan section read low against its 5 µF rating.",
-			"action":      "Replaced the 45/5 µF dual run capacitor and confirmed the outdoor fan starts and runs.",
-			"fault_codes": []string{},
-			"parts_used":  []map[string]any{{"part_number": "CAP-4505", "description": "Dual run capacitor 45/5 µF 440 VAC", "quantity": 1}},
-		}
 	default:
+		m.unexpected.Store(true)
 		http.Error(w, "unexpected structured request", http.StatusBadRequest)
 		return
 	}
@@ -536,6 +562,27 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 		http.Error(w, "Test assistant unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	if len(req.System) > 0 && strings.HasPrefix(req.System[0].Text, "Review one draft") {
+		if len(req.Tools) > 0 || len(req.Messages) != 1 || len(req.Messages[0].Content) != 1 {
+			http.Error(w, "unexpected evidence review", http.StatusBadRequest)
+			return
+		}
+		var review struct {
+			Draft domain.StepCard `json:"draft"`
+		}
+		if json.Unmarshal([]byte(req.Messages[0].Content[0].Text), &review) != nil {
+			http.Error(w, "invalid review input", http.StatusBadRequest)
+			return
+		}
+		supported := false
+		for _, c := range review.Draft.Citations {
+			supported = supported || c.ID == m.day.page(4) && strings.Contains(review.Draft.Title, "capacitor") ||
+				c.ID == m.day.page(2) && strings.Contains(review.Draft.Title, "fan")
+		}
+		decision, _ := json.Marshal(map[string]bool{"source_support": supported, "observations_consistent": true, "action_supported": supported, "parts_supported": true})
+		m.write(w, req.Model, []streamBlock{{text: string(decision)}}, "end_turn")
+		return
+	}
 	var results fieldObservations
 	toolResults := false
 	for i, message := range req.Messages {
@@ -568,13 +615,23 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 	}
 	var card map[string]any
 	switch {
+	case m.wrongPart.Load():
+		// A legitimate page and exact quote, but neither supports this part.
+		card = map[string]any{
+			"kind": "conclude", "title": "Replace the controller",
+			"instruction": "Replace the controller with WRONG-884.",
+			"safety":      []string{}, "hypotheses": hypotheses,
+			"citations": cite(fan, "With power off, spin the fan blade by hand. It should turn freely and coast."),
+			"conclusion": map[string]any{"cause": "Failed controller", "action": "Install WRONG-884.", "confidence": 0.99,
+				"parts": []map[string]any{{"part_number": "WRONG-884", "description": "Unsupported controller"}}},
+		}
 	case results.reading == nil:
 		card = map[string]any{
 			"kind": "test", "title": "Measure the fan side of the run capacitor",
 			"instruction": "Turn off power at the disconnect and discharge the capacitor. Remove the FAN wire and measure FAN to C on the capacitance range.",
 			"expected":    map[string]any{"value": 5, "unit": "uF", "tolerance": 0.3},
 			"safety":      []string{"Discharge the capacitor before touching its terminals."},
-			"citations":   cite(capacitor, "The fan section is rated 5 µF, 4.7 to 5.3 µF in range."),
+			"citations":   cite(capacitor, "FAN to C: 5 µF plus or minus 6 percent, 4.7 to 5.3 µF."),
 			"hypotheses":  hypotheses,
 		}
 	case results.answer == "":
@@ -583,7 +640,16 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 			"instruction": "With power still off, give the fan blade a firm spin. A healthy motor turns freely and coasts.",
 			"choices":     []string{"Spins freely", "Stiff or seized", "Could not check"},
 			"safety":      []string{},
-			"citations":   cite(fan, "A healthy fan turns freely and coasts when spun by hand."),
+			"citations":   cite(fan, "With power off, spin the fan blade by hand. It should turn freely and coast."),
+			"hypotheses":  hypotheses,
+		}
+	case results.answer == "Could not check":
+		card = map[string]any{
+			"kind": "ask", "title": "What prevented the fan check?",
+			"instruction": "Describe what you observed. Leave the unit off.",
+			"choices":     []string{"Access blocked", "Equipment isolated", "Other"},
+			"safety":      []string{},
+			"citations":   cite(fan, "With power off, spin the fan blade by hand. It should turn freely and coast."),
 			"hypotheses":  hypotheses,
 		}
 	case *results.reading < 4.7 && results.answer == "Spins freely":
@@ -591,7 +657,7 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 			"kind": "conclude", "title": "Replace the dual run capacitor",
 			"instruction": "The fan section of the capacitor is below its rated range, and the fan turns freely, so the motor is not seized.",
 			"safety":      []string{},
-			"citations":   cite(capacitor, "Replace the capacitor if either section reads outside its range."),
+			"citations":   cite(capacitor, "FAN to C: 5 µF plus or minus 6 percent, 4.7 to 5.3 µF. Replace the capacitor, part CAP-4505, if either section reads outside its range."),
 			"hypotheses":  []map[string]any{{"cause": "Failed fan run capacitor", "likelihood": 0.88}, {"cause": "Open fan motor winding", "likelihood": 0.08}},
 			"conclusion": map[string]any{
 				"cause":  fmt.Sprintf("Failed fan run capacitor: the fan section reads %s µF against a 5 µF rating.", strconv.FormatFloat(*results.reading, 'f', -1, 64)),
@@ -604,7 +670,7 @@ func (m *scriptedModel) step(w http.ResponseWriter, r *http.Request, req modelRe
 			"kind": "conclude", "title": "Replace the outdoor fan motor",
 			"instruction": "The capacitor reads in range, so the motor is the likely fault.",
 			"safety":      []string{},
-			"citations":   cite(fan, "Replace a stiff or seized motor."),
+			"citations":   cite(fan, "Replace a stiff or seized motor with part MTR-1081."),
 			"hypotheses":  []map[string]any{{"cause": "Seized outdoor fan motor", "likelihood": 0.7}},
 			"conclusion": map[string]any{
 				"cause": "Outdoor fan motor has failed.", "action": "Replace the outdoor fan motor and confirm it runs at rated current.", "confidence": 0.7,

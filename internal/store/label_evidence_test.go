@@ -135,6 +135,9 @@ func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 	legacyImport := legacy("Jobs import before upgrade", domain.OutcomeUnknown, "labeller")
 	legacyImportAt := previouslyConfirmed.AddDate(0, 0, 95)
 	insertImport(legacyImport, "jobs", "apply", "done", legacyImportAt)
+	weak := legacy("Unrelated tenant activity before upgrade", domain.OutcomeHeld, "labeller")
+	runAsTenant(weak, `INSERT INTO jobs(id,tenant_id,created_by,opened_at) VALUES(uuidv7(),$1,$2,$3)`,
+		weak.tenant, weak.user, previouslyConfirmed.AddDate(0, 0, 69))
 	legacyNoCoverage := legacy("Site import before upgrade", domain.OutcomeUnknown, "labeller")
 	insertImport(legacyNoCoverage, "sites", "apply", "done", legacyImportAt)
 	legacyLead := legacy("Lead decision before upgrade", domain.OutcomeHeld, "lead")
@@ -152,6 +155,7 @@ func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 	if err := store.MigrateUp(ctx, pg.OwnerDSN); err != nil {
 		t.Fatal(err)
 	}
+	outcome(weak, domain.OutcomeUnknown)
 	upgradeCheck := time.Now().UTC()
 	due, err := repo.Due(ctx, upgradeCheck)
 	if err != nil || len(due) != 5 {
@@ -159,8 +163,8 @@ func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 	}
 	run(upgradeCheck)
 	outcome(importedVisit, domain.OutcomeCallback)
-	outcome(classified, domain.OutcomeHeld)
-	outcome(legacyImport, domain.OutcomeHeld)
+	outcome(classified, domain.OutcomeUnknown)
+	outcome(legacyImport, domain.OutcomeUnknown)
 	outcome(legacyNoCoverage, domain.OutcomeUnknown)
 	outcome(legacyLead, domain.OutcomeHeld)
 	outcome(withdrawn, domain.OutcomeUnknown)
@@ -173,7 +177,7 @@ func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 	known := seed("Unrelated day 40")
 	job(known, confirmed.AddDate(0, 0, 40), "An unrelated visit")
 	run(day90)
-	outcome(known, domain.OutcomeHeld)
+	outcome(known, domain.OutcomeUnknown)
 	// The late job opens after the first run, but on the same inclusive day 90.
 	late := day90.Add(11 * time.Hour)
 	job(known, late, "Repeated fault")
@@ -181,7 +185,7 @@ func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 	if err := labeller.RunAt(ctx, late.Add(time.Minute)); err == nil {
 		t.Fatal("synthetic provider failure was swallowed")
 	}
-	outcome(known, domain.OutcomeHeld)
+	outcome(known, domain.OutcomeUnknown)
 	run(late.Add(2 * time.Minute))
 	outcome(known, domain.OutcomeCallback)
 	run(late.Add(3 * time.Minute))
@@ -199,7 +203,7 @@ func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 	outcome(coverage, domain.OutcomeUnknown)
 	insertImport(coverage, "jobs", "apply", "done", day90)
 	run(day90.Add(2 * time.Hour))
-	outcome(coverage, domain.OutcomeHeld)
+	outcome(coverage, domain.OutcomeUnknown)
 
 	cancelledCoverage := seed("Only tenant coverage visit cancelled")
 	otherAsset := cancelledCoverage
@@ -208,7 +212,7 @@ func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 	 VALUES($1,$2,$3,'Synthetic','Other asset')`, otherAsset.asset, otherAsset.tenant, otherAsset.site)
 	visit := job(otherAsset, confirmed.AddDate(0, 0, 70), "Visit on another asset")
 	run(day90)
-	outcome(cancelledCoverage, domain.OutcomeHeld)
+	outcome(cancelledCoverage, domain.OutcomeUnknown)
 	runAsTenant(cancelledCoverage, `UPDATE jobs SET status='cancelled',closed_at=$2 WHERE id=$1`, visit, day90)
 	run(day90.Add(time.Minute))
 	outcome(cancelledCoverage, domain.OutcomeUnknown)
@@ -261,7 +265,7 @@ func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 	outcome(changed, domain.OutcomeCallback)
 	runAsTenant(changed, `UPDATE jobs SET reported_fault='An unrelated visit' WHERE id=$1`, changedJob)
 	run(day90.Add(time.Minute))
-	outcome(changed, domain.OutcomeHeld)
+	outcome(changed, domain.OutcomeUnknown)
 	callsBeforeReplay := model.calls
 	runAsTenant(changed, `UPDATE jobs SET reported_fault='An unrelated visit', resolution_notes='Imported notes' WHERE id=$1`, changedJob)
 	run(day90.Add(2 * time.Minute))
@@ -291,7 +295,7 @@ func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 	job(future, confirmed.AddDate(0, 0, 40), "An unrelated visit")
 	job(future, late, "Repeated fault")
 	run(day90)
-	outcome(future, domain.OutcomeHeld)
+	outcome(future, domain.OutcomeUnknown)
 	run(late.Add(time.Minute))
 	outcome(future, domain.OutcomeCallback)
 
@@ -314,7 +318,7 @@ func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 	}
 	callsBeforeEdit := model.calls
 	run(time.Now().UTC())
-	outcome(originalFix, domain.OutcomeHeld)
+	outcome(originalFix, domain.OutcomeUnknown)
 	if model.calls != callsBeforeEdit+1 {
 		t.Error("correcting the original diagnosis should classify the affected pair again")
 	}
@@ -329,7 +333,7 @@ func TestLateCallbackEvidenceAndImportedCoverage(t *testing.T) {
 	fold := seedAt("Day 91 begins with a repeated hour", azores.String(), day91.AddDate(0, 0, -91))
 	job(fold, day91, "Repeated fault")
 	run(day91.Add(time.Minute))
-	outcome(fold, domain.OutcomeHeld)
+	outcome(fold, domain.OutcomeUnknown)
 }
 
 type evidenceClassifier struct {

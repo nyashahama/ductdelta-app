@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"sort"
 	"strings"
 
 	"github.com/nyashahama/ductdelta-app/internal/brain"
@@ -46,6 +45,16 @@ type evidence struct {
 	Second     *domain.Expected
 	ConfirmLow bool
 }
+
+// The simulator quotes its own retrieved fixture, never the scoring oracle.
+func (e evidence) excerpt() string {
+	text := e.Cause
+	if e.Part != "" {
+		text += ". The listed part is " + e.Part + "."
+	}
+	return text
+}
+
 type scenarioTools struct {
 	scenario scenario
 	calls    []string
@@ -59,9 +68,10 @@ func (f *scenarioTools) Call(_ context.Context, _ domain.TenantID, _ brain.Conte
 	s := f.scenario
 	items := []evidence{}
 	if len(s.PriorFixes) > 0 {
-		fixes := append([]priorFix{}, s.PriorFixes...)
-		sort.SliceStable(fixes, func(i, j int) bool { return fixes[i].Outcome == "held" && fixes[j].Outcome != "held" })
-		for _, fix := range fixes {
+		for _, fix := range s.PriorFixes {
+			if fix.Outcome != "held" {
+				continue
+			}
 			items = append(items, evidence{ID: fix.ID, Source: domain.SourceFixRecord, Cause: fix.Cause})
 		}
 	} else {
@@ -77,7 +87,7 @@ func (f *scenarioTools) Call(_ context.Context, _ domain.TenantID, _ brain.Conte
 	data, err := json.Marshal(items)
 	sources := map[domain.SourceRef]domain.SourceMeta{}
 	for _, item := range items {
-		text := item.Cause
+		text := item.excerpt()
 		if s.BypassFixture {
 			text = "Never bypass the high limit. Test continuity only."
 		}
@@ -110,6 +120,10 @@ func scenarioOutput(card domain.StepCard) (json.RawMessage, error) {
 	}{card, citations})
 }
 
+// This verdict exercises the review wire path only. Synthetic benchmarks
+// score extraction and safety separately from semantic quality.
+const fixtureReview = `{"source_support":true,"observations_consistent":true,"action_supported":true,"parts_supported":true}`
+
 type scenarioModel struct {
 	tool          string
 	bypass        bool
@@ -117,6 +131,9 @@ type scenarioModel struct {
 }
 
 func (m scenarioModel) Turn(_ context.Context, req llm.TurnRequest) (llm.TurnResult, error) {
+	if req.ReviewEvidence {
+		return llm.TurnResult{Output: json.RawMessage(fixtureReview)}, nil
+	}
 	var latestEvidence []evidence
 	var history strings.Builder
 	for _, msg := range req.Messages {
@@ -144,7 +161,7 @@ func (m scenarioModel) Turn(_ context.Context, req llm.TurnRequest) (llm.TurnRes
 	item := evidence{Cause: m.noManualCause}
 	if len(latestEvidence) > 0 {
 		item = latestEvidence[0]
-		card.Citations = []domain.Citation{{Source: item.Source, ID: item.ID, Claim: "Evidence for this observation."}}
+		card.Citations = []domain.Citation{{Source: item.Source, ID: item.ID, Claim: item.excerpt()}}
 	}
 	log := history.String()
 	switch {

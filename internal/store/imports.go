@@ -31,6 +31,7 @@ func (s *TenantData) StartImport(ctx context.Context, job domain.ImportJob) (dom
 		if record.Kind == "assets" && record.Mode == "dry_run" {
 			// A partial legacy preview has no serial projection. Rebuild it from row one.
 			reset, err := tx.Exec(ctx, `UPDATE imports SET asset_preview_rows=0,rows_processed=0,
+				rows_without_serial=NULL,missing_serial_rows=NULL,
 				rows_total=0,rows_created=0,rows_updated=0,rows_rejected=0
 				WHERE id=$1 AND status='running' AND asset_preview_rows IS NULL`, job.ImportID.String())
 			if err != nil {
@@ -88,6 +89,7 @@ func (s *TenantData) ImportBatch(ctx context.Context, job domain.ImportJob, reco
 			return err
 		}
 		var created, updated, rejected int
+		var missingSerial []int
 		for _, row := range batch {
 			if row.Error == "" {
 				var change string
@@ -112,6 +114,9 @@ func (s *TenantData) ImportBatch(ctx context.Context, job domain.ImportJob, reco
 				if change == "updated" {
 					updated++
 				}
+				if err == nil && change != "" && record.Kind == "assets" && row.Serial == "" {
+					missingSerial = append(missingSerial, row.Number)
+				}
 			}
 			if row.Error != "" {
 				rejected++
@@ -121,10 +126,16 @@ func (s *TenantData) ImportBatch(ctx context.Context, job domain.ImportJob, reco
 				}
 			}
 		}
+		// Record warnings with the batch. A resumed older import without a
+		// complete count must not present a partial result as a full check.
 		_, err := tx.Exec(ctx, `UPDATE imports SET rows_processed=rows_processed+$2,rows_total=rows_total+$2,
 			rows_created=rows_created+$3,rows_updated=rows_updated+$4,rows_rejected=rows_rejected+$5,
+			rows_without_serial=CASE WHEN kind='assets' AND (rows_processed=0 OR rows_without_serial IS NOT NULL)
+				THEN COALESCE(rows_without_serial,0)+$6 END,
+			missing_serial_rows=CASE WHEN kind='assets' AND (rows_processed=0 OR rows_without_serial IS NOT NULL)
+				THEN (missing_serial_rows || $7::integer[])[1:8] END,
 			asset_preview_rows=asset_preview_rows+$2
-			WHERE id=$1`, job.ImportID.String(), len(batch), created, updated, rejected)
+			WHERE id=$1`, job.ImportID.String(), len(batch), created, updated, rejected, len(missingSerial), missingSerial)
 		return err
 	})
 }
@@ -196,11 +207,21 @@ func importAsset(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row dom
 		return "", err
 	}
 	var id string
-	var changed bool
+	var changed, differentNameplate bool
 	var oldSerial *string
-	err = tx.QueryRow(ctx, `SELECT id::text,serial,(site_id,equipment_model_id,manufacturer_text,model_text,serial,refrigerant,installed_on)
-		IS DISTINCT FROM ($2::uuid,$3::uuid,$4::text,$5::text,$6::text,$7::text,$8::text::date)
-		FROM assets WHERE external_ref=$1 FOR UPDATE`, row.ExternalRef, site, equipment, row.Manufacturer, row.Model, optionalString(row.Serial), optionalString(row.Refrigerant), optionalString(row.InstalledOn)).Scan(&id, &oldSerial, &changed)
+	// A lead may have chosen a different matching family in setup. Only
+	// auto-match an unlinked unit or a changed nameplate on a refresh.
+	err = tx.QueryRow(ctx, `SELECT id::text,serial,choice.family::text,
+        lower(manufacturer_text) <> lower($4) OR lower(model_text) <> lower($5)
+            OR (serial IS NOT NULL AND serial IS DISTINCT FROM $6::text),
+        (site_id,equipment_model_id,manufacturer_text,model_text,serial,refrigerant,installed_on)
+        IS DISTINCT FROM ($2::uuid,choice.family,$4::text,$5::text,$6::text,$7::text,$8::text::date)
+        FROM assets a CROSS JOIN LATERAL (
+            SELECT CASE WHEN lower(a.manufacturer_text)=lower($4) AND lower(a.model_text)=lower($5) AND a.equipment_model_id IS NOT NULL
+                THEN a.equipment_model_id ELSE $3::uuid END AS family
+        ) choice WHERE a.external_ref=$1 FOR UPDATE OF a`,
+		row.ExternalRef, site, equipment, row.Manufacturer, row.Model, optionalString(row.Serial),
+		optionalString(row.Refrigerant), optionalString(row.InstalledOn)).Scan(&id, &oldSerial, &equipment, &differentNameplate, &changed)
 	isNew := errors.Is(err, pgx.ErrNoRows)
 	if err != nil && !isNew {
 		return "", err
@@ -224,6 +245,17 @@ func importAsset(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row dom
 	}
 	if !isNew && !changed {
 		return "", nil
+	}
+	if differentNameplate {
+		// The asset is locked. A job added since the preview can now
+		// depend on this unit, even if it has no diagnostic session yet.
+		var inUse bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM jobs WHERE asset_id=$1)", id).Scan(&inUse); err != nil {
+			return "", err
+		}
+		if inUse {
+			return "", importRowProblem("This unit has work orders. Correct its nameplate in Assets, or use a new reference for a replacement.")
+		}
 	}
 	err = nil
 	if previewID != nil {
@@ -256,21 +288,34 @@ func importJobRow(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row do
 	if err != nil {
 		return "", err
 	}
+	var assignee *string
+	if row.AssignedEmail != "" {
+		err := tx.QueryRow(ctx, `SELECT id::text FROM users WHERE email=$1 AND active FOR SHARE`, row.AssignedEmail).Scan(&assignee)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", importRowProblem("Enter the email of an active team member in assigned_email.")
+		}
+		if err != nil {
+			return "", err
+		}
+	}
 	status := "open"
 	if row.ClosedAt != nil {
 		status = "closed"
 	}
-	var id, source string
-	var changed, used bool
-	err = tx.QueryRow(ctx, `SELECT j.id::text,j.source,(j.asset_id,j.status,j.opened_at,j.closed_at,j.reported_fault,j.resolution_notes)
-		IS DISTINCT FROM ($2::uuid,$3::text,$4::timestamptz,$5::timestamptz,$6::text,$7::text),
-		EXISTS(SELECT FROM sessions WHERE job_id=j.id) OR EXISTS(SELECT FROM fix_records WHERE job_id=j.id)
-		FROM jobs j WHERE j.external_ref=$1 FOR UPDATE`, row.ExternalRef, asset, status, row.OpenedAt, row.ClosedAt, optionalString(row.ReportedFault), optionalString(row.ResolutionNotes)).Scan(&id, &source, &changed, &used)
+	var id, source, previousStatus, previousAsset string
+	var previousAssignee *string
+	var changed bool
+	err = tx.QueryRow(ctx, `SELECT j.id::text,j.source,j.status,coalesce(j.asset_id::text,''),j.assigned_to::text,
+		(j.status,j.opened_at,j.closed_at,j.reported_fault,j.resolution_notes,j.assigned_to)
+		IS DISTINCT FROM ($2::text,$3::timestamptz,$4::timestamptz,$5::text,$6::text,coalesce($7::uuid,j.assigned_to))
+		FROM jobs j WHERE j.external_ref=$1 FOR UPDATE`, row.ExternalRef, status, row.OpenedAt, row.ClosedAt,
+		optionalString(row.ReportedFault), optionalString(row.ResolutionNotes), assignee).
+		Scan(&id, &source, &previousStatus, &previousAsset, &previousAssignee, &changed)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		if apply {
-			_, err = tx.Exec(ctx, `INSERT INTO jobs(id,tenant_id,asset_id,external_ref,source,status,opened_at,closed_at,reported_fault,resolution_notes)
-				VALUES(uuidv7(),$1,$2,$3,'import',$4,$5,$6,$7,$8)`, tenant.String(), asset, row.ExternalRef, status, row.OpenedAt, row.ClosedAt, optionalString(row.ReportedFault), optionalString(row.ResolutionNotes))
+			_, err = tx.Exec(ctx, `INSERT INTO jobs(id,tenant_id,asset_id,external_ref,source,status,opened_at,closed_at,reported_fault,resolution_notes,assigned_to)
+				VALUES(uuidv7(),$1,$2,$3,'import',$4,$5,$6,$7,$8,$9)`, tenant.String(), asset, row.ExternalRef, status, row.OpenedAt, row.ClosedAt, optionalString(row.ReportedFault), optionalString(row.ResolutionNotes), assignee)
 			if err != nil {
 				return "", err
 			}
@@ -278,14 +323,30 @@ func importJobRow(ctx context.Context, tx pgx.Tx, tenant domain.TenantID, row do
 		return "created", nil
 	case err != nil:
 		return "", err
+	case previousAsset != asset || (previousAssignee != nil && assignee != nil && *previousAssignee != *assignee):
+		return "", importRowProblem("This reference belongs to another unit or person. Check the existing work order before changing its assignment.")
 	case !changed:
 		return "", nil
-	case used || source != "import":
+	case source != "import" || previousStatus == "in_progress" || previousStatus == "cancelled":
 		return "", importRowProblem("This job already has work recorded in DuctDelta.")
+	case previousStatus == "closed" && status == "open":
+		return "", importRowProblem("This work order is closed. Reopen it with a lead or use a new reference for a separate visit.")
+	}
+	// Take a fresh snapshot after locking the job. A field save may have
+	// committed while the import waited, even if the job is still open.
+	var used bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sessions WHERE job_id=$1)
+		OR EXISTS(SELECT FROM fix_records WHERE job_id=$1)
+		OR EXISTS(SELECT FROM job_follow_ups WHERE job_id=$1)`, id).Scan(&used)
+	if err != nil {
+		return "", err
+	}
+	if used {
+		return "", importRowProblem("This job has field work or a follow-up. Check the work order with the technician.")
 	}
 	if apply {
-		if _, err := tx.Exec(ctx, `UPDATE jobs SET asset_id=$2,status=$3,opened_at=$4,closed_at=$5,reported_fault=$6,resolution_notes=$7 WHERE id=$1`,
-			id, asset, status, row.OpenedAt, row.ClosedAt, optionalString(row.ReportedFault), optionalString(row.ResolutionNotes)); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE jobs SET assigned_to=coalesce($2,assigned_to),status=$3,opened_at=$4,closed_at=$5,reported_fault=$6,resolution_notes=$7 WHERE id=$1`,
+			id, assignee, status, row.OpenedAt, row.ClosedAt, optionalString(row.ReportedFault), optionalString(row.ResolutionNotes)); err != nil {
 			return "", err
 		}
 	}

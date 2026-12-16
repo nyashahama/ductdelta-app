@@ -34,7 +34,7 @@ func (r *LibraryRetrieval) Call(ctx context.Context, tenant domain.TenantID, uni
 		if json.Unmarshal(call.Input, &input) != nil || len(input.PageIDs) < 1 || len(input.PageIDs) > 4 {
 			return ToolResult{}, domain.ErrValidation
 		}
-		pages, err := r.repo.BrainPages(ctx, tenant, input.PageIDs)
+		pages, err := r.repo.BrainPages(ctx, tenant, unit.EquipmentModelID, input.PageIDs)
 		if err != nil {
 			return ToolResult{}, err
 		}
@@ -72,7 +72,7 @@ func (r *LibraryRetrieval) Call(ctx context.Context, tenant domain.TenantID, uni
 		sources := map[domain.SourceRef]domain.SourceMeta{}
 		for _, job := range jobs {
 			if job.FixID != nil {
-				ref, meta := (store.BrainFix{ID: *job.FixID, ConfirmedAt: job.ConfirmedAt}).Source()
+				ref, meta := (store.BrainFix{ID: *job.FixID, ConfirmedAt: job.ConfirmedAt, RootCause: job.RootCause, Action: job.Action, Symptom: job.Symptom}).Source()
 				sources[ref] = meta
 			}
 		}
@@ -83,6 +83,14 @@ func (r *LibraryRetrieval) Call(ctx context.Context, tenant domain.TenantID, uni
 }
 
 func (r *LibraryRetrieval) searchPages(ctx context.Context, tenant domain.TenantID, unit Context, call llm.ToolCall) (ToolResult, error) {
+	if unit.EquipmentModelID == nil {
+		// A general library search is useful to a person, but cannot establish
+		// applicability to an unidentified unit.
+		if call.Name == "lookup_fault_code" {
+			return toolResult("matches", []domain.FaultMatch{}, nil)
+		}
+		return toolResult("hits", []domain.PageHit{}, nil)
+	}
 	if r.search == nil {
 		return ToolResult{}, domain.ErrDegraded
 	}
@@ -118,20 +126,30 @@ func (r *LibraryRetrieval) searchPages(ctx context.Context, tenant domain.Tenant
 				}
 			}
 		}
-		pages, err := r.repo.BrainPages(ctx, tenant, ids)
+		pages, err := r.repo.BrainPages(ctx, tenant, unit.EquipmentModelID, ids)
 		if err != nil {
 			return ToolResult{}, err
 		}
-		return toolResult("matches", matches, pageSources(pages))
+		sources := pageSources(pages)
+		matches = slices.DeleteFunc(matches, func(match domain.FaultMatch) bool {
+			_, linked := sources[domain.SourceRef{Source: domain.SourcePage, ID: match.PageID.String()}]
+			return !linked
+		})
+		return toolResult("matches", matches, sources)
 	}
 	for _, hit := range result.Hits {
 		ids = append(ids, hit.PageID)
 	}
-	pages, err := r.repo.BrainPages(ctx, tenant, ids)
+	pages, err := r.repo.BrainPages(ctx, tenant, unit.EquipmentModelID, ids)
 	if err != nil {
 		return ToolResult{}, err
 	}
-	return toolResult("hits", result.Hits, pageSources(pages))
+	sources := pageSources(pages)
+	hits := slices.DeleteFunc(result.Hits, func(hit domain.PageHit) bool {
+		_, linked := sources[domain.SourceRef{Source: domain.SourcePage, ID: hit.PageID.String()}]
+		return !linked
+	})
+	return toolResult("hits", hits, sources)
 }
 
 func toolResult(key string, data any, sources map[domain.SourceRef]domain.SourceMeta) (ToolResult, error) {
@@ -152,7 +170,7 @@ func pageSources(pages []store.BrainPage) map[domain.SourceRef]domain.SourceMeta
 }
 
 // Known resolves prior-turn citation references through tenant RLS.
-func (r *LibraryRetrieval) Known(ctx context.Context, tenant domain.TenantID, refs []domain.SourceRef) (map[domain.SourceRef]domain.SourceMeta, error) {
+func (r *LibraryRetrieval) Known(ctx context.Context, tenant domain.TenantID, unit Context, refs []domain.SourceRef) (map[domain.SourceRef]domain.SourceMeta, error) {
 	var pages []domain.PageID
 	var fixes []domain.FixRecordID
 	for _, ref := range refs {
@@ -169,12 +187,12 @@ func (r *LibraryRetrieval) Known(ctx context.Context, tenant domain.TenantID, re
 			}
 		}
 	}
-	resolved, err := r.repo.BrainPages(ctx, tenant, pages)
+	resolved, err := r.repo.BrainPages(ctx, tenant, unit.EquipmentModelID, pages)
 	if err != nil {
 		return nil, err
 	}
 	sources := pageSources(resolved)
-	found, err := r.repo.BrainFixByIDs(ctx, tenant, fixes)
+	found, err := r.repo.BrainFixByIDsForUnit(ctx, tenant, unit.EquipmentModelID, unit.AssetID, fixes)
 	if err != nil {
 		return nil, err
 	}

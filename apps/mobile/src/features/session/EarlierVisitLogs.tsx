@@ -48,6 +48,23 @@ function EarlierLog({ visit, jobAssetId, time, close }: {
   );
 }
 
+/** Keep the most recent flagged visit in reach even after the job changes unit. */
+export function EarlierSafetyReport({ job }: { job: JobDetail }) {
+  const { dateTime } = useWorkTime();
+  const [selected, setSelected] = useState<string>();
+  const report = job.ended_diagnoses?.find(log => log.job_id === job.id && log.safety_reported &&
+    (log.id !== job.session?.id || job.session.status === 'abandoned'));
+  if (!report) return null;
+  return <>
+    <Banner title={visitText.earlierSafety} tone="safety"
+      action={<Button variant="secondary" label={visitText.reviewSafety} onPress={() => setSelected(report.id)} />}>
+      {visitText.earlierSafetyAdvice}
+    </Banner>
+    {selected === report.id && <EarlierLog key={report.id} visit={report} jobAssetId={job.asset_id}
+      time={dateTime(report.ended_at, 'second')} close={() => setSelected(undefined)} />}
+  </>;
+}
+
 export function EarlierVisitLogs({ job, exclude, through }: {
   job: JobDetail; exclude?: string; through?: string;
 }) {
@@ -70,7 +87,7 @@ export function EarlierVisitLogs({ job, exclude, through }: {
           trailing={<Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={22} />} />
       ) : null}
       {!multiple || expanded ? logs.map(log => {
-        const reason = endReason(log.reason) || statusText.ended;
+        const reason = log.safety_reported ? visitText.earlierSafety : endReason(log.reason) || statusText.ended;
         const time = times.get(log.id)!;
         const title = multiple ? reason : visitText.earlierLog;
         const subtitle = multiple ? time : `${reason} · ${time}`;

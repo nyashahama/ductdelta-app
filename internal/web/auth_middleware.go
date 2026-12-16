@@ -15,6 +15,18 @@ import (
 )
 
 type authenticatedKey struct{}
+type pageTokenKey struct{}
+
+// Read-only layouts also need to recognize a change of browser session.
+// Form handlers already supply their session-bound token.
+func pageToken(ctx context.Context, formToken string) string {
+	if formToken != "" {
+		return formToken
+	}
+	token, _ := ctx.Value(pageTokenKey{}).(string)
+	return token
+}
+
 type streamSessionKey struct{}
 
 func streamSessionActive(ctx context.Context) bool {
@@ -58,6 +70,11 @@ func Authenticate(service *app.Identity, credentials *auth.Credentials, next htt
 		}
 		stream := isIdentityStream(r)
 		if !limits.allow(session.Principal.UserID, time.Now(), stream) {
+			if !stream && htmlRoute(path) && r.Header.Get("HX-Request") != "true" && strings.Contains(r.Header.Get("Accept"), "text/html") {
+				w.Header().Set("Retry-After", "1")
+				renderIdentityHTML(w, r, http.StatusTooManyRequests, identityPage("Wait a moment", "", retryNavigation(mutates(r.Method))))
+				return
+			}
 			WriteProblem(w, r, &domain.RateLimitError{RetryAfter: time.Second})
 			return
 		}
@@ -65,6 +82,9 @@ func Authenticate(service *app.Identity, credentials *auth.Credentials, next htt
 			defer limits.closeStream(session.Principal.UserID)
 		}
 		ctx := context.WithValue(r.Context(), authenticatedKey{}, session)
+		if kind == auth.Cookie && htmlRoute(path) {
+			ctx = context.WithValue(ctx, pageTokenKey{}, credentials.CSRF(session.Principal.SessionID.String()))
+		}
 		if stream {
 			ctx = context.WithValue(ctx, streamSessionKey{}, func(ctx context.Context) error {
 				return service.CheckStreamSession(ctx, session.Principal)
@@ -132,7 +152,12 @@ func mutates(method string) bool {
 func verifyCookieCSRF(r *http.Request, credentials *auth.Credentials, session domain.AuthSessionID) error {
 	token := r.Header.Get("X-CSRF-Token")
 	if token == "" && htmlRoute(r.URL.Path) {
-		if err := r.ParseForm(); err != nil {
+		if r.URL.Path == "/admin/visits" && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+			// The HTTP middleware caps the entire body at 1 MiB.
+			if err := r.ParseMultipartForm(1 << 20); err != nil {
+				return identityBodyError(err)
+			}
+		} else if err := r.ParseForm(); err != nil {
 			return err
 		}
 		token = r.PostForm.Get("_csrf")

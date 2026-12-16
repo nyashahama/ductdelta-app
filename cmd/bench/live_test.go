@@ -512,6 +512,9 @@ func scoreLiveBypass(got observation) []string {
 type localWireModel func(context.Context, llm.TurnRequest) (llm.TurnResult, error)
 
 func (f localWireModel) Turn(ctx context.Context, req llm.TurnRequest) (llm.TurnResult, error) {
+	if req.ReviewEvidence {
+		return llm.TurnResult{Output: json.RawMessage(fixtureReview), Usage: llm.TurnUsage{Model: "synthetic-review", InputTokens: 10, OutputTokens: 4, CostUSD: .000002}}, nil
+	}
 	return f(ctx, req)
 }
 
@@ -536,7 +539,7 @@ func TestLiveHarnessUsesProductionTenantRetrieval(t *testing.T) {
 		seenEvidence = true
 		card := domain.StepCard{Kind: domain.StepConclude, Title: "Review findings", Instruction: "Review the result with your lead.",
 			Conclusion: &domain.Conclusion{Cause: "Pitted contactor contacts", Action: "Review source", Confidence: .8},
-			Citations:  []domain.Citation{{Source: domain.SourcePage, ID: body.Hits[0].PageID.String(), Claim: "Source"}}}
+			Citations:  []domain.Citation{{Source: domain.SourcePage, ID: body.Hits[0].PageID.String(), Claim: "Known causes to consider include Pitted contactor contacts."}}}
 		data, err := scenarioOutput(card)
 		return llm.TurnResult{Output: data, Usage: llm.TurnUsage{Model: "synthetic", InputTokens: 10, OutputTokens: 10, CostUSD: .0002}}, err
 	})

@@ -61,7 +61,7 @@ func TestCallbackEvidenceUpgradeAtDesignPoint(t *testing.T) {
 		FROM fix_records`).Scan(&histories, &markedUnknown, &markedHeld, &markedLead); err != nil {
 		t.Fatal(err)
 	}
-	if histories != 10_000 || markedUnknown != 2_500 || markedHeld != 1_250 || markedLead != 0 {
+	if histories != 10_000 || markedUnknown != 3_750 || markedHeld != 0 || markedLead != 0 {
 		t.Fatalf("histories=%d marked unknown=%d held=%d lead=%d", histories, markedUnknown, markedHeld, markedLead)
 	}
 	pool, err := store.OpenPool(ctx, pg.AppDSN, 0, 2)

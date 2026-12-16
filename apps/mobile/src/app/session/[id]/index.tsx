@@ -13,6 +13,7 @@ import { FramedCamera } from '@/features/capture/FramedCamera';
 import type { CapturedPhoto } from '@/features/capture/photo';
 import { DraftExitSheet } from '@/features/DraftExitSheet';
 import { earlierRepairRoute, sessionDraftRoute, useRepairIndex } from '@/features/fix/repairIndex';
+import { statusLine, useVisitHelp } from '@/features/help/useVisitHelp';
 import { SavedFaultCodes } from '@/features/library/SavedFaultCodes';
 import { HypothesesSheet, MenuSheet, ReasonSheet, TextSheet } from '@/features/session/AnswerSheets';
 import { ConclusionCard } from '@/features/session/ConclusionCard';
@@ -24,7 +25,7 @@ import { checkReading, maxReadingDigits, parseReading, readingInputText, unitLab
 import { EarlierAnswer } from '@/features/session/EarlierAnswer';
 import { EarlierReading, ReadingLookup } from '@/features/session/EarlierReading';
 import { EnterReading, ReadingSheet } from '@/features/session/ReadingSheet';
-import { StepAnswers } from '@/features/session/StepAnswers';
+import { PreviousAnswer, StepAnswers } from '@/features/session/StepAnswers';
 import { responseText } from '@/features/session/StepHistory';
 import { visitEvidence } from '@/features/session/visitEvidence';
 import { VisitLogContents } from '@/features/session/VisitLogContents';
@@ -37,17 +38,18 @@ import { useSessionLive } from '@/features/session/useSessionLive';
 import { useSessionTools } from '@/features/session/useSessionTools';
 import { useVisitScreen } from '@/features/session/useVisitScreen';
 import { VisitConnection } from '@/features/sync/SyncBanner';
-import { commonText, draftText, mutationText, readingText, statusText, visitText } from '@/messages';
+import { commonText, draftText, mutationText, readingText, repairText, statusText, visitText } from '@/messages';
 import { deleteUnusedCaptures } from '@/offline/captures';
 import { useData, useSyncState } from '@/offline/DataProvider';
 import { keepFile } from '@/offline/files';
 import { useOnline } from '@/offline/network';
 import { localRefPrefix, type AttachmentInput } from '@/offline/outbox';
-import { Banner, Button, color, EmptyState, haptics, Icon, Loading, Meter, PressableScale, radius, space, Text, useToast, type IconName } from '@/ui';
+import { Banner, Button, color, EmptyState, haptics, Icon, Loading, PressableScale, radius, space, Text, useToast, type IconName } from '@/ui';
 import { chromeScale, type } from '@/ui/tokens';
 import { useWorkTime } from '@/ui/useWorkTime';
+import { usePullRefresh } from '@/ui/usePullRefresh';
 import { useDismissOnBack } from '@/ui/useDismissOnBack';
-import { abandonReasonLabels, equipmentName, feedbackReasonLabels, percent, skipReasonLabels, visitUnit } from '@/ui/format';
+import { abandonReasonLabels, equipmentName, feedbackReasonLabels, skipReasonLabels, visitUnit } from '@/ui/format';
 
 export default function SessionScreen() {
   const params = useLocalSearchParams<{ id: string; history?: string; reading?: string }>();
@@ -62,9 +64,14 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   // "Stop waiting" detaches the stream until the session moves on.
   const [detachedAt, setDetachedAt] = useState<number | null>(null);
   const { session: query, job, rows, blocked } = useVisitScreen(id, 'step');
+  const pull = usePullRefresh(() => {
+    setDetachedAt(null);
+    return Promise.all([query.refetch(), job.data?._offline || job.isError ? job.refetch() : undefined]);
+  });
   const cachedLastSeq = query.data?.events.reduce((max, e) => Math.max(max, e.seq), 0) ?? null;
   const detached = detachedAt !== null && detachedAt === cachedLastSeq;
   const live = useSessionLive(id, { detached: detached || !!blocked, rows, query });
+  const help = useVisitHelp(id, !blocked && query.data?.id === id);
   const { view } = live;
   const online = useOnline();
   const { engine, store } = useData();
@@ -227,7 +234,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   }
 
   function choose(choice: string) {
-    if (card) {
+    if (card && !card.escalation) {
       answer({ id: uuidv7(), kind: 'answer', payload: { v: 1, for_card_seq: card.seq, choice } });
     }
   }
@@ -339,20 +346,30 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
   }
 
   const active = view.status === 'active' || view.status === 'concluded';
+  const request = online && !help.isError ? help.data?.requests[0] : undefined;
+  const helpLabel = request && request.status !== 'cancelled' ? statusLine(request) : active && online ? 'Ask a lead' : 'Lead requests';
+  const showHelp = () => router.push({ pathname: '/session/[id]/help', params: { id } });
+  const leadAction = <Button label={helpLabel} block icon="message-text-outline" onPress={showHelp} testID="ask-lead" />;
+  const allowAlternative = showCard && card && (!card.escalation || card.unverified_claims) && card.step_number < 40;
+  const canFlag = card && !card.technician_stopped && active && !waiting;
   const repair = active && sessionDraftRoute(repairs, id);
+  const hasDraftToRemove = !!(repair || savedDraft);
   const manualDraft = repairs?.session[id] === 'manual';
   const asset = ended ? undefined : job.data?.asset;
   const jobId = live.jobId;
+  const planFollowUp = active && jobId && job.data?.assigned_to
+    ? () => router.push({ pathname: '/job/[id]/follow-up', params: { id: jobId } }) : null;
   const openManual = asset?.has_manuals && asset.equipment_model_id && jobId
     ? () => router.push({ pathname: '/manual/[id]', params: { id: asset.id, jobId } })
     : null;
   const menu = [
-    ...(card && view.position === 'card' && !waiting
-      ? [{ icon: 'flag-outline' as IconName, label: visitText.wrongStep, detail: visitText.getDifferentStep, onPress: () => setSheet('feedback'), testID: 'menu-feedback' }]
+    { icon: 'message-text-outline' as IconName, label: helpLabel, onPress: showHelp, testID: 'menu-help' },
+    ...(canFlag
+      ? [{ icon: 'flag-outline' as IconName, label: view.conclusion ? visitText.flagCause : visitText.wrongStep, detail: allowAlternative ? visitText.getDifferentStep : undefined, onPress: () => setSheet('feedback'), testID: 'menu-feedback' }]
       : []),
-    ...(card && showCard && card.kind !== 'test' ? [{ icon: 'keyboard-outline' as IconName, label: visitText.typeAnswerLong, onPress: () => setSheet('text'), testID: 'menu-type' }] : []),
+    ...(card && showCard && !card.escalation && card.kind !== 'test' ? [{ icon: 'keyboard-outline' as IconName, label: visitText.typeAnswerLong, onPress: () => setSheet('text'), testID: 'menu-type' }] : []),
     ...(correctable ? [{ icon: 'pencil-outline' as IconName, label: visitText.correctLastAnswer, onPress: openCorrection }] : []),
-    ...(active ? [{ icon: 'note-plus-outline' as IconName, label: visitText.addNoteLong, detail: visitText.noteHint, onPress: () => setSheet('note'), testID: 'menu-note' }] : []),
+    ...(active ? [{ icon: 'note-plus-outline' as IconName, label: visitText.addNoteLong, detail: card?.technician_stopped ? undefined : visitText.noteHint, onPress: () => setSheet('note'), testID: 'menu-note' }] : []),
     ...(active ? [{ icon: 'camera-plus-outline' as IconName, label: visitText.addPhoto, onPress: () => setCamera('evidence') }] : []),
     ...(repair ? [{ icon: 'file-document-outline' as IconName, label: commonText.resumeRepair, onPress: () => router.push(repair) }] : []),
     ...(active && jobId && repairs?.job[jobId] ? [{
@@ -360,6 +377,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
       onPress: () => router.push(earlierRepairRoute(jobId, id)),
     }] : []),
     ...(active && !manualDraft ? [{ icon: 'clipboard-check-outline' as IconName, label: visitText.manualReport, detail: visitText.selfReport, onPress: () => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } }) }] : []),
+    ...(planFollowUp ? [{ icon: 'clock-outline' as IconName, label: 'Visit follow-up', detail: 'Record the next action and keep the job open',
+      onPress: planFollowUp, testID: 'menu-follow-up' }] : []),
     ...(openManual ? [{
       icon: 'book-open-variant' as IconName, label: commonText.serviceManual, testID: 'menu-manual',
       onPress: openManual,
@@ -368,7 +387,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
     ...(active ? [{ icon: 'close-octagon-outline' as IconName, label: commonText.endDiagnosis, detail: visitText.stopWithoutReport, danger: true, onPress: () => setSheet('abandon'), testID: 'menu-abandon' }] : []),
   ];
 
-  const tools = showCard ? (
+  const tools = showCard && !card.escalation ? (
     <View style={styles.tools}>
       <Tool icon="camera-outline" label={commonText.photo} onPress={() => setCamera(card.kind === 'inspect' ? 'answer' : 'evidence')} testID="take-photo" />
       {voiceSupported ? <TalkButton key={card.seq} purpose={card.kind === 'test' ? 'note' : 'answer'} disabled={!!sheet || !!camera || showHistory} onRecorded={(clip) => void voice(clip)} label={commonText.voice} /> : card.kind !== 'test' && <Tool icon="keyboard-outline" label={commonText.type} onPress={() => setSheet('text')} testID="tool-type" />}
@@ -428,12 +447,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
           key={waiting ? 'pending' : view.card?.seq ?? view.position}
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
-          refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => {
-                setDetachedAt(null);
-                void query.refetch();
-                if (job.data?._offline || job.isError) void job.refetch();
-              }}
-              tintColor={instrument ? color.text.inverse : color.action.primary} colors={[color.action.primary]} />}
+          refreshControl={<RefreshControl {...pull} tintColor={instrument ? color.text.inverse : color.action.primary} colors={[color.action.primary]} />}
         >
           {instrument && card.safety.length > 0 ? <View style={styles.instrumentSafety}><SafetyNote card={card} /></View> : null}
           {instrument ? <ReadingInstrument card={card} reading={quantity} draft={draft} saved={!input.retry && !!savedDraft && savedDraft.text === draft?.text && savedDraft.unit === draft?.unit} /> : null}
@@ -468,7 +482,19 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                 ) : (
                   <>
                     <StepCardView card={card} expected={card.kind === 'test' ? <ExpectedReading card={card} /> : undefined} />
-                    {card.kind === 'test' ? (
+                    {card.escalation ? (
+                      <>
+                        <PreviousAnswer previous={originalAnswer} onCorrect={openCorrection} />
+                        {leadAction}
+                        {card.technician_stopped && planFollowUp && (
+                          <Button label={repairText.planFollowUp} icon="clock-outline" variant="secondary" block onPress={planFollowUp} />
+                        )}
+                        <Button label={visitText.manualReport} icon="clipboard-check-outline" variant="secondary" block
+                          onPress={() => router.push({ pathname: '/session/[id]/close', params: { id, manual: '1' } })} />
+                        {allowAlternative && <Button label={visitText.anotherCheck} variant="ghost" block
+                          onPress={() => answer({ id: uuidv7(), kind: 'feedback', payload: { v: 1, for_card_seq: card.seq, reason: 'other', request_alternative: true } })} />}
+                      </>
+                    ) : card.kind === 'test' ? (
                       <EnterReading status={draftQuery.status} open={() => setSheet('reading')} retry={() => void draftQuery.refetch()} />
                     ) : (
                       <StepAnswers card={card} previous={originalAnswer} awaitingTranscript={view.awaitingTranscript}
@@ -511,6 +537,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                   )}
                   {!manualDraft && <Button label={visitText.disagree} variant="quiet" size="large" block disabled={deciding}
                     onPress={() => setSheet('differentFinding')} testID="other-finding" />}
+                  {canFlag && <Button label={visitText.flagCause} variant="quiet" icon="shield-alert-outline" block disabled={deciding}
+                    onPress={() => setSheet('feedback')} testID="flag-suggestion" />}
                 </View>
               </>
             ) : null}
@@ -523,6 +551,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                     : view.lastError?.message || visitText.assistantUnavailable}
                 </Banner>
                 {view.lastError?.code !== 'budget_exceeded' ? <Button label={commonText.tryAgain} icon="refresh" size="large" block onPress={() => answer({ id: uuidv7(), kind: 'resumed', payload: { v: 1 } })} testID="retry" /> : null}
+                {leadAction}
                 {openManual && asset ? (
                   <>
                     <Button label={visitText.searchManual} icon="book-open-variant" variant="secondary" size="large" block onPress={openManual} />
@@ -547,6 +576,8 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
               />
             ) : null}
 
+            {request && request.status !== 'cancelled' && !waiting && !card?.escalation && view.position !== 'unavailable' ?
+              <Button label={helpLabel} variant="secondary" icon="message-text-outline" block onPress={showHelp} testID="ask-lead" /> : null}
             {view.symptom && view.steps.length === 0 && !showCard ? (
               <View style={styles.symptom}>
                 <Text variant="kicker" tone="secondary">
@@ -555,23 +586,14 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
                 <Text variant="body">{view.symptom}</Text>
               </View>
             ) : null}
-            {lead && view.status === 'active' ? (
-              <PressableScale onPress={() => setSheet('hypotheses')} accessibilityRole="button" accessibilityLabel={visitText.showCauses(lead.cause, percent(lead.likelihood))} style={styles.lead} testID="hypothesis-pill">
+            {showCard && !card.escalation && <Button label={visitText.cannotCheck} icon="shield-alert-outline"
+              variant="quiet" block onPress={() => setSheet('skip')} testID="cannot-check" />}
+            {lead && view.status === 'active' && !waiting ? (
+              <PressableScale onPress={() => setSheet('hypotheses')} accessibilityRole="button"
+                accessibilityLabel={visitText.showCauses} style={styles.lead} testID="hypothesis-pill">
                 <Icon name="lightbulb-on-outline" size={20} tint={color.action.primary} />
-                <View style={styles.flex}>
-                  <Text variant="subhead">
-                    <Text variant="subhead" tone="secondary">
-                      {visitText.likely}{' '}
-                    </Text>
-                    <Text variant="subhead" style={styles.bold}>
-                      {lead.cause}
-                    </Text>
-                  </Text>
-                  <Meter value={lead.likelihood} label={visitText.likelihood(lead.cause)} />
-                </View>
-                <Text variant="subhead" tone="action" style={styles.bold}>
-                  {percent(lead.likelihood)}
-                </Text>
+                <Text variant="subhead" style={[styles.bold, styles.flex]}>{visitText.showCauses}</Text>
+                <Icon name="chevron-right" size={18} tint={color.action.primary} />
               </PressableScale>
             ) : null}
             {tools}
@@ -625,6 +647,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
           title={visitText.skipTitle}
           subtitle={visitText.skipHint}
           reasons={skipReasonLabels}
+          stopReason="unsafe"
           noteLabel={visitText.optionalNote}
           noteMax={1000}
           confirmLabel={visitText.skipStep}
@@ -637,17 +660,18 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
           key={`feedback-${card.seq}-${feedbackEntry}`}
           visible={sheet === 'feedback'}
           onClose={() => setSheet(null)}
-          title={visitText.feedbackTitle}
+          title={view.conclusion ? visitText.flagCause : visitText.feedbackTitle}
           subtitle={visitText.feedbackHint}
           reasons={feedbackReasonLabels}
+          stopReason="unsafe_suggestion"
           noteLabel={visitText.moreFeedback}
           noteMax={1000}
-          confirmLabel={alternative ? visitText.sendAndChange : visitText.sendFeedback}
+          confirmLabel={allowAlternative && alternative ? visitText.sendAndChange : visitText.sendFeedback}
           onSubmit={(reason, note) => {
             answer({
               id: uuidv7(),
               kind: 'feedback',
-              payload: { v: 1, for_card_seq: card.seq, reason, ...(note ? { note } : {}), request_alternative: alternative },
+              payload: { v: 1, for_card_seq: card.seq, reason, ...(note ? { note } : {}), request_alternative: reason !== 'unsafe_suggestion' && !!allowAlternative && alternative },
             }, [], (sent) => {
               setFeedbackEntry(entry => entry + 1);
               setAlternative(true);
@@ -656,12 +680,12 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
           }}
           testID="feedback"
         >
-          <PressableScale onPress={() => setAlternative((a) => !a)} accessibilityRole="switch" accessibilityLabel={visitText.suggestDifferent} aria-checked={alternative} style={styles.toggle}>
+          {allowAlternative && <PressableScale onPress={() => setAlternative((a) => !a)} accessibilityRole="switch" accessibilityLabel={visitText.suggestDifferent} aria-checked={alternative} style={styles.toggle}>
             <Icon name={alternative ? 'checkbox-marked' : 'checkbox-blank-outline'} size={26} tint={color.action.primary} />
             <Text variant="bodyStrong" style={styles.flex}>
               {visitText.suggestDifferent}
             </Text>
-          </PressableScale>
+          </PressableScale>}
         </ReasonSheet>
       ) : null}
       <TextSheet
@@ -669,7 +693,7 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         visible={sheet === 'note'}
         onClose={() => setSheet(null)}
         title={visitText.addNoteLong}
-        subtitle={visitText.noteDetail}
+        subtitle={card?.technician_stopped ? undefined : visitText.noteDetail}
         label={commonText.note}
         placeholder={visitText.noteExample}
         maxLength={4000}
@@ -696,11 +720,11 @@ function SessionFlow({ id, history, reading }: { id: string; history?: string; r
         visible={sheet === 'abandon'}
         onClose={() => setSheet(null)}
         title={visitText.endTitle}
-        subtitle={visitText.endDetail}
+        subtitle={hasDraftToRemove ? visitText.endWithDraft : visitText.endDetail}
         reasons={abandonReasonLabels}
         noteLabel={visitText.optionalNote}
         noteMax={2000}
-        confirmLabel={commonText.endDiagnosis}
+        confirmLabel={hasDraftToRemove ? visitText.deleteDraftAndEnd : commonText.endDiagnosis}
         danger
         onSubmit={(reason, note) => void abandon(reason, note)}
         testID="abandon"

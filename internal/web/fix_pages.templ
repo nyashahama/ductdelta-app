@@ -13,6 +13,10 @@ templ fixForm(data fixFormData) {
 	if data.Message != "" {
 		<p role="alert">{ data.Message }</p>
 	}
+	if data.TechnicianStopped {
+		<h2>Guided checks stopped</h2>
+		<p>Only record work you completed safely. Keep the job open if you still need a lead to review it.</p>
+	}
 	<form method="post" action={ templ.SafeURL(data.Target) }>
 		<input type="hidden" name="_csrf" value={ data.CSRF }/>
 		<input type="hidden" name="fix_id" value={ data.Fix.ID.String() }/>
@@ -29,13 +33,39 @@ templ fixForm(data fixFormData) {
 		<label for="fix-root-cause">Root cause</label>
 		<textarea id="fix-root-cause" name="root_cause" maxlength="2000" required>{ data.Fix.RootCause }</textarea>
 		<label for="fix-action">Action taken</label>
-		<textarea id="fix-action" name="action" maxlength="4000" required>{ data.Fix.Action }</textarea>
+		<textarea id="fix-action" aria-describedby="fix-action-help" name="action" maxlength="4000" required>{ data.Fix.Action }</textarea>
+		<p id="fix-action-help">This can appear in the customer update. Put internal details in Notes.</p>
+		<label for="fix-result">Service at this visit</label>
+		<select id="fix-result" name="service_result" required?={ !data.Existing }>
+			<option value="">Choose a result</option>
+			<option value="restored" selected?={ data.Fix.ServiceResult == domain.ServiceRestored }>Repaired and checked</option>
+			<option value="unverified" selected?={ data.Fix.ServiceResult == domain.ServiceUnverified }>Unable to verify</option>
+		</select>
+		if data.Existing {
+			<p>Check the result against the service notes. If you change the report without confirming a result, the customer update will omit it.</p>
+		} else {
+			<p>If work remains, keep the job open. Closing ends any active follow-up.</p>
+			if !data.FollowUpJob.IsZero() {
+				<p><a href={ templ.SafeURL(fieldPlanPath(data.FollowUpJob)) } target="_blank" rel="noopener">Plan a follow-up</a> in a new tab. This report stays here.</p>
+			}
+		}
+		<label class="repair-test" for="fix-test">Test result that confirmed service was working</label>
+		<textarea class="repair-test" id="fix-test" name="test_result" maxlength="500">{ data.TestResult }</textarea>
+		<label class="repair-reason" for="fix-reason">Why service could not be verified</label>
+		<textarea class="repair-reason" id="fix-reason" name="unverified_reason" maxlength="500">{ data.Reason }</textarea>
 		<label for="fix-fault-codes">Fault codes, separated by commas</label>
 		<input id="fix-fault-codes" name="fault_codes" value={ strings.Join(data.Fix.FaultCodes, ", ") } maxlength="819"/>
 		<label for="fix-notes">Notes</label>
-		<textarea id="fix-notes" name="notes" maxlength="4000">{ textValue(data.Fix.Notes) }</textarea>
+		<textarea id="fix-notes" aria-describedby="fix-notes-help" name="notes" maxlength="4000">{ textValue(data.Fix.Notes) }</textarea>
+		<p id="fix-notes-help">For your team only. Included in office notes.</p>
 		<details open?={ len(data.Fix.PartsUsed)>0 }>
 			<summary>Parts used</summary>
+			if len(data.Suggestions) > 0 {
+				<p>Suggested part numbers. Enter only what you used.</p>
+				for _, part := range data.Suggestions {
+					<code>{ part.PartNumber }</code>
+				}
+			}
 			<div data-field-rows data-limit="30">
 				if len(data.Fix.PartsUsed) == 0 {
 					@partLedgerRow(domain.FixPart{})
@@ -88,48 +118,52 @@ templ refrigerantLedgerRow(entry domain.FixRefrigerant) {
 	</fieldset>
 }
 
-templ fixConfirmation(fix domain.ConfirmedFix, form fixFormData, canEdit, admin bool, transcript *fieldSessionData) {
-	<p>Confirmed <time datetime={ fix.ConfirmedAt.Format(time.RFC3339) }>{ fix.ConfirmedAt.Format("2 Jan 2006 15:04 UTC") }</time></p>
+templ fixConfirmation(fix domain.ConfirmedFix, form fixFormData, canEdit bool, review *reviewForm, transcript *fieldSessionData) {
+	<p>Confirmed <time datetime={ fix.ConfirmedAt.UTC().Format(time.RFC3339) }>{ companyStamp(ctx, fix.ConfirmedAt) }</time></p>
 	<p>Outcome { string(fix.Outcome) }</p>
-	<a href={ templ.SafeURL("/app/jobs/" + fix.JobID.String()) }>View job</a>
+	if review != nil {
+		<a href={ templ.SafeURL("/admin/jobs/" + fix.JobID.String()) }>View team job</a>
+	} else {
+		<a href={ templ.SafeURL("/app/jobs/" + fix.JobID.String()) }>View job</a>
+	}
+	if fix.TeamNote != "" {
+		<section class="help-status" aria-label="Team note">
+			<strong>Note for technicians</strong>
+			<p class="message-text">{ fix.TeamNote }</p>
+		</section>
+	}
 	if fix.SessionID != nil {
 		<a href={ templ.SafeURL("/app/sessions/" + fix.SessionID.String()) }>View diagnosis transcript</a>
 	}
-	<h2>Service notes</h2>
-	<pre id="fsm-summary">{ fix.FSMSummary }</pre>
-	<button type="button" data-copy="#fsm-summary">Copy notes</button>
-	<p role="status" data-copy-status></p>
+	<div data-report={ fix.ID.String() } data-version={ strconv.Itoa(fix.Version) } data-job={ fix.JobID.String() } data-unit={ fix.AssetID.String() }>
+		if fix.CurrentForJob {
+			@customerUpdate(fix.CustomerUpdate())
+		} else {
+			<p><strong>Earlier visit.</strong> Open the job to check the current work before updating the customer.</p>
+		}
+		<h2>Office notes</h2>
+		<pre id="fsm-summary">{ fix.FSMSummary }</pre>
+		<button type="button" data-copy="#fsm-summary">Copy office notes</button>
+		<p role="status" data-copy-status></p>
+		<a hidden data-report-review href={ templ.SafeURL(form.Target) } target="_blank" rel="noopener">Review latest report</a>
+	</div>
 	if canEdit {
 		<div class="fix-review-layout">
-			<details open?={ admin }>
-				<summary>Edit fix</summary>
-				@fixForm(form)
-			</details>
+			<div>
+				<details>
+					<summary>Edit fix</summary>
+					@fixForm(form)
+				</details>
+				if review != nil {
+					@reviewDecision(fix, form.CSRF, *review)
+				}
+			</div>
 			if transcript != nil {
 				@fieldTranscript(*transcript, false)
+			} else if review != nil && fix.SessionID != nil {
+				<p>Visit history is unavailable. Reload the report before reviewing the guidance.</p>
 			}
 		</div>
-	}
-	if admin {
-		<h2>Review</h2>
-		if fix.ReviewedAt != nil {
-			<p>Reviewed <time datetime={ fix.ReviewedAt.Format(time.RFC3339) }>{ fix.ReviewedAt.Format("2 Jan 2006 15:04 UTC") }</time></p>
-		}
-		<form method="post" action={ templ.SafeURL("/admin/fixes/" + fix.ID.String() + "/review") }>
-			<input type="hidden" name="_csrf" value={ form.CSRF }/>
-			<input type="hidden" name="version" value={ strconv.Itoa(fix.Version) }/>
-			<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
-			<label for="review-outcome">Outcome override</label>
-			<select id="review-outcome" name="outcome_override">
-				<option value="">Keep current outcome</option>
-				<option value="held">Held</option>
-				<option value="callback">Callback</option>
-				<option value="unknown">Unknown</option>
-			</select>
-			<label for="review-note">Review note</label>
-			<textarea id="review-note" name="note" maxlength="2000"></textarea>
-			<button type="submit">Mark reviewed</button>
-		</form>
 	}
 }
 
@@ -154,34 +188,83 @@ templ staleFix(submitted fixFormData, current domain.ConfirmedFix) {
 	<a href={ templ.SafeURL(submitted.Target) }>Open current record</a>
 }
 
-templ reviewFixList(page fieldItems[domain.ConfirmedFix], query url.Values) {
-	<form method="get" action="/admin/fixes">
-		<label for="review-state">Review status</label>
-		<select id="review-state" name="reviewed">
-			<option value="">All reviews</option>
-			<option value="false" selected?={ query.Get("reviewed") == "false" }>Not reviewed</option>
-			<option value="true" selected?={ query.Get("reviewed") == "true" }>Reviewed</option>
-		</select>
-		<label for="fix-outcome">Outcome</label>
-		<select id="fix-outcome" name="outcome">
-			<option value="">All outcomes</option>
-			for _, value := range []string{"pending", "held", "callback", "unknown"} {
-				<option value={ value } selected?={ query.Get("outcome") == value }>{ value }</option>
-			}
-		</select>
+templ reviewFixList(page fieldItems[domain.ReviewItem], query url.Values) {
+	<p>Unanswered questions and withheld guidance come first, then repeat visits and missing checks.</p>
+	<form class="review-filters" method="get" action="/admin/fixes">
+		<label for="review-search">
+			Find a repair
+			<input id="review-search" name="q" type="search" placeholder="Work order, person, site, unit or cause" maxlength="201" value={ query.Get("q") }/>
+		</label>
+		<label for="review-state">
+			Review status
+			<select id="review-state" name="reviewed">
+				<option value="">All reviews</option>
+				<option value="false" selected?={ query.Get("reviewed") == "false" }>Awaiting review</option>
+				<option value="true" selected?={ query.Get("reviewed") == "true" }>Reviewed</option>
+			</select>
+		</label>
+		<label for="fix-outcome">
+			Outcome
+			<select id="fix-outcome" name="outcome">
+				<option value="">All outcomes</option>
+				for _, value := range []string{"pending", "held", "callback", "unknown"} {
+					<option value={ value } selected?={ query.Get("outcome") == value }>{ value }</option>
+				}
+			</select>
+		</label>
 		<button type="submit">Filter fixes</button>
 	</form>
-	<ul class="records">
+	<ul class="records review-list">
 		for _, fix := range page.Items {
 			<li>
-				<a href={ templ.SafeURL("/admin/fixes/" + fix.ID.String()) }>{ fix.RootCause }</a>
+				<div class="review-status">
+					if fix.Reviewed {
+						<span class="tag">Reviewed by { fix.Reviewer }</span>
+					} else {
+						<span class="tag waiting">Awaiting review</span>
+					}
+					<span>Outcome { string(fix.Outcome) }</span>
+					if fix.Source == domain.OutcomeLead {
+						<span>Lead decision</span>
+					} else if fix.Source == domain.OutcomeLabeller {
+						<span>Automatic check</span>
+					}
+					<time datetime={ fix.ConfirmedAt.UTC().Format(time.RFC3339) }>{ reviewAge(fix.AgeDays) }</time>
+				</div>
+				<a href={ templ.SafeURL("/admin/fixes/" + fix.ID.String()) }>{ fix.Cause }</a>
+				<p>{ fix.Technician } · { fix.Site } · { fix.Unit }
+					if fix.Serial != "" {
+						<span> · { fix.Serial }</span>
+					}
+					if fix.Reference != "" {
+						<span> · { fix.Reference }</span>
+					}
+				</p>
 				<p>{ fix.Action }</p>
-				<p>{ string(fix.Outcome) }</p>
+				<div class="review-status">
+					if fix.Unanswered {
+						<strong>Lead question ended without a reply</strong>
+					}
+					if fix.Withheld {
+						<strong>Guidance withheld</strong>
+					}
+					if fix.Repeat {
+						<strong>Repeat visit or reopening</strong>
+					}
+					if fix.CheckNote {
+						<span>Check note recorded</span>
+					} else {
+						<strong>No check note found</strong>
+					}
+				</div>
 			</li>
 		}
 	</ul>
 	if len(page.Items) == 0 {
 		<p>No matching fixes.</p>
+		if query.Get("q") != "" || query.Get("reviewed") != "" || query.Get("outcome") != "" {
+			<a href="/admin/fixes">Clear filters</a>
+		}
 	}
 	if page.NextCursor != nil {
 		<a href={ templ.SafeURL(nextFixPage(query, *page.NextCursor)) }>More fixes</a>

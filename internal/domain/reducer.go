@@ -74,6 +74,7 @@ type reducer struct {
 	audio         map[int64]AudioPayload
 	cards         map[int64]Awaiting
 	latestCardSeq int64
+	stopped       bool
 	effective     map[int64]int // Original reading or answer seq to effective finding index.
 }
 
@@ -132,7 +133,9 @@ func (r *reducer) fold(event Event) error {
 			return err
 		}
 		// T1 may serialize multiple responses for the same latest card.
-		if s.Status != SessionActive || finding.CardSeq != r.latestCardSeq {
+		// Another device can advance before an offline safety report arrives.
+		// Still validate the original target, and never discard a reported risk.
+		if (s.Status != SessionActive || finding.CardSeq != r.latestCardSeq) && UnsafeTarget(event) == 0 {
 			return ErrInvalidTransition
 		}
 		if err := r.validateFinding(finding); err != nil {
@@ -205,6 +208,11 @@ func (r *reducer) step(event Event) error {
 		return err
 	}
 	s := &r.state
+	if p.Validation.TechnicianStopped && p.Validation.Escalation && p.Card.Kind == StepAsk {
+		r.stopped = true
+		s.reopen()
+		s.LastError = nil
+	}
 	if s.Status != SessionActive || p.StepNumber != s.StepNumber+1 {
 		return ErrInvalidTransition
 	}
@@ -261,6 +269,10 @@ func (r *reducer) correct(event Event) error {
 	}
 	old.CorrectedBySeq = &event.Seq
 	r.effective[p.CorrectsSeq] = len(r.state.Findings)
+	if r.stopped {
+		r.state.Findings = append(r.state.Findings, replacement)
+		return nil
+	}
 	r.record(replacement)
 	r.state.reopen()
 	return nil

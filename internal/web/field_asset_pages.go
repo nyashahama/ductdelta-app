@@ -166,13 +166,23 @@ func (h fieldHandlers) adminAssetPage(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(w, r, err)
 		return
 	}
+	h.renderAdminAsset(w, r, http.StatusOK, "")
+}
+
+func (h fieldHandlers) renderAdminAsset(w http.ResponseWriter, r *http.Request, status int, message string) {
 	asset, err := h.assetByPath(r)
 	if err != nil {
 		WriteProblem(w, r, err)
 		return
 	}
 	csrf := h.creds.CSRF(fieldActor(r).SessionID.String())
-	renderIdentityHTML(w, r, http.StatusOK, fieldPage("Asset details", csrf, true, adminAssetEditor(asset, csrf)))
+	entry := asset.AssetInput
+	if message != "" {
+		entry.ManufacturerText, entry.ModelText = r.PostForm.Get("manufacturer_text"), r.PostForm.Get("model_text")
+		entry.Serial, entry.Refrigerant = formText(r, "serial"), formText(r, "refrigerant")
+		entry.Voltage, entry.InstalledOn = formText(r, "voltage"), formText(r, "installed_on")
+	}
+	renderIdentityHTML(w, r, status, fieldPage("Asset details", csrf, true, adminAssetEditor(asset, entry, csrf, message)))
 }
 
 func (h fieldHandlers) updateAdminAsset(w http.ResponseWriter, r *http.Request) {
@@ -199,17 +209,28 @@ func (h fieldHandlers) updateAdminAsset(w http.ResponseWriter, r *http.Request) 
 		WriteProblem(w, r, err)
 		return
 	}
-	manufacturer, model := r.PostForm.Get("manufacturer_text"), r.PostForm.Get("model_text")
+	manufacturer, model := strings.TrimSpace(r.PostForm.Get("manufacturer_text")), strings.TrimSpace(r.PostForm.Get("model_text"))
 	optional := func(name string) domain.FieldChange[string] {
 		return domain.FieldChange[string]{Present: r.PostForm.Has(name), Value: formText(r, name)}
 	}
 	_, err = h.service.UpdateAsset(r.Context(), fieldActor(r), domain.AssetUpdate{ID: id, Version: version, Key: key,
 		ManufacturerText: &manufacturer, ModelText: &model, Serial: optional("serial"), Refrigerant: optional("refrigerant"), Voltage: optional("voltage"), InstalledOn: optional("installed_on")})
-	if err != nil {
+	switch {
+	case errors.Is(err, domain.ErrConflict):
+		h.renderAdminAsset(w, r, http.StatusConflict, "Another unit already uses this serial for this manufacturer. Check the nameplate or find the unit in Assets.")
+	case errors.Is(err, domain.ErrVersionMismatch):
+		h.renderAdminAsset(w, r, http.StatusPreconditionFailed, "Someone else edited this unit. Compare the latest details with your entries before saving.")
+	case errors.Is(err, domain.ErrValidation):
+		problem := "Check the nameplate details and try again."
+		if bad, ok := errors.AsType[*domain.ValidationError](err); ok && len(bad.Fields) > 0 {
+			problem = bad.Fields[0].Message
+		}
+		h.renderAdminAsset(w, r, http.StatusUnprocessableEntity, problem)
+	case err != nil:
 		WriteProblem(w, r, err)
-		return
+	default:
+		webIdentityRedirect(w, r, "/admin/assets/"+id.String())
 	}
-	webIdentityRedirect(w, r, "/admin/assets/"+id.String())
 }
 
 func (h fieldHandlers) adminSitesPage(w http.ResponseWriter, r *http.Request) {

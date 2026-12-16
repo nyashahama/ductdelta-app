@@ -1,13 +1,18 @@
-import type { Conclusion, FixRecordDraft, FixRecordInput } from '@/api/schemas';
+import type { Conclusion, FixRecordInput } from '@/api/schemas';
 import { repairText } from '@/messages';
 
 export type PartRow = { key: string; part_number: string; description: string; quantity: string };
 export type RefrigerantRow = { key: string; refrigerant: string; recovered: string; charged: string };
 
 export type FixForm = {
+  service_result?: FixRecordInput['service_result'];
   symptom: string;
   root_cause: string;
   action: string;
+  verification?: string;
+  verificationFor?: FixRecordInput['service_result'];
+  otherVerification?: string;
+  workReviewed?: boolean;
   notes: string;
   fault_codes: string[];
   pendingCode?: string;
@@ -18,16 +23,18 @@ export type FixForm = {
 };
 
 export type FixErrors = {
+  service_result?: string;
   symptom?: string;
   root_cause?: string;
   action?: string;
+  verification?: string;
   parts?: { key: string; field: 'part_number' | 'quantity'; message: string };
   refrigerant?: { key: string; field: 'refrigerant' | 'recovered' | 'charged'; message: string };
   fault_codes?: string;
 };
 
-/** Limits from FixRecordInput in design/openapi.yaml. */
-export const fixLimits = { symptom: 4000, root_cause: 2000, action: 4000, notes: 4000, faultCodes: 20, faultCode: 40, parts: 30, partNumber: 60, partDescription: 200, refrigerant: 5 };
+/** FixRecordInput limits. The phone reserves up to 500 characters of notes for verification. */
+export const fixLimits = { verification: 500, symptom: 4000, root_cause: 2000, action: 4000, notes: 4000, faultCodes: 20, faultCode: 40, parts: 30, partNumber: 60, partDescription: 200, refrigerant: 5 };
 
 const refrigerantPattern = /^R-?[0-9A-Z]+$/;
 let rowCounter = 0;
@@ -41,26 +48,13 @@ export function emptyFix(unitRefrigerant: string | null = null): FixForm {
   return { symptom: '', root_cause: '', action: '', notes: '', fault_codes: [], parts: [], refrigerant: [], unitRefrigerant };
 }
 
-export function fixFromDraft(draft: FixRecordDraft, unitRefrigerant: string | null): FixForm {
+// Accepting a cause supplies no evidence of work, fault codes or parts used.
+export function fixFromAcceptedCause(proposal: Conclusion, refrigerant: string | null): FixForm {
   return {
-    ...emptyFix(unitRefrigerant),
-    root_cause: draft.root_cause,
-    action: draft.action,
-    fault_codes: draft.fault_codes ?? [],
-    parts: (draft.parts_used ?? []).map((p) => ({ key: rowKey(), part_number: p.part_number, description: p.description ?? '', quantity: String(p.quantity) })),
-  };
-}
-
-// The technician chose this proposal. A draft can add details, but cannot
-// change the accepted cause. A blank fallback must not erase the local proposal.
-export function fixFromAcceptedDraft(proposal: Conclusion, draft: FixRecordDraft | undefined, refrigerant: string | null): FixForm {
-  const populated = draft && (draft.root_cause.trim() || draft.action.trim() || draft.parts_used?.length);
-  return fixFromDraft({
+    ...emptyFix(refrigerant),
     root_cause: proposal.cause,
-    action: draft?.action.trim() || proposal.action,
-    fault_codes: draft?.fault_codes,
-    parts_used: populated ? draft.parts_used : proposal.parts?.map(part => ({ ...part, quantity: 1 })),
-  }, refrigerant);
+    workReviewed: true,
+  };
 }
 
 export function normalizeRefrigerant(text: string): string {
@@ -149,6 +143,11 @@ export function remainingFixErrors(form: FixForm, submitted: FixErrors): FixErro
   if (!Object.keys(submitted).length) return submitted;
   const errors = validateFix(form, { symptomRequired: !!submitted.symptom });
   if (!submitted.root_cause) delete errors.root_cause;
+  if (submitted.service_result && !form.service_result) errors.service_result = submitted.service_result;
+  if (submitted.verification) {
+    const reason = checkVerification(form, false);
+    if (reason) errors.verification = reason;
+  }
   if (!submitted.action) delete errors.action;
   if (!submitted.fault_codes) delete errors.fault_codes;
   if (errors.parts?.key !== submitted.parts?.key) delete errors.parts;
@@ -161,6 +160,7 @@ export function toFixInput(form: FixForm, { id, accepted }: { id: string; accept
   return {
     id,
     ...(symptom ? { symptom } : {}),
+    ...(form.service_result ? { service_result: form.service_result } : {}),
     root_cause: form.root_cause.trim(),
     action: form.action.trim(),
     notes: form.notes.trim() || null,
@@ -177,7 +177,61 @@ export type HandoffContext = {
   defaultSymptom: string | null | undefined;
 };
 
-function singleLine(value?: string | null) {
+export function splitVerification(notes: string) {
+  const [check, ...rest] = notes.split('\n');
+  return check?.startsWith('Verification: ')
+    ? { verification: check.slice('Verification: '.length), notes: rest.join('\n') }
+    : { notes };
+}
+
+export function withVerification(form: FixForm): FixForm {
+  const value = singleLine(form.verification);
+  return value ? { ...form, notes: [`Verification: ${value}`, form.notes.trim()].filter(Boolean).join('\n') } : form;
+}
+
+// Keep both entries in the draft. Only the selected one reaches the report.
+export function selectService(form: FixForm, result: NonNullable<FixForm['service_result']>): Partial<FixForm> {
+  const previous = form.service_result ?? form.verificationFor;
+  const choice = { service_result: result, verificationFor: result };
+  if (!previous || previous === result) return choice;
+  return { ...choice, verification: form.otherVerification ?? '', otherVerification: form.verification };
+}
+
+// Keep the offline guard in step with domain.noServiceCheck. A positive
+// result still has to be selected by the technician.
+const noCheck = new Set([
+  'no test', 'no test possible', 'no test performed', 'no test done',
+  'test failed', 'final test failed', 'verification failed', 'test did not pass', 'test unsuccessful',
+]);
+const serviceSubject = '(?:service|repair|unit|system|operation|heating|cooling|it)';
+const unableToCheck = new RegExp(
+  `^(?:(?:i|we) )?(?:unable to|not able to|cannot|can not|could not|did not|can['’]t|couldn['’]t|didn['’]t) ` +
+  `(?:test|verify|check)(?: (?:the )?${serviceSubject})?$`,
+);
+const negativeServiceResult = new RegExp(
+  `^(?:(?:the )?${serviceSubject} )?` +
+  `(?:(?:is |was )?(?:still )?not|(?:still )?(?:isn|wasn)['’]t|has(?: not|n['’]t) been) ` +
+  `(?:tested|verified|checked|restored|working|heating|cooling)$`,
+);
+
+function noServiceCheck(text: string) {
+  return text.split(/[.!?:;,()–—-]/).some(sentence => {
+    const statement = sentence.split(/ because | due to /, 1)[0]!.trim();
+    return noCheck.has(statement) || unableToCheck.test(statement) || negativeServiceResult.test(statement);
+  });
+}
+
+export function checkVerification(form: Pick<FixForm, 'service_result' | 'verification'>, measured: boolean) {
+  const text = singleLine(form.verification).toLowerCase();
+  const placeholder = /^[. ]*(?:n[/.]a|[-–—])[. ]*$/.test(text);
+  if (form.service_result === 'unverified') return text && !placeholder ? undefined : repairText.unverifiedReason;
+  if (form.service_result === 'restored' && (placeholder || noServiceCheck(text))) {
+    return repairText.testResult;
+  }
+  if (!text && !measured) return form.service_result ? repairText.testResult : repairText.verificationHint;
+}
+
+export function singleLine(value?: string | null) {
   return (value ?? '').replace(/[\s\u0085]+/g, ' ').trim();
 }
 
@@ -196,6 +250,7 @@ export function fsmPreview(form: FixForm, { unitName, serial, defaultSymptom }: 
     input.fault_codes.length ? `Fault codes: ${singleLine(input.fault_codes.join(', '))}` : null,
     `Root cause: ${singleLine(input.root_cause)}`,
     `Action taken: ${singleLine(input.action)}`,
+    input.service_result ? `Service at visit: ${repairText.serviceResults[input.service_result]}` : null,
     parts.length ? `Parts used: ${parts.join('; ')}` : null,
     refrigerant.length ? `Refrigerant: ${refrigerant.join('; ')}` : null,
     notes ? `Notes: ${notes}` : null,

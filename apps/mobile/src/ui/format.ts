@@ -35,12 +35,14 @@ export function sessionStatusLabel(status: SessionStatus): string {
   }[status];
 }
 
-export function outcomeLook(outcome: Outcome | null | undefined): { label: string; tone: ChipTone; icon: IconName } {
+export function outcomeLook(outcome: Outcome | null | undefined, source?: 'labeller' | 'lead' | null): { label: string; tone: ChipTone; icon: IconName } {
+  // Older saved copies could earn a held label from unrelated company activity.
+  if (outcome === 'held' && source !== 'lead') outcome = 'unknown';
   switch (outcome) {
     case 'held':
       return { label: statusText.held, tone: 'verified', icon: 'check-decagram' };
     case 'callback':
-      return { label: statusText.callback, tone: 'danger', icon: 'undo-variant' };
+      return { label: source === 'lead' ? statusText.callback : statusText.possibleCallback, tone: 'danger', icon: 'undo-variant' };
     case 'pending':
       return { label: statusText.pending, tone: 'neutral', icon: 'timer-sand' };
     default:

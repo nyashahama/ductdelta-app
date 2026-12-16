@@ -1,39 +1,48 @@
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type { JobDetail } from '@/api/schemas';
+import { useSignedIn } from '@/auth/session';
+import { jobText } from '@/messages';
 import type { Cached } from '@/offline/cache';
 import { useOnline } from '@/offline/network';
 import { color, Icon, PressableScale, Skeleton, Tag, Text } from '@/ui';
-import { Photo } from '@/ui/Photo';
 import { jobStatusLook } from '@/ui/format';
 
-import { jobLabel } from './day';
+import { useManualCoverage } from './ManualCoverage';
+import { assignmentLabel, jobLabel, visitEquipment } from './day';
 import type { JobListItem } from './queuedJobs';
 
-function useShowTile(search = false) {
+function useShowTile() {
   const { width, fontScale } = useWindowDimensions();
-  return width / fontScale >= (search ? 360 : 300);
+  return width / fontScale >= 360;
 }
 
 export function JobRow({ job, detail, onPress, reference }: { job: JobListItem; detail?: Cached<JobDetail>; onPress: () => void; reference?: string }) {
-  const { site, title, subtitle, state: current } = jobLabel(job, detail, useOnline());
-  const showTile = useShowTile(!!reference);
+  const { user } = useSignedIn();
+  const unit = visitEquipment(job, detail);
+  const open = job.status === 'open' || job.status === 'in_progress';
+  const owner = open ? assignmentLabel(job, user.id, detail) : null;
+  const saved = useManualCoverage(open && unit?.has_manuals ? unit.equipment_model_id : null);
+  const coverage = open && unit?.has_manuals === false ? jobText.noMatchingManual : saved;
+  const info = [owner, coverage].filter(Boolean).join(' · ');
+  const { title, subtitle, state: current } = jobLabel(job, detail, useOnline());
+  const showTile = useShowTile();
   const status = jobStatusLook(job.status);
-  const state = current ?? (reference ? status.label : null);
+  const state = current ?? status.label;
   const tone = job.local === 'rejected' || (job.refusedReport && !job.pending) ? 'danger'
     : job.pending || job.local || job.pendingAsset ? 'dark'
     : state === status.label ? status.tone : 'brand';
   return (
     <PressableScale testID={`job-${job.id}`} onPress={onPress} accessibilityRole="button"
-      accessibilityLabel={[title, state, reference?.replaceAll('\n', '. '), subtitle].filter((s, i, a) => s && a.indexOf(s) === i).join('. ') || title}
+      accessibilityLabel={[title, state, reference?.replaceAll('\n', '. '), subtitle, info].filter((s, i, a) => s && a.indexOf(s) === i).join('. ') || title}
       style={styles.row}>
-      {showTile && (site ? <Photo kind="site" style={styles.tile} /> :
-        <View style={styles.tile}><Icon name="office-building-outline" tint={color.action.primary} /></View>)}
+      {showTile && <View testID="job-symbol" style={styles.tile}><Icon name="office-building-outline" tint={color.action.primary} /></View>}
       <View style={styles.copy}>
         <View style={styles.heading}>
           <Text variant="headline" numberOfLines={3} style={styles.title}>{title}</Text>
-          {state ? <Tag label={state} multiline tone={tone} /> : null}
+          <Tag label={state} multiline tone={tone} />
         </View>
+        {info ? <Text variant="footnote" tone="secondary">{info}</Text> : null}
         {reference ? <Text variant="footnote" tone="secondary">{reference}</Text> : null}
         <Text variant="subhead" tone="secondary" numberOfLines={3}>{subtitle}</Text>
       </View>

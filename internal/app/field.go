@@ -12,13 +12,22 @@ import (
 
 // FieldRepository persists field work in a tenant-scoped transaction.
 type FieldRepository interface {
+	ManualContact(context.Context, auth.Principal) (domain.ManualContact, error)
+	SetManualContact(context.Context, auth.Principal, domain.UserID, int, string) error
+	OfficeOverview(context.Context, auth.Principal) (domain.OfficeOverview, error)
+	OfficeSetup(context.Context, auth.Principal, domain.AssetID, bool) (domain.OfficeSetup, error)
+	MatchingFamilies(context.Context, auth.Principal, string, string) ([]domain.EquipmentModel, error)
+	ListTechnicians(context.Context, auth.Principal) ([]domain.StaffChoice, error)
+	FollowUpRepository
 	CreateEquipmentModel(context.Context, auth.Principal, domain.EquipmentModelInput) (domain.EquipmentModel, bool, error)
 	ListEquipmentModels(context.Context, auth.Principal, string) ([]domain.EquipmentModel, error)
 	CloseFix(context.Context, auth.Principal, domain.FixClose, string) (domain.ConfirmedFix, int, error)
 	GetFix(context.Context, auth.Principal, domain.FixRecordID) (domain.ConfirmedFix, error)
 	ListFixes(context.Context, auth.Principal, domain.FixFilter) ([]domain.ConfirmedFix, error)
+	ReviewQueue(context.Context, auth.Principal, domain.ReviewFilter) ([]domain.ReviewItem, error)
 	EditFix(context.Context, auth.Principal, domain.FixEdit, string) (domain.ConfirmedFix, error)
 	ReviewFix(context.Context, auth.Principal, domain.FixReview, string) (domain.ConfirmedFix, error)
+	ReviewHistory(context.Context, auth.Principal, domain.FixRecordID) ([]domain.ReviewEntry, error)
 	CreateSite(context.Context, auth.Principal, domain.SiteInput) (domain.SiteRecord, bool, error)
 	GetSite(context.Context, auth.Principal, domain.SiteID) (domain.SiteRecord, error)
 	ListSites(context.Context, auth.Principal, domain.SiteFilter) ([]domain.SiteRecord, error)
@@ -50,6 +59,16 @@ func NewField(repo FieldRepository, media ...UploadMediaVerifier) *Field {
 func (f *Field) CreateJob(ctx context.Context, principal auth.Principal, input domain.JobInput, requestID string) (domain.JobRecord, bool, error) {
 	if err := auth.Require(principal, auth.UseOwnJobs, auth.Resource{TenantID: principal.TenantID, OwnerID: principal.UserID}); err != nil {
 		return domain.JobRecord{}, false, err
+	}
+	if input.ExternalRef != nil {
+		if err := requireFieldLead(principal); err != nil {
+			return domain.JobRecord{}, false, err
+		}
+		ref := strings.TrimSpace(*input.ExternalRef)
+		if ref == "" || !optionalFieldText(&ref, 100) {
+			return domain.JobRecord{}, false, validate(validateField(nil, "external_ref", "Enter a work order reference up to 100 characters.", false))
+		}
+		input.ExternalRef = &ref
 	}
 	if input.AssignedTo == nil {
 		input.AssignedTo = &principal.UserID

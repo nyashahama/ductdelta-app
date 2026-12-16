@@ -1729,3 +1729,153 @@ ALTER TABLE public.equipment_models ADD CONSTRAINT equipment_models_pattern_comp
 -- assigned job IDs on each page without scanning a tenant's whole history.
 CREATE INDEX sessions_job ON sessions (tenant_id, job_id);
 
+
+-- 00098_confirmed_repair_evidence.sql
+-- An activity signal cannot verify that a particular repair held. Keep
+-- scheduled rechecks for late same-unit evidence and every lead decision.
+UPDATE fix_records SET outcome='unknown' WHERE outcome='held' AND outcome_source='labeller';
+ALTER TABLE fix_records ADD CONSTRAINT held_requires_lead CHECK (outcome<>'held' OR outcome_source='lead');
+
+DROP TRIGGER imports_outcome_evidence ON imports;
+-- Keep the signature for the existing jobs trigger. Only actual visits count.
+CREATE OR REPLACE FUNCTION mark_outcome_evidence(tenant uuid, asset uuid, later_job uuid, evidence_at timestamptz, coverage_outcome text)
+RETURNS void LANGUAGE sql SET search_path = pg_catalog AS $$
+  UPDATE public.fix_records f SET outcome_recheck_at=evidence_at
+  FROM public.tenants t
+  WHERE f.tenant_id=tenant AND t.id=f.tenant_id AND f.outcome_source IS DISTINCT FROM 'lead'
+    AND (f.outcome_recheck_at IS NULL OR f.outcome_recheck_at>evidence_at)
+    AND f.asset_id=asset AND f.job_id<>later_job AND evidence_at>f.confirmed_at
+    AND (f.confirmed_at AT TIME ZONE t.time_zone)::date >= (evidence_at AT TIME ZONE t.time_zone)::date-90;
+$$;
+
+-- 00099_lead_requests.sql
+CREATE TABLE lead_requests (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  session_id uuid NOT NULL,
+  requested_by uuid NOT NULL,
+  recipient_id uuid NOT NULL,
+  question text NOT NULL CHECK (length(btrim(question)) BETWEEN 1 AND 1000),
+  requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  acknowledged_at timestamptz,
+  answered_at timestamptz,
+  reply text CHECK (length(btrim(reply)) BETWEEN 1 AND 2000),
+  cancelled_at timestamptz,
+  PRIMARY KEY (tenant_id,id),
+  FOREIGN KEY (tenant_id,session_id) REFERENCES sessions (tenant_id,id) ON DELETE CASCADE,
+  FOREIGN KEY (tenant_id,requested_by) REFERENCES users (tenant_id,id),
+  FOREIGN KEY (tenant_id,recipient_id) REFERENCES users (tenant_id,id),
+  CHECK (requested_by <> recipient_id),
+  CHECK ((answered_at IS NULL) = (reply IS NULL)),
+  CHECK (answered_at IS NULL OR (acknowledged_at IS NOT NULL AND cancelled_at IS NULL))
+);
+CREATE UNIQUE INDEX lead_requests_pending ON lead_requests (tenant_id,session_id)
+  WHERE answered_at IS NULL AND cancelled_at IS NULL;
+CREATE INDEX lead_requests_inbox ON lead_requests (tenant_id,recipient_id,requested_at,id)
+  WHERE answered_at IS NULL AND cancelled_at IS NULL;
+CREATE INDEX lead_requests_history ON lead_requests (tenant_id,session_id,requested_at,id);
+ALTER TABLE lead_requests ENABLE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON lead_requests USING (tenant_id=current_tenant()) WITH CHECK (tenant_id=current_tenant());
+GRANT SELECT,INSERT,UPDATE (acknowledged_at,answered_at,reply,cancelled_at) ON lead_requests TO ductdelta_app;
+
+
+-- 00100_visit_follow_ups.sql
+CREATE TABLE job_follow_ups (
+ tenant_id uuid NOT NULL,
+ job_id uuid NOT NULL,
+ job_version integer NOT NULL,
+ result text NOT NULL CHECK (result IN ('temporary','awaiting_part','awaiting_approval','needs_lead','unable_to_verify')),
+ summary text NOT NULL CHECK (length(btrim(summary)) BETWEEN 1 AND 1000),
+ next_action text NOT NULL CHECK (length(btrim(next_action)) BETWEEN 1 AND 500),
+ owner_id uuid NOT NULL,
+ update_by date NOT NULL,
+ recorded_by uuid NOT NULL,
+ recorded_at timestamptz NOT NULL DEFAULT now(),
+ retired_at timestamptz,
+ PRIMARY KEY (tenant_id, job_id, job_version),
+ FOREIGN KEY (tenant_id,job_id) REFERENCES jobs (tenant_id,id) ON DELETE CASCADE,
+ FOREIGN KEY (tenant_id,owner_id) REFERENCES users (tenant_id,id),
+ FOREIGN KEY (tenant_id,recorded_by) REFERENCES users (tenant_id,id)
+);
+CREATE UNIQUE INDEX job_follow_ups_current ON job_follow_ups(tenant_id,job_id) WHERE retired_at IS NULL;
+CREATE INDEX job_follow_ups_due ON job_follow_ups(tenant_id,update_by,job_id) WHERE retired_at IS NULL;
+ALTER TABLE job_follow_ups ENABLE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON job_follow_ups USING (tenant_id=current_tenant()) WITH CHECK (tenant_id=current_tenant());
+GRANT SELECT, INSERT, UPDATE(retired_at) ON job_follow_ups TO ductdelta_app;
+
+-- Retire on every closing path. A reopened job does not revive a prior commitment.
+CREATE FUNCTION retire_job_follow_up() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+ UPDATE public.job_follow_ups SET retired_at=now()
+ WHERE tenant_id=NEW.tenant_id AND job_id=NEW.id AND retired_at IS NULL;
+ RETURN NEW;
+END
+$$;
+CREATE TRIGGER job_follow_up_end AFTER UPDATE OF status ON jobs FOR EACH ROW
+ WHEN (NEW.status IN ('closed','cancelled')) EXECUTE FUNCTION retire_job_follow_up();
+
+-- 00101_fix_reviews.sql
+-- The job report has a separate audience from a lead's private evidence.
+CREATE TABLE fix_reviews (
+ tenant_id uuid NOT NULL,
+ fix_record_id uuid NOT NULL,
+ fix_version integer NOT NULL CHECK (fix_version > 0),
+ reviewed_by uuid NOT NULL,
+ reviewed_at timestamptz NOT NULL DEFAULT now(),
+ decision text CHECK (decision IN ('held','callback','unknown')),
+ note text NOT NULL CHECK (length(note) <= 2000),
+ team_note text NOT NULL CHECK (length(team_note) <= 1000),
+ minutes integer CHECK (minutes BETWEEN 0 AND 1440),
+ PRIMARY KEY(tenant_id,fix_record_id,fix_version),
+ FOREIGN KEY (tenant_id,fix_record_id) REFERENCES fix_records(tenant_id,id) ON DELETE CASCADE,
+ FOREIGN KEY (tenant_id,reviewed_by) REFERENCES users(tenant_id,id),
+ CHECK (decision IS NULL OR length(btrim(note))>0)
+);
+ALTER TABLE fix_reviews ENABLE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON fix_reviews USING (tenant_id=current_tenant()) WITH CHECK (tenant_id=current_tenant());
+GRANT SELECT, INSERT ON fix_reviews TO ductdelta_app;
+
+-- 00102_job_reopenings.sql
+-- A change of status need not mean the crew went back to the site.
+CREATE TABLE job_reopenings (
+ tenant_id uuid NOT NULL,
+ job_id uuid NOT NULL,
+ closed_version integer NOT NULL CHECK (closed_version > 0),
+ actor_id uuid NOT NULL,
+ occurred_at timestamptz NOT NULL DEFAULT now(),
+ kind text NOT NULL CHECK (kind IN ('paperwork','planned','unexpected','same_fault','unknown')),
+ reason text NOT NULL CHECK (length(btrim(reason)) BETWEEN 3 AND 1000),
+ asset_id uuid,
+ fix_record_id uuid,
+ PRIMARY KEY (tenant_id,job_id,closed_version),
+ FOREIGN KEY (tenant_id,job_id) REFERENCES jobs(tenant_id,id) ON DELETE CASCADE,
+ FOREIGN KEY (tenant_id,actor_id) REFERENCES users(tenant_id,id),
+ FOREIGN KEY (tenant_id,asset_id) REFERENCES assets(tenant_id,id),
+ FOREIGN KEY (tenant_id,fix_record_id) REFERENCES fix_records(tenant_id,id) ON DELETE CASCADE,
+ CHECK (kind <> 'same_fault' OR fix_record_id IS NOT NULL)
+);
+ALTER TABLE job_reopenings ENABLE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON job_reopenings USING (tenant_id=current_tenant()) WITH CHECK (tenant_id=current_tenant());
+GRANT SELECT, INSERT ON job_reopenings TO ductdelta_app;
+
+-- 00103_service_result.sql
+-- A human check at the visit is separate from a later callback decision.
+ALTER TABLE fix_records ADD COLUMN service_result text
+ CHECK (service_result IN ('restored','unverified'));
+
+-- 00104_import_serial_warnings.sql
+-- Keep row numbers only. Serial numbers and other CSV fields stay in the file.
+ALTER TABLE imports
+  ADD COLUMN rows_without_serial integer CHECK (rows_without_serial BETWEEN 0 AND 50000),
+  ADD COLUMN missing_serial_rows integer[] CHECK (cardinality(missing_serial_rows) <= 8);
+
+-- 00105_manual_contacts.sql
+CREATE TABLE manual_contacts (
+ tenant_id uuid PRIMARY KEY,
+ user_id uuid NOT NULL,
+ version integer NOT NULL DEFAULT 1 CHECK(version > 0),
+ FOREIGN KEY (tenant_id,user_id) REFERENCES users(tenant_id,id) ON DELETE CASCADE
+);
+ALTER TABLE manual_contacts ENABLE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON manual_contacts USING (tenant_id=current_tenant()) WITH CHECK (tenant_id=current_tenant());
+GRANT SELECT, INSERT, UPDATE(user_id,version) ON manual_contacts TO ductdelta_app;

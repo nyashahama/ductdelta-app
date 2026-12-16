@@ -30,8 +30,10 @@ export default function Me() {
   const clearQueue = checking ? syncText.checkingSaved : drafts.isError ? syncText.checkSaved
     : unfinished ? draftText.saved : syncText.synced;
   const title = sync.countsFailed ? syncText.checkSaved
-    : !online ? (compact ? commonText.offline : syncText.savedOnPhone)
-    : busy ? syncText.sending : attention ? syncText.needsAttention : queued ? syncText.waitingToSend : clearQueue;
+    : !online ? commonText.offline
+    : busy ? syncText.sending : attention ? syncText.needsAttention
+    : sync.waitingForSpeech ? syncText.transcriptPending(queued)
+    : queued ? syncText.waitingToSend : clearQueue;
   const alert = sync.countsFailed || drafts.isError || attention > 0;
   const icon = !online ? 'wifi-off' : alert ? 'alert-circle-outline'
     : busy || queued || checking ? 'cloud-sync-outline' : unfinished ? 'pencil-outline' : 'check-all';
@@ -108,6 +110,10 @@ export default function Me() {
             <Divider />
           </>
         ) : null}
+        {user.role !== 'tech' && <>
+          <ListRow icon="inbox-outline" title="Lead inbox" onPress={() => router.push('/help')} />
+          <Divider />
+        </>}
         <ListRow icon="book-open-page-variant-outline" title={commonText.savedPages} onPress={openSavedPages} />
         <Divider />
         <ListRow icon="cellphone" title={deviceText.signedInDevices} onPress={() => router.push('/profile/devices')} />

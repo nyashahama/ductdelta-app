@@ -160,13 +160,15 @@ func (h fieldHandlers) reviewFix(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Override domain.Outcome `json:"outcome_override"`
 		Note     string         `json:"note"`
+		TeamNote *string        `json:"team_note"`
+		Minutes  *int           `json:"minutes"`
 	}
 	if err := decodeIdentityBody(r, &body); err != nil {
 		WriteProblem(w, r, err)
 		return
 	}
 	fix, err := h.service.ReviewFix(r.Context(), fieldActor(r), domain.FixReview{
-		ID: id, Version: version, Key: key, OutcomeOverride: body.Override, Note: body.Note,
+		ID: id, Version: version, Key: key, OutcomeOverride: body.Override, Note: body.Note, TeamNote: body.TeamNote, Minutes: body.Minutes,
 	}, requestID(r.Context()))
 	if err != nil {
 		WriteProblem(w, r, err)

@@ -13,9 +13,9 @@ WHERE id = sqlc.arg(id);
 
 -- name: InsertConfirmedFix :one
 INSERT INTO fix_records (id, tenant_id, job_id, session_id, asset_id, symptom, fault_codes, root_cause, action,
- notes, accepted_brain_conclusion, brain_top_causes, confirmed_by, confirmed_at, editable_until, create_fingerprint)
+ notes, service_result, accepted_brain_conclusion, brain_top_causes, confirmed_by, confirmed_at, editable_until, create_fingerprint)
 VALUES (sqlc.arg(id), sqlc.arg(tenant_id), sqlc.arg(job_id), sqlc.narg(session_id), sqlc.arg(asset_id),
- sqlc.arg(symptom), sqlc.arg(fault_codes), sqlc.arg(root_cause), sqlc.arg(action), sqlc.narg(notes),
+ sqlc.arg(symptom), sqlc.arg(fault_codes), sqlc.arg(root_cause), sqlc.arg(action), sqlc.narg(notes), sqlc.narg(service_result),
  sqlc.arg(accepted_brain_conclusion), sqlc.arg(brain_top_causes), sqlc.arg(confirmed_by), sqlc.arg(confirmed_at),
  sqlc.arg(confirmed_at)::timestamptz + interval '24 hours', sqlc.arg(create_fingerprint))
 ON CONFLICT (id) DO NOTHING
@@ -59,7 +59,13 @@ UPDATE fix_records
 SET root_cause = coalesce(sqlc.narg(root_cause), fix_records.root_cause),
     action = coalesce(sqlc.narg(action), fix_records.action),
     notes = CASE WHEN sqlc.arg(set_notes)::boolean THEN sqlc.narg(notes) ELSE fix_records.notes END,
-    fault_codes = coalesce(sqlc.narg(fault_codes)::text[], fix_records.fault_codes)
+    service_result = sqlc.narg(service_result),
+    fault_codes = coalesce(sqlc.narg(fault_codes)::text[], fix_records.fault_codes),
+    reviewed_at = CASE WHEN sqlc.arg(reset_review)::boolean THEN NULL ELSE reviewed_at END,
+    reviewed_by = CASE WHEN sqlc.arg(reset_review)::boolean THEN NULL ELSE reviewed_by END,
+    editable_until = CASE WHEN sqlc.arg(reset_review)::boolean THEN least(editable_until,now()) ELSE editable_until END,
+    outcome = CASE WHEN sqlc.arg(reset_review)::boolean AND outcome='held' THEN 'unknown' ELSE outcome END,
+    outcome_checked_at = CASE WHEN sqlc.arg(reset_review)::boolean AND outcome='held' THEN now() ELSE outcome_checked_at END
 WHERE id = sqlc.arg(id)
 RETURNING *;
 
@@ -86,3 +92,16 @@ FROM callbacks WHERE fix_record_id = ANY(sqlc.arg(ids)::uuid[]) ORDER BY fix_rec
 
 -- name: FixAssetSummaries :many
 SELECT id, manufacturer_text, model_text, serial FROM assets WHERE id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- name: FixReportContext :many
+-- A reopening need not edit the report. Compare with all reports on the
+-- closed job, including those outside this page or review filter.
+SELECT f.id,
+       COALESCE((SELECT r.team_note FROM fix_reviews r
+                 WHERE r.fix_record_id = f.id ORDER BY r.fix_version DESC LIMIT 1), '')::text AS team_note,
+       (j.status = 'closed' AND j.asset_id IS NOT DISTINCT FROM f.asset_id
+        AND f.id = (SELECT other.id FROM fix_records other
+                    WHERE other.tenant_id = f.tenant_id AND other.job_id = f.job_id
+                    ORDER BY other.confirmed_at DESC, other.id DESC LIMIT 1))::boolean AS current_for_job
+FROM fix_records f JOIN jobs j ON j.tenant_id = f.tenant_id AND j.id = f.job_id
+WHERE f.id = ANY(sqlc.arg(ids)::uuid[]);

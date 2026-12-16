@@ -85,7 +85,7 @@ func (s *Sessions) CompleteTranscript(ctx context.Context, p auth.Principal, id 
 			return err
 		}
 		waiting := row.State.Awaiting
-		matches := waiting != nil && (waiting.Kind == domain.StepAsk || waiting.Kind == domain.StepInspect) && waiting.CardSeq == clip.ForCardSeq
+		matches := waiting != nil && (waiting.Kind == domain.StepAsk || waiting.Kind == domain.StepInspect) && waiting.CardSeq == clip.ForCardSeq && domain.UnsafeFrom(row.Events) == 0
 		result, err = appendEvent(ctx, tx, p.TenantID, row, domain.Event{ID: domain.EventID(eventID), Kind: domain.EventTranscript, Actor: domain.ActorSystem, Payload: payload}, matches)
 		return err
 	})

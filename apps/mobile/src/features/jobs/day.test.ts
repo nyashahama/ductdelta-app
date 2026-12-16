@@ -2,13 +2,23 @@ import type { JobDetail } from '@/api/schemas';
 
 import { workTime } from '@/ui/workTime';
 
-import { jobLabel, nextVisit, workday, resumeTarget, distinctJobs, visitReferences, searchVisitDates } from './day';
+import { assignmentLabel, jobLabel, workday, resumeTarget, distinctJobs, visitReferences, searchVisitDates, visitShortcutTitle } from './day';
 
 const visit: JobDetail = {
   id: 'visit', assigned_to: 'me', status: 'in_progress', version: 1, opened_at: '2026-12-11T06:00:00Z',
   session: { id: 'step', job_id: 'visit', status: 'active', created_at: '2026-12-11T06:01:00Z' },
 };
 const closed: JobDetail = { ...visit, id: 'done', status: 'closed', closed_at: '2026-12-11T08:00:00Z', fix_record_id: 'report' };
+
+it('shows who has the job and drops stale names after reassignment', () => {
+  const assigned = { ...visit, assignee: { id: 'me', name: 'Avery', active: true } };
+  expect(assignmentLabel(assigned, 'lead')).toBe('Assigned to Avery');
+  expect(assignmentLabel(assigned, 'me')).toBe('Assigned to you');
+  expect(assignmentLabel({ ...assigned, assignee: { ...assigned.assignee, active: false } }, 'lead')).toContain('inactive');
+  expect(assignmentLabel({ ...assigned, assigned_to: 'new', version: 2 }, 'lead', assigned)).toBe('Assigned to another technician');
+  expect(assignmentLabel(assigned, 'lead', { ...visit, assigned_to: 'new', version: 2 })).toBe('Assigned to another technician');
+  expect(assignmentLabel(assigned, 'lead', { ...visit, assigned_to: null, version: 2 })).toBeNull();
+});
 
 it('keeps the active assignment first and shows completed work newest first', () => {
   const list = workday([closed, { ...visit, id: 'new', status: 'open' }, visit,
@@ -61,12 +71,8 @@ it('only offers to resume an assigned diagnosis in the team list', () => {
   expect(resumeTarget(teamVisit, teamVisit, 'other')).toEqual({ kind: 'session', id: 'step' });
 });
 
-it('promotes the next actionable visit once and never sends someone to a closing or refused job', () => {
+it('keeps the job, draft and work order identifiable', () => {
   const open = { ...visit, id: 'next', status: 'open' as const, session: null, reported_fault: 'Filter noise' };
-  const ending = { ...visit, pending: 'close' as const };
-  const refused = { ...open, id: 'bad', local: 'rejected' as const };
-  expect(nextVisit([ending, refused])).toBeUndefined();
-  expect(nextVisit([ending, refused, open])).toBe(open);
   expect(jobLabel(open)).toMatchObject({ title: 'Filter noise', subtitle: 'Unit not identified' });
   expect(jobLabel({ ...open, draftSite: 'Main office', local: 'waiting' })).toMatchObject({
     title: 'Main office', subtitle: 'Filter noise', state: 'Waiting to send',
@@ -92,6 +98,20 @@ describe('visits with the same name', () => {
   };
   const first = { ...visit, reported_fault: 'No cold air', asset_id: asset.id, asset };
   const other = { ...first, id: 'second', asset_id: 'b', asset: { ...asset, id: 'b', serial: 'WT-202' } };
+
+  it('identifies the exact order on shortcuts for separate visits to one unit', () => {
+    const earlier = { ...first, ...closed, external_ref: 'WO-007' };
+    const next = { ...first, external_ref: 'WO-008' };
+    expect(visitShortcutTitle(earlier, earlier)).toBe('WO-007 · Orchard Centre');
+    expect(visitShortcutTitle(next, earlier)).toBe('WO-008 · Orchard Centre');
+    expect(visitShortcutTitle(first, first)).toBe('Orchard Centre');
+    expect(visitShortcutTitle({ ...closed, external_ref: 'WO-009' })).toBe('WO-009');
+  });
+
+  it('identifies even a single Day visit by its real work order, address and unit', () => {
+    const references = visitReferences([{ ...first, external_ref: 'C-12' }], clock, { day: true });
+    expect(references.get(first.id)).toBe('Work order C-12 · 4 River Avenue · Walkair WT · S/N WT-201');
+  });
 
   it('adds the street and serial only where similar visits need distinguishing', () => {
     const third = { ...other, id: 'third', asset: { ...other.asset, site_name: 'ORCHARD   CENTRE', site_address: '41 Market Street', serial: 'WT-203' } };

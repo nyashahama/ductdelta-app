@@ -35,7 +35,7 @@ func (f *Field) CreateJob(ctx context.Context, principal auth.Principal, input d
 		row, err = q.InsertFieldJob(ctx, db.InsertFieldJobParams{
 			ID: pgUUID(input.ID), TenantID: pgUUID(principal.TenantID), AssetID: nullableFieldID(input.AssetID),
 			AssignedTo: nullableFieldID(input.AssignedTo), CreatedBy: pgUUID(principal.UserID),
-			ReportedFault: fieldText(input.ReportedFault), CreateFingerprint: hash,
+			ReportedFault: fieldText(input.ReportedFault), CreateFingerprint: hash, ExternalRef: fieldText(input.ExternalRef),
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			row, err = q.GetFieldJob(ctx, pgUUID(input.ID))
@@ -234,6 +234,15 @@ func loadJobLinks(ctx context.Context, q *db.Queries, jobs []domain.JobRecord) (
 			}
 		}
 	}
+	assignees, err := q.FieldJobAssignees(ctx, jobIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, user := range assignees {
+		links[domain.JobID(user.JobID.Bytes)].Assignee = &domain.JobAssignee{
+			ID: domain.UserID(user.ID.Bytes), Name: user.Name, Active: user.Active,
+		}
+	}
 	sessions, err := q.FieldJobSessionHeaders(ctx, jobIDs)
 	if err != nil {
 		return nil, err
@@ -253,7 +262,8 @@ func loadJobLinks(ctx context.Context, q *db.Queries, jobs []domain.JobRecord) (
 		for _, visit := range ended {
 			job := domain.JobID(visit.JobID.Bytes)
 			links[job].EndedDiagnoses = append(links[job].EndedDiagnoses, domain.EndedDiagnosis{
-				ID: domain.SessionID(visit.ID.Bytes), JobID: job, EndedAt: visit.EndedAt.Time.UTC(), Reason: visit.Reason,
+				SafetyReported: visit.SafetyReported,
+				ID:             domain.SessionID(visit.ID.Bytes), JobID: job, EndedAt: visit.EndedAt.Time.UTC(), Reason: visit.Reason,
 			})
 		}
 	}

@@ -96,11 +96,11 @@ func (e *Engine) NextStep(ctx context.Context, input Input) (Step, error) {
 	allowed := maps.Clone(input.KnownSources)
 	var refs []domain.SourceRef
 	if resolver, ok := e.retrieval.(interface {
-		Known(context.Context, domain.TenantID, []domain.SourceRef) (map[domain.SourceRef]domain.SourceMeta, error)
+		Known(context.Context, domain.TenantID, Context, []domain.SourceRef) (map[domain.SourceRef]domain.SourceMeta, error)
 	}); ok {
 		refs = priorSourceRefs(input.Events)
 		if len(refs) > 0 {
-			known, err := resolver.Known(ctx, input.Tenant, refs)
+			known, err := resolver.Known(ctx, input.Tenant, input.Context, refs)
 			if err != nil {
 				return Step{}, err
 			}
@@ -207,6 +207,25 @@ func (e *Engine) NextStep(ctx context.Context, input Input) (Step, error) {
 				card = domain.EscalationCard(invalid)
 			}
 			card.Regenerated = true
+		}
+		if !card.Escalation {
+			review, err := reviewRequest(input, state, card.StepCard, allowed)
+			if err != nil {
+				return result, err
+			}
+			notify("writing")
+			decision, err := run(review)
+			if err != nil {
+				return result, err
+			}
+			if llm.EvidenceAccepted(decision) {
+				card.EvidenceReviewed = true
+			} else {
+				regenerated := card.Regenerated
+				card = domain.InsufficientEvidence()
+				card.Regenerated = regenerated
+				observe.Safety("unverified_citation")
+			}
 		}
 		if card.Escalation {
 			observe.Safety("escalated")

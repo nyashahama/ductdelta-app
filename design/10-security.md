@@ -30,6 +30,8 @@
 | View asset history, sites, assets, equipment models | ✓ | ✓ | ✓ |
 | Create sites, create and correct assets while identifying a unit (UC4) | ✓ | ✓ | ✓ |
 | View all jobs and sessions in tenant | — | ✓ | ✓ |
+| Request or cancel help on own visit | ✓ | ✓ | ✓ |
+| Read and answer an assigned question | — | Recipient only | Recipient only |
 | Search library, view pages | ✓ | ✓ | ✓ |
 | Edit existing sites; add equipment models to catalogue | — | ✓ | ✓ |
 | Upload, edit, retry, delete documents | — | ✓ | ✓ |

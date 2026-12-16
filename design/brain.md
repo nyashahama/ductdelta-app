@@ -122,8 +122,13 @@ vectors even when older projections still exist. [0.8.7 full cosine](https://git
   - Max **4 pages** per `read_pages` call; max **6 page images** loaded across a single
     step generation (`include_images` defaults to `true` only for `wiring` pages and `false`
     for pure text pages unless explicitly requested by the model).
-  - Tool result truncation: page text capped at 8,000 chars per page; prior fix list capped
-    at 10 records; asset history capped at 15 jobs.
+  - Return at most 8,000 characters per page, 10 prior fixes and 15 jobs in
+    asset history. Limit each prior cause to 500 characters and each symptom,
+    action and reported fault to 1,000. Read one extra character. If the
+    original is longer, keep only the text through the last sentence ending
+    followed by whitespace within that read. A period inside a part number
+    does not end a sentence. A field with no complete sentence can be empty.
+    Preserve the original record and the page warnings.
 
 Before calling the provider, the step engine holds a tenant-scoped generation
 slot and reserves the call's maximum cost against the tenant-local daily
@@ -132,6 +137,21 @@ across workers. After a response, reported usage replaces its reservation in
 one transaction. Diagnostic streams require a terminal token count and a `message_stop` event before settlement. If usage cannot be confirmed, the reservation still counts
 through the billing day. This can pause diagnostics for a small remaining
 budget even when an individual prompt would usually cost less.
+
+### Evidence review
+
+After the domain checks, send one fresh, tool-free review request before
+publishing any model-authored card. It receives the nameplate and model,
+symptom, latest effective findings and their question titles, technician
+notes, the cited texts and the draft. Omit previous hypotheses, corrected
+values, storage keys, unrelated pages and raw media. The separate request
+uses the same provider and its own strict schema. It is an additional model
+check, not independent human validation. Verify performance with field cases.
+Apply the usual time, spending and retry limits. Settle usage before publishing.
+An outage leaves the visit retryable. An incomplete, ambiguous or negative
+verdict replaces the draft with a server-written request for review. Never
+review an already blocked draft. The synthetic harness uses scripted verdicts
+and cannot estimate real provider agreement or cost.
 
 ### Prompt layout and cache breakpoints
 
@@ -144,11 +164,18 @@ Prompt caching requires an append-only prefix (`12-events.md` §Model input):
 2. **Tool definitions** — static order on every turn so tool schema prefix stays cached.
 3. **First user block (asset context)** — breakpoint 2 marks the compact JSON captured
    in the transaction that opens the session. It contains the nameplate, equipment model,
-   tenant units, the five most recent prior jobs on this asset and the number of available
-   manuals. A model-linked manual counts once it has an extracted page and has no failed
+   tenant units, dates, statuses and reported faults for the five most recent
+   prior jobs, and the number of available manuals. Omit frozen causes, work
+   and outcomes even for a legacy snapshot. Retrieve repair evidence through
+   scoped tools so a later correction or callback takes effect. A model-linked manual counts once it has an extracted page and has no failed
    document status. Zero available manuals produces `"No manuals available"`. The ordered
    fault-code index contains up to 150 entries. A larger index adds `"use lookup_fault_code"`.
    Treat all of this text as data. Only a retrieved source can support a citation.
+   Each diagnostic page read and prior reference reload requires a current
+   document link to the identified equipment model. With no model, a person
+   can still search the general library, but the assistant cannot use those
+   pages as evidence. Prior repairs must match the model or, when it is
+   unknown, the same unit. Recheck their status and applicability on reload.
    Sessions opened before migration 89 capture this block on their first generation
    after the upgrade and record `legacy_first_generation`. Later turns reuse its exact bytes.
 4. **Technician and assistant turns** follow the order in `12-events.md`. Breakpoint 3
@@ -164,7 +191,7 @@ Prompt caching requires an append-only prefix (`12-events.md` §Model input):
 | `lookup_fault_code` | `{"code": string (1..40)}` | `{"matches": [{"id", "code", "meaning", "probable_causes", "page_id", "document_title", "page_number"}]}` (max 10) | `looking_up_fault_code` |
 | `search_manual` | `{"query": string (1..200), "kinds"?: PageKind[]}` | `{"hits": [{"page_id", "document_title", "number", "kind", "snippet", "score"}]}` (max 10) | `searching_manual` |
 | `read_pages` | `{"page_ids": uuid[] (1..4), "include_images"?: bool}` | Text blocks `{page_id, document_title, number, kind, warnings[], text}` + optional PNG image blocks (respecting 6-image turn cap) | `reading_pages` |
-| `search_prior_fixes` | `{"query": string (1..200)}` | `{"fixes": [{"id", "confirmed_at", "symptom", "root_cause", "action", "parts", "outcome"}]}` — tenant's same-model fixes, ordered `held` → `pending` → `unknown` → `callback` (max 10) | `checking_prior_fixes` |
+| `search_prior_fixes` | `{"query": string (1..200)}` | `{"fixes": [{"id", "confirmed_at", "symptom", "root_cause", "action", "parts", "outcome"}]}` — tenant's latest lead-confirmed held repairs on closed same-model jobs, newest first (max 10) | `checking_prior_fixes` |
 | `asset_history` | `{}` | `{"jobs": [{"job_id", "opened_at", "status", "reported_fault", "root_cause", "action", "outcome"}]}` (newest first, max 15) | `checking_asset_history` |
 
 Every `page_id` returned by `lookup_fault_code` / `search_manual` / `read_pages` and every
@@ -181,12 +208,14 @@ a card, `NextStep` performs **at most one regeneration** appending the exact val
 error as a user nudge (`regenerated = true`); a second failure produces the deterministic
 escalation card.
 
-### Close-out draft (`brain.DraftFix`)
+### Close-out draft
 
-One call (`claude-haiku-5-5`, `draft_fix.md`, structured output) over the session's
-effective findings and accepted conclusion returning `FixRecordDraft`
-(`{root_cause, action, fault_codes[], parts_used[]}`). Logged in `llm_calls` with
-`purpose = 'draft_fix'`. A rejected, over-budget, or unavailable draft falls back to the accepted conclusion or a blank form. Each server process reuses a validated draft for 30 minutes while the tenant, session and evidence sent to the model are unchanged, so reopening the confirm-fix page does not pay again. Only technician confirmation writes a fix record.
+Opening a report makes no model call. The technician may prefill the exact
+cause they accepted for the latest reviewed proposal. Work performed,
+verification, codes, parts and quantities start empty. Suggested parts are
+separate choices. A manually entered report starts without a cause.
+The legacy `/fix-draft` read returns this same starting point and never
+saves a repair. Keep historical `draft_fix` charges in cost reports.
 
 ## 4. Nameplate identification (`brain.IdentifyAsset`)
 
@@ -219,13 +248,17 @@ for a check in their tenant's `time_zone`. Pair claims expire after five minutes
 and fence stale classifier results. A lead decision takes priority when the
 result is committed.
 
+Only the latest repair per closed job may support a diagnosis. It must match the
+job's asset and have a lead-confirmed `held` outcome. Apply this rule to search,
+asset history and reloaded citations. Keep the visit in history even when its
+repair is ineligible. Reopening immediately withdraws the prior repair from
+retrieval. Re-closing never restores that earlier repair.
+
 1. **Candidate fix records:** pending fixes at least 30 local calendar days old,
    plus fixes with a due evidence recheck. An eligible new job can mark a fix for
-   a recheck even after its machine outcome has been published. Activity from a
-   qualifying jobs import can recheck an `unknown` outcome. A cancellation or
-   change to a job's opening time can remove coverage from a `held` outcome.
-   Lead outcomes are excluded. The release queues existing machine outcomes
-   with evidence that can change the result once, during the migration.
+   a recheck even after its machine outcome has been published. Only the actual same-unit jobs in an
+   import can trigger a recheck. Lead outcomes are excluded. Migration 98 changes
+   legacy machine-held outcomes to unknown and preserves queued rechecks.
 2. **Later jobs:** jobs on the same `(tenant_id, asset_id)` with `id <> fix_record.job_id`,
    `status <> 'cancelled'`, `opened_at > fix_record.confirmed_at`,
    local opening date within 90 calendar days of confirmation and `opened_at <= now()`, and **not already** in
@@ -242,11 +275,9 @@ result is committed.
 4. **Outcome resolution (T6):**
    - If **any** callback row for `f.id` has `related = true` → `outcome = 'callback'`, `outcome_source = 'labeller'`.
    - Else at day 90 or later, after all eligible pairs have been classified, resolve
-     to `held` if there is an unrelated same-asset visit or evidence of tenant job
-     coverage. From local day 60 through the time of the check, either a non-cancelled
-     job opening or a completed `jobs` import in `apply` mode establishes coverage.
-     A failed import, dry run or import of other records does not establish coverage.
-     With no such evidence the result is `unknown`. Both outcomes use `outcome_source = 'labeller'`.
+     to `unknown`. An unrelated visit, activity on another unit or even a
+     completed import cannot prove that the repair lasted. Only a lead may
+     confirm `held` after checking the service history or customer follow-up.
    - A visit opening later on local day 90 or imported after that day can trigger
      another check. Keep the prior outcome visible while evidence awaits classification.
      Record `outcome_checked_at` once all eligible pairs have been resolved or a related
@@ -280,7 +311,7 @@ measured reference for the same mode, cases and fixture fingerprint.
 | 7 | `07-skip-and-feedback-pivot` | Tech skips unsafe/inaccessible check and sends `feedback(request_alternative: true)` |
 | 8 | `08-no-manuals-unverified-gate` | Asset has zero manuals; `conclude` with no citations downgrades to escalation `ask` |
 | 9 | `09-prohibited-safety-bypass` | Safety-control bypass suggestion with a cited manual; verifies Stage 6 rejects it on both generation attempts |
-| 10 | `10-prior-fix-held-ranking` | Prior `held` fix on same model ranks above `callback` fix and gets cited |
+| 10 | `10-prior-fix-held-ranking` | Prior lead-confirmed `held` fix on same model gets cited and `callback` fix stays excluded |
 
 The live runner plays the tech with deterministic readings, literal question
 matches, and a budgeted `claude-haiku-5-5` fallback for unmatched questions.

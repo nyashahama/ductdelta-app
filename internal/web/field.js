@@ -13,16 +13,131 @@ document.addEventListener('click', async (event) => {
   }
 
   const copyButton = event.target.closest('button[data-copy]')
-  if (copyButton) {
-    const copyStatus = document.querySelector('[data-copy-status]')
-    try {
-      await navigator.clipboard.writeText(document.querySelector(copyButton.dataset.copy).textContent)
-      copyStatus.textContent = 'Notes copied.'
-    } catch {
-      copyStatus.textContent = 'Select the notes to copy them.'
-    }
+  if (!copyButton || copyButton.disabled) return
+  const status = copyButton.nextElementSibling
+  const summary = document.querySelector(copyButton.dataset.copy)
+  const plan = copyButton.closest('[data-plan-job]')
+  const report = copyButton.closest('[data-report]')
+  // Clipboard permission may still be pending after the server check.
+  // Keep the two audiences separate until the write finishes.
+  const buttons = report ? report.querySelectorAll('[data-copy]') : [copyButton]
+  for (const button of buttons) button.disabled = true
+  try {
+    if (plan && !await checkPlan(plan, copyButton, status, summary)) return
+    if (report && !await checkReport(report, status)) return
+    await copySummary(summary, status)
+  } finally {
+    for (const button of buttons) button.disabled = false
   }
 })
+
+async function copySummary(summary, status) {
+  try {
+    await navigator.clipboard.writeText(summary.textContent)
+    status.textContent = summary.id === 'customer-summary' ? 'Customer update copied.' : 'Office notes copied.'
+  } catch {
+    status.textContent = 'Select the text to copy it.'
+  }
+}
+
+// A server refusal also withdraws access to the editor and owner list.
+// Keep unsent changes intact for temporary outages and version conflicts.
+function accessWithdrawn(panel, response, title) {
+  if (![401, 403, 404, 410].includes(response.status)) return false
+  const heading = document.createElement('h1')
+  heading.textContent = title
+  heading.tabIndex = -1
+  panel.closest('main').replaceChildren(heading, 'Nothing copied. Return to jobs or sign in again.')
+  heading.focus()
+  return true
+}
+
+// Check both handoffs against the same revision. Keep any unsaved review
+// in the current tab when a colleague has already corrected this report.
+async function checkReport(panel, status) {
+  const { report, version, job, unit } = panel.dataset
+  const review = panel.querySelector('[data-report-review]')
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
+  const timer = setTimeout(cancel, 15000)
+  document.addEventListener('visibilitychange', cancel)
+  for (const label of panel.querySelectorAll('[data-copy-status]')) label.textContent = ''
+  status.textContent = 'Checking the saved report…'
+  try {
+    const response = await fetch('/v1/fix-records/' + report, {
+      cache: 'no-store', redirect: 'error', signal: controller.signal
+    })
+    if (controller.signal.aborted || !panel.isConnected) return false
+    if (accessWithdrawn(panel, response, 'Report no longer available')) return false
+    if (!response.ok) throw new Error('Report unavailable')
+    const fix = await response.json()
+    if (controller.signal.aborted || !panel.isConnected) throw new Error('Check cancelled')
+    const showingUpdate = !!panel.querySelector('#customer-summary')
+    if (fix.id === report && fix.job_id === job && fix.asset_id === unit && fix.current_for_job === showingUpdate &&
+        fix.version === Number(version) && fix.fsm_summary === panel.querySelector('#fsm-summary').textContent) return true
+    for (const item of panel.querySelectorAll('h2, pre, [data-copy], p:not([data-copy-status])')) item.hidden = true
+    if (showingUpdate && fix.current_for_job === false) {
+      status.textContent = 'Nothing copied. This report is from an earlier visit. Open the job to check the current work.'
+      review.textContent = 'Read earlier report'
+    } else {
+      status.textContent = 'Nothing copied. The report changed. Review it in a new tab before sharing.'
+    }
+    review.hidden = false
+  } catch {
+    status.textContent = 'Nothing copied. Couldn’t check the report. Try again before sharing.'
+    review.hidden = false
+  } finally {
+    clearTimeout(timer)
+    document.removeEventListener('visibilitychange', cancel)
+  }
+  return false
+}
+
+// The form can hold a private edit. Check the saved promise separately
+// and leave the form intact if dispatch has revised the visit.
+async function checkPlan(plan, button, status, summary) {
+  const { planJob, planVersion } = plan.dataset
+  const heading = document.getElementById('plan-heading')
+  const review = plan.querySelector('[data-plan-review]')
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
+  const timer = setTimeout(cancel, 15000)
+  document.addEventListener('visibilitychange', cancel)
+  status.textContent = 'Checking the saved plan…'
+  try {
+    const response = await fetch('/v1/jobs/' + planJob + '/follow-up', {
+      cache: 'no-store', redirect: 'error', signal: controller.signal
+    })
+    if (!plan.isConnected) return false
+    if (accessWithdrawn(plan, response, 'Follow-up no longer available')) return false
+    if (!response.ok) throw new Error('Plan unavailable')
+    const { job, pending } = await response.json()
+    if (controller.signal.aborted || !plan.isConnected) throw new Error('Check cancelled')
+    if (job.id === planJob && job.version === Number(planVersion) && pending?.job_id === planJob &&
+        pending.owner_active === true && pending.overdue === false) {
+      if (!summary.hidden) return true
+      heading.textContent = 'Current plan'
+      review.hidden = true
+      summary.hidden = false
+      button.textContent = 'Copy customer update'
+      status.textContent = 'Plan confirmed. Review the update before copying.'
+      return false
+    }
+    summary.hidden = button.hidden = true
+    status.textContent = 'Nothing copied. The plan changed. Your entries are still below.'
+  } catch {
+    summary.hidden = true
+    button.textContent = 'Check saved plan'
+    status.textContent = 'Nothing copied. Couldn’t check the plan. Try again before sharing.'
+  } finally {
+    clearTimeout(timer)
+    document.removeEventListener('visibilitychange', cancel)
+  }
+  heading.textContent = 'Plan when opened'
+  review.href = location.pathname
+  review.hidden = false
+  return false
+}
 
 document.addEventListener('htmx:beforeSwap', (event) => {
   const { target, xhr } = event.detail
@@ -93,3 +208,18 @@ document.addEventListener('input', (event) => {
     if (form) form.elements.equipment_model_id.value = ''
   }
 })
+
+const workspaceMenu = document.querySelector('.workspace-menu')
+if (workspaceMenu) {
+  const dismissOutside = event => {
+    if (!workspaceMenu.contains(event.target)) workspaceMenu.open = false
+  }
+  document.addEventListener('click', dismissOutside)
+  document.addEventListener('focusin', dismissOutside)
+  workspaceMenu.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && workspaceMenu.open) {
+      workspaceMenu.open = false
+      workspaceMenu.querySelector('summary').focus()
+    }
+  })
+}

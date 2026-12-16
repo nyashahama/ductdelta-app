@@ -17,18 +17,29 @@ templ identityPage(title, csrf string, content templ.Component) {
 				<meta name="csrf-token" content={csrf}/>
 			}
 			<title>{title} | DuctDelta</title>
+			<link rel="stylesheet" href="/static/field.css"/>
 			<link rel="stylesheet" href="/static/auth.css"/>
 			<script src="/static/htmx.min.js" defer></script>
 			<script src="/static/auth.js" defer></script>
 		</head>
 		<body>
 			<main>
-				<header>DuctDelta</header>
+				<header class="wordmark">DuctDelta</header>
 				<h1>{title}</h1>
 				@content
 			</main>
 		</body>
 	</html>
+}
+
+templ retryNavigation(submitted bool) {
+	if submitted {
+		<p role="alert">Your form was not submitted.</p>
+		<p>Wait a second. Go back, check your entries and submit again. If you attached a file, select it again.</p>
+	} else {
+		<p>Too many requests arrived at once. Reload this page in a second.</p>
+		<a href="">Try again</a>
+	}
 }
 
 templ signInForm(input signInPageInput) {
@@ -62,7 +73,7 @@ templ signInForm(input signInPageInput) {
 }
 
 templ deviceList(devices []auth.Device, csrf string) {
-	<ul aria-label="Devices">
+	<ul class="records" aria-label="Devices">
 		for _, device := range devices {
 			<li>
 				if device.Current {
@@ -75,7 +86,7 @@ templ deviceList(devices []auth.Device, csrf string) {
 				if device.UserAgent != nil {
 					<p class="agent">{*device.UserAgent}</p>
 				}
-				<p>Last active <time datetime={device.LastSeenAt.Format(time.RFC3339)}>{device.LastSeenAt.Format("2 Jan 2006 15:04 UTC")}</time></p>
+				<p>Last active <time datetime={device.LastSeenAt.UTC().Format(time.RFC3339)}>{companyStamp(ctx, device.LastSeenAt)}</time></p>
 				if !device.Current {
 					<form method="post" action={templ.SafeURL(fmt.Sprintf("/app/me/sessions/%s/revoke", device.ID.String()))} hx-post={fmt.Sprintf("/app/me/sessions/%s/revoke", device.ID.String())} hx-target="closest li" hx-swap="outerHTML">
 						<input type="hidden" name="_csrf" value={csrf}/>

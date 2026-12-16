@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/nyashahama/ductdelta-app/internal/app"
 	"github.com/nyashahama/ductdelta-app/internal/auth"
@@ -32,9 +33,14 @@ func RegisterTenantData(mux *http.ServeMux, service *app.TenantData, identify fu
 	mux.HandleFunc("POST /v1/exports", h.api(h.createExport))
 	mux.HandleFunc("GET /v1/exports/{id}", h.api(h.getExport))
 	mux.HandleFunc("GET /admin/imports", h.page(h.importsPage))
+	mux.HandleFunc("GET /admin/imports/templates/{kind}", h.page(h.importTemplate))
 	mux.HandleFunc("GET /admin/imports/{id}", h.page(h.importPage))
 	mux.HandleFunc("POST /admin/imports/{id}/apply", h.page(h.applyPage))
 	mux.HandleFunc("GET /admin/exports", h.page(h.exportsPage))
+	mux.HandleFunc("GET /admin/exports/work-orders.csv", h.page(h.workOrders))
+	mux.HandleFunc("GET /admin/visits", h.page(h.visitComparison))
+	mux.HandleFunc("POST /admin/visits", h.page(h.visitComparison))
+	mux.HandleFunc("GET /admin/visits/template.csv", h.page(h.visitTemplate))
 	mux.HandleFunc("POST /admin/exports", h.page(h.requestExportPage))
 	mux.HandleFunc("GET /admin/exports/{id}", h.page(h.exportPage))
 	mux.HandleFunc("GET /assets/tenant-data.js", func(w http.ResponseWriter, _ *http.Request) {
@@ -151,7 +157,8 @@ func (h tenantDataHTTP) importsPage(w http.ResponseWriter, r *http.Request, p au
 		return err
 	}
 	csrf := h.csrf(p)
-	renderIdentityHTML(w, r, http.StatusOK, fieldPage("CSV imports", csrf, true, importsOverview(imports, csrf, newFieldKey())))
+	kind := r.URL.Query().Get("kind")
+	renderIdentityHTML(w, r, http.StatusOK, fieldPage("CSV imports", csrf, true, importsOverview(imports, csrf, newFieldKey(), kind)))
 	return nil
 }
 func (h tenantDataHTTP) importPage(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
@@ -242,6 +249,17 @@ func dataCount(n *int) string {
 	return strconv.Itoa(*n)
 }
 
+func serialWarning(rows []int) string {
+	if len(rows) == 1 {
+		return "Check CSV row " + strconv.Itoa(rows[0]) + "."
+	}
+	numbers := make([]string, len(rows))
+	for i, row := range rows {
+		numbers[i] = strconv.Itoa(row)
+	}
+	return "Check CSV rows " + strings.Join(numbers, ", ") + "."
+}
+
 func dataStatusLabel(status string) string {
 	switch status {
 	case "queued":
@@ -273,8 +291,19 @@ func importKindLabel(kind string) string {
 	case "assets":
 		return "Assets"
 	case "jobs":
-		return "Job history"
+		return "Work orders and history"
 	default:
 		return kind
 	}
+}
+
+func hasImportChanges(item domain.ImportRecord) bool {
+	return item.RowsCreated != nil && *item.RowsCreated > 0 || item.RowsUpdated != nil && *item.RowsUpdated > 0
+}
+
+func unchangedRows(item domain.ImportRecord) string {
+	if item.RowsTotal == nil || item.RowsCreated == nil || item.RowsUpdated == nil || item.RowsRejected == nil {
+		return "—"
+	}
+	return strconv.Itoa(*item.RowsTotal - *item.RowsCreated - *item.RowsUpdated - *item.RowsRejected)
 }

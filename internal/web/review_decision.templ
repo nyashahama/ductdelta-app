@@ -1,0 +1,69 @@
+package web
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+templ reviewDecision(fix domain.ConfirmedFix, csrf string, form reviewForm) {
+	<h2 id="review">Review</h2>
+	if form.Problem != "" {
+		<p role="alert">{ form.Problem }</p>
+	}
+	if fix.ReviewedAt != nil {
+		<p>Reviewed <time datetime={ fix.ReviewedAt.UTC().Format(time.RFC3339) }>{ companyStamp(ctx, *fix.ReviewedAt) }</time></p>
+	}
+	if len(form.History) > 0 {
+		<section aria-labelledby="review-history">
+			<h3 id="review-history">Review history</h3>
+			<ul class="records">
+				for _, entry := range form.History {
+					<li>
+						<strong>{ entry.Reviewer }</strong> · <time datetime={ entry.At.UTC().Format(time.RFC3339) }>{ companyStamp(ctx, entry.At) }</time>
+						if entry.Minutes != nil {
+							<span> · { strconv.Itoa(*entry.Minutes) } min</span>
+						}
+						if entry.Decision != "" {
+							<p>Outcome changed to { string(entry.Decision) }</p>
+						}
+						if entry.Note != "" {
+							<p class="message-text">{ entry.Note }</p>
+						}
+						if entry.TeamNote != "" {
+							<p class="message-text">Team note · { entry.TeamNote }</p>
+						}
+					</li>
+				}
+			</ul>
+			if len(form.History)==50 {
+				<p>Showing the latest 50 reviews.</p>
+			}
+		</section>
+	}
+	<form method="post" action={ templ.SafeURL("/admin/fixes/" + fix.ID.String() + "/review#review") }>
+		<input type="hidden" name="_csrf" value={ csrf }/>
+		<input type="hidden" name="version" value={ strconv.Itoa(fix.Version) }/>
+		<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
+		<label for="review-outcome">Outcome override</label>
+		<select id="review-outcome" name="outcome_override" aria-describedby="review-help">
+			<option value="">Keep current outcome ({ string(fix.Outcome) })</option>
+			<option value="held" selected?={ form.Decision == "held" }>Held</option>
+			<option value="callback" selected?={ form.Decision == "callback" }>Callback</option>
+			<option value="unknown" selected?={ form.Decision == "unknown" }>Unknown</option>
+		</select>
+		<p id="review-help">Only mark a repair held after confirmation. A missing return visit alone is insufficient.</p>
+		<label for="review-note">Private review note</label>
+		<textarea id="review-note" name="note" maxlength="2000" rows="3" aria-describedby="private-help">{ form.Note }</textarea>
+		<p id="private-help">For leads and admins. Include the source and date of evidence when changing an outcome.</p>
+		<label for="team-note">Note for technicians</label>
+		<textarea id="team-note" name="team_note" maxlength="1000" rows="3" aria-describedby="team-help">{ form.TeamNote }</textarea>
+		<p id="team-help">Visible to people who can open this report. Excluded from customer updates and copied service notes.</p>
+		<label for="review-minutes">Review minutes</label>
+		<input type="number" inputmode="numeric" name="minutes" id="review-minutes" value={ form.Minutes } min="0" max="1440" step="1" aria-describedby="time-help"/>
+		<p id="time-help">Time spent on this review only. Leave blank if unmeasured.</p>
+		<button type="submit">Mark reviewed</button>
+	</form>
+	<a href="/admin/fixes?reviewed=false">Back to repairs awaiting review</a>
+}

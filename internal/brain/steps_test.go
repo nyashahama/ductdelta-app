@@ -113,6 +113,9 @@ func TestNextStepUsesToolEvidence(t *testing.T) {
 	calls := 0
 	tool := llm.ToolCall{ID: "call-one", Name: "search_manual", Input: json.RawMessage(`{"query":"synthetic"}`)}
 	model := modelFunc(func(_ context.Context, req llm.TurnRequest) (llm.TurnResult, error) {
+		if req.ReviewEvidence {
+			return llm.TurnResult{Output: json.RawMessage(acceptedReview)}, nil
+		}
 		calls++
 		if calls == 1 {
 			return llm.TurnResult{Calls: []llm.ToolCall{tool}}, nil
@@ -121,20 +124,20 @@ func TestNextStepUsesToolEvidence(t *testing.T) {
 		if len(last.Tools) != 1 || last.Tools[0].ID != tool.ID {
 			t.Fatal("tool result missing from continuation")
 		}
-		return llm.TurnResult{Output: json.RawMessage(`{"kind":"test","title":"Record reading","instruction":"Read the meter.","expected":{"value":24,"unit":"VAC"},"safety":[],"hypotheses":[],"citations":[{"source":"page","id":"synthetic","claim":"Target reading"}]}`)}, nil
+		return llm.TurnResult{Output: json.RawMessage(`{"kind":"test","title":"Record reading","instruction":"Read the meter.","expected":{"value":24,"unit":"VAC"},"safety":[],"hypotheses":[],"citations":[{"source":"page","id":"synthetic","claim":"The target reading is 24 VAC."}]}`)}, nil
 	})
 	retrieval := retrievalFunc(func(_ context.Context, _ domain.TenantID, _ Context, got llm.ToolCall) (ToolResult, error) {
 		if got.Name != tool.Name {
 			t.Errorf("tool = %s", got.Name)
 		}
 		return ToolResult{Text: `{"hits":[{"page_id":"synthetic"}]}`, Sources: map[domain.SourceRef]domain.SourceMeta{
-			{Source: domain.SourcePage, ID: "synthetic"}: {Label: "Manual p. 1", Warnings: []string{"Keep the case intact."}},
+			{Source: domain.SourcePage, ID: "synthetic"}: {Label: "Manual p. 1", Text: "The target reading is 24 VAC.", Warnings: []string{"Keep the case intact."}},
 		}}, nil
 	})
 	out, err := New(model, retrieval).NextStep(t.Context(), Input{Events: []domain.Event{
 		{Seq: 1, Kind: domain.EventSymptom, Payload: json.RawMessage(`{"v":1,"text":"No cooling","source":"typed"}`)},
 	}})
-	if err != nil || calls != 2 || !out.Card.Citations[0].Verified || out.Card.Citations[0].Label != "Manual p. 1" ||
+	if err != nil || calls != 2 || !out.Card.EvidenceReviewed || !out.Card.Citations[0].Verified || out.Card.Citations[0].Label != "Manual p. 1" ||
 		!out.Card.SafetyAddedByServer || len(out.Card.Safety) != 2 || len(out.SourcesSeen) != 1 {
 		t.Fatalf("NextStep = %+v, %v, calls = %d", out, err, calls)
 	}
@@ -171,6 +174,9 @@ func TestNextStepRegeneratesThenUsesSafetyEscalation(t *testing.T) {
 func TestNextStepCapsToolRoundTripsAndCalls(t *testing.T) {
 	rounds, calls := 0, 0
 	model := modelFunc(func(_ context.Context, req llm.TurnRequest) (llm.TurnResult, error) {
+		if req.ReviewEvidence {
+			return llm.TurnResult{Output: json.RawMessage(acceptedReview)}, nil
+		}
 		rounds++
 		if rounds == 6 {
 			if req.ToolsEnabled {

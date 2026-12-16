@@ -1,4 +1,5 @@
 export const mutationText = {
+  needsReview: 'Needs review',
   feedback: 'Feedback on a step',
   voiceAnswer: 'Voice answer',
   length: 'Length',
@@ -22,6 +23,8 @@ export const mutationText = {
   endRefused: 'The server couldn’t apply this request to end the diagnosis. Check the current visit before trying again.',
   reportRefused: 'The server couldn’t apply this report. Check the job and unit before recording the repair again. You can copy the report below.',
   changedRecord: 'This was changed on the server after you saved yours. Show your lead the details, or drop yours.',
+  visitPhotoHeld: 'The photo is still on this phone. It wasn’t added to the visit. If the visit is still open, try again.',
+  stepPhotoHeld: 'This step no longer accepts an answer. The photo is still on this phone. Review it with your lead before discarding it.',
   dependency: 'Waiting on an earlier change that needs attention. Fix that one first.',
   noPermission: 'You are no longer allowed to make this change. Ask your dispatcher.',
   removed: 'What this change was for no longer exists on the server.',

@@ -17,6 +17,9 @@ func (f *Field) CloseFix(ctx context.Context, actor auth.Principal, input domain
 		return domain.ConfirmedFix{}, 0, err
 	}
 	fix := &input.Fix
+	if err := fix.ServiceResult.Validate(fix.Notes); err != nil {
+		return domain.ConfirmedFix{}, 0, err
+	}
 	fix.RootCause = strings.TrimSpace(fix.RootCause)
 	fix.Action = strings.TrimSpace(fix.Action)
 	fix.Symptom = strings.TrimSpace(fix.Symptom)
@@ -56,7 +59,7 @@ func (f *Field) EditFix(ctx context.Context, actor auth.Principal, input domain.
 	}
 	p := &input.Patch
 	fields := validateField(nil, "body", "Provide a field to edit.",
-		p.RootCause != nil || p.Action != nil || p.Notes.Present || p.FaultCodes != nil || p.PartsUsed != nil || p.Refrigerant != nil)
+		p.RootCause != nil || p.Action != nil || p.Notes.Present || p.FaultCodes != nil || p.PartsUsed != nil || p.Refrigerant != nil || p.ServiceResult != nil)
 	if p.RootCause != nil {
 		p.RootCause = trimmedNonNil(p.RootCause)
 		fields = validateField(fields, "root_cause", "Enter a root cause up to 2,000 characters.", *p.RootCause != "" && optionalFieldText(p.RootCause, 2000))
@@ -79,10 +82,20 @@ func (f *Field) ReviewFix(ctx context.Context, actor auth.Principal, input domai
 	}
 	fields := validateField(nil, "outcome_override", "Must be held, callback, or unknown.", input.OutcomeOverride == "" || validOutcome(input.OutcomeOverride, false))
 	fields = validateField(fields, "note", "Use at most 2,000 characters.", optionalFieldText(&input.Note, 2000))
+	fields = validateField(fields, "note", "Explain the evidence for this decision.", input.OutcomeOverride == "" || strings.TrimSpace(input.Note) != "")
+	fields = validateField(fields, "minutes", "Enter 0 to 1,440 whole minutes.", input.Minutes == nil || *input.Minutes >= 0 && *input.Minutes <= 1440)
+	fields = validateField(fields, "team_note", "Use at most 1,000 characters.", optionalFieldText(input.TeamNote, 1000))
 	if err := validate(fields); err != nil {
 		return domain.ConfirmedFix{}, err
 	}
 	return f.repo.ReviewFix(ctx, actor, input, requestID)
+}
+
+func (f *Field) ReviewHistory(ctx context.Context, actor auth.Principal, id domain.FixRecordID) ([]domain.ReviewEntry, error) {
+	if err := requireFieldLead(actor); err != nil {
+		return nil, err
+	}
+	return f.repo.ReviewHistory(ctx, actor, id)
 }
 
 func fixValues[T any](values *[]T) []T {
@@ -132,4 +145,19 @@ func validateFixHistory(fields []domain.FieldError, faultCodes []string, parts [
 
 func fixQuantity(value, max float64) bool {
 	return value >= 0 && value <= max && math.Abs(value*100-math.Round(value*100)) < 0.00001
+}
+
+func (f *Field) ReviewQueue(ctx context.Context, actor auth.Principal, filter domain.ReviewFilter) ([]domain.ReviewItem, error) {
+	if err := requireFieldLead(actor); err != nil {
+		return nil, err
+	}
+	if filter.Limit < 1 || filter.Limit > 101 || filter.Outcome != "" && !validOutcome(filter.Outcome, true) ||
+		!optionalFieldText(&filter.Search, equipmentSearchLimit) {
+		return nil, domain.ErrBadRequest
+	}
+	if c := filter.After; c != (domain.ReviewCursor{}) &&
+		(c.ID.IsZero() || c.ConfirmedAt.IsZero() || c.Priority < 0 || c.Priority > 4) {
+		return nil, domain.ErrBadRequest
+	}
+	return f.repo.ReviewQueue(ctx, actor, filter)
 }

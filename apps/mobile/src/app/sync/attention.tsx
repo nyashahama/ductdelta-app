@@ -11,13 +11,15 @@ import { backToProfile, DetailIntro } from '@/features/me/ProfileDetails';
 import { PhotoModal, PhotoViewer } from '@/features/capture/PhotoViewer';
 import { NameplatePhoto } from '@/features/assets/NameplatePhoto';
 import { useRefusedLabel } from '@/features/assets/useRefusedLabel';
+import { CorrectServiceCheck } from '@/features/sync/CorrectServiceCheck';
 import { cancellationJob, canRetry, changeForDisplay, describeProblem, readableFields, repairConflict, reportFields, serverCopy, serverMessage } from '@/features/sync/describeMutation';
 import { isNewJob, useDisplayChanges, type DisplayChange } from '@/features/sync/displayChanges';
 import { captureText, commonText, syncText } from '@/messages';
 import { invalidateFor, useData } from '@/offline/DataProvider';
 import { deleteFiles } from '@/offline/files';
 import { useOnline } from '@/offline/network';
-import type { OutboxRow } from '@/offline/outbox';
+import type { OutboxRow, RetryOptions } from '@/offline/outbox';
+import { refusedCheck } from '@/offline/repairCheck';
 import type { UnitReplacement } from '@/offline/replaceUnit';
 import { useOutboxRows } from '@/offline/useOutbox';
 import { Banner, Button, color, haptics, Icon, Loading, radius, Screen, Sheet, space, Text, useToast } from '@/ui';
@@ -75,7 +77,7 @@ function ReviewPhoto({ row, kind }: { row: OutboxRow; kind: 'step' | 'visit' }) 
     <Button label={captureText.viewPhoto(kind, 1)} variant="secondary" icon="image-outline" block onPress={() => setOpen(true)} />
     {open && <PhotoModal close={close}>
       <PhotoViewer title={kind === 'step' ? captureText.stepPhoto : captureText.visitPhoto} close={close}
-        entries={[{ sessionId: row.resource_id, eventId: row.id, expired: true }]} />
+        entries={[{ sessionId: row.resource_id, eventId: row.id, refused: true }]} />
     </PhotoModal>}
   </>;
 }
@@ -84,7 +86,7 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
   item: DisplayChange;
   selected: boolean;
   retry: boolean;
-  onRetry: (withoutPhoto?: UnitReplacement) => Promise<void>;
+  onRetry: (options?: RetryOptions) => Promise<boolean>;
   onDiscard: () => void;
 }) {
   const { row, label, savedAt } = item;
@@ -96,6 +98,7 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
   const saved = syncText.savedAt(savedAt || relativeTimeInSentence(row.created_at));
   const dependent = row.last_status_code === 424;
   const conflict = repairConflict(row);
+  const check = refusedCheck(row);
   const showPlate = !!item.nameplate && !dependent && row.last_status_code === 404;
   const { photo } = useRefusedLabel(row, showPlate);
   const missing = item.nameplate && !dependent && (row.last_status_code === 410 || photo === null);
@@ -130,7 +133,7 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
   function send(withoutPhoto?: UnitReplacement) {
     if (busy || !online) return;
     setBusy(true);
-    void onRetry(withoutPhoto).catch((error: unknown) => toast(describeError(error), 'warning')).finally(() => setBusy(false));
+    void onRetry(withoutPhoto ? { withoutPhoto } : undefined).catch((error: unknown) => toast(describeError(error), 'warning')).finally(() => setBusy(false));
   }
 
   const retryButton = retry && !missing ? (
@@ -160,6 +163,10 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
       {photo && <NameplatePhoto uri={photo} closeLabel={captureText.closePhoto} />}
       {item.photo && <ReviewPhoto row={row} kind={item.photo} />}
       {(photo || item.photo) && retryButton}
+      {check && <CorrectServiceCheck site={item.site} check={check} reviewed={row.body_json} online={online}
+        save={correction => onRetry({ correction })}>
+        <Details title={syncText.originalReport} fields={report} />
+      </CorrectServiceCheck>}
       {missing && item.unit && <SaveWithoutPhoto unit={item.unit} fields={yours} disabled={busy || !online} save={send} />}
       <Button
         label={open ? commonText.hideDetails : commonText.showDetails}
@@ -171,7 +178,7 @@ function AttentionCard({ item, selected, retry, onRetry, onDiscard }: {
         testID="attention-details"
       />
       {item.heldSerial && jobButton}
-      {report.length > 0 && <Button label={syncText.copyReport} icon="content-copy" variant={item.heldSerial ? 'secondary' : 'primary'}
+      {report.length > 0 && <Button label={syncText.copyReport} icon="content-copy" variant={item.heldSerial || check ? 'secondary' : 'primary'}
         block onPress={() => void copyDetails()} />}
       {open ? (
         <View style={styles.open}>
@@ -225,15 +232,17 @@ export default function AttentionScreen() {
   const ordered = first ? [...items].sort((a, b) => Number(b.row.id === first) - Number(a.row.id === first)) : items;
   if (failed) return <StorageUnavailable retry={retryStorage} />;
 
-  async function retry(row: OutboxRow, withoutPhoto?: UnitReplacement) {
-    if (!await outbox.retry(row.id, withoutPhoto ? { withoutPhoto } : undefined)) {
-      toast(withoutPhoto ? syncText.photoChanged : syncText.alreadyRetried, 'warning');
-      return;
+  async function retry(row: OutboxRow, options?: RetryOptions) {
+    const correcting = options && 'correction' in options;
+    if (!await outbox.retry(row.id, options)) {
+      if (!correcting) toast(options ? syncText.photoChanged : syncText.alreadyRetried, 'warning');
+      return false;
     }
     await engine.refreshCounts();
     haptics.tap();
-    toast(syncText.retryQueued, 'info');
+    toast(correcting ? syncText.corrected : syncText.retryQueued, 'info');
     void engine.trigger('manual');
+    return true;
   }
 
   async function discard({ row, unit }: DisplayChange) {
@@ -270,7 +279,7 @@ export default function AttentionScreen() {
               ? <Banner tone="offline">{syncText.reconnectRetry}</Banner> : null}
             {ordered.map(item => (
               <AttentionCard key={item.row.id} item={item} retry={canRetry(item.row, attention)}
-                selected={item.row.id === first} onRetry={withoutPhoto => retry(item.row, withoutPhoto)} onDiscard={() => setDiscarding(item)} />
+                selected={item.row.id === first} onRetry={options => retry(item.row, options)} onDiscard={() => setDiscarding(item)} />
             ))}
           </>
         )}

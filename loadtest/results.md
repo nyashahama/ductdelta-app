@@ -2,6 +2,60 @@
 
 ## Current release at 750,000 pages
 
+On 16 December 2026, the field and office build `29c2f35` passed all nine
+thresholds on this workstation. Three servers and two workers used PostgreSQL
+18.7 and pgvector 0.8.7 on a private Unix socket. The fixture contained
+50 companies, 2,000 users, 2,500 manuals, 750,000 pages, 750,000 search
+projections and 10,000 past repairs. Traffic rose for three minutes and held
+for 15 minutes. A local provider supplied embeddings, observation questions
+and evidence reviews. Staging, network ingress and live providers remain open.
+
+| Measurement | Result | Target |
+|---|---:|---:|
+| Library search p95 | 365.80 ms | ≤ 800 ms |
+| CRUD p95 | 10.36 ms | ≤ 300 ms |
+| First cross-server SSE progress p95 | 29 ms | ≤ 1,500 ms |
+| k6 checks | 51,057/51,057 | All pass |
+| k6 thresholds | 9/9 | All pass |
+
+All 4,005 timed searches and three preflight searches used hybrid ranking.
+Search p99 was 425.43 ms. The separate approximate index probe measured
+mean top-20 page ID overlap of 60.63% on 6,000 pages and 46.25% on 24,000
+pages over eight topics each. The [HTTP search](README.md) ranks eligible
+vectors by exact distance. Overlap on this synthetic corpus cannot establish
+support for a field recommendation.
+
+Of 49,581 requests, 40,549 contributed to the HTTP failure metric with
+zero failures. The other 9,032 were stream checks. All 6,512 completed
+watcher checks and 2,520 cross-server answer checks passed. There were no
+detected tenant leaks or dropped arrivals. A worker processed the new
+sign-in email job. All 300 watcher sessions opened. At shutdown k6 ended
+231 iterations after its ten-second grace period.
+
+Five-second samples during the sustained phase counted 298–302 active
+streams, including concurrent answer checks. Of 180 samples, 177 recorded
+at least 300 streams. The application role had 24–37 database connections.
+
+The first index build stopped under memory pressure. A fresh seed configured
+for two index workers, 1 GiB maintenance memory and 768 MiB shared buffers
+finished indexing after 1 h 20 min 53 s. The measured run resumed the saved
+fixture with the full 3 GiB of shared buffers. The processes shared a
+5,920 MiB service limit during traffic. The k6 summary SHA-256 is
+`9556393eb0c0da99b82b43b889bd033535728c344d45ff945f78d2f5c0c34125`.
+
+```sh
+(
+  set -e
+  export DD_LOAD_MAINTENANCE_MEM=1GB DD_LOAD_INDEX_WORKERS=2
+  DD_LOAD_SHARED_BUFFERS=768MB DD_LOAD_KEEP_DB=1 ./loadtest/run.sh full seed-only
+  printf 'Paste the directory printed by the seed run and press Enter.\n'
+  read -r run_directory
+  DD_LOAD_SHARED_BUFFERS=3GB K6_BIN=/tmp/ductdelta-k6 ./loadtest/run.sh full resume "$run_directory"
+)
+```
+
+### 9 December 2026
+
 On 9 December 2026, release `87bdcd8` served 50 tenants, 2,000 users, 2,500
 manuals, 750,000 pages and 300 distinct watcher sessions. Three servers and two
 workers ran against disposable PostgreSQL 18.7 and pgvector 0.8.7 on a private

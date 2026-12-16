@@ -35,13 +35,15 @@ function useSyncNotice(props: BannerProps = {}) {
   const { engine } = useData();
   const now = useNow(sync.phase === 'backoff');
 
-  let tone: 'unchecked' | 'offline' | 'sending' | 'retry' | 'attention' | null = null;
+  let tone: 'unchecked' | 'offline' | 'sending' | 'retry' | 'speech' | 'attention' | null = null;
   if (sync.countsFailed && !review) {
     tone = 'unchecked';
   } else if (review || sync.needsAttention > 0) {
     tone = 'attention';
   } else if (!online || sync.phase === 'offline') {
     tone = 'offline';
+  } else if (sync.waitingForSpeech) {
+    tone = 'speech';
   } else if (sync.pending > 0 && sync.phase === 'backoff') {
     tone = 'retry';
   } else if (sync.pending > 0) {
@@ -80,6 +82,14 @@ function useSyncNotice(props: BannerProps = {}) {
       fg: color.offline.text,
       onPress: undefined,
     },
+    speech: {
+      icon: 'microphone-outline' as const,
+      title: syncText.transcriptPending(sync.pending),
+      detail: syncText.speechDelay(sync.pending),
+      bg: color.info.bg,
+      fg: color.info.text,
+      onPress: () => router.push('/sync'),
+    },
     retry: {
       icon: 'cloud-sync-outline' as const,
       title: syncText.waitingCount(sync.pending),
@@ -111,6 +121,7 @@ export function VisitConnection({ savedVisit, draft = false }: { savedVisit: boo
     : { icon: 'check-all' as const, title: syncText.confirmed, detail: undefined, bg: color.verified.bg, fg: color.verified.text });
   const label = notice?.tone === 'unchecked' ? syncText.checkSync
     : notice?.tone === 'attention' ? syncText.shortReview(sync.needsAttention)
+    : notice?.tone === 'speech' ? syncText.voiceSaved
     : notice?.tone === 'retry' && notice.delayed ? syncText.shortWaiting(sync.pending)
     : notice?.tone === 'retry' ? syncText.shortRetry(sync.pending)
     : notice?.tone === 'sending' ? syncText.shortSending(sync.pending)
@@ -133,12 +144,39 @@ export function VisitConnection({ savedVisit, draft = false }: { savedVisit: boo
   );
 }
 
+/** Only a change that needs help should add a row above the Day list. */
+export function useDaySync(short: boolean) {
+  const { sync, notice } = useSyncNotice();
+  if (!notice) return {};
+  if (notice.tone !== 'offline' && notice.tone !== 'sending') {
+    return { alert: <NoticeBar notice={notice} /> };
+  }
+  const { content } = notice;
+  const sending = notice.tone === 'sending';
+  const title = short && sending ? syncText.shortSending(sync.pending) : content.title;
+  const detail = short && !sending
+    ? (sync.pending ? syncText.shortWaiting(sync.pending) : syncText.savesHereShort)
+    : content.detail;
+  return {
+    status: (
+      <View testID="sync-banner" accessible accessibilityLiveRegion="polite"
+        accessibilityLabel={[content.title, content.detail].filter(Boolean).join('. ')}>
+        <Text variant="smallStrong" chrome>{title}</Text>
+        {detail ? <Text variant="footnote" chrome tone="secondary">{detail}</Text> : null}
+      </View>
+    ),
+  };
+}
+
 export function SyncBanner(props: BannerProps) {
   const { savedCopy } = props;
   const { notice } = useSyncNotice(props);
   const copy = savedCopy && notice?.tone !== 'offline'
     ? <Banner tone="info" icon="cloud-off-outline">{savedCopy}</Banner> : null;
-  if (!notice) return copy;
+  return <>{notice && <NoticeBar notice={notice} />}{copy}</>;
+}
+
+function NoticeBar({ notice }: { notice: NonNullable<ReturnType<typeof useSyncNotice>['notice']> }) {
   const { tone, content } = notice;
   const body = (
     <View style={[styles.bar, { backgroundColor: content.bg }]}>
@@ -157,7 +195,7 @@ export function SyncBanner(props: BannerProps) {
     </View>
   );
 
-  const status = (
+  return (
     <View accessibilityLiveRegion="polite" testID="sync-banner">
       {content.onPress ? (
         <PressableScale depth={0.985} accessibilityRole="button" accessibilityLabel={`${content.title}. ${content.detail ?? ''}`} onPress={content.onPress}>
@@ -170,7 +208,6 @@ export function SyncBanner(props: BannerProps) {
       )}
     </View>
   );
-  return <>{status}{copy}</>;
 }
 
 const styles = StyleSheet.create({

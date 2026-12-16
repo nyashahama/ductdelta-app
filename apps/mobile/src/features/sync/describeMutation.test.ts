@@ -169,6 +169,15 @@ it('keeps a refused report readable and usable outside the app without internal 
   }
 });
 
+it('keeps a failed verification and private notes without claiming service was restored in a copied report', () => {
+  const notes = 'Repair check (step 3): 1 Pa before, 2 Pa after.\nVerification: Test failed.\nReturn with lead';
+  const fields = (service_result: string, notes?: string) => reportFields({ service_result, notes }, s => s);
+  expect(fields('restored', notes)).toEqual([['Service result', 'Needs review'], ['Service notes', notes]]);
+  expect(fields('restored')).toEqual([['Service result', 'Needs review']]);
+  expect(fields('restored', 'Verification: Fan ran for two cycles')[0]).toEqual(['Service result', 'Repaired and checked']);
+  expect(fields('unverified', 'Verification: Site closed')[0]).toEqual(['Service result', 'Unable to verify']);
+});
+
 describe('readableFields', () => {
   const at = (iso: string) => `at ${iso.slice(0, 10)}`;
 

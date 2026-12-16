@@ -198,8 +198,7 @@ def check_delayed_speech(page, context, session_id):
     audit(page, "unsent typed answer")
     review.get_by_role("button", name="Save as note", exact=True).click()
     expect(review).to_have_count(0, timeout=WAIT)
-    expect(page.get_by_test_id("step-title")).to_contain_text("lead technician", timeout=WAIT)
-    expect(fallback).to_have_count(0)
+    expect(page.get_by_test_id("step-title")).to_have_text("What prevented the fan check?", timeout=WAIT)
     return text
 
 
@@ -229,7 +228,15 @@ def check_long_answer(page, context):
         return row.scrollWidth <= row.clientWidth + 1 && row.offsetHeight < 200 &&
           row.getBoundingClientRect().left >= 0 && el.getBoundingClientRect().right <= innerWidth + 1
     }"""), "the previous answer shifted the next check off the phone"
-    expect(page.get_by_test_id("choice-Contact lead")).to_be_visible()
+    expect(page.get_by_test_id("step-title")).to_have_text("Stop and review this check", timeout=WAIT)
+    expect(page.get_by_test_id("choice-Contact lead")).to_have_count(0)
+    expect(page.get_by_test_id("ask-lead")).to_be_visible()
+    page.get_by_test_id("session-menu").click()
+    expect(page.get_by_test_id("menu-type")).to_have_count(0)
+    page.get_by_test_id("menu-feedback").click()
+    expect(page.get_by_test_id("feedback")).to_be_visible()
+    expect(page.get_by_role("switch")).to_have_count(0)
+    close.click()
     shot(page, "07ac-long-answer")
     correct.click()
     expect(page.get_by_label("Corrected answer", exact=True)).to_have_value(answer)
@@ -740,7 +747,12 @@ def review_report(page, context, job_id, token):
     audit(page, "edited repair")
 
     step("spot a newer service report when returning to an unfinished edit")
-    page.get_by_role("button", name="Edit report").click()
+    # A read made on entering the editor can still be in flight when the
+    # technician switches apps. Do not join it on return after a lead edit.
+    opening_read = []
+    page.route(base + path, lambda route: opening_read.append(route), times=1)
+    with page.expect_request(base + path, timeout=WAIT):
+        page.get_by_role("button", name="Edit report").click()
     expect(action).to_have_value(changed, timeout=WAIT)
     draft = "Notes entered on this phone"
     action.fill(draft)
@@ -748,6 +760,7 @@ def review_report(page, context, job_id, token):
     api("PATCH", path, token, {"action": latest}, {"If-Match": f'"{edited["version"]}"'})
     with page.expect_response(base + path, timeout=WAIT):
         resume_after_idle(page)
+    opening_read[0].fulfill(json=edited)
     expect(save).to_have_count(0, timeout=WAIT)
     expect(action).to_have_value(draft)
     expect(page.get_by_text("This report changed while you were editing.", exact=False)).to_be_in_viewport(ratio=0.99, timeout=WAIT)
@@ -811,16 +824,47 @@ def review_report(page, context, job_id, token):
     # Opening the old close link replaces the whole document. Verify the
     # returned job has finished rendering before leaving that screen.
     if job.is_visible():
-        check_studio_art(page)
+        check_job_identity(page)
 
 
-def check_studio_art(page):
-    art = page.locator('img[src*="/assets/assets/studio."]:visible').first
-    expect(art).to_be_visible(timeout=WAIT)
-    assert art.evaluate("""async image => {
-      await image.decode()
-      return image.naturalWidth > 0 && image.naturalHeight > 0
-    }""")
+def check_refused_headers(page, context):
+    step("remove the customer name and record actions on a live access refusal")
+    visit, asset = day["diagnose_job"], day["asset"]
+    job = f"/job/{visit}"
+    for screen, path, name, action in [
+        (job, f"/jobs/{visit}", "Harbor View Dental", "Manage job"),
+        (job + "/start", f"/jobs/{visit}", "Harbor View Dental", None),
+        (f"/asset/{asset}", f"/assets/{asset}", "AR-48TC", "Service history"),
+    ]:
+        url = f"{base}/v1{path}"
+        page.goto(base + screen)
+        detail = page.get_by_text(name, exact=True).filter(visible=True)
+        expect(detail.first).to_be_visible(timeout=WAIT)
+        if action:
+            button = page.get_by_role("button", name=action, exact=True)
+            expect(button.first).to_be_visible(timeout=WAIT)
+        context.set_offline(True)
+        page.route(url, lambda route: route.fulfill(status=403, json={"code": "forbidden"}))
+        with page.expect_response(url, timeout=WAIT) as denied:
+            context.set_offline(False)
+        assert denied.value.status == 403
+        expect(page.get_by_test_id("record-unavailable")).to_be_visible(timeout=WAIT)
+        page.unroute(url)
+        expect(detail).to_have_count(0)
+        if action:
+            expect(button).to_have_count(0)
+
+
+def check_day_identity(page):
+    row = page.get_by_test_id(f"job-{day['diagnose_job']}")
+    expect(row).to_contain_text("Harbor View Dental", timeout=WAIT)
+    expect(row).to_contain_text("AC2291047", timeout=WAIT)
+    expect(row.locator('img[src*="/assets/assets/studio."]')).to_have_count(0)
+
+
+def check_job_identity(page):
+    expect(page.get_by_text("AC2291047", exact=False).filter(visible=True).first).to_be_visible(timeout=WAIT)
+    expect(page.locator('img[src*="/assets/assets/studio."]:visible')).to_have_count(0)
 
 
 def check_saved_history(page):
@@ -834,15 +878,13 @@ def check_saved_history(page):
     expect(page.get_by_test_id("job-primary")).to_contain_text("Reconnect for fix record", timeout=WAIT)
     expect(page.get_by_test_id("job-primary")).to_be_disabled()
     expect(page.get_by_text("1200 Harbor Way", exact=True)).to_be_visible()
-    # An immediate navigation can interrupt decoding and leave a blank hero.
-    check_studio_art(page)
+    check_job_identity(page)
     shot(page, "03-saved-job")
     audit(page, "saved job without its report")
     page.unroute("**/v1/jobs**")
     page.goto(base + "/")
     expect(page.get_by_test_id("finished-jobs")).to_be_visible(timeout=WAIT)
-    if page.viewport_size["width"] >= 300:
-        check_studio_art(page)
+    check_day_identity(page)
 
 
 def check_unit_picker(page):
@@ -857,6 +899,42 @@ def check_unit_picker(page):
     page.get_by_role("button", name="Close sheet", exact=True).click()
 
 
+def reload_created_job(page):
+    # Start a real reload the instant the phone shows the saved job. The
+    # outgoing page can still paint while the next document is in transit.
+    job_url = re.compile(re.escape(base) + r"/job/[0-9a-f-]+$")
+
+    def delay_document(route):
+        assert route.request.resource_type == "document"
+        time.sleep(0.170)
+        route.continue_()
+
+    page.route(job_url, delay_document, times=1)
+    page.evaluate("""() => {
+        window.watchingJob = true;
+        sessionStorage.removeItem("departingSync");
+        const saved = new MutationObserver(() => {
+            if (!document.querySelector('[data-testid="job-primary"]')) return;
+            saved.disconnect();
+            const send = window.fetch;
+            window.fetch = function (input, options) {
+                if (new URL(input.url || input, location.href).pathname === "/v1/sync") {
+                    sessionStorage.setItem("departingSync", "yes");
+                }
+                return send.call(this, input, options);
+            };
+            location.reload();
+        });
+        saved.observe(document, { childList: true, subtree: true });
+    }""")
+    with page.expect_response(lambda res: res.request.is_navigation_request() and job_url.fullmatch(res.url), timeout=WAIT):
+        page.get_by_test_id("create-job").click()
+    page.wait_for_function("!window.watchingJob", timeout=WAIT)
+    expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
+    assert not page.evaluate("sessionStorage.getItem('departingSync')"), "Outgoing page started a sync during reload"
+    return page.url.rsplit("/", 1)[-1]
+
+
 def manual_visit(page, context):
     step("keep a site through a restart and link equipment without signal")
     page.goto(base + "/")
@@ -868,10 +946,7 @@ def manual_visit(page, context):
     page.get_by_test_id("site-address").fill("2 Orchard Lane")
     page.get_by_test_id("add-site").click()
     page.get_by_test_id("reported-fault").fill("Poor airflow in kitchen")
-    page.get_by_test_id("create-job").click()
-    expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
-    job_id = page.url.rsplit("/", 1)[-1]
-    page.reload()
+    job_id = reload_created_job(page)
     expect(page.get_by_role("heading", name=site, exact=True).first).to_be_visible(timeout=WAIT)
     expect(page.get_by_text("2 Orchard Lane", exact=True)).to_be_visible()
     context.set_offline(True)
@@ -919,6 +994,8 @@ def manual_visit(page, context):
     save.click()
     expect(action).to_be_focused()
     action.fill("Replaced the filter")
+    page.get_by_test_id("service-restored").click()
+    page.get_by_test_id("fix-verification").fill("Airflow restored")
     page.get_by_role("button", name="Parts", exact=True).click()
     expect(page.get_by_test_id("add-part")).to_be_in_viewport(ratio=0.98)
     page.get_by_test_id("add-part").click()
@@ -1071,18 +1148,16 @@ def manual_visit(page, context):
     assert job["status"] == "closed" and len(job["fix_record_ids"]) == 1, job
     _, fix = api("GET", "/v1/fix-records/" + job["fix_record_id"], token)
     assert fix["asset_id"] == job["asset_id"] and fix["root_cause"] == "Clogged filter"
-    assert fix["parts_used"][0]["quantity"] == 2 and fix["notes"] == "Checked airflow"
+    assert fix["parts_used"][0]["quantity"] == 2 and fix["notes"] == "Verification: Airflow restored\nChecked airflow"
     assert fix["refrigerant"] == [{"refrigerant": "R-410A", "recovered_lb": 0, "charged_lb": 0.25}], fix
     assert fix["fault_codes"] == ["E9"], fix
     expect(page.get_by_test_id("profile-initials").last).to_have_text("AR")
     page.get_by_role("tab", name="Day").click()
     expect(page.get_by_test_id("latest-report")).to_contain_text(site, timeout=WAIT)
-    next_job = page.get_by_role("button", name=re.compile("^Next visit"))
-    expect(next_job).to_have_count(1)
-    expect(next_job).to_contain_text("Next visit")
-    assert len(next_job.inner_text()) > len("Next visit") + 5
-    shot(page, "20e-next-visit")
-    audit(page, "next visit")
+    expect(page.get_by_role("heading", name="Open jobs", exact=True)).to_be_visible()
+    expect(page.get_by_text("Next visit", exact=True)).to_have_count(0)
+    shot(page, "20e-open-jobs")
+    audit(page, "open jobs")
     # Day can render before the tab's history.back() finishes. A forced
     # full-page navigation during that traversal would itself be undone.
     expect(page).to_have_url(base + "/", timeout=WAIT)
@@ -1201,6 +1276,8 @@ def review_duplicate_unit(page, context):
     action = page.get_by_test_id("fix-action")
     cause.fill("Split mount on office fan")
     action.fill("Changed mount and tightened cover")
+    page.get_by_test_id("service-restored").click()
+    page.get_by_test_id("fix-verification").fill("Fan ran quietly")
     page.get_by_role("button", name="Parts", exact=True).click()
     page.get_by_test_id("add-part").click()
     page.get_by_label("Part number", exact=True).fill("M-APP-12")
@@ -1274,6 +1351,9 @@ def review_duplicate_unit(page, context):
     primary.click()
     expect(cause).to_have_value("Split mount on office fan", timeout=WAIT)
     expect(action).to_have_value("Changed mount and tightened cover")
+    expect(page.get_by_test_id("service-restored")).not_to_be_checked()
+    page.get_by_test_id("service-restored").click()
+    expect(page.get_by_test_id("fix-verification")).to_have_value("Fan ran quietly")
     page.get_by_test_id("submit-fix").click()
     expect(page.get_by_test_id("fix-done")).to_contain_text("Job closed", timeout=WAIT)
     _, job = api("GET", path, token)
@@ -1375,6 +1455,8 @@ def review_reopened_report(page, context, dispatcher):
     context.set_offline(True)
     page.get_by_test_id("fix-root-cause").fill("Mounts loose")
     page.get_by_test_id("fix-action").fill("Replaced front mount")
+    page.get_by_test_id("service-restored").click()
+    page.get_by_test_id("fix-verification").fill("No rattle on restart")
     expect(page.get_by_test_id("submit-fix")).to_contain_text("Save report offline", timeout=WAIT)
     page.get_by_test_id("submit-fix").click()
     receipt = page.get_by_test_id("fix-done")
@@ -1410,15 +1492,71 @@ def review_reopened_report(page, context, dispatcher):
     page.get_by_test_id("attention-discard").click()
     page.get_by_test_id("confirm-discard").click()
     expect(page.get_by_text("Nothing to review")).to_be_visible(timeout=WAIT)
-    page.goto(f"{base}/job/{job_id}/close")
+    page.goto(f"{base}/job/{job_id}")
+    previous = page.get_by_role("button", name=re.compile("^Earlier repair report,"))
+    previous.click(timeout=WAIT)
+    expect(page.get_by_text("Earlier visit", exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("Secured cover", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Copy customer update", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Back to job", exact=True).click()
+    page.get_by_role("button", name="Close without diagnosis", exact=True).click()
     expect(page.get_by_test_id("fix-action")).to_have_value("", timeout=WAIT)
     page.get_by_test_id("fix-root-cause").fill("Loose mount")
     page.get_by_test_id("fix-action").fill("Secured bracket on return visit")
+    page.get_by_test_id("service-unverified").click()
+    page.get_by_test_id("submit-fix").click()
+    expect(page.get_by_test_id("fix-verification")).to_be_focused()
+    page.get_by_test_id("fix-verification").fill("Site shut before restart")
     page.get_by_test_id("submit-fix").click()
     expect(receipt).to_contain_text("Job closed", timeout=WAIT)
     _, final = api("GET", path, token)
     assert final["status"] == "closed" and len(final["fix_record_ids"]) == 2 and final["fix_record_ids"][1] == first_id
+    page.get_by_role("button", name="Copy customer update", exact=True).click()
+    expect(page.get_by_text("Customer update copied", exact=True)).to_be_visible(timeout=WAIT)
+    update = page.evaluate("navigator.clipboard.readText()")
+    assert "unable to verify service" in update and "Secured bracket on return visit" in update
+    assert "Site shut" not in update and "working when we checked" not in update
     shot(page, "20fc-return-visit")
+    page.get_by_role("button", name="View fix record", exact=True).click()
+    expect(previous).to_contain_text("Report 1 of 2", timeout=WAIT)
+    previous.scroll_into_view_if_needed()
+    shot(page, "20fc-earlier-link")
+    previous.click()
+    expect(page).to_have_url(re.compile(f"/fix/{first_id}([?]|$)"))
+    expect(page.get_by_text("Earlier visit", exact=True)).to_be_visible(timeout=WAIT)
+    office = page.get_by_role("button", name="Copy office notes", exact=True)
+    expect(office).to_be_enabled()
+    expect(page.get_by_text("Secured cover", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Copy customer update", exact=True)).to_have_count(0)
+    assert page.evaluate("navigator.clipboard.readText()") == update
+    shot(page, "20fc-prior-visit")
+    page.get_by_role("button", name="Back to report", exact=True).click()
+    expect(page.get_by_text("Secured bracket on return visit", exact=True).filter(visible=True)).to_be_visible()
+    context.set_offline(True)
+    previous.click(timeout=WAIT)
+    expect(page.get_by_text("Secured cover", exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("Earlier visit", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Copy customer update", exact=True)).to_have_count(0)
+    shot(page, "20fc-offline-prior")
+    refused = f"{base}/v1/fix-records/{first_id}"
+    page.route(refused, lambda route: route.fulfill(status=403, json={"code": "forbidden"}))
+    context.set_offline(False)
+    expect(page.get_by_test_id("record-unavailable")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("Secured cover", exact=True)).to_have_count(0)
+    expect(office).to_have_count(0)
+    page.unroute(refused)
+    shot(page, "20fc-prior-withdrawn")
+    expect(page.get_by_text("AR-48TC", exact=True).filter(visible=True)).to_have_count(0)
+    context.set_offline(True)
+    page.go_back()
+    reconnect = page.get_by_text("Reconnect to open this report", exact=True).filter(visible=True)
+    expect(reconnect).to_be_visible(timeout=WAIT)
+    expect(previous).to_have_count(0)
+    context.set_offline(False)
+    page.goto(f"{base}/fix/{first_id}?earlierJob={job_id}&earlierUnit={job_id}")
+    expect(page.get_by_test_id("record-unavailable")).to_contain_text("does not match the selected job and unit", timeout=WAIT)
+    expect(office).to_have_count(0)
+    expect(page.get_by_text("Secured cover", exact=True)).to_have_count(0)
 
 
 def review_immediate_refusal(page, token, job, replacement):
@@ -1428,6 +1566,8 @@ def review_immediate_refusal(page, token, job, replacement):
     expect(page.get_by_text("S/N AC2291047", exact=True)).to_be_visible(timeout=WAIT)
     page.get_by_test_id("fix-root-cause").fill("Loose mount")
     page.get_by_test_id("fix-action").fill("Secured bracket")
+    page.get_by_test_id("service-restored").click()
+    page.get_by_test_id("fix-verification").fill("No vibration")
     api("PATCH", path, token, {"asset_id": replacement}, {"If-Match": f'"{job["version"]}"'})
     with page.expect_response(sync_reply, timeout=WAIT) as sent:
         page.get_by_test_id("submit-fix").click()
@@ -1510,6 +1650,8 @@ def review_refused_report(page, context, replacement):
     expect(draft).to_have_value(revised)
     expect(page.get_by_test_id("fix-root-cause")).to_have_value("Loose grille")
     page.get_by_test_id("fix-action").fill("Secured reception air grille")
+    page.get_by_test_id("service-restored").click()
+    page.get_by_test_id("fix-verification").fill("Grille stayed in place")
     page.get_by_test_id("submit-fix").click()
     expect(page.get_by_test_id("fix-done")).to_contain_text("Saved on this phone", timeout=WAIT)
     expect(page.get_by_test_id("fix-done")).to_contain_text("S/N AC2291047")
@@ -1553,6 +1695,8 @@ def review_refused_report(page, context, replacement):
     expect(page.get_by_text("Save the report to send it when you reconnect.", exact=True)).to_be_visible()
     page.get_by_test_id("fix-root-cause").fill("Clogged inlet")
     page.get_by_test_id("fix-action").fill("Cleaned the inlet")
+    page.get_by_test_id("service-restored").click()
+    page.get_by_test_id("fix-verification").fill("Airflow restored")
     page.get_by_test_id("submit-fix").click()
     receipt = page.get_by_test_id("fix-done")
     expect(receipt).to_contain_text("Saved on this phone", timeout=WAIT)
@@ -1770,6 +1914,8 @@ def open_slow_day(page):
     step("open a saved job before the workday and visit requests finish")
     job_id = day["diagnose_job"]
     row = page.get_by_test_id(f"job-{job_id}")
+    expect(row).to_be_visible(timeout=WAIT)
+    ready_y = row.bounding_box()["y"]
     lists = re.compile(r"/v1/jobs\?.*view=day")
     visit = base + "/v1/jobs/" + job_id
     pending = []
@@ -1781,6 +1927,7 @@ def open_slow_day(page):
     saved = page.get_by_text("Showing the saved list", exact=True)
     expect(saved).to_be_visible()
     shot(page, "03a-checking")
+    assert abs(row.bounding_box()["y"] - ready_y) <= 1, "Day moved a job while checking the saved list"
     audit(page, "checking for newer jobs")
     with page.expect_request(visit, timeout=WAIT):
         row.click()
@@ -1797,6 +1944,23 @@ def open_slow_day(page):
     page.go_back()
     expect(row).to_be_visible(timeout=WAIT)
     expect(saved).to_have_count(0, timeout=WAIT)
+    step("keep the same Day job under a tap when coverage changes")
+    offline = page.get_by_text("Offline", exact=True)
+    before = row.bounding_box()["y"]
+    page.context.set_offline(True)
+    expect(offline).to_be_visible(timeout=WAIT)
+    assert abs(row.bounding_box()["y"] - before) <= 1, "Losing coverage moved an unchanged job"
+    # The compact phone scrolled past the header to open the third job.
+    offline.scroll_into_view_if_needed()
+    expect(offline).to_be_in_viewport()
+    before = row.bounding_box()["y"]
+    shot(page, "03c-radio-lost")
+    audit(page, "Day without coverage")
+    with page.expect_response(lambda res: lists.search(res.url) and res.ok, timeout=WAIT):
+        page.context.set_offline(False)
+    expect(offline).to_have_count(0, timeout=WAIT)
+    expect(saved).to_have_count(0, timeout=WAIT)
+    assert abs(row.bounding_box()["y"] - before) <= 1, "Restoring coverage moved an unchanged job"
 
 
 def retire_with_unsent_work(page, context):
@@ -1933,9 +2097,7 @@ def check_old_links(page):
             audit(page, "old link")
         back.click()
         expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
-        # The next full navigation must not cancel the return to Day mid-image.
-        if page.viewport_size["width"] >= 300:
-            check_studio_art(page)
+        check_day_identity(page)
 
 
 def check_manual_controls(web):
@@ -2135,7 +2297,9 @@ def resume_local_reading(page, context):
     expect(link).to_be_visible(timeout=WAIT)
     expect(page.get_by_text("Everything synced", exact=True).filter(visible=True)).to_have_count(0)
     context.set_offline(True)
-    status = page.get_by_role("button", name=re.compile("^Sync status: .*Waiting, 0.*Needs attention, 0"))
+    status = page.get_by_role("button", name=re.compile("^Sync status: Offline.*Waiting, 0.*Needs attention, 0"))
+    expect(status).to_be_visible()
+    shot(page, "12c-offline-profile")
     status.click()
     # Profile has a link with the same name throughout the transition.
     expect(page.get_by_role("heading", name="On this phone", exact=True)).to_be_visible()
@@ -2167,6 +2331,10 @@ def field_day(page, context):
     page.goto(base + "/")
     expect(page.get_by_test_id("email")).to_be_visible(timeout=WAIT)
     expect(page.get_by_role("heading", name="Welcome back")).to_be_visible()
+    help_button = page.get_by_role("button", name="No invite or code?")
+    help_button.click()
+    expect(page.get_by_text("Email your administrator", exact=True)).to_be_visible()
+    help_button.click()
     shot(page, "01-sign-in")
     audit(page, "sign-in")
     page.get_by_test_id("email").fill(day["tech_email"])
@@ -2207,6 +2375,10 @@ def field_day(page, context):
     page.on("request", count_job_reads)
     page.get_by_test_id("code").fill(newest_code)
     expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
+    row = page.get_by_test_id(f"job-{day['diagnose_job']}")
+    expect(row).to_contain_text("Assigned to you", timeout=WAIT)
+    expect(row).to_contain_text("S/N AC2291047", timeout=WAIT)
+    expect(row).to_contain_text("No pages saved", timeout=WAIT)
     closed_job = page.get_by_text("Weak cooling in the afternoon", exact=True)
     expect(closed_job).to_have_count(0)
     history_path = re.compile(r"/v1/jobs\?.*view=history")
@@ -2249,7 +2421,7 @@ def field_day(page, context):
     check_saved_history(page)
     page.get_by_test_id(f"job-{day['diagnose_job']}").click()
     expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
-    page.get_by_role("button", name="Service manual", exact=True).click()
+    page.get_by_role("button", name=re.compile("^Service manual")).click()
     expect(page.get_by_test_id("manual-model")).to_contain_text("Aurora Comfort AR-48", timeout=WAIT)
     retry_manual = page.get_by_role("button", name="Retry download", exact=True)
     expect(retry_manual).to_be_visible(timeout=9000)
@@ -2570,9 +2742,9 @@ def field_day(page, context):
     expect(add).to_be_visible(timeout=WAIT)
     expect(add).not_to_be_empty()
     expect(add).to_have_text(re.compile(r"\S"))
-    if page.viewport_size["width"] >= 300:
+    if page.viewport_size["width"] >= 360:
         row = page.get_by_test_id(f"job-{day['diagnose_job']}")
-        symbol = row.get_by_test_id("studio-fallback")
+        symbol = row.get_by_test_id("job-symbol")
         expect(symbol).to_be_visible(timeout=WAIT)
         expect(symbol).to_have_text(re.compile(r"\S"))
     shot(page, "03b-blocked-icons")
@@ -2600,6 +2772,7 @@ def field_day(page, context):
     page.get_by_role("button", name="Return to workday", exact=True).click(timeout=5000)
     expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
 
+    check_refused_headers(page, context)
     step("keep a visit private offline after the server withdraws access")
     visit = day['diagnose_job']
     url = f"{base}/job/{visit}"
@@ -2637,8 +2810,7 @@ def field_day(page, context):
     expect(page.get_by_text("This record is missing or you no longer have access to it.")).to_be_visible(timeout=WAIT)
     page.get_by_test_id("return-day").click()
     expect(page.get_by_test_id(f"job-{day['diagnose_job']}")).to_be_visible(timeout=WAIT)
-    if page.viewport_size["width"] >= 300:
-        check_studio_art(page)
+    check_day_identity(page)
 
     step("use manual entry when camera access is denied")
     context.grant_permissions([], origin=base)
@@ -3533,6 +3705,7 @@ def field_day(page, context):
     cause = page.get_by_test_id("fix-root-cause")
     expect(cause).to_have_value("")
     expect(page.get_by_text("S/N AC2291047", exact=True).filter(visible=True)).to_be_visible(timeout=WAIT)
+    check_job_identity(page)
     cause.click()
     expect(cause).to_be_focused()
     cause.fill("Found a loose terminal")
@@ -3580,7 +3753,10 @@ def field_day(page, context):
     assert not drafts, "requested a server draft before the server had the accepted conclusion"
     expect(cause).to_have_value(re.compile("capacitor"))
     work = page.get_by_test_id("fix-action")
-    expect(work).to_have_value(re.compile("capacitor"))
+    expect(work).to_have_value("")
+    page.get_by_test_id("submit-fix").click()
+    expect(work).to_be_focused()
+    expect(page.get_by_test_id("fix-verification")).to_have_value("")
     for field in (cause, work):
         assert field.evaluate("el => el.clientHeight + 1 >= el.scrollHeight"), "suggested repair text is clipped"
     shot(page, "14b-pending-conclusion")
@@ -3617,6 +3793,15 @@ def field_day(page, context):
     def confirm_one_acceptance():
         _, saved = api("GET", f"/v1/sessions/{session_id}", token)
         assert [e["id"] for e in saved["events"] if e["kind"] == "conclusion_accepted"] == [event_id]
+        # Older builds still ask for a draft. A model outage must not
+        # affect this read, or fill any evidence of the actual repair.
+        assert page.request.post(base + "/__e2e/assistant?down=1").ok
+        try:
+            _, legacy = api("GET", f"/v1/sessions/{session_id}/fix-draft", token)
+            assert legacy["root_cause"].startswith("Failed fan run capacitor"), legacy
+            assert not legacy["action"] and legacy["parts_used"] == [] and legacy["fault_codes"] == []
+        finally:
+            assert page.request.post(base + "/__e2e/assistant?down=0").ok
 
     expect(work).to_have_value("Inspected the terminals before replacing CAP-4505")
     assert not drafts, "requested a second draft while editing the report"
@@ -3654,15 +3839,21 @@ def field_day(page, context):
     page.get_by_role("button", name="Resume repair draft", exact=True).filter(visible=True).click()
     expect(work).to_have_value("Inspected the terminals before replacing CAP-4505", timeout=WAIT)
     page.go_back()
-    page.get_by_role("button", name="Open visit at Harbor View Dental", exact=True).click()
+    page.get_by_role("button", name=re.compile("^Open visit at Harbor View Dental")).click()
     context.set_offline(False)
     expect(resume_report).to_be_visible()
     resume_report.click()
     expect(page).to_have_url(f"{base}/session/{session_id}/close")
 
-    step("close out with the drafted fix record")
+    step("choose the installed part and record the measured repair check")
     expect(cause).to_have_value(re.compile("capacitor"), timeout=WAIT)
     expect(work).to_have_value("Inspected the terminals before replacing CAP-4505")
+    page.get_by_role("button", name="Parts", exact=True).click()
+    expect(page.get_by_label("Part number", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="I used CAP-4505", exact=True).click()
+    expect(page.get_by_label("Qty", exact=True)).to_have_value("")
+    page.get_by_label("Qty", exact=True).fill("1")
+    page.get_by_role("button", name="Parts", exact=True).click()
     shot(page, "15-fix-record")
     audit(page, "fix record")
     details = page.get_by_role("button", name="Codes & notes", exact=True)
@@ -3677,11 +3868,13 @@ def field_day(page, context):
     page.get_by_test_id("key-5").click()
     page.get_by_test_id("record-reading").click()
     expect(page.get_by_test_id("recheck")).to_contain_text("5 µF after repair")
+    page.get_by_test_id("service-restored").click()
     page.get_by_test_id("fix-action").fill("Replaced CAP-4505 and tested the repair")
     expect(page.get_by_test_id("repair-draft-status")).to_contain_text("Draft saved")
     page.reload()
     expect(page.get_by_test_id("fix-action")).to_have_value("Replaced CAP-4505 and tested the repair", timeout=WAIT)
     expect(page.get_by_test_id("recheck")).to_contain_text("5 µF after repair")
+    expect(page.get_by_test_id("service-restored")).to_be_checked()
     step("copy the complete handoff before reconnecting and compare it to the confirmed report")
     context.set_offline(True)
     expect(page.get_by_test_id("submit-fix")).to_contain_text("Save report offline", timeout=WAIT)
@@ -3691,7 +3884,7 @@ def field_day(page, context):
     expect(page.get_by_test_id("fix-done")).to_contain_text("S/N AC2291047")
     expect(page.get_by_test_id("repair-evidence")).to_contain_text("Within range")
     page.get_by_test_id("copy-fsm").click()
-    expect(page.get_by_text("Summary copied", exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("Office notes copied", exact=True)).to_be_visible(timeout=WAIT)
     offline_copy = page.evaluate("navigator.clipboard.readText()")
     assert "S/N AC2291047" in offline_copy and "Worse after lunch." in offline_copy, offline_copy
     shot(page, "16a-offline-handoff")
@@ -3700,12 +3893,12 @@ def field_day(page, context):
     expect(page.get_by_test_id("fix-done")).to_contain_text("Job closed", timeout=WAIT)
     shot(page, "16-job-closed")
     page.get_by_test_id("copy-fsm").click()
-    expect(page.get_by_text("Summary copied", exact=True)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("Office notes copied", exact=True)).to_be_visible(timeout=WAIT)
     shot(page, "16b-summary")
     audit(page, "service summary")
     summary = page.evaluate("navigator.clipboard.readText()")
     assert summary == offline_copy, (offline_copy, summary)
-    assert "CAP-4505" in summary, summary
+    assert "Parts used: CAP-4505" in summary, summary
     assert "step 1, ref 2" in summary and "3.1 µF before, 5 µF after" in summary, summary
     expect(page.get_by_test_id("copied-summary")).to_have_text(summary)
     page.get_by_test_id("summary-jobs").click()
@@ -4008,6 +4201,21 @@ def field_day(page, context):
     page.get_by_test_id("create-job").click()
     expect(page.get_by_test_id("job-primary")).to_be_visible(timeout=WAIT)
     pending_id = page.url.split("/job/")[-1].split("?")[0]
+    step("leave sign-out safely when reviewing an unsent job")
+    page.go_back()
+    page.get_by_role("tab", name="Profile").click()
+    page.get_by_test_id("sign-out").click()
+    expect(page.get_by_role("heading", name="Delete 1 unsent change?", exact=True)).to_be_visible()
+    page.get_by_role("button", name=re.compile("^Review unsent work")).click()
+    queue = page.get_by_role("heading", name="On this phone", exact=True)
+    expect(queue).to_be_visible()
+    expect(page.get_by_text(pending_fault, exact=True).filter(visible=True)).to_be_visible()
+    shot(page, "26a-queue")
+    page.get_by_role("button", name="Done", exact=True).click()
+    expect(page.get_by_test_id("sign-out")).to_be_visible()
+    expect(page.get_by_test_id("confirm-sign-out")).to_have_count(0)
+    expect(page.get_by_role("button", name=re.compile("^Sync status: Offline.*Waiting, 1"))).to_be_visible()
+    shot(page, "26a-kept")
     retire_with_unsent_work(page, context)
     api("POST", "/v1/auth/sign-out", token)
     with page.expect_response(lambda res: res.url == base + "/v1/me" and res.status == 401, timeout=WAIT):

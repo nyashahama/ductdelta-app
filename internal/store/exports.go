@@ -18,6 +18,7 @@ import (
 var exportTableQueries = []struct{ name, query string }{
 	{"tenant", `SELECT to_jsonb(t) FROM tenants t ORDER BY id`},
 	{"users", `SELECT to_jsonb(t) FROM users t ORDER BY id`},
+	{"manual_contacts", `SELECT to_jsonb(t) FROM manual_contacts t`},
 	{"sites", `SELECT to_jsonb(t)-'create_fingerprint' FROM sites t ORDER BY id`},
 	{"assets", `SELECT to_jsonb(t)-'create_fingerprint' FROM assets t ORDER BY id`},
 	{"equipment_models", `SELECT to_jsonb(t)||jsonb_build_object('manufacturer',m.name) FROM equipment_models t
@@ -25,9 +26,13 @@ var exportTableQueries = []struct{ name, query string }{
 	{"documents", `SELECT to_jsonb(t)-ARRAY['ingest_generation','ingest_uses_batch'] FROM documents t ORDER BY id`},
 	{"document_models", `SELECT to_jsonb(t) FROM document_models t ORDER BY document_id,equipment_model_id`},
 	{"jobs", `SELECT to_jsonb(t)-'create_fingerprint' FROM jobs t ORDER BY id`},
+	{"job_reopenings", `SELECT to_jsonb(t) FROM job_reopenings t ORDER BY job_id,closed_version`},
+	{"job_follow_ups", `SELECT to_jsonb(t) FROM job_follow_ups t ORDER BY job_id,job_version`},
 	{"sessions", `SELECT to_jsonb(t)-ARRAY['pending_step_for_seq','pending_step_attempt','pending_step_lease_until'] FROM sessions t ORDER BY id`},
 	{"session_events", `SELECT to_jsonb(t) FROM session_events t ORDER BY session_id,seq`},
+	{"lead_requests", `SELECT to_jsonb(t) FROM lead_requests t ORDER BY session_id,requested_at,id`},
 	{"fix_records", `SELECT to_jsonb(t)-'create_fingerprint' FROM fix_records t ORDER BY id`},
+	{"fix_reviews", `SELECT to_jsonb(t) FROM fix_reviews t ORDER BY fix_record_id,fix_version`},
 	{"parts_used", `SELECT to_jsonb(t) FROM parts_used t ORDER BY id`},
 	{"refrigerant_log", `SELECT to_jsonb(t) FROM refrigerant_log t ORDER BY id`},
 	{"callbacks", `SELECT to_jsonb(t) FROM callbacks t ORDER BY id`},

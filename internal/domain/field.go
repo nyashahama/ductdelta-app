@@ -4,6 +4,7 @@ import "time"
 
 // JobInput is the client-generated identity and original fields of a job.
 type JobInput struct {
+	ExternalRef   *string  `json:"external_ref,omitempty"`
 	ID            JobID    `json:"id"`
 	AssetID       *AssetID `json:"asset_id,omitempty"`
 	ReportedFault *string  `json:"reported_fault,omitempty"`
@@ -64,10 +65,39 @@ type JobFilter struct {
 	Limit   int
 }
 
+type ReopenKind string
+
+const (
+	ReopenUnknown    ReopenKind = "unknown"
+	ReopenPaperwork  ReopenKind = "paperwork"
+	ReopenPlanned    ReopenKind = "planned"
+	ReopenUnexpected ReopenKind = "unexpected"
+	ReopenSameFault  ReopenKind = "same_fault"
+)
+
+// Reopening keeps requests from earlier clients unclassified unless a lead
+// explicitly confirmed the same fault. Never derive a return from free text.
+func (a JobAction) Reopening() (ReopenKind, error) {
+	if a.SameFault && (a.ReopenKind == "" || a.ReopenKind == ReopenSameFault) {
+		return ReopenSameFault, nil
+	}
+	if !a.SameFault {
+		switch a.ReopenKind {
+		case "":
+			return ReopenUnknown, nil
+		case ReopenUnknown, ReopenPaperwork, ReopenPlanned, ReopenUnexpected, ReopenSameFault:
+			return a.ReopenKind, nil
+		}
+	}
+	return "", &ValidationError{Fields: []FieldError{{Field: "reopen_kind", Message: "Choose one reason for reopening."}}}
+}
+
 type JobAction struct {
-	ID      JobID
-	Version int
-	Key     IdempotencyKey
+	ReopenKind ReopenKind `json:"reopen_kind,omitempty"`
+	SameFault  bool       `json:"same_fault,omitempty"`
+	ID         JobID
+	Version    int
+	Key        IdempotencyKey
 }
 
 type JobUpdate struct {
@@ -84,6 +114,7 @@ type JobDetail struct {
 
 // JobLinks contains the same related records for a job on its own or in a workday.
 type JobLinks struct {
+	Assignee       *JobAssignee     `json:"assignee,omitempty"`
 	Asset          *AssetRecord     `json:"asset"`
 	Session        *SessionHeader   `json:"session"`
 	EndedDiagnoses []EndedDiagnosis `json:"ended_diagnoses,omitempty"`
@@ -91,12 +122,19 @@ type JobLinks struct {
 	FixRecordIDs   []FixRecordID    `json:"fix_record_ids"`
 }
 
+type JobAssignee struct {
+	ID     UserID `json:"id"`
+	Name   string `json:"name"`
+	Active bool   `json:"active"`
+}
+
 // EndedDiagnosis locates a read-only visit. Fetch the notes through the session itself.
 type EndedDiagnosis struct {
-	ID      SessionID `json:"id"`
-	JobID   JobID     `json:"job_id"`
-	EndedAt time.Time `json:"ended_at"`
-	Reason  string    `json:"reason"`
+	SafetyReported bool      `json:"safety_reported,omitempty"`
+	ID             SessionID `json:"id"`
+	JobID          JobID     `json:"job_id"`
+	EndedAt        time.Time `json:"ended_at"`
+	Reason         string    `json:"reason"`
 }
 
 type SessionHeader struct {

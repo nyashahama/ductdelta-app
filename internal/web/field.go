@@ -45,6 +45,7 @@ func RegisterField(mux *http.ServeMux, service *app.Field, credentials *auth.Cre
 		h.registerAdminUsers(mux)
 	}
 	h.registerCatalogueRoutes(mux)
+	h.registerOfficeRoutes(mux)
 	h.registerAssetRoutes(mux)
 	h.registerFixRoutes(mux)
 	mux.HandleFunc("GET /static/field.css", func(w http.ResponseWriter, _ *http.Request) {
@@ -60,8 +61,17 @@ func RegisterField(mux *http.ServeMux, service *app.Field, credentials *auth.Cre
 			WriteProblem(w, r, err)
 			return
 		}
-		http.Redirect(w, r, "/admin/fixes", http.StatusSeeOther)
+		actor := fieldActor(r)
+		counts, err := h.service.OfficeOverview(r.Context(), actor)
+		if err != nil {
+			WriteProblem(w, r, err)
+			return
+		}
+		csrf := h.creds.CSRF(actor.SessionID.String())
+		renderIdentityHTML(w, r, http.StatusOK, fieldPage("Office", csrf, true, officeHome(counts)))
 	})
+	h.registerFollowUps(mux)
+	mux.HandleFunc("GET /v1/library/contact", h.manualContact)
 	mux.HandleFunc("GET /v1/jobs", h.listJobs)
 	mux.HandleFunc("POST /v1/jobs", h.createJob)
 	mux.HandleFunc("GET /v1/jobs/{id}", h.getJob)

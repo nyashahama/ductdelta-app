@@ -29,9 +29,9 @@ export const ReferenceRow = memo(function ReferenceRow({ id, label, number, icon
       accessibilityLabel={accessibilityLabel ?? libraryText.pageLabel(label, number)}
       style={styles.reference}
     >
-      <View style={styles.thumbnail}>
+      {!compact && <View style={styles.thumbnail}>
         <Icon name={icon} size={21} tint={color.action.primary} />
-      </View>
+      </View>}
       <View style={styles.flex}>
         <Text variant="bodyStrong">{label}</Text>
         {compact ? page : null}

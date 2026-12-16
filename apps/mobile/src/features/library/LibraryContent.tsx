@@ -4,7 +4,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent, type TextInputInstance } from 'react-native';
 
 import { ContractError, describeError, retryableRead } from '@/api/errors';
-import { searchLibrary, searchModels } from '@/api/endpoints';
+import { hasCompanyManuals, searchLibrary, searchModels } from '@/api/endpoints';
 import { equipmentSearchLimit, type EquipmentModel, type Page } from '@/api/schemas';
 import { useApi } from '@/auth/session';
 import type { useLibraryPrefetch } from '@/features/jobs/queries';
@@ -14,7 +14,6 @@ import { useData } from '@/offline/DataProvider';
 import { useOnline } from '@/offline/network';
 import { useListAccess } from '@/offline/useListAccess';
 import { Banner, Button, Chip, color, EmptyState, Icon, IconButton, type IconName, LargeHeader, Loading, PressableScale, Screen, Sheet, space, Tag, Text, TextField, type } from '@/ui';
-import { Photo } from '@/ui/Photo';
 import { ResultsHeading, SearchField } from '@/ui/SearchField';
 import { useDebounced } from '@/ui/useDebounced';
 import { useKeyboardOpen } from '@/ui/useKeyboardOpen';
@@ -156,6 +155,15 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
     : offlineMatches?.length;
   const more = !!offlineMatches && savedResults.hasNextPage;
   const activeSearch = searchSaved ? savedResults : onlineResults;
+  // A local miss, a model filter and a failed inventory read cannot establish
+  // that the company has no documents.
+  const inventory = useQuery({
+    queryKey: ['company-manuals'],
+    enabled: liveSearch && !fixedModel && (hasQuery ? !!onlineMatches && resultCount === 0 : references.data?.length === 0),
+    queryFn: ({ signal }) => hasCompanyManuals(api, signal),
+    retry: false,
+  });
+  const emptyCompany = liveSearch && !fixedModel && inventory.isSuccess && !inventory.isFetching && !inventory.data;
   const failure = settled && (refusal ?? activeSearch.error);
   const unverifiedModel = model && liveSearch && failure instanceof ContractError;
   const showManualFilter = !!manual || manuals.length > 1;
@@ -280,13 +288,16 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
               )}
             </View>
           ) : null}
-          {resultCount === 0 ? (
+          {resultCount === 0 && onlineMatches && emptyCompany ? (
+            <EmptyState compact={narrow || typing} icon="book-search-outline" title={libraryText.emptyCompany}
+              message={libraryText.addModel} />
+          ) : resultCount === 0 ? (
             <EmptyState compact={narrow || typing} icon="magnify" title={searchSaved ? libraryText.noSaved : libraryText.noMatches}
               message={kind ? libraryText.emptyKind(term, pageTypeLabels[kind]) :
                 libraryText.emptySearch(term, !!model && !fixedModel)}
               actionLabel={kind ? libraryText.allTypesCta : undefined} onAction={() => { setKind(null); showSearch(); }} />
           ) : null}
-          {resultCount === 0 && onlineMatches && !kind ? <ManualHelp /> : null}
+          {resultCount === 0 && onlineMatches && (emptyCompany || !kind) ? <ManualHelp /> : null}
           {onlineMatches?.fault_codes.map((code) => <FaultCodeRow compact={compact} brief={typing} key={code.id} code={code} />)}
           {onlineMatches?.parts.map(part => <PartRow compact={compact} key={part.id} part={part} />)}
           {onlineMatches?.hits.map((page) => (
@@ -318,7 +329,6 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
                     <Icon name="arrow-top-right" size={17} tint="#91F5D0" />
                   </View>
                 </View>
-                {!compact ? <Photo kind="unit" style={narrow ? styles.compactPhoto : styles.coverPhoto} /> : null}
               </PressableScale>
             </>
           ) : null}
@@ -339,8 +349,8 @@ export function LibraryContent({ savedOnly, todaysModels = [], fixedModel, downl
           <EmptyState
             compact={narrow}
             icon="book-search-outline"
-            title={savedOnly ? libraryText.noSavedPages : libraryText.searchTitle}
-            message={savedOnly ? libraryText.howToStart : libraryText.searchHint}
+            title={savedOnly ? libraryText.noSavedPages : emptyCompany ? libraryText.emptyCompany : libraryText.searchTitle}
+            message={savedOnly ? libraryText.howToStart : emptyCompany ? libraryText.addModel : libraryText.searchHint}
           />
           {!savedOnly && <ManualHelp />}
         </>
@@ -470,8 +480,6 @@ const styles = StyleSheet.create({
   coverCopy: { flex: 11, padding: 17, gap: 5 },
   tightCopy: { padding: space.md, gap: space.xs },
   tightLink: { paddingTop: 0 },
-  coverPhoto: { flex: 10 },
-  compactPhoto: { flex: 5 },
   openLabel: { flexShrink: 1 },
   coverLink: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 'auto', paddingTop: space.md },
   onDark: { color: '#C6D0E2' },

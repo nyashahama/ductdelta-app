@@ -14,7 +14,9 @@ revision, device, OS, network conditions and result of each run.
    scoped nameplate and visit photo previews, missing upload receipts, history access
    flags, the ended diagnosis index, original unit labels and end receipts,
    voice symptom preview, equipment checks at start and close, and
-   the expected result and proposal checks during replay. Keep supporting the prior
+   the expected result and proposal checks during replay. Check the same
+   server for manual ownership, lead requests, visit follow-ups, reviewed
+   evidence and explicit service results. Keep supporting the prior
    app while its users update. See [08 Interfaces](../design/08-interfaces.md).
 2. Use `com.ductdelta.mobile` for both the Android package and iOS bundle.
    The EAS `production` profile reads the production environment. Supply
@@ -49,6 +51,37 @@ revision, device, OS, network conditions and result of each run.
    by 170 ms on the test service. Confirm the site survives on the phone,
    the server has one copy of the job and no sync starts in the departing
    page after navigation begins. Check the browser error log.
+
+## Office and field handoff
+
+Run the [file exchange](field-pilot.md) with two phones and an office
+browser. Keep the original reference, job ID and unit constant throughout.
+Use a separate empty company to check that no manuals, contacts, answers,
+work orders or comparison rows appear across companies.
+
+1. Leave Day open before assignment. Import the order and return to Day.
+   Verify the site, serial, owner and reference. Download a diagram and
+   open it after an offline restart. Test a second unit with no manual.
+2. Use the scripted unsupported part with a real but irrelevant page.
+   Confirm the visit is paused on Day and in the visit. The proposed
+   part, recommendation and confidence must never become a repair.
+3. Save a question in airplane mode. Restart. Reconnect without sending.
+   Choose a lead, send once and lose the receipt. Check the duplicate
+   count, acknowledgement and reply from the other phone. Reopen offline
+   and read the saved reply. Confirm another account cannot read it.
+4. Keep a repair draft. Record an open visit plan, name an owner and
+   confirm the next update. Start an alternative offline draft at the
+   same job version. Check that reconnect shows the saved plan above
+   the unsent changes. Discard only the alternative. Check the repair,
+   owner, update date and office export again.
+5. Choose **Unable to verify** and type a reason. Switch to **Repaired
+   and checked**. The reason must not become a test. Restart and switch
+   back. The original reason must still be available. Enter a successful
+   check on the return visit and confirm the report and parts used.
+6. Check the office CSV and both customer previews. No private notes or
+   discarded reason may appear in the customer update. The office sees
+   a single report. A follow-up does not remain active after closure.
+   Test correction, lead review and reopening on the original order.
 
 ## Phone walkthrough
 
@@ -115,6 +148,7 @@ gap. Scroll to the last job search result while typing.
 | Choose between two long manuals for one unit | Jump to the same page number in each. A missing page must stay missing. Turn one page either way and return to the original search or reading in one step. |
 | Enlarge a saved diagram with a heading near the top | Check the warning first. Double-tap a line, pinch, pan to each edge, use Zoom in twice from the top, then Fit. Check that all controls are visible and the page footer is unobstructed. |
 | Open a service manual and a fault code, then disconnect | Saved text, warnings and downloaded scans remain available. An interrupted scan download can be retried. |
+| Read saved pages at 200% text on a 320 dp Android screen | Specifications and Fault codes each fit on one line with the page number below. Both rows open the correct page. The warning remains readable and the next page control stays available. |
 | Start a diagnosis with a photo and a spoken issue | Check and revise the transcript before starting. Confirm actual speech and upload providers work in staging. Test discard, background interruption and a typed answer. |
 | Lose access to a saved unit | Slow down the unit lookup and check the saved label. Refuse access. After restarting offline verify that the unit history is still unavailable, including when the job was saved separately. Restore access, retry and open the unit offline. |
 | Reopen Equipment after confirming a scan | Compare the serial with the zoomed nameplate. Interrupt the first request and retry. Disconnect and check that the serial remains visible and the preview requires a connection. |
@@ -141,6 +175,9 @@ gap. Scroll to the last job search result while typing.
 | Delay the draft lookup, then simulate a failed local write in an isolated test build | Keep the keypad closed until the value is known. Check again must restore the old digits. Force the next save to fail. Confirm Retry keeps the same value without recording it. Press Back while the save is pending. Keep editing must preserve the edit. Leaving without saving must preserve the earlier draft. |
 | Fail a local draft write on a new job and a repair report | With the keyboard up, check that the active field and recovery action are visible. Press Back during the write. Tap the original Keep editing position after failure. Retry the last edit and reopen it offline. Verify an empty queue. Repeat with Leave without saving and verify that the older copy remains. Revoke access while the prompt is open and check that sign-in takes priority. |
 | Enter a long synthetic reading on a resistance check | Check 1000000000 Ω on the keypad, Day, the instrument, the unusual-value confirmation and the visit log. The decimal key must not move as digits arrive. Correct must fit. Type more than 15 digits. Verify that recording stays disabled after restart until the value is corrected. |
+| Flag a safety concern offline | Choose a missing tool first, then Not safe to do. Confirm Stop guided checks. Reopen offline and after sync. The check and any later suggestion stay hidden. Ask a lead, add a note and open manual close-out. No lead request is sent until you send one. |
+| Review a suggested cause | Add a visit photo. Open it from the log, check that it appears once and confirm the suggestion remains unaccepted. Report the suggestion as unsafe. No alternative switch or further steps are available. |
+| Upgrade with a refused visit photo | Open the retained photo offline from Needs attention. Reconnect and retry. Check for one photo on the same visit, with the original event ID, key and no new upload. |
 | Enter a reading and return from Day | The draft, unit and safety notes remain. Review an unusual reading, correct it twice and check the visit log. Decline a suggestion, request another step and write a finding yourself. |
 | Review two changes with the same summary | Save two matching entries offline. Check that each has a different time or sequence in On this phone. If both are refused, open the second, verify its time on the card and discard sheet, cancel, then discard only that one. Restart and confirm the first remains. |
 | Look up a value while correcting it | Change 2.1 to 3.1 µF. Open the log. Check the recorded 2.1 µF without a second Correct button. Close the log and verify that Save still shows 3.1 µF. More actions returns when you cancel the edit. |
@@ -151,6 +188,7 @@ gap. Scroll to the last job search result while typing.
 | Start a manual repair from a suggestion, then leave it offline | Resume from Day, Library, Profile and the conclusion. Check the same work appears each time and there is no acceptance in the queue. Choose Accept & review. Keep the draft, then reopen the suggestion. Confirm exactly one acceptance and require confirmation to replace the report. |
 | Lose the response after accepting a suggestion | Edit the repair before the reply arrives. Restart with the replay held. Check Day shows one sending change. Let it finish, go offline and reopen the draft. Verify the edit survived and the server recorded the original acceptance once. |
 | Close a visit offline and reconnect | The phone distinguishes a saved report from a confirmed close. Verify the unit, parts, refrigerant, readings and summary in History. Check the paste result in a test field. |
+| Reopen an order without changing its report | Keep the receipt, saved report and office report open. Reopen the job as an unexpected visit. On each screen try Copy customer update. The clipboard stays unchanged. Check that the earlier service notes remain available. Choose View job on the receipt and verify the same work order is in progress. Close it again and confirm only the newest report offers a customer update. |
 | Correct a later error with the keyboard open | Add two parts and leave the cause and first part number blank. Try Save. Move from the first error to the part number and read the whole correction. Switch from Qty back to Part number with the keyboard up. Dismiss the keyboard. Position the second Description near the bottom, then tap it directly. Keep its Optional hint and Save in view. Repeat after dismissing and reopening the keyboard on that field. Repeat in a phone browser at a height of 365 pixels. |
 | Edit repeated entries with a screen reader | Add two parts and two refrigerants. Navigate by input. Check the field and row are announced together. Correct a missing part number and confirm the correction clears. Edit the second entries, remove the first entries and confirm the remaining values and labels match. |
 | Type and save in quick succession | Apply two issue shortcuts after typing a customer description. Check all three lines. On the repair, enter a part and quantity, change a reading, then immediately save the work done. Compare the reopened report with the last input. Repeat while editing the completed report. |
@@ -159,11 +197,18 @@ gap. Scroll to the last job search result while typing.
 | Change the assigned unit before a queued repair sends | No repair attaches to the replacement unit. Review and copy the refused report in Needs attention. Check retry and discard separately. |
 | Change two jobs in dispatch before their cancellations arrive | Distinguish both requests in On this phone by work order or updated fault, including with a screen reader. Open the second and choose View job. Confirm the right job, discard only that request and verify that both jobs are unchanged. |
 | Edit a report on the phone and change it as a lead before saving | Keep the follow-up reading while revising service notes. Remove and restore it. Copy the unsaved edits after the conflict. Only the lead’s version should be on the server. |
+| Change a customer commitment during a slow refresh | Hold the old plan response. Check the job and plan screens for an outdated deadline or copy action. Change the next step in the office, return to the phone and release the delayed reply. Only the new step may be copied. |
+| Keep the plan open during an office edit | Copy harmless text elsewhere first. Change the plan in dispatch without leaving the phone screen. Tap Copy. The clipboard stays unchanged. Review the new plan and copy it. Repeat after the company date passes the deadline. Confirm the team sees the overdue update and can set a new date. |
 | Tell two similar devices apart | Sign in on two phones of the same type within one minute. From a third phone, compare the sign-in times on screen and with the screen reader. Check the selected time on the confirmation while offline. Cancel and confirm both sessions still work. |
 | Sign another device out after a rate limit and lose the success response | Wait for the countdown. Confirm that the removal needs another tap and Keep signed in remains available. A fresh device list must confirm that only the selected device lost access. |
 | Revoke the phone from another session while a change waits | The next authenticated request expires access. A different technician cannot view or send the first user's work. Sign the first user back in and verify one accepted change. |
 | Stop the app during sign-out and restart offline | The previous account stays locked. After cleanup, sign in as a different technician and check that records, queued work and media do not cross accounts. |
 | Retire a test app version with unsent work and install the update over it | The old build stays on the update screen after HTTP 426 and an offline restart. The unsent count stays visible. The updated build recovers the queue. Repeat with restored server support and an expired session. Only the original technician can send the change. Never uninstall or clear app storage during this test. |
+| Correct a confirmed repair from another device | Keep its receipt and its saved report open. Change the work and switch from repaired to unverified with a reason. Copy from each open screen. The first tap must update the screen and leave the clipboard alone. On the second tap, only the internal summary may contain the reason. Repeat while backgrounding the app during the check and after withdrawing access. |
+| Upgrade with a failed service check waiting | On a previous build that allowed it, queue “Repaired and checked” with “Test failed.” and a private note. Test a manual report and an accepted diagnosis with a measured recheck. Upgrade in place and reconnect. Confirm the job stays open and the internal copy says Needs review. The warning, main action, job and saved close link must open the same unsent report. On a guided visit, also try the list, Library and Profile. No route should offer a blank second report. |
+| Correct the refused check offline | Cancel once. Confirm the original is still available. Try the failed test again, then record a successful retest or choose Unable to verify and enter a reason. Save offline, restart and reconnect. Check one report, unchanged readings, parts and private notes. Only the work and selected outcome should reach the customer update. A different job on the same unit must stay unchanged. |
+| Update over an older queued repair | Before the update, link a new unit offline, record two of the same part and queue the report. Upgrade in place and reconnect. Verify the original job, one unit, one report and quantity two. For a report with no service result, the CSV field stays blank and the customer update makes no claim about restoration. |
+| Update over an unfinished repair draft | Repeat without submitting. Check the original cause, work, parts and notes. Neither service result is selected. Also try an older draft with suggested work. Remove unused items and confirm the work and quantities before saving. Check the office received only the corrected parts. |
 
 ## Recovery and timing
 
@@ -180,6 +225,12 @@ gap. Scroll to the last job search result while typing.
    acceptance and separately to the phone showing that everything synced.
    Check that the server has exactly twenty notes in sequence, once each,
    within ten seconds. Repeat with a lost response and check for duplicates.
+   Keep the app open and the server's idle connections alive. Switch from
+   Wi-Fi to airplane mode for a minute and then to mobile data. Repeat
+   in reverse. Include both a change queued after disconnecting and a
+   transfer interrupted while waiting for a response. Confirm that a
+   new connection carries the pending work without an app restart. Use an
+   installed Android build for this check.
 5. Run a separate interruption with photos and audio. Confirm each stored
    object belongs to the visit, retry a failed upload and check the result
    after restarting. Record the media sizes separately from the note test.

@@ -22,6 +22,8 @@ export type RequestOptions<T> = {
   anonymous?: boolean;
 };
 
+export type ReadOptions = Pick<RequestOptions<unknown>, 'signal' | 'retryBriefRefusal'>;
+
 export type ApiResponse<T> = { status: number; data: T; headers: Headers };
 
 export type ClientHooks = {
@@ -53,9 +55,23 @@ function retryAfter(headers: Headers): number | null {
   return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
 }
 
-// WebKit can report a departing page as visible and even deliver a final
-// reconnect. Wait for a live frame before reads and replay of saved
-// changes. A suspended tab must still honour cancellation and deadlines.
+// Reloads can paint and reconnect while waiting for a new document.
+// A normal link may download a file or return 204 and leave the page
+// running, so only mark those departures on pagehide.
+let reload: AbortSignal | undefined;
+let pageHidden = false;
+if (Platform.OS === 'web' && typeof window !== 'undefined') {
+  window.navigation?.addEventListener('navigate', event => {
+    if (event.navigationType === 'reload') reload = event.signal;
+  });
+  window.addEventListener('pagehide', () => { pageHidden = true; });
+  window.addEventListener('pageshow', event => {
+    pageHidden = false;
+    if (event.persisted) reload = undefined;
+  });
+}
+
+// A suspended tab must still honour cancellation and deadlines.
 function nextPageFrame(signal: AbortSignal): Promise<void> {
   return new Promise(resolve => {
     const frame = requestAnimationFrame(() => {
@@ -133,14 +149,16 @@ export class ApiClient {
     const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? defaultTimeoutMs);
     try {
       const replay = method === 'POST' && path === '/v1/sync';
-      if (Platform.OS === 'web' && (method === 'GET' || replay)) {
-        if (!controller.signal.aborted) await nextPageFrame(controller.signal);
-      }
+      const automatic = Platform.OS === 'web' && (method === 'GET' || replay);
+      if (automatic && !controller.signal.aborted) await nextPageFrame(controller.signal);
       const url = this.url(path, options.query);
       const body = options.body === undefined ? undefined : JSON.stringify(options.body);
       const send = async () => {
         if (controller.signal.aborted) throw controller.signal.reason ?? new Error('Request aborted');
         this.checkSession(token);
+        if (automatic && (pageHidden || (reload && !reload.aborted))) {
+          throw new Error('Leaving this page');
+        }
         const response = await (this.config.fetch ?? fetch)(url, {
           method, headers: this.headers(extra, options.anonymous), body, signal: controller.signal,
         });

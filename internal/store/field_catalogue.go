@@ -13,6 +13,19 @@ import (
 	"github.com/nyashahama/ductdelta-app/internal/store/db"
 )
 
+func (s *LibraryStore) UploadModel(ctx context.Context, tenant domain.TenantID, id domain.EquipmentModelID) (domain.EquipmentModel, error) {
+	var model domain.EquipmentModel
+	err := WithTenantTx(ctx, s.pool, tenant.String(), func(tx pgx.Tx) error {
+		row, err := db.New(tx).CatalogueModelByID(ctx, pgUUID(id))
+		if err != nil {
+			return fieldNotFound(err)
+		}
+		model = equipmentModel(row)
+		return nil
+	})
+	return model, err
+}
+
 func (f *Field) ListEquipmentModels(ctx context.Context, actor auth.Principal, query string) ([]domain.EquipmentModel, error) {
 	items := []domain.EquipmentModel{}
 	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
@@ -96,6 +109,17 @@ func equipmentModel(row db.CatalogueModelByIDRow) domain.EquipmentModel {
 	}
 }
 
+// Match a non-empty prefix of the printed model. Both automatic matching
+// and an explicit catalogue choice must agree with the nameplate.
+func modelMatches(pattern, model string) bool {
+	re, err := regexp.CompilePOSIX("^(" + pattern + ")")
+	if err != nil {
+		return false
+	}
+	match := re.FindStringIndex(strings.ToUpper(strings.TrimSpace(model)))
+	return match != nil && match[1] > 0
+}
+
 func matchEquipmentModel(ctx context.Context, q *db.Queries, manufacturer, model string) (*domain.EquipmentModel, error) {
 	rows, err := q.CatalogueModelsForManufacturer(ctx, manufacturer)
 	if err != nil {
@@ -103,18 +127,8 @@ func matchEquipmentModel(ctx context.Context, q *db.Queries, manufacturer, model
 	}
 	bestLength := 0
 	var best *domain.EquipmentModel
-	model = strings.ToUpper(strings.TrimSpace(model))
 	for _, row := range rows {
-		// The prefix anchor keeps unrelated text from becoming a match.
-		pattern, err := regexp.CompilePOSIX("^(" + row.ModelPattern + ")")
-		if err != nil {
-			continue
-		}
-		match := pattern.FindStringIndex(model)
-		if match == nil || match[1] <= 0 {
-			continue
-		}
-		if len(row.ModelPattern) > bestLength {
+		if len(row.ModelPattern) > bestLength && modelMatches(row.ModelPattern, model) {
 			found := equipmentModel(db.CatalogueModelByIDRow(row))
 			best, bestLength = &found, len(row.ModelPattern)
 		}

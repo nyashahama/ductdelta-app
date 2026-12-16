@@ -13,7 +13,7 @@ import (
 
 func (f *Field) GetFix(ctx context.Context, actor auth.Principal, id domain.FixRecordID) (domain.ConfirmedFix, error) {
 	var fix domain.ConfirmedFix
-	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
+	err := withTenantSnapshot(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
 		q := db.New(tx)
 		row, err := q.GetConfirmedFix(ctx, pgUUID(id))
 		if err != nil {
@@ -36,7 +36,7 @@ func (f *Field) GetFix(ctx context.Context, actor auth.Principal, id domain.FixR
 
 func (f *Field) ListFixes(ctx context.Context, actor auth.Principal, filter domain.FixFilter) ([]domain.ConfirmedFix, error) {
 	fixes := []domain.ConfirmedFix{}
-	err := WithTenantTx(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
+	err := withTenantSnapshot(ctx, f.pool, actor.TenantID.String(), func(tx pgx.Tx) error {
 		q := db.New(tx)
 		var reviewed pgtype.Bool
 		if filter.Reviewed != nil {
@@ -95,6 +95,14 @@ func readConfirmedFixes(ctx context.Context, q *db.Queries, rows []db.FixRecord)
 	for _, asset := range assetRows {
 		assets[asset.ID.Bytes] = asset
 	}
+	contexts, err := q.FixReportContext(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[[16]byte]db.FixReportContextRow, len(contexts))
+	for _, item := range contexts {
+		byID[item.ID.Bytes] = item
+	}
 	units, err := q.FixUnitSystem(ctx, rows[0].TenantID)
 	if err != nil {
 		return nil, err
@@ -114,7 +122,8 @@ func readConfirmedFixes(ctx context.Context, q *db.Queries, rows []db.FixRecord)
 	for _, row := range rows {
 		fix := domain.ConfirmedFix{
 			FixInput: domain.FixInput{
-				ID: domain.FixRecordID(row.ID.Bytes), Symptom: row.Symptom, RootCause: row.RootCause,
+				ServiceResult: domain.ServiceResult(row.ServiceResult.String),
+				ID:            domain.FixRecordID(row.ID.Bytes), Symptom: row.Symptom, RootCause: row.RootCause,
 				Action: row.Action, Notes: nullableFieldText(row.Notes), FaultCodes: row.FaultCodes,
 				AcceptedBrainConclusion: row.AcceptedBrainConclusion, PartsUsed: []domain.FixPart{}, Refrigerant: []domain.FixRefrigerant{},
 			},
@@ -122,6 +131,11 @@ func readConfirmedFixes(ctx context.Context, q *db.Queries, rows []db.FixRecord)
 			ConfirmedBy: domain.UserID(row.ConfirmedBy.Bytes), ConfirmedAt: row.ConfirmedAt.Time.UTC(), EditableUntil: row.EditableUntil.Time.UTC(),
 			ReviewedBy: fieldID[domain.UserID](row.ReviewedBy), ReviewedAt: nullableFieldTime(row.ReviewedAt),
 			Outcome: domain.Outcome(row.Outcome), Version: int(row.Version), Callbacks: []domain.FixCallback{},
+		}
+		report := byID[row.ID.Bytes]
+		fix.CurrentForJob = report.CurrentForJob
+		if fix.ReviewedAt != nil {
+			fix.TeamNote = report.TeamNote
 		}
 		if err := json.Unmarshal(row.BrainTopCauses, &fix.BrainTopCauses); err != nil {
 			return nil, err
@@ -157,7 +171,7 @@ func readConfirmedFixes(ctx context.Context, q *db.Queries, rows []db.FixRecord)
 			return nil, pgx.ErrNoRows
 		}
 		fix.FSMSummary = domain.FormatFSMSummary(
-			domain.FixRecord{Symptom: row.Symptom, RootCause: row.RootCause, Action: row.Action, Notes: row.Notes.String, FaultCodes: row.FaultCodes},
+			domain.FixRecord{Symptom: row.Symptom, RootCause: row.RootCause, Action: row.Action, Notes: row.Notes.String, FaultCodes: row.FaultCodes, ServiceResult: fix.ServiceResult},
 			domain.Asset{ManufacturerText: asset.ManufacturerText, ModelText: asset.ModelText, Serial: asset.Serial.String},
 			logParts, logRefrigerant, domain.UnitSystem(units),
 		)

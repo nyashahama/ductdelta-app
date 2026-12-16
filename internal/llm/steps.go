@@ -40,11 +40,12 @@ type StepIdentity struct {
 }
 
 type TurnRequest struct {
-	Identity     StepIdentity
-	System       string
-	Messages     []TurnMessage
-	ToolsEnabled bool
-	HighEffort   bool
+	Identity       StepIdentity
+	System         string
+	Messages       []TurnMessage
+	ToolsEnabled   bool
+	ReviewEvidence bool
+	HighEffort     bool
 }
 
 type TurnUsage struct {

@@ -9,6 +9,14 @@ import (
 templ fieldDiagnosisPage(data fieldSessionData) {
 	<div id="diagnosis">
 		<a href={ templ.SafeURL("/app/jobs/" + data.JobID.String()) }>Back to job</a>
+		if data.LatestHelp != nil {
+			<section class="help-status">
+				@helpReceipt(*data.LatestHelp)
+				<a href={ templ.SafeURL(helpPath(data.ID)) }>View lead help</a>
+			</section>
+		} else if data.State.Status.CanRequestHelp() {
+			<a class="help-link" href={ templ.SafeURL(helpPath(data.ID)) }>Ask a lead</a>
+		}
 		if data.State.Symptom != nil {
 			<p>{ data.State.Symptom.Text }</p>
 		}
@@ -45,7 +53,7 @@ templ fieldDiagnosisPage(data fieldSessionData) {
 					<select id="abandon-reason" name="reason" required>
 						<option value="fixed_without_app">Fixed without the assistant</option>
 						<option value="wrong_asset">Wrong asset</option>
-						<option value="escalated">Escalated</option>
+						<option value="escalated">Already contacted a lead</option>
 						<option value="other">Other</option>
 					</select>
 					<label for="abandon-note">Note</label>
@@ -72,6 +80,9 @@ templ fieldDiagnosisStep(data fieldSessionData) {
 						<h2>{ data.State.Conclusion.Cause }</h2>
 						<p>{ data.State.Conclusion.Action }</p>
 					}
+					if data.Card != nil {
+						@fieldSafetyReport(data, data.Card.Seq)
+					}
 					<a href={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/close") }>Confirm fix</a>
 				}
 			default:
@@ -93,11 +104,6 @@ templ fieldDiagnosisStep(data fieldSessionData) {
 }
 
 templ fieldCurrentCard(data fieldSessionData, card storedStep) {
-	<h2>{ card.Title }</h2>
-	<p>{ card.Instruction }</p>
-	if card.UnverifiedClaims && card.Kind != domain.StepConclude {
-		<a href={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/close") }>Write my own conclusion</a>
-	}
 	if len(card.Safety) > 0 {
 		<h3>Safety</h3>
 		<ul>
@@ -106,17 +112,35 @@ templ fieldCurrentCard(data fieldSessionData, card storedStep) {
 			}
 		</ul>
 	}
+	<h2>{ card.Title }</h2>
+	<p>{ card.Instruction }</p>
 	@fieldCitations(card.Citations)
-	if card.Kind == domain.StepConclude {
-		if card.UnverifiedClaims {
-			<p role="alert">This conclusion is unverified. Consider escalating before replacing parts.</p>
+	if card.Escalation {
+		if card.TechnicianStopped && !data.FollowUpJob.IsZero() {
+			<a href={ templ.SafeURL(fieldPlanPath(data.FollowUpJob)) }>Plan a follow-up</a>
+		}
+		<a href={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/close") }>Write my own report</a>
+		if card.StepNumber < domain.MaxSessionSteps && card.UnverifiedClaims {
+			<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/events") }>
+				@diagnosisEventFields(data, "feedback", card.Seq)
+				<input type="hidden" name="reason" value="other"/>
+				<input type="hidden" name="alternative" value="yes"/>
+				<button type="submit" class="secondary">Request another check</button>
+			</form>
+		}
+	} else if card.Kind == domain.StepConclude {
+		if card.Conclusion != nil {
+			<h3>Suggested cause</h3>
+			<p>{ card.Conclusion.Cause }</p>
+			<p>{ card.Conclusion.Action }</p>
+			<p>Only accept a cause you have checked. Record the work and materials separately.</p>
 		}
 		<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/conclusion") }>
-			@diagnosisEventFields(data, "", 0)
+			@diagnosisEventFields(data, "", card.Seq)
 			<button name="decision" value="accept" type="submit">Accept conclusion</button>
 		</form>
 		<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/conclusion") } hx-post={ "/app/sessions/" + data.ID.String() + "/conclusion" } hx-target="#diagnosis" hx-swap="outerHTML">
-			@diagnosisEventFields(data, "", 0)
+			@diagnosisEventFields(data, "", card.Seq)
 			<input type="hidden" name="decision" value="reject"/>
 			<label for="reject-reason">Reason for rejecting the conclusion</label>
 			<textarea id="reject-reason" name="reason" maxlength="2000" required></textarea>
@@ -146,6 +170,22 @@ templ fieldCurrentCard(data fieldSessionData, card storedStep) {
 		</form>
 		@fieldSkipAndFeedback(data, card.Seq)
 	}
+	if !card.Escalation {
+		@fieldSafetyReport(data, card.Seq)
+	}
+}
+
+templ fieldSafetyReport(data fieldSessionData, seq int64) {
+	<details>
+		<summary>Report a safety concern</summary>
+		<p>Guided checks will stop for this visit. You can still add notes, ask a lead and close out. This won’t contact a lead automatically.</p>
+		<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/events") }>
+			@diagnosisEventFields(data, "feedback", seq)
+			<input type="hidden" name="reason" value="unsafe_suggestion"/>
+			<label>What looks unsafe? (optional)<textarea name="note" maxlength="1000"></textarea></label>
+			<button type="submit">Stop guided checks</button>
+		</form>
+	</details>
 }
 
 templ diagnosisEventFields(data fieldSessionData, kind string, seq int64) {
@@ -188,7 +228,8 @@ templ fieldSkipAndFeedback(data fieldSessionData, seq int64) {
 			@diagnosisEventFields(data, "skip", seq)
 			<label>Reason
 				<select name="reason" required>
-					<option value="unsafe">Unsafe</option>
+					<option value="">Choose a reason</option>
+					<option value="unsafe">Unsafe — stop guided checks for this visit</option>
 					<option value="no_access">Cannot access the equipment</option>
 					<option value="no_tool">Tool unavailable</option>
 					<option value="not_applicable">Does not apply</option>
@@ -207,7 +248,6 @@ templ fieldSkipAndFeedback(data fieldSessionData, seq int64) {
 				<select name="reason" required>
 					<option value="wrong_unit_type">Wrong equipment type</option>
 					<option value="already_checked">Already checked</option>
-					<option value="unsafe_suggestion">Unsafe suggestion</option>
 					<option value="inaccurate_citation">Inaccurate citation</option>
 					<option value="other">Other</option>
 				</select>
@@ -220,23 +260,49 @@ templ fieldSkipAndFeedback(data fieldSessionData, seq int64) {
 }
 
 templ fieldTranscript(data fieldSessionData, canCorrect bool) {
-	<details>
+	if data.State.Status == domain.SessionAbandoned {
+		<h2>Original equipment</h2>
+		if data.OriginalEquipment != "" {
+			<p>{ data.OriginalEquipment }</p>
+		} else {
+			<p>No equipment details were saved with this diagnosis.</p>
+		}
+	}
+	<details open?={ data.State.Status == domain.SessionAbandoned && domain.UnsafeFrom(data.Events) != 0 }>
 		<summary>Diagnosis history</summary>
 		<ul class="records">
 			for _, event := range diagnosisHistory(data.Events) {
 				<li>
+					if event.Card != nil {
+						for _, warning := range event.Card.Safety {
+							<p><strong>{ warning }</strong></p>
+						}
+					}
 					<strong>{ event.Title }</strong>
+					if event.Replaced {
+						<span class="status">Replaced</span>
+					}
 					if event.Text != "" {
-						<p>{ event.Text }</p>
+						if event.Replaced {
+							<p><s>{ event.Text }</s></p>
+						} else {
+							<p>{ event.Text }</p>
+						}
+					}
+					for index := range event.PhotoCount {
+						<a href={ templ.SafeURL("/v1/sessions/" + data.ID.String() + "/events/" + event.Event.ID.String() + "/photos/" + strconv.Itoa(index + 1)) }>
+							Open photo { strconv.Itoa(index + 1) }
+						</a>
 					}
 					if event.Card != nil {
 						@fieldCitations(event.Card.Citations)
 					}
-					if canCorrect && data.State.Status == domain.SessionActive && (event.Reading != nil || event.Answer != nil) {
+					if canCorrect && !event.Replaced && data.State.Status == domain.SessionActive && (event.Reading != nil || event.Answer != nil) {
 						<details>
 							<summary>Correct this result</summary>
 							<form method="post" action={ templ.SafeURL("/app/sessions/" + data.ID.String() + "/events") } hx-post={ "/app/sessions/" + data.ID.String() + "/events" } hx-target="#diagnosis" hx-swap="outerHTML">
-								<input type="hidden" name="corrects_seq" value={ strconv.FormatInt(event.Event.Seq, 10) }/>
+								<input type="hidden" name="corrects_seq" value={ strconv.FormatInt(event.OriginalSeq, 10) }/>
+								<input type="hidden" name="expected_result_id" value={ event.Event.ID.String() }/>
 								if event.Reading != nil {
 									@diagnosisEventFields(data, "correction", event.Reading.ForCardSeq)
 									<input type="hidden" name="replacement" value="reading"/>

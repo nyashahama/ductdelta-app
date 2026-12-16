@@ -99,18 +99,36 @@ run, empty lines skipped, max 50,000 data rows, max 10 KB per row.
 | Kind | Columns (`*` = required) | Validation & upsert key |
 |---|---|---|
 | `sites` | `external_ref*`, `name*` (1..200), `address` (≤ 500) | Upsert on `(tenant_id, external_ref)` |
-| `assets` | `external_ref*`, `site_external_ref*`, `manufacturer*` (1..100), `model*` (1..100), `serial` (≤ 100), `refrigerant` (`^R-?[0-9A-Z]+$`), `installed_on` (`YYYY-MM-DD`) | `site_external_ref` must exist in `sites`; auto-matches `equipment_models.model_pattern` with the same rule as nameplate matching (anchored, longest pattern wins); upsert on `(tenant_id, external_ref)`; rejects serial clash against a different asset |
-| `jobs` | `external_ref*`, `asset_external_ref*`, `opened_at*` (RFC 3339 or `YYYY-MM-DD` in tenant TZ), `closed_at` (optional, ≥ `opened_at`), `reported_fault` (≤ 2000), `resolution_notes` (≤ 4000) | `asset_external_ref` must exist in `assets`; `source = 'import'`; if `closed_at` set then `status = 'closed'`, else `status = 'open'`; upsert on `(tenant_id, external_ref)` |
+| `assets` | `external_ref*`, `site_external_ref*`, `manufacturer*` (1..100), `model*` (1..100), `serial` (≤ 100), `refrigerant` (`^R-?[0-9A-Z]+$`), `installed_on` (`YYYY-MM-DD`) | `site_external_ref` must exist in `sites`; keeps an existing family when manufacturer and model are unchanged, otherwise auto-matches `equipment_models.model_pattern` with the same rule as nameplate matching (anchored, longest pattern wins); upsert on `(tenant_id, external_ref)`; rejects serial clash against a different asset |
+| `jobs` | `external_ref*`, `asset_external_ref*`, `opened_at*` (RFC 3339 or `YYYY-MM-DD` in tenant TZ), `closed_at` (optional, ≥ `opened_at`), `reported_fault` (≤ 2000), `resolution_notes` (≤ 4000), `assigned_email` | `asset_external_ref` must exist in `assets`; `source = 'import'`; if `closed_at` set then `status = 'closed'`, else `status = 'open'`; upsert on `(tenant_id, external_ref)` |
 
+- **Dispatch.** Open work orders require a reported fault, an active company member’s email and no resolution. A supplied email is matched without case differences, in the importing company only. Closed history may omit the email and preserves an existing assignment. The importer cannot change a unit, replace an existing assignee, reopen a job or overwrite recorded field work. Resolve a conflict from the work order.
+- **Work saved after preview.** A session, repair or follow-up protects the
+  work order even when it is still open. Recheck after locking the job on
+  apply. Reject a changed row, including a closure. An identical row is
+  still a no-op.
 - **Batching:** `apply` mode commits in batches of 500 valid rows; the uploaded file must have a completed dry run of the same kind before apply. Re-importing an
   unchanged file reports `rows_created = 0, rows_updated = 0` (comparing values before
   updating so `version` does not churn on no-op re-imports). Each committed batch records its progress and rejected rows so a worker retry resumes from the last commit.
 - **Asset serials:** Dry run and apply check serial ownership in file order. A later row can use a serial an earlier accepted row released. A rejected row leaves ownership as it was. Each dry-run batch checkpoints its proposed serial changes without changing asset records. A retry of a legacy partial asset dry run rebuilds the preview from the first row. A completed asset preview from an older worker requires a new dry run before starting a new apply. Drain older `run_import` workers before handing their retries to new workers. An overlapping old worker cannot approve the restarted preview, but its final failure handler can still mark the run failed.
+- **Unit identity.** A CSV can fill in a missing serial. Once a unit has a
+  work order, reject changes to its make or model (except case), and changes
+  to or removal of a known serial. Check again at apply. The rejected row
+  does not free the old serial for use by a later row. Correct typos on the
+  individual asset after checking its history. Give a replacement a new
+  external reference.
+- **Missing serials.** The asset preview and applied result count valid new or
+  changed rows with blank serials. Show the first eight affected CSV row
+  numbers, with the header counted as row 1. A blank serial can remove a
+  previous value. A rejected or unchanged row does not affect the count.
+  Save the warning and batch progress together. Omit counts when an older
+  worker did not check the whole file. Keep the original CSV out of this
+  summary.
 - **File identity:** The first full dry-run download records the SHA-256 of the original CSV before processing rows. Each apply request takes its expected digest from the latest completed dry run of that upload and import kind. Every worker attempt checks the full file before it resumes a batch. A changed source fails the import and keeps the counts for batches already committed. To import a corrected CSV, upload it under a new key and run a fresh preview. Migration 87 preserves older previews with a client checksum that the previous worker verified. Older previews without one need a fresh dry run.
 - **Error report:** if `rows_rejected > 0`, worker writes
   `t/{tenant_id}/imports/{import_id}_errors.csv` containing `row_number`, all original
-  columns verbatim, and an appended `error` column with plain-English reasons; exposed as
-  `Import.error_report_url` (10-minute presigned GET URL).
+  columns and an appended `error` column with plain-English reasons; exposed as
+  `Import.error_report_url` (10-minute presigned GET URL). Spreadsheet formula prefixes are escaped with an apostrophe in downloaded cells only. Correct the original file and run a fresh preview.
 
 ## 5. Tenant export archive specification (UC16, `run_export`)
 
@@ -124,15 +142,20 @@ ductdelta-export-<export_id>/
 ├── tables/
 │   ├── tenant.ndjson             1 line (this tenant's metadata)
 │   ├── users.ndjson              active + deactivated users (no token hashes)
+│   ├── manual_contacts.ndjson    company's saved contact for gaps
 │   ├── sites.ndjson
 │   ├── assets.ndjson
 │   ├── equipment_models.ndjson   models this tenant contributed to the catalogue
 │   ├── documents.ndjson
 │   ├── document_models.ndjson
 │   ├── jobs.ndjson
+│   ├── job_reopenings.ndjson     reason and visit type for each reopening
+│   ├── job_follow_ups.ndjson
 │   ├── sessions.ndjson
 │   ├── session_events.ndjson
+│   ├── lead_requests.ndjson
 │   ├── fix_records.ndjson
+│   ├── fix_reviews.ndjson      private evidence, team notes and reported minutes
 │   ├── parts_used.ndjson
 │   ├── refrigerant_log.ndjson
 │   ├── callbacks.ndjson

@@ -23,7 +23,10 @@ it('allows foreground camera and voice capture without requesting location or ba
   const permissions = android.manifest.manifest['uses-permission']
     .filter(entry => entry.$['tools:node'] !== 'remove')
     .map(entry => entry.$['android:name']);
-  expect(permissions).toEqual(expect.arrayContaining(['android.permission.CAMERA', 'android.permission.RECORD_AUDIO']));
+  expect(permissions).toEqual(expect.arrayContaining([
+    'android.permission.CAMERA', 'android.permission.RECORD_AUDIO',
+    'android.permission.ACCESS_NETWORK_STATE',
+  ]));
   // Android can infer required hardware from permission requests. Typing,
   // saved photos and mobile data must still work on devices without it.
   const features = android.manifest.manifest['uses-feature'] ?? [];

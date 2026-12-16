@@ -1,9 +1,18 @@
-import { initials, equipmentName, visitUnit, jobStatusLook, percent, quantityText } from './format';
+import { initials, equipmentName, visitUnit, jobStatusLook, outcomeLook, percent, quantityText } from './format';
 import { workTime } from './workTime';
 
 const { calendarDate, relativeTime } = workTime(Intl.DateTimeFormat().resolvedOptions().timeZone);
 
 describe('format', () => {
+  it('requires a lead decision for held labels, even on a previously saved report', () => {
+    for (const source of [null, undefined, 'labeller'] as const) {
+      expect(outcomeLook('held', source)).toEqual(outcomeLook('unknown'));
+    }
+    expect(outcomeLook('held', 'lead')).toMatchObject({ label: 'Lead confirmed fix held', tone: 'verified' });
+    expect(outcomeLook('callback', 'labeller').label).toBe('Possible callback');
+    expect(outcomeLook('callback', 'lead').label).toBe('Confirmed callback');
+  });
+
   const now = new Date(2026, 11, 11, 15, 0, 0).getTime();
 
   it('describes recent times relatively', () => {

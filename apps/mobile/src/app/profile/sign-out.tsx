@@ -76,7 +76,7 @@ export default function SignOut() {
             )}
             {!failed && unsent > 0 && (
               <ListRow icon="cloud-upload-outline" title={profileText.reviewUnsent}
-                subtitle={syncText.waitingSummary(unsent - refused, refused)} onPress={() => router.push('/sync')} />
+                subtitle={syncText.waitingSummary(unsent - refused, refused)} onPress={() => router.replace('/sync')} />
             )}
           </>
         ) : (

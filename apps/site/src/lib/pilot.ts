@@ -1,7 +1,9 @@
 // Pilot request handling: validation, the notification email and delivery through Resend.
 // Pure apart from sendPilotEmail, which takes its fetch so tests can replace it.
+import { createHash } from "node:crypto";
 import { EMAIL_COLORS, EMAIL_MONO, escapeHtml, renderEmailLayout } from "./email-layout.ts";
 
+export const PILOT_REPLY_TARGET = "We aim to reply within one business day.";
 export const TECHNICIAN_BANDS = ["1-5", "6-15", "16-50", "51+"] as const;
 export type TechnicianBand = (typeof TECHNICIAN_BANDS)[number];
 
@@ -77,13 +79,6 @@ export interface ResendEmail {
   html: string;
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-function formatUtc(at: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}, ${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())} UTC`;
-}
-
 // A dialable number for tel: links, or undefined when the field holds too few digits to call.
 function telNumber(phone: string): string | undefined {
   const digits = phone.replace(/[^\d+]/g, "").replace(/(?!^)\+/g, "");
@@ -105,10 +100,8 @@ function button(href: string, label: string, primary: boolean): string {
 export function buildPilotEmail(
   request: PilotRequest,
   route: { from: string; to: string },
-  options: { receivedAt?: Date } = {},
 ): ResendEmail {
   const c = EMAIL_COLORS;
-  const received = formatUtc(options.receivedAt ?? new Date());
   const firstName = request.name.split(/\s+/)[0] || request.name;
   const summary = `${request.company} · ${request.technicians} technicians`;
   const replyHref = `mailto:${encodeURIComponent(request.email)}?subject=${encodeURIComponent("Re: Your DuctDelta pilot request")}`;
@@ -124,7 +117,7 @@ export function buildPilotEmail(
   const subject = `Pilot request: ${request.company} (${request.technicians} techs)`.replace(/[\r\n]+/g, " ");
   const text =
     `New DuctDelta pilot request\n` +
-    `Received ${received}\n\n` +
+    `${PILOT_REPLY_TARGET}\n\n` +
     rows.map(([k, v]) => `${k}: ${v}`).join("\n") +
     `\n\nMessage:\n${request.message || "None"}\n\n` +
     `Reply to this email to answer ${request.name} directly.\n`;
@@ -157,7 +150,7 @@ export function buildPilotEmail(
     eyebrow: "New pilot request",
     heading: `${request.name} asked for a pilot`,
     body,
-    footer: `Received ${received} from the pilot form on ductdelta.com.`,
+    footer: `Pilot form on ductdelta.com. ${PILOT_REPLY_TARGET}`,
   });
 
   return { from: route.from, to: [route.to], reply_to: request.email, subject, text, html };
@@ -190,17 +183,20 @@ export function loadMailConfig(
 
 export async function sendPilotEmail(
   email: ResendEmail,
-  options: { apiKey: string; apiUrl: string; idempotencyKey: string; fetch?: typeof fetch; timeoutMs?: number },
+  options: { apiKey: string; apiUrl: string; fetch?: typeof fetch; timeoutMs?: number },
 ): Promise<void> {
   const doFetch = options.fetch ?? fetch;
+  // Retries must reuse both the key and the exact message. Use the inbox delivery
+  // time instead of stamping the mail again on each submission.
+  const body = JSON.stringify(email);
   const response = await doFetch(`${options.apiUrl}/emails`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${options.apiKey}`,
       "Content-Type": "application/json",
-      "Idempotency-Key": options.idempotencyKey,
+      "Idempotency-Key": createHash("sha256").update(body).digest("hex"),
     },
-    body: JSON.stringify(email),
+    body,
     signal: AbortSignal.timeout(options.timeoutMs ?? 10_000),
   });
   if (!response.ok) {

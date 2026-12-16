@@ -31,7 +31,7 @@ export function VisitIssue({ text, equipment, serial }: { text: string; equipmen
 }
 
 export function VisitNotes({ entries }: { entries: VisitEntry[] }) {
-  const { dateTime } = useWorkTime();
+  const { zonedDateTime } = useWorkTime();
   if (entries.length === 0) return null;
   // The log is newest first. Number photos in capture order.
   const ids = entries.filter(entry => entry.photo?.kind === 'visit').map(entry => entry.id).reverse();
@@ -43,7 +43,7 @@ export function VisitNotes({ entries }: { entries: VisitEntry[] }) {
         <View key={entry.id} style={styles.entry}>
           <Divider />
           <Text variant="footnote" tone={entry.pending ? 'action' : 'secondary'}>
-            {[dateTime(entry.at), entry.pending && syncText.savedOnPhone].filter(Boolean).join(' · ')}
+            {[zonedDateTime(entry.at), entry.pending && syncText.savedOnPhone].filter(Boolean).join(' · ')}
           </Text>
           {!entry.photo || entry.photo.count > 1 ? <Text variant="bodyStrong">{entry.title}</Text> : null}
           {entry.detail ? <Text variant="body" selectable>{entry.detail}</Text> : null}

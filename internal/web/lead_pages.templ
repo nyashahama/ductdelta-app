@@ -1,0 +1,155 @@
+package web
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/nyashahama/ductdelta-app/internal/domain"
+)
+
+templ helpTime(at time.Time) {
+	<time datetime={ at.UTC().Format(time.RFC3339) }>{ companyStamp(ctx, at) }</time>
+}
+
+templ helpReceipt(q domain.LeadRequest) {
+	<p role="status">
+		switch q.Status {
+			case domain.HelpSent:
+				Sent to { q.RecipientName } · Awaiting acknowledgment
+			case domain.HelpAcknowledged:
+				{ q.RecipientName } acknowledged · @helpTime(*q.AcknowledgedAt)
+			case domain.HelpAnswered:
+				{ q.RecipientName } replied · @helpTime(*q.AnsweredAt)
+			case domain.HelpCancelled:
+				Request to { q.RecipientName } cancelled
+			case domain.HelpEnded:
+				Visit ended without a reply from { q.RecipientName }
+		}
+	</p>
+	if q.Pending() && !q.RecipientActive {
+		<p role="alert">This person no longer has access. Cancel this request to choose someone else.</p>
+	}
+	if q.Reply != "" {
+		<p class="message-text">{ q.Reply }</p>
+	}
+}
+
+templ visitHelp(id domain.SessionID, state domain.VisitHelp, input domain.LeadQuestion, csrf, message string) {
+	<a href={ templ.SafeURL("/app/sessions/" + id.String()) }>Back to diagnosis</a>
+	if message != "" {
+		<p role="alert">{ message }</p>
+	}
+	if !state.Active {
+		<p>This visit has ended. Its help history is read-only.</p>
+	} else if len(state.Requests) != 0 && state.Requests[0].Pending() {
+		<p>For urgent help, contact your lead directly. This inbox does not call or text them.</p>
+	} else if len(state.Recipients) == 0 {
+		<p>No other leads or administrators are available. Contact your office directly.</p>
+	} else {
+		<h2>Ask a lead</h2>
+		<p>Your lead can review this visit, including the unit, readings, notes and photos. For urgent help, contact them directly.</p>
+		<form method="post" action={ templ.SafeURL(helpPath(id)) }>
+			<input type="hidden" name="_csrf" value={ csrf }/>
+			<input type="hidden" name="request_id" value={ newFieldKey() }/>
+			<label for="recipient">Send to</label>
+			<select id="recipient" name="recipient_id" required>
+				<option value="">Choose a lead or administrator</option>
+				for _, person := range state.Recipients {
+					<option value={ person.ID.String() } selected?={ person.ID == input.RecipientID }>{ person.Name } · { person.Role }</option>
+				}
+			</select>
+			<label for="question">What do you need help with?</label>
+			<textarea id="question" name="question" maxlength="1000" rows="4" required>{ input.Question }</textarea>
+			<button type="submit">Send to inbox</button>
+		</form>
+	}
+	if len(state.Requests)>0 {
+		<h2>Requests for this visit</h2>
+		<a href={ templ.SafeURL(helpPath(id)) }>Refresh replies</a>
+		<ul class="records">
+			for _, q := range state.Requests {
+				<li>
+					@helpTime(q.RequestedAt)
+					<p class="message-text">{ q.Question }</p>
+					@helpReceipt(q)
+					if q.Pending() {
+						<form method="post" action={ templ.SafeURL(helpPath(id)+"/"+q.ID.String()+"/cancel") }>
+							<input type="hidden" name="_csrf" value={ csrf }/>
+							<button class="secondary" type="submit">Cancel request</button>
+						</form>
+					}
+				</li>
+			}
+		</ul>
+	}
+}
+
+templ leadInbox(items []domain.LeadRequest, offset int) {
+	<p>Questions for you, oldest first. A reply clears a question from this list.</p>
+	<a href="/admin/help">Refresh inbox</a>
+	<section id="help-requests" aria-label="Open requests">
+		if len(items)==0 {
+			<h2>No requests waiting</h2>
+			<p>Technicians can ask you for help from a live diagnosis.</p>
+		} else {
+			<ul class="records">
+				for _, q := range items[:min(50,len(items))] {
+					<li>
+						<span class="tag">
+							if q.Status == domain.HelpSent {
+								New
+							} else {
+								Acknowledged
+							}
+						</span>
+						@helpTime(q.RequestedAt)
+						<h2><a href={ templ.SafeURL(inboxPath(q.ID)) }>{ q.RequesterName } · { helpSubject(q) }</a></h2>
+						<p class="message-text">{ q.Question }</p>
+					</li>
+				}
+			</ul>
+		}
+		if offset > 0 {
+			<a href={ templ.SafeURL("/admin/help?offset="+strconv.Itoa(max(0,offset-50))) }>Previous requests</a>
+		}
+		if len(items)>50 {
+			<a href={ templ.SafeURL("/admin/help?offset="+strconv.Itoa(offset+50)) }>More requests</a>
+		}
+	</section>
+}
+
+templ leadQuestion(q domain.LeadRequest, visit fieldSessionData, reply, message string) {
+	<a href="/admin/help">Back to inbox</a>
+	<h2>{ helpSubject(q) }</h2>
+	<p>{ q.RequesterName } asked · @helpTime(q.RequestedAt)</p>
+	<p class="message-text"><strong>{ q.Question }</strong></p>
+	if message!="" {
+		<p role="alert">{ message }</p>
+	}
+	if q.Status==domain.HelpSent {
+		<form method="post" action={ templ.SafeURL(inboxPath(q.ID)+"/respond") }>
+			<input type="hidden" name="_csrf" value={ visit.CSRF }/>
+			<button name="action" value="acknowledge" type="submit" class="secondary">Acknowledge request</button>
+		</form>
+	} else {
+		@helpReceipt(q)
+	}
+	if visit.State.Symptom!=nil {
+		<h3>Reported fault</h3>
+		<p>{ visit.State.Symptom.Text }</p>
+	}
+	<a href={ templ.SafeURL("/admin/jobs/" + q.JobID.String()) }>View work order</a>
+	@fieldTranscript(visit, false)
+	if q.Pending() {
+		<form method="post" action={ templ.SafeURL(inboxPath(q.ID)+"/respond") }>
+			<input type="hidden" name="_csrf" value={ visit.CSRF }/>
+			<label for="reply">Reply to { q.RequesterName }</label>
+			<textarea id="reply" name="reply" required rows="5" maxlength="2000">{ reply }</textarea>
+			<p>Your reply appears on the technician’s visit. Use a direct call for urgent issues.</p>
+			<button name="action" value="reply" type="submit">Send reply</button>
+		</form>
+	} else if reply!="" && reply!=q.Reply {
+		<h3>Your unsent text</h3>
+		<p class="message-text">{ reply }</p>
+	}
+}

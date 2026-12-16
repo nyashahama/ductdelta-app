@@ -107,12 +107,14 @@ func (h fieldHandlers) reopenJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Reason string `json:"reason"`
+		Reason string            `json:"reason"`
+		Kind   domain.ReopenKind `json:"reopen_kind"`
 	}
 	if err := decodeIdentityBody(r, &body); err != nil {
 		WriteProblem(w, r, err)
 		return
 	}
+	input.ReopenKind = body.Kind
 	job, err := h.service.ReopenJob(r.Context(), fieldActor(r), input, body.Reason, requestID(r.Context()))
 	if err != nil {
 		WriteProblem(w, r, err)
@@ -145,7 +147,7 @@ func (h fieldHandlers) adminJobsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := r.URL.Query().Get("status")
-	filter := domain.JobFilter{Status: domain.JobStatus(status)}
+	filter := domain.JobFilter{Status: domain.JobStatus(status), Query: strings.TrimSpace(r.URL.Query().Get("q")), Details: true}
 	if status == "" || status == "open" {
 		status, filter.Status, filter.Active = "open", "", true
 	}
@@ -157,7 +159,7 @@ func (h fieldHandlers) adminJobsPage(w http.ResponseWriter, r *http.Request) {
 	content := fieldJobList(page, status, "/admin/jobs")
 	if r.Header.Get("HX-Request") != "true" {
 		csrf := h.creds.CSRF(fieldActor(r).SessionID.String())
-		content = fieldPage("Tenant jobs", csrf, true, content)
+		content = fieldPage("Team jobs", csrf, true, content)
 	}
 	renderIdentityHTML(w, r, http.StatusOK, content)
 }
@@ -177,9 +179,19 @@ func (h fieldHandlers) adminJobPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h fieldHandlers) reopenJobPage(w http.ResponseWriter, r *http.Request) {
+	if err := requireBackOffice(r); err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
 	input, err := jobFormAction(r)
 	if err != nil {
 		WriteProblem(w, r, err)
+		return
+	}
+	input.SameFault = r.PostForm.Get("same_fault") == "yes"
+	input.ReopenKind = domain.ReopenKind(r.PostForm.Get("reopen_kind"))
+	if input.ReopenKind == "" && !input.SameFault {
+		WriteProblem(w, r, &domain.ValidationError{Fields: []domain.FieldError{{Field: "reopen_kind", Message: "Choose what happened before reopening this job."}}})
 		return
 	}
 	if _, err := h.service.ReopenJob(r.Context(), fieldActor(r), input, r.PostForm.Get("reason"), requestID(r.Context())); err != nil {

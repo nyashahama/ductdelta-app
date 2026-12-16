@@ -23,6 +23,9 @@ it('accepts compact pages from an older server and checks the expanded links aga
   const details = { asset, session: null, fix_record_id: null, fix_record_ids: [] };
   expect(WorkdayJobSchema.parse(job)).toEqual(job);
   expect(WorkdayJobSchema.parse({ ...job, details })).toEqual(expanded);
+  const assignee = { id: 'tech', name: 'Avery', active: true };
+  expect(WorkdayJobSchema.parse({ ...job, details: { ...details, assignee } })).toEqual({ ...expanded, assignee });
+  expect(WorkdayJobSchema.safeParse({ ...job, assigned_to: 'replacement', details: { ...details, assignee } }).success).toBe(false);
   expect(WorkdayJobSchema.safeParse({ ...job, details: { ...details, asset: { ...asset, id: 'wrong' } } }).success).toBe(false);
   expect(WorkdayJobSchema.safeParse({ ...job, details: { ...details, session: {
     id: 's', job_id: 'wrong', status: 'active', created_at: job.opened_at,

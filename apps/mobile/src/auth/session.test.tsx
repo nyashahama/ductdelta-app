@@ -12,6 +12,7 @@ const mockFullOnce = new Set<string>();
 const mockDenied = new Set<string>();
 const clearPhone = jest.fn();
 const bindWork = jest.fn();
+const otherServerWork = jest.fn();
 let mockServer = 'https://service.test';
 let mockVersion = '1.0.0';
 let mockConfigured = true;
@@ -63,6 +64,7 @@ beforeEach(() => {
   mockStart.mockReset().mockResolvedValue(undefined);
   clearPhone.mockReset().mockResolvedValue(undefined);
   bindWork.mockReset().mockResolvedValue(undefined);
+  otherServerWork.mockReset().mockResolvedValue(false);
   mockStored.clear();
   mockReadDenied.clear();
   mockRemoveDenied.clear();
@@ -75,7 +77,9 @@ beforeEach(() => {
 
 async function openPhone() {
   const session = await renderHook(useSession, {
-    wrapper: ({ children }: { children: ReactNode }) => <SessionProvider clearPhone={clearPhone} bindWork={bindWork}>{children}</SessionProvider>,
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <SessionProvider clearPhone={clearPhone} bindWork={bindWork} otherServerWork={otherServerWork}>{children}</SessionProvider>
+    ),
   });
   await waitFor(() => expect(session.result.current.state.status).not.toMatch(/^(loading|cleaningUp)$/));
   return session;
@@ -450,6 +454,17 @@ it('requires sign-in at a new API address before restoring any account or sendin
   await act(() => changed.result.current.verifyCode(email, '222222'));
   expect(mockStart).toHaveBeenLastCalledWith(expect.anything(), email, null);
   expect(mockVerify).toHaveBeenLastCalledWith(expect.anything(), email, '222222', null);
+});
+
+it('keeps the server recovery notice after a restart with no credentials while earlier work remains', async () => {
+  otherServerWork.mockResolvedValueOnce(true);
+  const first = await openPhone();
+  expect(first.result.current.state).toEqual({ status: 'signedOut', reason: 'serverChanged' });
+  expect(first.result.current.api.headers().Authorization).toBeUndefined();
+  expect(clearPhone).not.toHaveBeenCalled();
+  await first.unmount();
+  const restored = await openPhone();
+  expect(restored.result.current.state).toEqual({ status: 'signedOut', reason: null });
 });
 
 it.each([false, true])('keeps the original server through interrupted cleanup (restart %s)', async restart => {

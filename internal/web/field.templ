@@ -13,35 +13,16 @@ templ fieldPage(title, csrf string, canManage bool, content templ.Component) {
 		<head>
 			<meta charset="UTF-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
-			<meta name="csrf-token" content={ csrf }/>
+			<meta name="csrf-token" content={ pageToken(ctx, csrf) }/>
 			<title>{ title } | DuctDelta</title>
 			<link rel="stylesheet" href="/static/field.css"/>
 			<script src="/static/htmx.min.js" defer></script>
+			<script src="/static/auth.js" defer></script>
 			<script src="/static/htmx-ext-sse.js" defer></script>
 			<script src="/static/field.js" defer></script>
 		</head>
 		<body>
-			<header class="site-header">
-				<a class="wordmark" href="/app/jobs">DuctDelta</a>
-				<nav aria-label="Workspace">
-					<a href="/app/jobs">Jobs</a>
-					<a href="/app/library">Library</a>
-					<a href="/app/me">My devices</a>
-					if canManage {
-						<a href="/admin/jobs">Tenant jobs</a>
-						<a href="/admin/fixes">Fix reviews</a>
-						<a href="/admin/sites">Sites</a>
-						<a href="/admin/assets">Assets</a>
-						<a href="/admin/models">Models</a>
-						<a href="/admin/documents">Manuals</a>
-						if isWorkspaceAdmin(ctx) {
-							<a href="/admin/users">Users</a>
-							<a href="/admin/imports">CSV imports</a>
-							<a href="/admin/exports">Data exports</a>
-						}
-					}
-				</nav>
-			</header>
+			@workspaceNav(canManage)
 			<main>
 				<h1>{ title }</h1>
 				@content
@@ -62,12 +43,24 @@ templ jobWorkspace(page jobPageData, status, newID, csrf string) {
 }
 
 templ fieldJobList(page jobPageData, status, base string) {
-	<section id="jobs-list" aria-label="Jobs by status">
+	<section id="jobs-list" aria-label="Jobs by status" hx-history-elt>
+		if base == "/admin/jobs" {
+			<a class="primary-link" href="/admin/jobs/new">Create work order</a>
+			<form method="get" action="/admin/jobs">
+				<input type="hidden" name="status" value={ status }/>
+				<label for="team-query">Search team jobs</label>
+				<input id="team-query" type="search" name="q" value={ page.Query } maxlength="201" placeholder="Work order, technician, site or unit"/>
+				<button type="submit">Search</button>
+				if page.Query != "" {
+					<a href={ templ.SafeURL(jobPageURL(base, status, "", "")) }>Clear search</a>
+				}
+			</form>
+		}
 		<nav aria-label="Job status">
 			for _, item := range []string{"open", "closed", "cancelled"} {
 				<a
-					href={ templ.SafeURL(base + "?status=" + item) }
-					hx-get={ base + "?status=" + item }
+					href={ templ.SafeURL(jobPageURL(base, item, page.Query, "")) }
+					hx-get={ jobPageURL(base, item, page.Query, "") }
 					hx-target="#jobs-list"
 					hx-swap="outerHTML"
 					hx-push-url="true"
@@ -84,24 +77,71 @@ templ fieldJobList(page jobPageData, status, base string) {
 			for _, job := range page.Items {
 				<li>
 					<a href={ templ.SafeURL(base + "/" + job.ID.String()) }>{ fieldJobTitle(job) }</a>
+					if job.ExternalRef != nil {
+						<p>Work order { *job.ExternalRef }</p>
+					}
+					if job.Details != nil {
+						if job.Details.Asset != nil {
+							<p>{ assetOption(*job.Details.Asset) }</p>
+						}
+						@assignment(job.Details.Assignee)
+					}
 					<p>
 						{ jobStatusText(job.Status) }
 						<span aria-hidden="true"> · </span>
-						<time datetime={ job.OpenedAt.Format(time.RFC3339) }>{ job.OpenedAt.Format("2 Jan 2006") }</time>
+						<time datetime={ job.OpenedAt.UTC().Format(time.RFC3339) }>{ companyTime(ctx, job.OpenedAt).Format("2 Jan 2006") }</time>
 					</p>
 				</li>
 			}
 		</ul>
 		if page.NextCursor != nil {
-			<a href={ templ.SafeURL(nextJobPage(base, status, *page.NextCursor)) }>More jobs</a>
+			<a href={ templ.SafeURL(jobPageURL(base, status, page.Query, *page.NextCursor)) }>More jobs</a>
 		}
 	</section>
+}
+
+templ assignment(owner *domain.JobAssignee) {
+	if owner == nil {
+		<p>No technician assigned</p>
+	} else {
+		<p>
+			Assigned to { owner.Name }
+			if !owner.Active {
+				<strong> (inactive)</strong>
+			}
+		</p>
+	}
 }
 
 templ fieldJobDetails(job domain.JobDetail, csrf string, admin, diagnosis bool) {
 	<p class="tag">{ jobStatusText(job.Status) }</p>
 	<h2>{ fieldJobTitle(job.JobRecord) }</h2>
-	<p>Opened <time datetime={ job.OpenedAt.Format(time.RFC3339) }>{ job.OpenedAt.Format("2 Jan 2006") }</time></p>
+	if job.ExternalRef != nil {
+		<p>Work order { *job.ExternalRef }</p>
+	}
+	for _, previous := range job.EndedDiagnoses {
+		if previous.SafetyReported && previous.JobID == job.ID {
+			<section class="help-status">
+				<h3>Earlier safety concern</h3>
+				<p>Visit ended { companyTime(ctx, previous.EndedAt).Format("2 Jan 2006, 15:04") }. Check the original unit and findings with a lead before continuing.</p>
+				<a href={ templ.SafeURL("/app/sessions/" + previous.ID.String()) }>Review safety report</a>
+			</section>
+		}
+	}
+	if admin {
+		@assignment(job.Assignee)
+		<div class="job-links">
+			if canChangeAssignment(job) {
+				<a href={ templ.SafeURL("/admin/jobs/" + job.ID.String() + "/assign") }>Change assignment</a>
+			}
+			if job.AssignedTo != nil && (job.Status==domain.JobOpen || job.Status==domain.JobInProgress) {
+				<a href={ templ.SafeURL("/admin/follow-ups/" + job.ID.String()) }>Visit follow-up</a>
+			}
+		</div>
+	} else if job.AssignedTo != nil && (job.Status==domain.JobOpen || job.Status==domain.JobInProgress) {
+		<a href={ templ.SafeURL(fieldPlanPath(job.ID)) }>Visit follow-up</a>
+	}
+	<p>Opened <time datetime={ job.OpenedAt.UTC().Format(time.RFC3339) }>{ companyTime(ctx, job.OpenedAt).Format("2 Jan 2006") }</time></p>
 	if job.AssetID == nil {
 		<p>No asset linked.</p>
 		if !admin && (job.Status == domain.JobOpen || job.Status == domain.JobInProgress) {
@@ -115,6 +155,9 @@ templ fieldJobDetails(job domain.JobDetail, csrf string, admin, diagnosis bool) 
 	}
 	if job.FixRecordID != nil {
 		<a href={ templ.SafeURL("/app/fix-records/" + job.FixRecordID.String()) }>View confirmed fix</a>
+		if admin {
+			<a href={ templ.SafeURL("/admin/fixes/" + job.FixRecordID.String()) }>Review report</a>
+		}
 	}
 	if !admin && job.AssetID != nil && (job.Status == domain.JobOpen || job.Status == domain.JobInProgress) {
 		if job.Session != nil && diagnosis && (job.Session.Status == domain.SessionActive || job.Session.Status == domain.SessionConcluded) {
@@ -145,6 +188,20 @@ templ fieldJobDetails(job domain.JobDetail, csrf string, admin, diagnosis bool) 
 			<input type="hidden" name="_csrf" value={ csrf }/>
 			<input type="hidden" name="version" value={ strconv.Itoa(job.Version) }/>
 			<input type="hidden" name="idempotency_key" value={ newFieldKey() }/>
+			<h2>Reopen job</h2>
+			<label for="reopen-kind">What happened?</label>
+			<select id="reopen-kind" name="reopen_kind" required>
+				<option value="">Choose one</option>
+				<option value="paperwork">Paperwork only · no visit</option>
+				<option value="planned">Planned return visit</option>
+				<option value="unexpected">Unexpected visit · cause to check</option>
+				if job.FixRecordID != nil {
+					<option value="same_fault">Confirmed return for the same fault</option>
+				}
+			</select>
+			if job.FixRecordID != nil {
+				<p>Only a confirmed return for the same fault within 90 days marks the last repair as a callback.</p>
+			}
 			<label for="reopen-reason">Reason for reopening</label>
 			<textarea id="reopen-reason" name="reason" minlength="3" maxlength="1000" required></textarea>
 			<button type="submit">Reopen job</button>

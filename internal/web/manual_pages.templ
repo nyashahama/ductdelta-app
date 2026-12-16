@@ -12,18 +12,24 @@ templ manualLayout(title, csrf string, editor, refresh bool) {
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<link rel="stylesheet" href="/static/field.css"/>
 			<link rel="stylesheet" href="/assets/library.css"/>
+			<script src="/static/field.js" defer></script>
 			<script src="/static/htmx.min.js" defer></script>
+			<script src="/static/auth.js" defer></script>
 			if refresh {
 				<meta http-equiv="refresh" content="5"/>
 			}
+			<meta name="csrf-token" content={ pageToken(ctx, csrf) }/>
 			if editor {
-				<meta name="csrf-token" content={ csrf }/>
 				<script src="/static/manual-editor.js" defer></script>
 			}
 			<title>{ title }</title>
 		</head>
-		<body><main>{ children... }</main></body>
+		<body>
+			@workspaceNav(isOfficeUser(ctx))
+			<main>{ children... }</main>
+		</body>
 	</html>
 }
 
@@ -47,17 +53,23 @@ templ manualPageView(page domain.ManualPage) {
 	}
 }
 
-templ manualListView(docs domain.ManualList, pollURL string, canEdit bool) {
+templ manualListView(docs domain.ManualList, pollURL, model string, canEdit bool) {
 	@manualLayout("Manuals","",false,false) {
-		<h1>Manuals</h1>
+		if model != "" {
+			<h1>Manuals for this family</h1>
+			<p>Compare the model, revision and page gaps before dispatch. If two sources disagree, check with your lead.</p>
+			<p><a href="/admin/setup#coverage">Unit coverage</a> · <a href="/admin/documents">Show all manuals</a></p>
+		} else {
+			<h1>Manuals</h1>
+		}
 		if canEdit {
 			<p><a href="/admin/documents/new">Upload manual</a></p>
 		}
-		@manualListFragment(docs,pollURL)
+		@manualListFragment(docs,pollURL,model)
 	}
 }
 
-templ manualListFragment(docs domain.ManualList, pollURL string) {
+templ manualListFragment(docs domain.ManualList, pollURL, model string) {
 	<section id="manual-list"
 		if pollURL!="" {
 			hx-get={ pollURL } hx-trigger="every 5s" hx-target="this" hx-swap="outerHTML"
@@ -69,7 +81,12 @@ templ manualListFragment(docs domain.ManualList, pollURL string) {
 				<tbody>
 					for _, doc := range docs.Items {
 						<tr>
-							<th scope="row"><a id={ "manual-"+doc.ID } href={ "/admin/documents/"+doc.ID }>{ doc.Title }</a></th>
+							<th scope="row">
+								<a id={ "manual-"+doc.ID } href={ "/admin/documents/"+doc.ID }>{ doc.Title }</a>
+								if doc.Kind != "" {
+									<br/><small>{ doc.Kind }</small>
+								}
+							</th>
 							<td>{ manualStatusText(doc.Status) }</td>
 							<td>
 								{ strconv.Itoa(doc.PagesDone) }
@@ -82,8 +99,10 @@ templ manualListFragment(docs domain.ManualList, pollURL string) {
 				</tbody>
 			</table>
 			if docs.NextCursor!=nil {
-				<p><a id="manual-list-next" href={ manualListURL(*docs.NextCursor) }>Next page</a></p>
+				<p><a id="manual-list-next" href={ manualListURL(*docs.NextCursor,model) }>Next page</a></p>
 			}
+		} else if model != "" {
+			<p>No manuals linked to this family.</p>
 		} else {
 			<p>No manuals have been uploaded.</p>
 		}
@@ -178,10 +197,15 @@ templ manualProgressView(data manualProgressData) {
 	}
 }
 
-templ manualUploadView(csrf, id string, kinds []string) {
+templ manualUploadView(csrf, id string, kinds []string, selected domain.EquipmentModel) {
 	@manualLayout("Upload manual | DuctDelta",csrf,true,false) {
 		<p><a href="/admin/documents">Manuals</a></p>
 		<h1>Upload manual</h1>
+		if !selected.ID.IsZero() {
+			<p>Model family selected · <strong>{ selected.Manufacturer+" "+selected.Family }</strong></p>
+			<p>Check the revision and covered models before uploading.</p>
+			<p><a href={ manualListURL("",selected.ID.String()) }>Check existing manuals</a> · <a href="/admin/setup#coverage">Check unit coverage</a></p>
+		}
 		<noscript>JavaScript is required to verify and upload the PDF from this browser.</noscript>
 		<form class="manual-fields" data-new-manual>
 			<input type="hidden" name="id" value={ id }/>
@@ -199,7 +223,14 @@ templ manualUploadView(csrf, id string, kinds []string) {
 				<a href="/admin/models">Manage the equipment catalogue</a>
 				<label>Find model <input type="search" data-model-search maxlength="100"/></label>
 				<button type="button" data-find-models>Find models</button>
-				<div data-model-results></div>
+				<div data-model-results>
+					if !selected.ID.IsZero() {
+						<label>
+							<input name="equipment_model_ids" type="checkbox" value={ selected.ID.String() } checked data-model-label={ selected.Manufacturer+" "+selected.Family }/>
+							{ selected.Manufacturer+" "+selected.Family }
+						</label>
+					}
+				</div>
 				<p role="status" data-model-status></p>
 			</fieldset>
 			<button type="submit">Upload and process</button>

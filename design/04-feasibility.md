@@ -32,14 +32,14 @@ Haiku 5.5: $0.10 / $0.50). Spike S4 replaces these estimates with measurements.
 | Item | Assumption | Estimate |
 |---|---|---|
 | One model call | ~30k cached prefix tokens read ($0.006), ~6k new input ($0.024), ~2k output incl. thinking ($0.040) | ≈ $0.07 |
-| One step generation | 2–3 calls (tool round trips) | ≈ $0.10–0.20 |
+| One step generation | 2–3 calls (tool round trips) plus one separate evidence review for a publishable draft | Earlier estimate ≈ $0.10–0.20 before review |
 | One session | 6–8 steps + nameplate + draft | ≈ $0.80–1.60: **the $1.00 target (03) is at risk** |
 | Ingesting one page | Haiku transcribe/classify/extract via Batches + Voyage embedding | ≈ $0.002–0.01 (target ≤ $0.02) |
 | A 300-page manual | | ≈ $1–3 once |
 | Callback labelling | 1 Haiku call per later job | < $0.001 |
 | Per tech per month | 60 sessions | ≈ $50–100 LLM + ≈ $2 infrastructure share |
 
-Implications: a per-tech subscription must sit well above ≈ $100/month of model cost
+These estimates predate the evidence review call. Measure total model spend, failed turns and retries across the pilot before pricing. A per-tech subscription must sit well above ≈ $100/month of model cost
 at heavy use. Levers, in order: fewer tool round trips per step (prefetch the likely
 pages into the cached asset context), lower effort for routine steps, smaller page
 payloads (text before images), then a cheaper model for non-concluding steps if the

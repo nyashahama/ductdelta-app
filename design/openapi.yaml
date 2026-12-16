@@ -590,6 +590,7 @@ paths:
                 asset_id: { $ref: '#/components/schemas/Id' }
                 reported_fault: { type: string, maxLength: 2000 }
                 assigned_to: { $ref: '#/components/schemas/Id' }
+                external_ref: { type: string, minLength: 1, maxLength: 100, description: Unique company work order reference for a lead or administrator. }
       responses:
         '201': { $ref: '#/components/responses/JobCreated' }
         '200': { $ref: '#/components/responses/JobCreated' }
@@ -636,6 +637,81 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '409': { $ref: '#/components/responses/Problem' }
         '412': { $ref: '#/components/responses/Problem' }
+  /v1/jobs/{id}/follow-up:
+    get:
+      tags: [jobs]
+      operationId: getFollowUp
+      summary: Current open visit plan and permitted active owners
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '200':
+          description: Current plan, or null before the first update.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job, pending, owners]
+                properties:
+                  job: { $ref: '#/components/schemas/Job' }
+                  pending:
+                    oneOf:
+                      - type: 'null'
+                      - allOf:
+                          - { $ref: '#/components/schemas/FollowUp' }
+                          - type: object
+                            required: [job_id, owner_name, owner_active, overdue, reference, site, serial]
+                            properties:
+                              job_id: { $ref: '#/components/schemas/Id' }
+                              owner_name: { type: string }
+                              owner_active: { type: boolean }
+                              overdue:
+                                type: boolean
+                                description: The promised update date has passed in company time.
+                              reference: { type: string }
+                              site: { type: string }
+                              serial: { type: string }
+                  owners:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name]
+                      properties:
+                        id: { $ref: '#/components/schemas/Id' }
+                        name: { type: string }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [jobs]
+      operationId: saveFollowUp
+      summary: Record an incomplete visit without closing the job
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/IfMatch' }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { $ref: '#/components/schemas/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FollowUp' }
+      responses:
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '412': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '200':
+          description: Job with updated version.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        default: { $ref: '#/components/responses/Problem' }
   /v1/jobs/{id}/cancel:
     post:
       tags: [jobs]
@@ -672,6 +748,10 @@ paths:
               required: [reason]
               properties:
                 reason: { type: string, minLength: 3, maxLength: 1000 }
+                reopen_kind:
+                  type: string
+                  enum: [paperwork, planned, unexpected, same_fault, unknown]
+                  description: "Only same_fault confirms a callback on the latest repair within 90 local days. Omission records an unclassified reopening."
       responses:
         '200':
           description: Reopened.
@@ -765,6 +845,113 @@ paths:
                     properties:
                       events: { type: array, items: { $ref: '#/components/schemas/SessionEvent' } }
         '404': { $ref: '#/components/responses/Problem' }
+  /v1/sessions/{id}/help:
+    get:
+      tags: [sessions]
+      operationId: visitHelp
+      summary: The visit owner's active recipients and most recent questions first
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: Questions and available recipients on this visit
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [active, recipients, requests]
+                properties:
+                  active: { type: boolean }
+                  recipients: { type: array, items: { $ref: '#/components/schemas/LeadRecipient' } }
+                  requests: { type: array, items: { $ref: '#/components/schemas/LeadRequest' } }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [sessions]
+      operationId: askLead
+      summary: Deliver one question to a named lead or administrator
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LeadQuestion' }
+      responses:
+        '201': { $ref: '#/components/responses/LeadRequest' }
+        '200': { $ref: '#/components/responses/LeadRequest' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /v1/sessions/{id}/help/{request}/cancel:
+    post:
+      tags: [sessions]
+      operationId: cancelHelp
+      summary: Cancel an unanswered request as its sender
+      parameters: [{ $ref: '#/components/parameters/Id' }, { $ref: '#/components/parameters/Request' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false }
+      responses:
+        '200': { $ref: '#/components/responses/LeadRequest' }
+        '409': { $ref: '#/components/responses/Problem' }
+  /v1/help:
+    get:
+      tags: [sessions]
+      operationId: leadInbox
+      summary: Up to 50 open requests for the signed-in lead, oldest first
+      parameters:
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        '200':
+          description: Pending requests for this recipient only
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, more]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/LeadRequest' } }
+                  more: { type: boolean }
+        '403': { $ref: '#/components/responses/Problem' }
+  /v1/help/{request}:
+    get:
+      tags: [sessions]
+      operationId: assignedHelp
+      summary: One question for the signed-in recipient
+      parameters: [{ $ref: '#/components/parameters/Request' }]
+      responses:
+        '200': { $ref: '#/components/responses/LeadRequest' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/help/{request}/respond:
+    post:
+      tags: [sessions]
+      operationId: respondToHelp
+      summary: Acknowledge or answer a question as its recipient
+      parameters: [{ $ref: '#/components/parameters/Request' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [action]
+                  properties:
+                    action: { type: string, const: acknowledge }
+                  additionalProperties: false
+                - type: object
+                  required: [action, reply]
+                  properties:
+                    action: { type: string, const: reply }
+                    reply: { type: string, minLength: 1, maxLength: 2000 }
+                  additionalProperties: false
+      responses:
+        '200': { $ref: '#/components/responses/LeadRequest' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
   /v1/sessions/{id}/events:
     post:
       tags: [sessions]
@@ -928,12 +1115,12 @@ paths:
     get:
       tags: [sessions]
       operationId: getFixDraft
-      summary: A fix-record draft written from the session
+      summary: Start an editable report from the accepted cause
       parameters: [{ $ref: '#/components/parameters/Id' }]
       responses:
         '401': { $ref: '#/components/responses/Problem' }
         '200':
-          description: Checked draft from the session findings and accepted conclusion. If the assistant is unavailable, X-DuctDelta-Draft is fallback and the response uses the accepted conclusion or empty draft fields. No fix record is saved.
+          description: Only a reviewed, accepted cause is prefilled. Action, fault_codes and parts_used are empty. No model call is made and no fix record is saved.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/FixRecordDraft' }
@@ -1054,7 +1241,11 @@ paths:
                 outcome_override:
                   type: string
                   enum: [held, callback, unknown]
-                note: { type: string, maxLength: 2000 }
+                note: { type: string, maxLength: 2000, description: Private review note. Evidence is required for a decision. }
+                minutes: { type: integer, minimum: 0, maximum: 1440, description: Time spent on this review. Omit when unmeasured. }
+                team_note: { type: string, maxLength: 1000, description: Internal advice shown with the report. Omit to keep the current text. Use an empty string to clear it. }
+              dependentRequired:
+                outcome_override: [note]
       responses:
         '200':
           description: Reviewed.
@@ -1063,6 +1254,27 @@ paths:
               schema: { $ref: '#/components/schemas/FixRecord' }
         '403': { $ref: '#/components/responses/Problem' }
         '412': { $ref: '#/components/responses/Problem' }
+
+  /v1/library/contact:
+    get:
+      tags: [library]
+      operationId: getManualContact
+      summary: Find an active company contact for missing manuals (UC3)
+      responses:
+        '401': { $ref: '#/components/responses/Problem' }
+        '200':
+          description: Name and role only. An empty object means nobody is available.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  name: { type: string, minLength: 1 }
+                  role: { type: string, enum: [lead, admin] }
+                oneOf:
+                  - required: [name, role]
+                  - maxProperties: 0
 
   /v1/library/search:
     get:
@@ -1485,6 +1697,11 @@ components:
       in: path
       required: true
       schema: { $ref: '#/components/schemas/Id' }
+    Request:
+      name: request
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
     IfMatch:
       name: If-Match
       in: header
@@ -1507,6 +1724,11 @@ components:
       schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
 
   responses:
+    LeadRequest:
+      description: Current receipt for this request, including on retry
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/LeadRequest' }
     PrivatePhoto:
       description: Oriented image with camera metadata removed.
       headers:
@@ -1764,10 +1986,20 @@ components:
         reported_fault: { type: [string, 'null'] }
         root_cause: { type: [string, 'null'] }
         outcome: { oneOf: [{ $ref: '#/components/schemas/Outcome' }, { type: 'null' }] }
+        outcome_source: { type: string, enum: [labeller, lead], description: Decision source when an outcome has been assessed. }
 
     JobStatus:
       type: string
       enum: [open, in_progress, closed, cancelled]
+    FollowUp:
+      type: object
+      required: [result, summary, next_action, owner_id, update_by]
+      properties:
+        result: { type: string, enum: [awaiting_part, awaiting_approval, temporary, unable_to_verify, needs_lead] }
+        summary: { type: string, minLength: 1, maxLength: 1000 }
+        next_action: { type: string, minLength: 1, maxLength: 500 }
+        owner_id: { $ref: '#/components/schemas/Id' }
+        update_by: { type: string, format: date }
     Job:
       type: object
       required: [id, status, opened_at, version]
@@ -1788,6 +2020,14 @@ components:
     JobLinks:
       type: object
       properties:
+        assignee:
+          type: object
+          description: The current assignee only. Its id matches assigned_to.
+          required: [id, name, active]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            name: { type: string }
+            active: { type: boolean }
         asset: { oneOf: [{ $ref: '#/components/schemas/Asset' }, { type: 'null' }] }
         session: { oneOf: [{ $ref: '#/components/schemas/Session' }, { type: 'null' }] }
         ended_diagnoses:
@@ -1805,9 +2045,48 @@ components:
         job_id: { $ref: '#/components/schemas/Id' }
         ended_at: { $ref: '#/components/schemas/Timestamp' }
         reason: { type: string, enum: [fixed_without_app, wrong_asset, escalated, other, idle_timeout, ''] }
+        safety_reported:
+          type: boolean
+          description: A technician reported a safety concern during this earlier diagnosis. Consult its log for the original equipment and observations.
     SessionStatus:
       type: string
       enum: [active, concluded, closed, abandoned]
+    LeadRecipient:
+      type: object
+      required: [id, name, role]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { type: string }
+        role: { type: string, enum: [lead, admin] }
+    LeadQuestion:
+      type: object
+      required: [id, recipient_id, question]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        recipient_id: { $ref: '#/components/schemas/Id' }
+        question: { type: string, minLength: 1, maxLength: 1000 }
+    LeadRequest:
+      allOf:
+        - { $ref: '#/components/schemas/LeadQuestion' }
+        - type: object
+          required: [session_id, job_id, reference, site, equipment, serial, requested_by, requester_name, recipient_name, recipient_active, status, requested_at]
+          properties:
+            session_id: { $ref: '#/components/schemas/Id' }
+            job_id: { $ref: '#/components/schemas/Id' }
+            reference: { type: string }
+            site: { type: string }
+            equipment: { type: string }
+            serial: { type: string }
+            requested_by: { $ref: '#/components/schemas/Id' }
+            requester_name: { type: string }
+            recipient_name: { type: string }
+            recipient_active: { type: boolean }
+            status: { type: string, enum: [sent, acknowledged, answered, cancelled, ended] }
+            requested_at: { type: string, format: date-time }
+            acknowledged_at: { type: string, format: date-time }
+            answered_at: { type: string, format: date-time }
+            cancelled_at: { type: string, format: date-time }
+            reply: { type: string, minLength: 1, maxLength: 2000 }
     Session:
       type: object
       required: [id, job_id, status, created_at]
@@ -1934,6 +2213,7 @@ components:
         text: { type: string, maxLength: 4000 }
     SkipPayload:
       type: object
+      description: An unsafe skip ends automated guidance for the visit, even on a late upload.
       additionalProperties: false
       required: [v, for_card_seq, reason]
       properties:
@@ -1972,7 +2252,7 @@ components:
         for_card_seq: { type: integer, minimum: 1 }
         reason: { type: string, enum: [wrong_unit_type, already_checked, unsafe_suggestion, inaccurate_citation, other] }
         note: { type: string, maxLength: 1000 }
-        request_alternative: { type: boolean, description: 'When true, takes the step lease so the brain proposes a different approach.' }
+        request_alternative: { type: boolean, description: 'Requests a different approach. An unsafe_suggestion always stops guidance for this visit, regardless of this flag.' }
     NotePayload:
       type: object
       additionalProperties: false
@@ -2066,8 +2346,10 @@ components:
             step_number: { type: integer, minimum: 1 }
             for_seq: { type: integer, minimum: 1, description: The tech event this card answers. }
             unverified_claims: { type: boolean }
+            evidence_reviewed: { type: boolean, description: The server ran a separate automated evidence check. }
             safety_added_by_server: { type: boolean }
             escalation: { type: boolean, description: True when the server replaced the card with an escalation. }
+            technician_stopped: { type: boolean, description: A technician reported a safety concern. No further guided checks for this visit. }
 
     Outcome:
       type: string
@@ -2112,6 +2394,10 @@ components:
           description: Defaults to the session symptom or job reported_fault; required when neither is set.
         root_cause: { type: string, minLength: 1, maxLength: 2000 }
         action: { type: string, minLength: 1, maxLength: 4000 }
+        service_result:
+          type: string
+          enum: [restored, unverified]
+          description: "Technician-confirmed result at this visit. Unverified requires a reason. Omission on older reports makes no restoration claim."
         notes: { type: [string, 'null'], maxLength: 4000 }
         fault_codes: { type: array, maxItems: 20, items: { type: string, maxLength: 40 } }
         accepted_brain_conclusion: { type: boolean, default: false }
@@ -2124,6 +2410,10 @@ components:
       properties:
         root_cause: { type: string, minLength: 1, maxLength: 2000 }
         action: { type: string, minLength: 1, maxLength: 4000 }
+        service_result:
+          type: string
+          enum: [restored, unverified]
+          description: "Technician-confirmed result at this visit. Unverified requires a reason. Omission on older reports makes no restoration claim."
         notes: { type: [string, 'null'], maxLength: 4000 }
         fault_codes: { type: array, maxItems: 20, items: { type: string, maxLength: 40 } }
         parts_used: { type: array, maxItems: 30, items: { $ref: '#/components/schemas/PartUsed' } }
@@ -2138,11 +2428,14 @@ components:
         parts_used: { type: array, items: { $ref: '#/components/schemas/PartUsed' } }
     FixRecord:
       type: object
-      required: [id, job_id, asset_id, symptom, root_cause, action, fsm_summary, confirmed_by,
+      required: [id, job_id, current_for_job, asset_id, symptom, root_cause, action, fsm_summary, confirmed_by,
                  confirmed_at, editable_until, outcome, version, parts_used, refrigerant]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         job_id: { $ref: '#/components/schemas/Id' }
+        current_for_job:
+          type: boolean
+          description: True for the latest report on a closed job with this unit. Recheck on GET before sharing a customer update.
         session_id: { $ref: '#/components/schemas/NullableId' }
         asset_id: { $ref: '#/components/schemas/Id' }
         symptom: { type: string }
@@ -2150,6 +2443,10 @@ components:
         root_cause: { type: string }
         action: { type: string }
         fsm_summary: { type: string, description: Plain-text summary formatted for pasting into FSM job notes. }
+        service_result:
+          type: string
+          enum: [restored, unverified]
+          description: "Technician-confirmed result at this visit. Unverified requires a reason. Omission on older reports makes no restoration claim."
         notes: { type: [string, 'null'] }
         accepted_brain_conclusion: { type: boolean }
         brain_top_causes: { type: array, items: { $ref: '#/components/schemas/Hypothesis' } }
@@ -2160,6 +2457,7 @@ components:
         editable_until: { $ref: '#/components/schemas/Timestamp' }
         reviewed_by: { $ref: '#/components/schemas/NullableId' }
         reviewed_at: { type: [string, 'null'], format: date-time }
+        team_note: { type: string, maxLength: 1000, description: Internal advice for the field team. Omit from copied service and customer messages. }
         outcome: { $ref: '#/components/schemas/Outcome' }
         outcome_source: { type: [string, 'null'], enum: [labeller, lead, null] }
         callbacks:
@@ -2259,6 +2557,14 @@ components:
         rows_created: { type: [integer, 'null'] }
         rows_updated: { type: [integer, 'null'] }
         rows_rejected: { type: [integer, 'null'] }
+        rows_without_serial:
+          type: integer
+          description: Created or changed asset rows with no serial. Absent when the check was unavailable.
+        missing_serial_rows:
+          type: array
+          maxItems: 8
+          items: { type: integer, minimum: 2 }
+          description: First affected CSV row numbers, counting the header as row 1.
         error_report_url: { type: [string, 'null'], format: uri }
     Export:
       type: object

@@ -2,7 +2,7 @@ import { readRepairIndex, repairDraftKey } from '@/features/fix/repairDraftStore
 import { readReadingDraft, writeReadingDraft } from '@/features/session/readingDraftStore';
 
 import { Cache } from './cache';
-import { bindLegacyWork, cacheOwnerKey, prepare, wipeTenantData } from './database';
+import { bindLegacyWork, cacheOwnerKey, hasWorkOnAnotherServer, prepare, wipeTenantData } from './database';
 import { nodeDatabase } from './nodeDatabase.testutil';
 import { Outbox } from './outbox';
 
@@ -13,6 +13,28 @@ const live = 'https://service.example.test';
 const preview = 'https://preview.example.test';
 const user = 'dce8dcf6-b849-42db-8d6b-a6060fea2589';
 const job = '29d74146-cacc-467e-84e9-af7dbda4a65e';
+
+it.each(['queue', 'draft'])('recognises another server’s saved %s after cleanup until the original account clears it', async kind => {
+  const db = nodeDatabase();
+  const store = await prepare(db);
+  mockOrigin = live;
+  await new Cache(store, user).putMeta(cacheOwnerKey, user);
+  expect(await hasWorkOnAnotherServer(store, preview)).toBe(false);
+  if (kind === 'queue') {
+    await new Outbox(store, user).enqueue({ id: job, resourceId: job, method: 'POST', path: '/v1/jobs', body: { id: job } });
+  } else {
+    await writeReadingDraft(store, user, 'visit', { cardSeq: 1, text: '14', unit: 'Pa' });
+  }
+  await wipeTenantData(store, null);
+  expect(await hasWorkOnAnotherServer(store, live)).toBe(false);
+  expect(await hasWorkOnAnotherServer(store, preview)).toBe(true);
+  expect(await hasWorkOnAnotherServer(store, '')).toBe(false);
+  await wipeTenantData(store, user, preview);
+  expect(await hasWorkOnAnotherServer(store, preview)).toBe(true);
+  await wipeTenantData(store, user, live);
+  expect(await hasWorkOnAnotherServer(store, preview)).toBe(false);
+  db.close();
+});
 
 it('keeps a verified account on another server from sending or deleting the same ID’s pending work', async () => {
   const db = nodeDatabase();

@@ -8,11 +8,12 @@ import (
 )
 
 type FixRecord struct {
-	Symptom    string
-	FaultCodes []string
-	RootCause  string
-	Action     string
-	Notes      string
+	ServiceResult ServiceResult
+	Symptom       string
+	FaultCodes    []string
+	RootCause     string
+	Action        string
+	Notes         string
 }
 
 type Asset struct {
@@ -46,6 +47,9 @@ func FormatFSMSummary(fix FixRecord, asset Asset, parts []PartUsed, refrigerant 
 		lines = append(lines, "Fault codes: "+singleLine(strings.Join(fix.FaultCodes, ", ")))
 	}
 	lines = append(lines, "Root cause: "+singleLine(fix.RootCause), "Action taken: "+singleLine(fix.Action))
+	if result := fix.ServiceResult.ForHandoff(&fix.Notes).Label(); result != "" {
+		lines = append(lines, "Service at visit: "+result)
+	}
 
 	if len(parts) != 0 {
 		partNotes := make([]string, 0, len(parts))
@@ -112,8 +116,8 @@ func (o Outcome) isLabel() bool {
 
 // Label applies an automatically determined outcome to a pending fix record.
 func (f FixOutcome) Label(outcome Outcome) (FixOutcome, error) {
-	if f.Outcome != OutcomePending || f.Source != "" || !outcome.isLabel() {
-		return f, fmt.Errorf("%w: only a pending outcome can be labelled", ErrInvalidTransition)
+	if f.Outcome != OutcomePending || f.Source != "" || (outcome != OutcomeCallback && outcome != OutcomeUnknown) {
+		return f, fmt.Errorf("%w: automatic labels require a pending fix and a callback or unknown result", ErrInvalidTransition)
 	}
 	return FixOutcome{Outcome: outcome, Source: OutcomeLabeller}, nil
 }

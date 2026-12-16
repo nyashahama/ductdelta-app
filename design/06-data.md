@@ -17,6 +17,7 @@
 |---|---|---|---|
 | tenant | A customer company | id | DuctDelta |
 | user | A person who signs in | id; email unique (citext) | DuctDelta |
+| manual_contacts | Saved contact for missing or incomplete manuals | One versioned user choice per tenant | Administrator |
 | manufacturer, equipment_model | A make and model family | id; (manufacturer, family) unique | DuctDelta (curated, global, not tenant-owned) |
 | site | A customer location | id; (tenant, external_ref) unique if set | FSM when imported, else DuctDelta |
 | asset | One physical unit | id; (tenant, manufacturer_text, serial) unique when serial present; (tenant, external_ref) | FSM for identity when imported; DuctDelta for nameplate data captured in app |
@@ -24,6 +25,8 @@
 | page, fault_code, part | Derived from a document | id; page (document, number) unique; fault_codes & parts keyed by (document, page) | Derived; rebuildable from the file |
 | job | One visit to one asset | id; (tenant, external_ref) unique if set | FSM when imported; DuctDelta for app-created jobs |
 | session, session_event | The guided diagnosis and its log | id; event (session, seq) unique | DuctDelta; events are the source, `sessions.state` is a cache |
+| job_follow_ups | Human report for an unfinished visit, next action, owner and customer update date | tenant, job and job version. One current record per job | The assigned technician or lead. A new entry, cancellation or close retires the prior commitment. Offboarding cascades from jobs |
+| lead_requests | A question for one company lead or administrator, acknowledgment, reply and cancellation times | Tenant and request ID. One unresolved question per diagnosis | The session owner and named recipient. A completed visit ends its pending request. Included in the private company archive. Offboarding cascades from sessions |
 | fix_record (+ parts_used, refrigerant_log) | What was found and done | id; at most one per session (reopened jobs may accumulate more than one) | The technician's confirmation; lead edits audited |
 | callback | Link from a fix record to a later related job | id; (fix_record, later_job) unique | DuctDelta labeller or lead |
 | export | Tenant data export archive (UC16) | id | DuctDelta (archive expires after 7 days) |
@@ -60,6 +63,7 @@ erDiagram
   assets ||--o{ jobs : has
   jobs ||--o{ sessions : has
   sessions ||--o{ session_events : "log of"
+  sessions ||--o{ lead_requests : "help for"
   jobs ||--o{ fix_records : "ends in"
   sessions |o--o| fix_records : "produces"
   fix_records ||--o{ parts_used : lists

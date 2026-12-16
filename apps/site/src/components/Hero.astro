@@ -1,6 +1,6 @@
 ---
 import { Picture } from "astro:assets";
-import PhoneStepCard from "./PhoneStepCard.astro";
+import ExampleVisit from "./ExampleVisit.astro";
 import rooftop from "../assets/photos/rooftop-condensers.jpg";
 
 const equipment = [
@@ -28,44 +28,32 @@ const equipment = [
     <div class="copy">
       <span class="eyebrow" data-reveal>For commercial HVAC/R service contractors</span>
       <h1 id="hero-title" class="display" data-reveal="80">
-        Fewer callbacks.<br /><span class="soft">The right part,</span> first time.
+        Check the fault.<br /><span class="soft">Trace the fix.</span>
       </h1>
       <p class="lead" data-reveal="160">
-        DuctDelta puts your OEM manuals and your best technician's judgment in every tech's pocket.
-        It guides each diagnosis one measured step at a time, with the source for every claim.
+        DuctDelta guides your crew through a service call using your manuals and unit history. Check the suggested part, record the work and follow up on callbacks.
       </p>
       <div class="ctas" data-reveal="240">
-        <a class="btn btn--signal" href="/pilot">Book a pilot call <span class="arrow" aria-hidden="true">↳</span></a>
+        <a class="btn btn--signal" href="/pilot">Request a pilot call <span class="arrow" aria-hidden="true">↳</span></a>
         <a class="btn btn--ghost" href="/#how">See how it works <span class="arrow" aria-hidden="true">↳</span></a>
       </div>
       <ul class="ticks" data-reveal="320">
-        <li>Cites the OEM manual</li>
-        <li>Safety notes first</li>
-        <li>Works without signal</li>
+        <li>Check the source</li>
+        <li>Guidance online</li>
+        <li>Record offline</li>
       </ul>
     </div>
 
     <div class="stage" data-reveal="200">
-      <div class="float">
-        <PhoneStepCard />
-      </div>
-      <aside class="chip chip-cite" aria-hidden="true">
-        <span class="dot"></span>
-        <div><b>Cited</b><span>RTU-48 Service Manual · p.88</span></div>
-      </aside>
-      <aside class="record" aria-label="Example fix record">
-        <span class="eyebrow">Fix record</span>
-        <dl>
-          <div><dt>Symptom</dt><dd>Fan runs, no cooling</dd></div>
-          <div><dt>Cause</dt><dd>Pitted contactor contacts</dd></div>
-          <div><dt>Part</dt><dd>Contactor, 2-pole 40 A</dd></div>
-          <div><dt>90-day check</dt><dd class="hl">Scheduled</dd></div>
-        </dl>
-      </aside>
+      <ExampleVisit />
+      <a class="record" href="/pilot#examples">
+        <span>Work order OPS-42</span>
+        See the service note and follow-up ↳
+      </a>
     </div>
   </div>
 
-  <div class="marquee" aria-label="Equipment DuctDelta supports">
+  <div class="marquee" aria-label="Equipment examples">
     <ul class="track">
       {equipment.map((e) => <li>{e}</li>)}
     </ul>
@@ -149,6 +137,7 @@ const equipment = [
     flex-direction: column;
     gap: 28px;
   }
+  .display { font-size: clamp(36px, 5.8vw, 82px); }
   .soft {
     color: #8f949d;
   }
@@ -186,85 +175,22 @@ const equipment = [
     position: relative;
     display: grid;
     place-items: center;
-    min-height: 680px;
-  }
-  .float {
-    animation: bob 8s ease-in-out infinite;
-  }
-  @keyframes bob {
-    50% {
-      transform: translateY(-10px);
-    }
-  }
-  .chip {
-    position: absolute;
-    display: flex;
-    gap: 10px;
-    align-items: center;
-    padding: 12px 14px;
-    background: rgba(23, 25, 29, 0.72);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    font-size: 13px;
-  }
-  .chip b {
-    display: block;
-    font-weight: 600;
-  }
-  .chip span:not(.dot) {
-    color: var(--night-mute);
-    font-family: var(--mono);
-    font-size: 11px;
-  }
-  .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--signal);
-    box-shadow: 0 0 0 4px rgba(232, 64, 28, 0.2);
-  }
-  .chip-cite {
-    top: 9%;
-    right: -36px;
-    animation: bob 8s ease-in-out -3s infinite;
+    grid-template-columns: minmax(0, 1fr);
   }
   .record {
-    position: absolute;
-    left: -72px;
-    bottom: 2%;
-    width: 260px;
-    padding: 16px;
-    background: rgba(23, 25, 29, 0.78);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    animation: bob 8s ease-in-out -5s infinite;
+    display: grid;
+    gap: 4px;
+    margin-top: 16px;
+    padding: 12px 18px;
+    border-left: 2px solid var(--signal);
+    background: var(--night-2);
+    font-size: 14px;
   }
-  .record .eyebrow {
-    font-size: 12px;
-  }
-  dl {
-    margin: 10px 0 0;
-  }
-  dl div {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 9px 0;
-    border-top: 1px solid var(--night-line);
-    font-size: 13px;
-  }
-  dt {
-    color: var(--night-mute);
-  }
-  dd {
-    margin: 0;
-    text-align: right;
-  }
-  .hl {
+  .record span {
     color: var(--signal-soft);
+    font: 12px var(--mono);
   }
+  .record:hover { text-decoration: underline; }
   .marquee {
     display: flex;
     overflow: hidden;
@@ -309,26 +235,8 @@ const equipment = [
       min-height: 0;
       padding: 24px 0 40px;
     }
-    .record {
-      left: 0;
-    }
-    .chip-cite {
-      right: 0;
-    }
   }
   @media (max-width: 560px) {
-    .stage :global(.phone) {
-      width: 280px;
-    }
-    .record {
-      position: relative;
-      left: auto;
-      bottom: auto;
-      width: 100%;
-      margin-top: 16px;
-    }
-    .chip-cite {
-      display: none;
-    }
+    .display { font-size: clamp(36px, 11.2vw, 54px); }
   }
 </style>

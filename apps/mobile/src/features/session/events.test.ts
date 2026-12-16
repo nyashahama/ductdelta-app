@@ -19,7 +19,7 @@ const card: StoredStepCard = {
   seq: 2,
   step_number: 1,
   for_seq: 1,
-  unverified_claims: false,
+  unverified_claims: false, evidence_reviewed: true,
   safety_added_by_server: true,
   escalation: false,
 };
@@ -71,6 +71,15 @@ describe('mergeEvents', () => {
 
 describe('queuedEvents', () => {
   const answerId = '0190a6e4-0000-7000-8000-00000000e003';
+  it('shows when the latest visit photo was saved even before it uploads', () => {
+    const photo = row(1, `/v1/sessions/${sessionId}/events`, { id: answerId, kind: 'photo', payload: { v: 1 } });
+    photo.created_at = '2026-12-16T04:06:03Z';
+    const events = [symptom, cardEvent(card, at)];
+    const visit = deriveSession([...events, ...queuedEvents([photo], sessionId, events)]);
+    expect(visit.lastSavedAt).toBe(photo.created_at);
+    expect(visit.awaiting?.title).toBe(card.title);
+    expect(deriveSession(events).lastSavedAt).toBe(at);
+  });
   const answer = row(1, `/v1/sessions/${sessionId}/events`, { id: answerId, kind: 'reading', payload: { v: 1, for_card_seq: 2, quantity: { value: 24.6, unit: 'VAC' }, confirmed_out_of_range: false } });
 
   it('places unsent answers after everything the server has', () => {
@@ -138,4 +147,30 @@ it('preserves an unsent correction when a second device changes the sequence', (
   expect(refreshed.steps[0]?.correctedBy).toMatchObject({ quantity: { value: 42 } });
   expect(refreshed.lastAnswer?.target).toEqual({ corrects_seq: 4, expected_result_id: 'other' });
   expect(refreshed.awaiting?.seq).toBe(6);
+});
+
+it.each(['pending', 'syncing', 'needs_attention'] as const)('halts locally on an unsafe skip while it is %s', status => {
+  const known = [symptom, cardEvent(card, at)];
+  const report = { id: 'hold', kind: 'skip', payload: { v: 1, reason: 'unsafe', for_card_seq: 2 } };
+  const queued = queuedEvents([row(1, `/v1/sessions/${sessionId}/events`, report, status)], sessionId, known);
+  const view = deriveSession([...known, ...queued]);
+  expect(view).toMatchObject({ position: 'card', pending: false, hypotheses: [], awaiting: {
+    title: 'Safety concern reported', escalation: true, unverified_claims: false, choices: [],
+  } });
+  expect(JSON.stringify(view)).not.toContain(card.instruction);
+});
+
+it('does not let a cached late recommendation override a safety report or a manual ending', () => {
+  const known: SessionEvent[] = [symptom, cardEvent(card, at),
+    { id: 'hold', seq: 3, actor: 'tech', kind: 'feedback', payload: { v: 1, reason: 'unsafe_suggestion', request_alternative: false, for_card_seq: 2 }, created_at: at },
+    cardEvent({ ...card, seq: 4, for_seq: 3, step_number: 2, title: 'Repeat this check' }, at)];
+  const view = deriveSession(known);
+  expect(view).toMatchObject({ pending: false, accepted: false, hypotheses: [], awaiting: { seq: 4, title: 'Safety concern reported' } });
+  expect(JSON.stringify(view)).not.toMatch(/Repeat this check|Measure across R/);
+  expect(deriveSession(known, 'closed')).toMatchObject({ position: 'closed', awaiting: null });
+});
+
+it('preserves the fixed stop in a partial stream with no report in memory', () => {
+  const stop = cardEvent({ ...card, kind: 'ask', escalation: true, technician_stopped: true, evidence_reviewed: false }, at);
+  expect(deriveSession([symptom, stop]).awaiting).toMatchObject({ title: 'Safety concern reported', hypotheses: [], choices: [] });
 });

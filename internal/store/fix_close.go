@@ -117,7 +117,8 @@ func closeFixInTx(ctx context.Context, tx pgx.Tx, q *db.Queries, actor auth.Prin
 		ID: id, TenantID: job.TenantID, JobID: job.ID, SessionID: sessionID, AssetID: job.AssetID,
 		Symptom: symptom, FaultCodes: append([]string{}, input.Fix.FaultCodes...), RootCause: input.Fix.RootCause, Action: input.Fix.Action,
 		Notes: fieldText(input.Fix.Notes), AcceptedBrainConclusion: input.Fix.AcceptedBrainConclusion, BrainTopCauses: causes,
-		ConfirmedBy: pgUUID(actor.UserID), ConfirmedAt: pgtype.Timestamptz{Time: at, Valid: true}, CreateFingerprint: fingerprint,
+		ServiceResult: pgtype.Text{String: string(input.Fix.ServiceResult), Valid: input.Fix.ServiceResult != ""},
+		ConfirmedBy:   pgUUID(actor.UserID), ConfirmedAt: pgtype.Timestamptz{Time: at, Valid: true}, CreateFingerprint: fingerprint,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, 0, domain.ErrConflict
