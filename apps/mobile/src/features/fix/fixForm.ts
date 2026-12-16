@@ -33,8 +33,8 @@ export type FixErrors = {
   fault_codes?: string;
 };
 
-/** Limits from FixRecordInput in design/openapi.yaml. */
-export const fixLimits = { symptom: 4000, root_cause: 2000, action: 4000, notes: 4000, faultCodes: 20, faultCode: 40, parts: 30, partNumber: 60, partDescription: 200, refrigerant: 5 };
+/** FixRecordInput limits. The phone reserves up to 500 characters of notes for verification. */
+export const fixLimits = { verification: 500, symptom: 4000, root_cause: 2000, action: 4000, notes: 4000, faultCodes: 20, faultCode: 40, parts: 30, partNumber: 60, partDescription: 200, refrigerant: 5 };
 
 const refrigerantPattern = /^R-?[0-9A-Z]+$/;
 let rowCounter = 0;
@@ -231,7 +231,7 @@ export function checkVerification(form: Pick<FixForm, 'service_result' | 'verifi
   if (!text && !measured) return form.service_result ? repairText.testResult : repairText.verificationHint;
 }
 
-function singleLine(value?: string | null) {
+export function singleLine(value?: string | null) {
   return (value ?? '').replace(/[\s\u0085]+/g, ' ').trim();
 }
 

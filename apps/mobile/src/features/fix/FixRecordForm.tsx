@@ -8,7 +8,8 @@ import { Button, color, Icon, IconButton, PressableScale, radius, SectionHeader,
 import { useNewEntry } from '@/ui/useNewEntry';
 
 import { RepairSection, type useRepairScroll } from './RepairSection';
-import { enteredCodes, faultCodeError, fixLimits, remainingFixErrors, rowKey, selectService, type FixErrors, type FixForm, type PartRow, type RefrigerantRow } from './fixForm';
+import { ServiceCheckFields } from './ServiceCheckFields';
+import { enteredCodes, faultCodeError, fixLimits, remainingFixErrors, rowKey, type FixErrors, type FixForm, type PartRow, type RefrigerantRow } from './fixForm';
 import type { FormChange } from './useRepairEntry';
 
 type Props = {
@@ -51,8 +52,6 @@ export function FixRecordForm({ form, followUp, suggestedParts, measured, busy =
     <TextField editable={!busy} label={commonText.serviceNotes} hint={repairText.noteAudience}
       value={form.notes} onChangeText={text => set({ notes: text })} multiline maxLength={fixLimits.notes} style={styles.actionInput} />
   );
-  const unverified = form.service_result === 'unverified';
-  const readingSuffices = measured && !unverified;
   useEffect(() => {
     // Focus only on a save attempt. Typing must not jump to the next field.
     if (!Object.keys(submitted).length) return;
@@ -175,37 +174,8 @@ export function FixRecordForm({ form, followUp, suggestedParts, measured, busy =
         testID="fix-action"
       />
 
-      <View ref={firstKey === 'service_result' ? firstField : undefined} style={styles.results}>
-        <Text variant="smallStrong">{repairText.serviceResult}</Text>
-        {mode === 'edit' && <Text variant="footnote" tone="secondary">{repairText.confirmService}</Text>}
-        {(['restored', 'unverified'] as const).map(result => {
-          const checked = form.service_result === result;
-          return <PressableScale key={result} testID={`service-${result}`} accessibilityRole="radio"
-            accessibilityLabel={repairText.serviceResults[result]} aria-checked={checked} disabled={busy}
-            style={[styles.result, checked && styles.selectedResult]}
-            onPress={() => set(current => selectService(current, result))}>
-            <Icon name={checked ? 'radiobox-marked' : 'radiobox-blank'} size={24} tint={checked ? color.action.primary : color.text.muted} />
-            <Text variant="bodyStrong" style={{ flex: 1 }}>{repairText.serviceResults[result]}</Text>
-          </PressableScale>;
-        })}
-        {errors.service_result ? <Text variant="footnote" tone="danger" accessibilityLiveRegion="polite">{errors.service_result}</Text> : null}
-        {unverified && mode !== 'edit' && <>
-          <Text variant="callout" tone="secondary">{repairText.unfinished}</Text>
-          {followUp}
-        </>}
-      </View>
-      {(mode !== 'edit' || !!form.service_result || form.verification !== undefined) && <TextField
-        label={repairText.verification}
-        value={form.verification ?? ''}
-        onChangeText={verification => set({ verification })}
-        maxLength={500}
-        multiline
-        hint={unverified ? repairText.unverifiedReason : readingSuffices ? repairText.verificationOptional
-          : form.service_result === 'restored' ? repairText.testResult : repairText.verificationHint}
-        {...(firstKey === 'verification' ? invalid : {})}
-        error={readingSuffices && !form.verification?.trim() ? undefined : errors.verification}
-        testID="fix-verification"
-      />}
+      <ServiceCheckFields form={form} onChange={set} followUp={followUp} measured={measured} busy={busy}
+        editing={mode === 'edit'} invalid={invalid} errors={errors} />
 
       <RepairSection
         icon="layers-outline"
@@ -407,12 +377,6 @@ const reportInput = {
 };
 
 const styles = StyleSheet.create({
-  results: { gap: space.sm },
-  result: {
-    flexDirection: 'row', gap: space.sm, alignItems: 'center', minHeight: touch.min,
-    paddingVertical: space.sm, paddingHorizontal: space.md, borderRadius: radius.card, borderWidth: 1, borderColor: color.border.subtle,
-  },
-  selectedResult: { borderColor: color.action.primary, backgroundColor: color.action.secondaryBg },
   root: { gap: space.lg },
   causeInput: { ...reportInput, minHeight: 56 },
   actionInput: { ...reportInput, minHeight: 86 },
