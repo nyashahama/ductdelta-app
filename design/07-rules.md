@@ -54,7 +54,10 @@ verified. Switching the selection never transfers text to the other field.
 On an edit, a changed classification needs new evidence even if a user
 also changed the internal notes. Reject explicit no-test statements such
 as “Not tested, site locked” or “Couldn’t verify operation” as positive
-verification, including when a reading is present. Recognize a separate
+verification, including when a reading is present. Also reject explicit
+failed tests and unresolved faults such as “Test failed” or “Unit still
+not working”. Keep a description of the earlier fault such as “Unit was
+not working before arrival. Cooling restored.” valid. Recognize a separate
 reason after punctuation, “because” or “due to”. A bare dash or “N/A”
 supplies neither a result nor a reason. Check whole statements so a note
 such as “No test failures” remains valid. Apply the

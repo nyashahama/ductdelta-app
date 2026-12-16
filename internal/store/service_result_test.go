@@ -35,6 +35,8 @@ func TestServiceResultNeedsExplicitEvidenceAndSurvivesReplay(t *testing.T) {
 		{"restored", "Verification: Site locked. No test possible."},
 		{"restored", "Verification: Not tested"},
 		{"restored", "Verification: Not tested, site locked"},
+		{"restored", "Verification: Test failed."},
+		{"restored", "Repair check (step 1, ref 1): 3 A before, 2 A after.\nVerification: Unit still not working."},
 		{"unverified", "Verification: N/A"},
 		{"restored", "Repair check (step 1, ref 1): 3 A before, 2 A after.\nVerification: Unable to verify."},
 	} {

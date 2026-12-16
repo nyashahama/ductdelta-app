@@ -44,9 +44,17 @@ func serviceEvidence(notes *string) (reading, verification string) {
 
 // Match complete negative statements, including a short explanation of why
 // the check was impossible. "Could not test earlier" describes a different time.
+const serviceSubject = `(?:service|repair|unit|system|operation|heating|cooling|it)`
+
 var unableToCheck = regexp.MustCompile(
-	`^(?:(?:i|we) )?(?:unable to|cannot|can not|could not|did not|can['’]t|couldn['’]t|didn['’]t) ` +
-		`(?:test|verify)(?: (?:the )?(?:service|repair|unit|operation|it))?$`,
+	`^(?:(?:i|we) )?(?:unable to|not able to|cannot|can not|could not|did not|can['’]t|couldn['’]t|didn['’]t) ` +
+		`(?:test|verify|check)(?: (?:the )?` + serviceSubject + `)?$`,
+)
+
+var negativeServiceResult = regexp.MustCompile(
+	`^(?:(?:the )?` + serviceSubject + ` )?` +
+		`(?:(?:is |was )?(?:still )?not|(?:still )?(?:isn|wasn)['’]t|has(?: not|n['’]t) been) ` +
+		`(?:tested|verified|checked|restored|working|heating|cooling)$`,
 )
 
 func placeholderCheck(text string) bool {
@@ -63,11 +71,11 @@ func noServiceCheck(text string) bool {
 		statement, _, _ = strings.Cut(statement, " due to ")
 		statement = strings.TrimSpace(statement)
 		switch statement {
-		case "not tested", "not verified", "no test", "no test possible", "no test performed", "no test done",
-			"service not restored", "service was not restored", "unit not working", "still not working":
+		case "no test", "no test possible", "no test performed", "no test done",
+			"test failed", "final test failed", "verification failed", "test did not pass", "test unsuccessful":
 			return true
 		}
-		if unableToCheck.MatchString(statement) {
+		if unableToCheck.MatchString(statement) || negativeServiceResult.MatchString(statement) {
 			return true
 		}
 	}

@@ -200,15 +200,24 @@ export function selectService(form: FixForm, result: NonNullable<FixForm['servic
 // Keep the offline guard in step with domain.noServiceCheck. A positive
 // result still has to be selected by the technician.
 const noCheck = new Set([
-  'not tested', 'not verified', 'no test', 'no test possible', 'no test performed', 'no test done',
-  'service not restored', 'service was not restored', 'unit not working', 'still not working',
+  'no test', 'no test possible', 'no test performed', 'no test done',
+  'test failed', 'final test failed', 'verification failed', 'test did not pass', 'test unsuccessful',
 ]);
-const unableToCheck = /^(?:(?:i|we) )?(?:unable to|cannot|can not|could not|did not|can['’]t|couldn['’]t|didn['’]t) (?:test|verify)(?: (?:the )?(?:service|repair|unit|operation|it))?$/;
+const serviceSubject = '(?:service|repair|unit|system|operation|heating|cooling|it)';
+const unableToCheck = new RegExp(
+  `^(?:(?:i|we) )?(?:unable to|not able to|cannot|can not|could not|did not|can['’]t|couldn['’]t|didn['’]t) ` +
+  `(?:test|verify|check)(?: (?:the )?${serviceSubject})?$`,
+);
+const negativeServiceResult = new RegExp(
+  `^(?:(?:the )?${serviceSubject} )?` +
+  `(?:(?:is |was )?(?:still )?not|(?:still )?(?:isn|wasn)['’]t|has(?: not|n['’]t) been) ` +
+  `(?:tested|verified|checked|restored|working|heating|cooling)$`,
+);
 
 function noServiceCheck(text: string) {
   return text.split(/[.!?:;,()–—-]/).some(sentence => {
     const statement = sentence.split(/ because | due to /, 1)[0]!.trim();
-    return noCheck.has(statement) || unableToCheck.test(statement);
+    return noCheck.has(statement) || unableToCheck.test(statement) || negativeServiceResult.test(statement);
   });
 }
 

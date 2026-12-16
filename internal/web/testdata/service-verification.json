@@ -12,7 +12,32 @@
     "We couldn't test the repair",
     "Could not verify the unit: site closed",
     "Site locked. Can't test.",
-    "Service was not restored"
+    "Service was not restored",
+    "Unit still not working.",
+    "Unit is not working, return booked",
+    "Unit isn't working",
+    "System is still not working",
+    "Service is not restored",
+    "Service still not restored",
+    "Unit was not tested because access was denied",
+    "The unit has not been checked",
+    "Not checked. No access.",
+    "Could not check operation",
+    "Couldn't verify cooling",
+    "Did not test heating",
+    "Test failed.",
+    "Final test failed, return required",
+    "Verification failed",
+    "Unit is still not cooling",
+    "The system hasn’t been tested",
+    "System wasn't checked.",
+    "Can't check the system",
+    "Cooling not verified",
+    "Unable to verify heating",
+    "Unit still isn’t working. Site locked.",
+    "Test did not pass",
+    "Test unsuccessful",
+    "Not able to test the unit"
   ],
   "placeholder": ["N/A", "n/a.", "—", "-"],
   "checked": [
@@ -22,6 +47,12 @@
     "Could not test earlier, now running normally",
     "Fan checked. Noise not present.",
     "Not tested before arrival. Ran for ten minutes after repair.",
-    "Power normal after replacing a broken switch."
+    "Power normal after replacing a broken switch.",
+    "Test passed. Unit working normally.",
+    "Initial test failed before the repair. Final test passed.",
+    "Unit was not working before arrival. Cooling restored.",
+    "No failed tests. Checked heat and cooling.",
+    "Unit is not cooling the unused annex by design. Lobby temperature holding.",
+    "Unit was not tested earlier. Checked successfully after the repair."
   ]
 }
