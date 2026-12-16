@@ -144,9 +144,10 @@ today remains valid through the company day. The customer preview uses
 only the saved visit result, summary, next step and date, or the confirmed
 work action for a completed visit. Copy is explicit and never sends a
 message. For an open visit, check access, job version, active owner and
-date again on Copy. If the plan changed or cannot be verified, leave the
-clipboard and any form edits intact. Offer a way to review the saved plan
-before a new copy attempt.
+date again on Copy. If the plan changed or a temporary error prevents
+verification, leave the clipboard and any form edits intact. Offer a way
+to review the saved plan before a new copy attempt. On a browser refusal
+(401, 403, 404 or 410), clear the plan and form without copying.
 
 For a completed visit, read the report again on Copy. On each read,
 `current_for_job` is true only for the latest report on a closed job

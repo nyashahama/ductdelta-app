@@ -29,6 +29,18 @@ document.addEventListener('click', async (event) => {
   }
 })
 
+// A server refusal also withdraws access to the editor and owner list.
+// Keep unsent changes intact for temporary outages and version conflicts.
+function accessWithdrawn(panel, response, title) {
+  if (![401, 403, 404, 410].includes(response.status)) return false
+  const heading = document.createElement('h1')
+  heading.textContent = title
+  heading.tabIndex = -1
+  panel.closest('main').replaceChildren(heading, 'Nothing copied. Return to jobs or sign in again.')
+  heading.focus()
+  return true
+}
+
 // Check both handoffs against the same revision. Keep any unsaved review
 // in the current tab when a colleague has already corrected this report.
 async function checkReport(panel, status) {
@@ -47,14 +59,7 @@ async function checkReport(panel, status) {
       cache: 'no-store', redirect: 'error', signal: controller.signal
     })
     if (controller.signal.aborted || !panel.isConnected) return false
-    if ([401, 403, 404, 410].includes(response.status)) {
-      const heading = document.createElement('h1')
-      heading.textContent = 'Report no longer available'
-      heading.tabIndex = -1
-      panel.closest('main').replaceChildren(heading, 'Nothing copied. Return to jobs or sign in again.')
-      heading.focus()
-      return false
-    }
+    if (accessWithdrawn(panel, response, 'Report no longer available')) return false
     if (!response.ok) throw new Error('Report unavailable')
     const fix = await response.json()
     if (controller.signal.aborted || !panel.isConnected) throw new Error('Check cancelled')
@@ -96,9 +101,11 @@ async function checkPlan(plan, button, status, summary) {
     const response = await fetch('/v1/jobs/' + planJob + '/follow-up', {
       cache: 'no-store', redirect: 'error', signal: controller.signal
     })
+    if (!plan.isConnected) return false
+    if (accessWithdrawn(plan, response, 'Follow-up no longer available')) return false
     if (!response.ok) throw new Error('Plan unavailable')
     const { job, pending } = await response.json()
-    if (controller.signal.aborted) throw new Error('Check cancelled')
+    if (controller.signal.aborted || !plan.isConnected) throw new Error('Check cancelled')
     if (job.id === planJob && job.version === Number(planVersion) && pending?.job_id === planJob &&
         pending.owner_active === true && pending.overdue === false) {
       if (!summary.hidden) return true

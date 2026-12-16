@@ -820,6 +820,16 @@ def field_web_plan(browser, admin, job):
     expect(admin.locator("#summary")).to_have_value("Old office draft")
     expect(admin.locator("#customer-summary")).to_have_text(plan.locator("#customer-summary").inner_text())
     capture(admin, "first-plan-conflict")
+    # A permission change is authoritative. Even the editable copy and
+    # the list of other employees must disappear if this job is withdrawn.
+    plan.locator("#summary").fill("Private technician edit")
+    plan.route("**/v1/jobs/" + job + "/follow-up",
+               lambda route: route.fulfill(status=404, json={"code": "not_found"}), times=1)
+    plan.get_by_role("button", name="Copy customer update").click()
+    expect(plan.get_by_role("heading", name="Follow-up no longer available")).to_be_visible()
+    for field in ["#owner", "#summary", "#next-action", "#customer-summary"]:
+        expect(plan.locator(field)).to_have_count(0)
+    capture(plan, "withdrawn-plan")
     plan.close()
     expect(tech.locator("#fix-action")).to_have_value("My unsubmitted report")
     tech.context.close()

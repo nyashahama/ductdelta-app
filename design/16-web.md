@@ -200,7 +200,9 @@ changed, withhold both the old customer update and service notes. Open
 the latest record in a separate tab so unsaved review notes survive.
 Failed or interrupted checks leave the clipboard unchanged. If the server
 refuses access or reports the record missing, remove the report and its
-forms from the page.
+forms from the page. Apply the same rule to a follow-up, including its
+owner list and editable fields. A temporary error or a changed plan
+keeps the user's unsaved entries.
 
 ### Company setup
 
