@@ -12,7 +12,9 @@ func validReceipt(_ row:Record,_ body:Record,user:String? = nil) -> Bool {
         let linked:String
         switch resource {
         case "sessions": linked = body.str("session_id")
-        case "jobs": linked = body.str("job_id")
+        case "jobs":
+            guard body["session_id"] == nil || body["session_id"] is NSNull else { return false }
+            linked = body.str("job_id")
         case "fix-records": linked = body.id
         default: return false
         }
@@ -84,18 +86,17 @@ extension Workspace {
         let action = path.count > 4 ? path[4] : ""
         if action == "close" || path[2] == "fix-records" {
             let target = "/fix-records/" + body.id
-            if try cached(target).int("version") <= body.int("version") { try store(target,body) }
             let jobID = body.str("job_id"), sessionID = body.str("session_id")
+            let visit = action == "close" && !sessionID.isEmpty ? try cached("/sessions/" + sessionID) : [:]
+            guard visit.isEmpty || visit.str("job_id") == jobID else { return false }
+            if try cached(target).int("version") <= body.int("version") { try store(target,body) }
+            if !visit.isEmpty { try store("/sessions/" + sessionID,visit.adding(["status":"closed"])) }
             var job = try cached("/jobs/" + jobID)
-            if action == "close", !sessionID.isEmpty {
-                let visit = try cached("/sessions/" + sessionID)
-                if !visit.isEmpty {
-                    guard visit.str("job_id") == jobID else { return false }
-                    try store("/sessions/" + sessionID,visit.adding(["status":"closed"]))
-                }
-            }
+            // Reopened jobs still name the latest historical repair.
+            let latest = job.str("fix_record_id") == body.id
+            let seen = latest || job.strings("fix_record_ids").contains(body.id)
             if action == "close", job.id == jobID, job.str("asset_id") == body.str("asset_id"),
-               !job.strings("fix_record_ids").contains(body.id) || job.str("fix_record_id") == body.id {
+               !seen || (latest && job.str("status") == "closed") {
                 job["status"] = "closed"
                 job["closed_at"] = body.str("confirmed_at")
                 job["fix_record_id"] = body.id

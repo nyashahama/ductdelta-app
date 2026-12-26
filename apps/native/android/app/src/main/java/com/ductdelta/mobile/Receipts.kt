@@ -14,7 +14,7 @@ fun validReceipt(row: Record, body: Record,user:String? = null): Boolean {
     if (action == "close" || resource == "fix-records") {
         val linked = when (resource) {
             "sessions" -> body.str("session_id")
-            "jobs" -> body.str("job_id")
+            "jobs" -> if (body.isNull("session_id")) body.str("job_id") else return false
             "fix-records" -> body.id
             else -> return false
         }
@@ -82,17 +82,18 @@ fun Workspace.rememberReceipt(row:Record, body:Record): Boolean {
     when {
         action == "close" || path[2] == "fix-records" -> {
             val target = "/fix-records/" + body.id
-            if (cached(target).int("version") <= body.int("version")) store(target,body)
             val jobId = body.str("job_id")
-            val job = cached("/jobs/$jobId")
             val sessionID = body.str("session_id")
-            if (action == "close" && sessionID.isNotBlank()) {
-                val visit = cached("/sessions/$sessionID")
-                if (visit.length() > 0 && visit.str("job_id") != jobId) return false
-                if (visit.length() > 0) store("/sessions/$sessionID",visit.adding(obj("status" to "closed")))
-            }
+            val visit = if (action == "close" && sessionID.isNotBlank()) cached("/sessions/$sessionID") else obj()
+            if (visit.length() > 0 && visit.str("job_id") != jobId) return false
+            if (cached(target).int("version") <= body.int("version")) store(target,body)
+            if (visit.length() > 0) store("/sessions/$sessionID",visit.adding(obj("status" to "closed")))
+            val job = cached("/jobs/$jobId")
+            // Reopened jobs still name the latest historical repair.
+            val latest = job.str("fix_record_id") == body.id
+            val seen = latest || body.id in job.strings("fix_record_ids")
             if (action == "close" && job.id == jobId && job.str("asset_id") == body.str("asset_id") &&
-                (body.id !in job.strings("fix_record_ids") || job.str("fix_record_id") == body.id)) {
+                (!seen || (latest && job.str("status") == "closed"))) {
                 val next = job.adding(obj("status" to "closed","closed_at" to body.str("confirmed_at"),
                     "fix_record_id" to body.id,"fix_record_ids" to JSONArray((listOf(body.id) + job.strings("fix_record_ids")).distinct())))
                 if (sessionID.isNotEmpty() && next.obj("session").id == sessionID) next.obj("session").put("status","closed")
