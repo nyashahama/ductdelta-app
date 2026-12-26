@@ -7,21 +7,31 @@ from threading import Lock
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
+# Saved drafts and deep links validate the same UUID-shaped record IDs as
+# production. Keep the numbers stable for UI selectors and the recorded API log.
+def record_id(index):
+    return f"0199d809-a273-7d9d-84f7-110e64672{index:03d}"
+
+
+JOB, UNIT, VISIT, PRIOR, REPORT, ARCHIVE = [record_id(n) for n in range(1,7)]
+WORK_IDS = [record_id(n) for n in (10, 11, 12)]
+UNIT_IDS = [record_id(n) for n in (20, 21, 22)]
+
 user = dict(id="tech", name="Alex Field", email="alex@example.test", role="tech", active=True, version=1)
 profile = dict(user=user, tenant=dict(id="team", name="Brightline Mechanical", time_zone="America/Chicago",
                                      unit_system="imperial"), expires_at="2099-01-01T00:00:00Z")
-asset = dict(id="unit", manufacturer_text="Aero", model_text="AR-48", serial="A1452",
+asset = dict(id=UNIT, manufacturer_text="Aero", model_text="AR-48", serial="A1452",
              site_name="Civic Center", site_address="120 Market Street", equipment_model_id="model",
              site_id="site", site_version=1, has_manuals=True, version=1)
-visit = dict(id="visit", job_id="job", status="active", created_at="2026-07-01T12:00:00Z")
-order = dict(id="job", asset_id="unit", assigned_to="tech", reported_fault="No cooling in the west lobby",
+visit = dict(id=VISIT, job_id=JOB, status="active", created_at="2026-07-01T12:00:00Z")
+order = dict(id=JOB, asset_id=UNIT, assigned_to="tech", reported_fault="No cooling in the west lobby",
              external_ref="WO-1042", status="in_progress", opened_at="2026-07-01T12:00:00Z", version=1)
 details = dict(asset=asset, session=visit, fix_record_ids=[], fix_record_id=None)
 jobs = [dict(order, details=details)]
 for index, site in enumerate(["Grove Bakery", "Northside Medical Center", "Parkside Apartments"]):
-    location = dict(asset, id=f"unit{index}", serial=f"A{1850+index}", site_name=site, site_id=f"site{index}",
+    location = dict(asset, id=UNIT_IDS[index], serial=f"A{1850+index}", site_name=site, site_id=f"site{index}",
                     site_address=["32 Grove Street", "51 North Road", "4 Parkside Drive"][index])
-    jobs.append(dict(order, id=f"work{index}", asset_id=location["id"], external_ref=f"WO-{1050+index}", status="open",
+    jobs.append(dict(order, id=WORK_IDS[index], asset_id=location["id"], external_ref=f"WO-{1050+index}", status="open",
                      reported_fault=["Freezer temperature rising", "Intermittent fan noise", "Water near the air handler"][index],
                      details=dict(details, session=None, asset=location)))
 card = dict(kind="test", title="Check supply air temperature", instruction="Read the temperature shown on the display.",
@@ -44,29 +54,29 @@ codes = [dict(id="e7", document_id="guide", document_title=book["document_title"
 sites = [dict(id="0199d809-a273-7d9d-84f7-110e64672000", name="Grove Bakery", address="32 Grove Street", version=1),
          dict(id="0199d809-a273-7d9d-84f7-110e64672001", name="Grove Bakery", address="84 Willow Lane", version=1)]
 
-prior = dict(order,id="prior",external_ref="WO-0970",status="closed",
+prior = dict(order,id=PRIOR,external_ref="WO-0970",status="closed",
              opened_at="2026-04-16T13:30:00Z",closed_at="2026-04-16T14:15:00Z",
              reported_fault="Poor cooling in the lobby",
-             details=dict(details,session=None,fix_record_id="report",fix_record_ids=["report"]))
+             details=dict(details,session=None,fix_record_id=REPORT,fix_record_ids=[REPORT]))
 
 routes = {
-    "/jobs/prior": dict(prior, **prior["details"]),
+    f"/jobs/{PRIOR}": dict(prior, **prior["details"]),
     "/me": profile,
     "/jobs": dict(items=jobs),
-    "/jobs/job": dict(order, **details),
+    f"/jobs/{JOB}": dict(order, **details),
     **{"/jobs/" + job["id"]: dict(job, **job["details"]) for job in jobs[1:]},
     **{"/jobs/" + job["id"] + "/follow-up": dict(job=job, pending=None, owners=[user]) for job in jobs[1:]},
-    "/jobs/job/follow-up": dict(job=order, pending=None, owners=[user]),
-    "/sessions/visit": dict(visit, events=events),
-    "/sessions/visit/help": dict(active=True, recipients=[dict(id="lead", name="Jo Field",role="lead")],requests=[]),
-    "/assets/unit": dict(asset, nameplate_photo_key="plate", refrigerant="R-410A", voltage="208–230 V", history=[
-        dict(job_id="prior", status="closed", opened_at="2026-04-16T13:30:00Z",
-             reported_fault="Poor cooling in the lobby", root_cause="Restricted airflow", fix_record_id="report")]),
-    "/sessions/archive": dict(id="archive", job_id="prior", status="closed",
+    f"/jobs/{JOB}/follow-up": dict(job=order, pending=None, owners=[user]),
+    f"/sessions/{VISIT}": dict(visit, events=events),
+    f"/sessions/{VISIT}/help": dict(active=True, recipients=[dict(id="lead", name="Jo Field",role="lead")],requests=[]),
+    f"/assets/{UNIT}": dict(asset, nameplate_photo_key="plate", refrigerant="R-410A", voltage="208–230 V", history=[
+        dict(job_id=PRIOR, status="closed", opened_at="2026-04-16T13:30:00Z",
+             reported_fault="Poor cooling in the lobby", root_cause="Restricted airflow", fix_record_id=REPORT)]),
+    f"/sessions/{ARCHIVE}": dict(id=ARCHIVE, job_id=PRIOR, status="closed",
         events=[dict(events[0], payload=dict(v=1, text="Poor cooling in the lobby")), events[1],
                 dict(id="before", seq=3, kind="reading", payload=dict(v=1, for_card_seq=2,
                      quantity=dict(unit="degF", value=72), confirmed_out_of_range=False))]),
-    "/fix-records/report": dict(id="report", job_id="prior", asset_id="unit", session_id="archive", version=1, current_for_job=True,
+    f"/fix-records/{REPORT}": dict(id=REPORT, job_id=PRIOR, asset_id=UNIT, session_id=ARCHIVE, version=1, current_for_job=True,
         confirmed_at="2026-04-16T14:15:00Z", confirmed_by="tech", editable_until="2099-01-01T00:00:00Z",
         root_cause="Restricted airflow", symptom="Poor cooling in the lobby", action="Replaced the return air filter.",
         service_result="restored", parts_used=[dict(part_number="FL-12", quantity=1)],
@@ -83,9 +93,9 @@ routes = {
 # Exercise the real protected download, decode and zoom paths with licensed site artwork.
 photos = Path(__file__).resolve().parents[2] / "site" / "src" / "assets" / "photos"
 pictures = {
-    "/sessions/visit/events/s/photos/1": photos / "panel-test.jpg",
-    "/sessions/visit/events/s/photos/2": photos / "condenser-rows.jpg",
-    "/assets/unit/nameplate": photos / "panel-test.jpg",
+    f"/sessions/{VISIT}/events/s/photos/1": photos / "panel-test.jpg",
+    f"/sessions/{VISIT}/events/s/photos/2": photos / "condenser-rows.jpg",
+    f"/assets/{UNIT}/nameplate": photos / "panel-test.jpg",
 }
 
 
@@ -133,7 +143,7 @@ def valid_report_patch(body):
 
 class ReportEdits:
     def __init__(self):
-        self.current = routes["/fix-records/report"]
+        self.current = routes[f"/fix-records/{REPORT}"]
         self.receipts = {}
         self.office_edited = False
         self.lock = Lock()
@@ -208,9 +218,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond({}, 401)
         if path == "/auth/sessions":
             return self.respond(dict(items=self.devices()))
-        if path == "/fix-records/report":
+        if path == f"/fix-records/{REPORT}":
             return self.respond(self.report.current)
-        if path == "/assets/unit":
+        if path == f"/assets/{UNIT}":
             unit = routes[path]
             report = self.report.current
             history = [dict(row, root_cause=report["root_cause"]) if row.get("fix_record_id") == report["id"] else row
@@ -250,7 +260,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_PATCH(self):
         if self.headers.get("Authorization") != "Bearer synthetic":
             return self.respond({}, 401)
-        if self.path != "/v1/fix-records/report":
+        if self.path != f"/v1/fix-records/{REPORT}":
             return self.respond({}, 404)
         try:
             raw_key = self.headers.get("Idempotency-Key", "")
@@ -282,11 +292,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/v1/auth/sign-out":
             return self.respond({})
         if self.path == "/v1/sessions":
-            job = routes["/jobs/work0"]
+            job = routes[f"/jobs/{WORK_IDS[0]}"]
             if not body.get("id") or body.get("job_id") != job["id"] or body.get("expected_asset_id") != job["asset_id"] or \
                     body.get("symptom") != job["reported_fault"] or body.get("source") != "typed":
                 return self.respond({}, 422)
-            session = dict(id=body["id"], job_id="work0", status="active", step_count=1,
+            session = dict(id=body["id"], job_id=WORK_IDS[0], status="active", step_count=1,
                            created_at="2026-07-01T13:00:00Z")
             job.update(status="in_progress", session=session, version=2)
             jobs[1].update(status="in_progress", version=2)
@@ -299,7 +309,7 @@ class Handler(BaseHTTPRequestHandler):
                         for_seq=1, card=prompt, validation=events[1]["payload"]["validation"]))
             resource = "/sessions/" + session["id"]
             routes[resource] = dict(session, equipment_at_start=job["asset"], events=[issue, step])
-            routes[resource+"/help"] = routes["/sessions/visit/help"]
+            routes[resource+"/help"] = routes[f"/sessions/{VISIT}/help"]
             return self.respond(dict(session=session, event=issue), 201)
         if self.path == "/v1/sync":
             return self.sync(body)
@@ -309,7 +319,7 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def end_visit(row):
-        job = routes["/jobs/work0"]
+        job = routes[f"/jobs/{WORK_IDS[0]}"]
         session = job["session"]
         body = row["body"]
         if (not session or row["method"] != "POST" or row["resource_id"] != session["id"]
@@ -343,7 +353,7 @@ class Handler(BaseHTTPRequestHandler):
             if mutation["path"].endswith("/abandon"):
                 with self.end_lock:
                     results.append(self.end_visit(mutation))
-            elif mutation["path"] == "/v1/sessions/visit/events" and sent["kind"] == "reading":
+            elif mutation["path"] == f"/v1/sessions/{VISIT}/events" and sent["kind"] == "reading":
                 reading = sent["payload"]
                 if reading["for_card_seq"] != 2 or reading["quantity"] != {"unit": "degF", "value": 54}:
                     return self.respond({}, 422)

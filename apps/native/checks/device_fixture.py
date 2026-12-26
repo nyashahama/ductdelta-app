@@ -6,7 +6,7 @@ use this subclass. Neither app knows about the controls or receives a test flag.
 from threading import Lock
 from uuid import UUID
 
-from fixture import Handler, ThreadingHTTPServer, events, visit
+from fixture import VISIT, Handler, ThreadingHTTPServer, events, visit
 
 
 class DeviceServer(ThreadingHTTPServer):
@@ -66,8 +66,8 @@ class DeviceHandler(Handler):
         server = self.server
         with server.lock:
             if server.original is None:
-                if (row.get("method") != "POST" or row.get("path") != "/v1/sessions/visit/events"
-                        or row.get("resource_id") != "visit" or row["id"] != row["idempotency_key"]
+                if (row.get("method") != "POST" or row.get("path") != f"/v1/sessions/{VISIT}/events"
+                        or row.get("resource_id") != VISIT or row["id"] != row["idempotency_key"]
                         or UUID(row["id"]).version != 7 or UUID(sent["id"]).version != 7
                         or not sent.get("client_created_at")
                         or sent.get("payload") != {"text": "Vent checked", "v": 1}):

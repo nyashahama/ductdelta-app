@@ -9,7 +9,7 @@ from threading import Thread
 import fixture
 
 
-PATH = "/v1/fix-records/report"
+PATH = f"/v1/fix-records/{fixture.REPORT}"
 KEY = "0190a000-0000-7000-8000-000000000001"
 OTHER = "0190a000-0000-7000-8000-000000000002"
 PATCH = dict(root_cause="Blocked filter", action="Changed filter.", service_result="restored",
@@ -52,7 +52,7 @@ class ReportFixtureTests(unittest.TestCase):
         self.assertEqual(first, {**original, **PATCH, "version": 2, "fsm_summary": first["fsm_summary"]})
         self.assertIn(PATCH["action"], first["fsm_summary"])
         self.assertEqual(self.request(), (200, first))
-        _, unit = self.request(path="/v1/assets/unit")
+        _, unit = self.request(path=f"/v1/assets/{fixture.UNIT}")
         self.assertEqual(unit["history"][0]["root_cause"], PATCH["root_cause"])
 
         status, second = self.request({"action": "Checked fan."}, match='"2"', key=OTHER)

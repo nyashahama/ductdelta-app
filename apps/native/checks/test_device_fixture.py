@@ -5,7 +5,7 @@ from contextlib import closing
 from http.client import HTTPConnection, RemoteDisconnected
 from threading import Thread
 
-from device_fixture import DeviceServer, DeviceHandler
+from device_fixture import VISIT, DeviceServer, DeviceHandler
 
 
 class LostReplyTests(unittest.TestCase):
@@ -21,8 +21,8 @@ class LostReplyTests(unittest.TestCase):
         self.addCleanup(thread.join)
         self.addCleanup(self.server.shutdown)
         key = "0199d809-a273-7d9d-84f7-110e64672982"
-        self.row = dict(id=key, idempotency_key=key, resource_id="visit",
-                        path="/v1/sessions/visit/events", method="POST",
+        self.row = dict(id=key, idempotency_key=key, resource_id=VISIT,
+                        path=f"/v1/sessions/{VISIT}/events", method="POST",
                         body=dict(id="0199d809-a272-73ec-8f1a-e33ef44f5147", kind="note",
                                   payload=dict(text="Vent checked", v=1), client_created_at="2026-07-01T12:15:00Z"))
 
