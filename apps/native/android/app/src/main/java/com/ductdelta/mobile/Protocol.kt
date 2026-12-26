@@ -1,0 +1,99 @@
+package com.ductdelta.mobile
+
+import java.net.URI
+import java.net.URLEncoder
+import java.time.Instant
+import org.json.JSONArray
+
+fun query(path: String, vararg params: Pair<String, String>): String {
+    val values = params.filter { it.second.isNotBlank() }.joinToString("&") {
+        it.first + "=" + URLEncoder.encode(it.second, "UTF-8").replace("+", "%20")
+    }
+    return if (values.isEmpty()) path else "$path?$values"
+}
+
+val dayPath = "/jobs?assigned=me&view=day&include=details&limit=50"
+val historyPath = "/jobs?assigned=me&view=history&include=details&limit=50"
+fun profileScope(origin: String, profile: Record): String {
+    val user = profile.obj("user")
+    val tenant = profile.obj("tenant")
+    require(user.id.isNotBlank() && tenant.id.isNotBlank() && user.flag("active"))
+    require(user.str("role") in listOf("lead", "admin", "tech"))
+    return listOf(origin, tenant.id, user.id).joinToString("|")
+}
+
+fun validSession(origin: String, profile: Record, now: Instant = Instant.now()): Boolean = runCatching {
+    profileScope(origin, profile)
+    profile.str("origin") == origin && profile.str("token").isNotBlank() &&
+        Instant.parse(profile.str("expires_at")).isAfter(now)
+}.getOrDefault(false)
+
+fun change(resource: String, path: String, body: Record, method: String = "POST", version: Int = 0): Record {
+    require(resource.isNotEmpty() && path.startsWith("/") && !path.contains(".."))
+    val key = uuid7()
+    return obj("id" to key, "resource_id" to resource, "path" to "/v1$path", "method" to method,
+        "body" to body, "idempotency_key" to key,
+        "if_match" to if (version > 0) "\"$version\"" else null)
+}
+
+fun event(session: String, kind: String, payload: Record) = change(session, "/sessions/$session/events",
+    obj("id" to uuid7(), "kind" to kind, "client_created_at" to Instant.now().toString(),
+        "payload" to payload.adding(obj("v" to 1))))
+
+fun refusal(status: Int, problem: Record): String = when (status) {
+    401 -> "Your session ended. Sign in again to access your work."
+    403 -> "You no longer have access to this record."
+    404 -> "This record is no longer available."
+    409, 412 -> "This record changed. Review the latest version before trying again."
+    426 -> "Update DuctDelta to continue."
+    429 -> "Too many requests. Wait a moment before trying again."
+    in 500..599 -> "The service is temporarily unavailable."
+    else -> problem.rows("errors").joinToString("\n") { it.str("message") }.ifBlank {
+        problem.str("detail").ifBlank { "Check your entries and try again." }
+    }
+}
+
+// Missing or duplicate receipts have an uncertain outcome. Keep the original IDs for replay.
+fun reconcile(queue: List<Record>, results: List<Record>): List<Record> {
+    val receipts = results.groupBy { it.id }
+    return queue.mapNotNull { row ->
+        val result = receipts[row.id]?.singleOrNull() ?: return@mapNotNull row
+        when (val status = result.int("status")) {
+            in 200..299 -> null
+            401, 408, 424, 426, 429 -> row
+            in 400..499 -> row.adding(obj("error" to refusal(status, result.obj("problem"))))
+            else -> row
+        }
+    }
+}
+
+fun sendable(queue: List<Record>): List<Record> {
+    val blocked = mutableSetOf<String>()
+    return queue.filter {
+        val key = it.str("resource_id")
+        if (it.has("error")) blocked.add(key)
+        key !in blocked
+    }.take(100)
+}
+
+fun allowedOrigin(origin: String, debug: Boolean): Boolean = runCatching {
+    val url = URI(origin)
+    (url.scheme == "https" || (debug && url.scheme == "http" && url.host == "127.0.0.1")) &&
+        !url.host.isNullOrEmpty() && url.rawUserInfo == null && url.rawPath.isEmpty() &&
+        url.rawQuery == null && url.rawFragment == null && url.port in -1..65535
+}.getOrDefault(false)
+
+fun sessionView(session: Record, queue: List<Record>): Record {
+    val events = session.rows("events").toMutableList()
+    var seq = events.maxOfOrNull { it.int("seq") } ?: 0
+    for (change in queue.filter { it.str("resource_id") == session.id }) {
+        val body = change.obj("body")
+        if (!change.str("path").endsWith("/events")) {
+            if (change.str("path").endsWith("/conclusion") || change.str("path").endsWith("/abandon"))
+                events.add(obj("seq" to ++seq, "kind" to "pending"))
+        } else if (events.none { it.id == body.id }) {
+            events.add(body.adding(obj("seq" to ++seq, "pending" to true)))
+        }
+    }
+    return session.adding(obj("events" to JSONArray(events)))
+}

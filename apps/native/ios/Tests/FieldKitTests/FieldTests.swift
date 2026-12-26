@@ -16,3 +16,49 @@ final class FieldTests: XCTestCase {
         XCTAssertNil(currentCard(["status": "active", "events": [stop, step]]))
     }
 }
+
+extension FieldTests {
+    func testScopeAndExpiry() {
+        let server = "https://field.example.test"
+        let profile: Record = ["origin": server, "token": "synthetic", "expires_at": "2025-01-01T00:00:00Z",
+            "tenant": ["id": "a"], "user": ["id": "b", "role": "tech", "active": true]]
+        XCTAssertTrue(validSession(server, profile, now: Date(timeIntervalSince1970: 0)))
+        XCTAssertFalse(validSession("https://other.example.test", profile, now: Date(timeIntervalSince1970: 0)))
+        XCTAssertFalse(validSession(server, profile, now: Date(timeIntervalSince1970: 2_000_000_000)))
+        XCTAssertNotEqual(profileScope(server, profile), profileScope(server, profile.adding(["tenant": ["id": "c"]])))
+        XCTAssertFalse(allowedOrigin("https://user@example.test", debug: true))
+        XCTAssertFalse(allowedOrigin("http://127.0.0.1:8787", debug: false))
+        XCTAssertTrue(allowedOrigin("http://127.0.0.1:8787", debug: true))
+    }
+
+    func testReplayOnlyConfirmedChanges() {
+        let a = change("a", "/jobs/a", ["asset_id": "b"], method: "PATCH", version: 3)
+        let b = change("a", "/jobs/a/close", [:])
+        let c = event("c", "note", ["text": "test"])
+        let ok: Record = ["id": a.id, "status": 200]
+        XCTAssertEqual(a.str("if_match"), "\"3\"")
+        XCTAssertEqual(reconcile([a], [ok, ok]).first?.id, a.id)
+        XCTAssertEqual(reconcile([a], []).first?.id, a.id)
+        XCTAssertTrue(reconcile([a], [ok]).isEmpty)
+        let remaining = reconcile([a, b, c], [["id": a.id, "status": 412], ["id": b.id, "status": 424]])
+        XCTAssertEqual(sendable(remaining).map(\.id), [c.id])
+        XCTAssertEqual(remaining.first?.str("idempotency_key"), a.id)
+    }
+
+    func testReadings() throws {
+        let path = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../shared/units.json")
+        let specs = try JSONDecoder().decode([String: UnitSpec].self, from: Data(contentsOf: path))
+        XCTAssertEqual(specs.count, 14)
+        for spec in specs.values {
+            XCTAssertNil(spec.parse("1e2"))
+            XCTAssertNil(spec.parse("NaN"))
+            XCTAssertNil(spec.parse(String(spec.hard[0] - 1)))
+            XCTAssertNil(spec.parse(String(spec.hard[1] + 1)))
+            XCTAssertFalse(spec.unusual(spec.normal[0]))
+            XCTAssertFalse(spec.unusual(spec.normal[1]))
+        }
+        XCTAssertEqual(specs["degC"]?.parse("-1,5"), -1.5)
+        XCTAssertEqual(specs["VAC"]?.unusual(700), true)
+    }
+}
