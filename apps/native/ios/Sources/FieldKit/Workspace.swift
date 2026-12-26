@@ -183,7 +183,7 @@ final class Workspace {
     }
 
     private func sendWithRetry(_ session:Int,_ path:String,_ method:String,_ bearer:String,_ body:Record?,_ key:String,_ version:Int) async throws -> Record {
-        let replayable = method == "GET" || path == "/auth/sign-out" || path == "/sessions" || (method == "PATCH" && !key.isEmpty)
+        let replayable = method == "GET" || path == "/auth/sign-out" || path == "/sessions" || (path == "/uploads" && !syncing) || (method == "PATCH" && !key.isEmpty)
         var attempt = 0
         while true {
             try Task.checkCancellation()
@@ -394,7 +394,9 @@ final class Workspace {
         let start = epoch
         let slot = try await request("/uploads", method: "POST",
                                      body: ["kind": kind, "content_type": mime, "bytes": bytes.count])
+        try Task.checkCancellation()
         try await api.upload(bytes, slot: slot)
+        try Task.checkCancellation()
         guard start == epoch, !slot.str("key").isEmpty else { throw CancellationError() }
         return slot.str("key")
     }
@@ -415,6 +417,11 @@ final class Workspace {
         }
         var updated = fields
         updated.removeValue(forKey:key)
+        updated.removeValue(forKey:"_time" + key)
+        if key == "issueAudio" {
+            updated.removeValue(forKey:"pendingAudio")
+            updated.removeValue(forKey:"transcript")
+        }
         let id = uuid7()
         updated["_" + key] = id
         let file = scope + "\nstaged\n" + id
@@ -442,6 +449,30 @@ final class Workspace {
         do {
             try enqueue(changes.map { $0.id == row ? $0.adding(["blob":kind]) : $0 },draft:draft,retaining:retaining)
         } catch { try? storage.write(file,nil); throw error }
+    }
+
+    // Copy one staged file at a time before committing the whole group. A failed
+    // copy or journal write leaves the draft and its files intact for a retry.
+    func enqueuePhotos(_ rows:[Record],files:[String:String],draft:String) throws {
+        guard signedIn,!updateRequired,!draft.isEmpty else { throw CancellationError() }
+        let current = draftFiles([draft:drafts.obj(draft)])
+        var written:[String] = []
+        do {
+            for row in rows {
+                guard let id = files[row.id] else { continue }
+                guard current.contains(id),!queue.contains(where: { $0.id == row.id }),
+                      let data = try stagedMedia(id), !data.isEmpty else {
+                    throw ServiceError("Photo unavailable. Review your photos and try again.")
+                }
+                let file = scope + "\nfiles\n" + row.id
+                try storage.write(file,data)
+                written.append(file)
+            }
+            try enqueue(rows,draft:draft)
+        } catch {
+            for file in written { try? storage.write(file,nil) }
+            throw error
+        }
     }
 
     var waitingOnSpeech:Bool { !queue.isEmpty && queue.allSatisfy { $0["speech_after"] != nil && $0["error"] == nil } }

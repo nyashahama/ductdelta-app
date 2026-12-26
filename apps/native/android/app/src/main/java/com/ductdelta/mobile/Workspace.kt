@@ -185,7 +185,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     }
 
     private suspend fun sendWithRetry(session:Long, path:String, method:String, bearer:String, body:Record?, key:String, version:Int):Record {
-        val replayable = method == "GET" || path == "/auth/sign-out" || path == "/sessions" || (method == "PATCH" && key.isNotEmpty())
+        val replayable = method == "GET" || path == "/auth/sign-out" || path == "/sessions" || (path == "/uploads" && !syncLock.isLocked) || (method == "PATCH" && key.isNotEmpty())
         var attempt = 0
         while (true) {
             currentCoroutineContext().ensureActive()
@@ -452,7 +452,9 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val mime = if (kind == "audio") "audio/mp4" else "image/jpeg"
         val start = epoch
         val slot = request("/uploads", "POST", obj("kind" to kind, "content_type" to mime, "bytes" to bytes.size))
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         api.upload(bytes, slot)
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         if (epoch != start) throw CancellationException()
         return slot.getString("key")
     }
@@ -469,7 +471,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     fun stageMedia(draft:String,fields:Map<String,String>,bytes:ByteArray,key:String):Map<String,String> {
         require(signedIn && !updateRequired && draft.isNotEmpty() && bytes.isNotEmpty() && key in mediaFields)
         val id = uuid7()
-        val updated = fields - key + ("_$key" to id)
+        val reset = if (key == "issueAudio") listOf("pendingAudio","transcript") else emptyList()
+        val updated = fields - key - "_time$key" - reset.toSet() + ("_$key" to id)
         val file = "$scope\nstaged\n$id"
         storage.write(file,bytes)
         try { saveDraft(draft,Record(updated)) }
@@ -495,6 +498,28 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         try {
             enqueue(changes.map { if (it.id == row) it.adding(obj("blob" to kind)) else it },draft,retaining)
         } catch (e:Exception) { runCatching { storage.write(file,null) }; throw e }
+    }
+
+    // Keep originals in their draft until the group and all copies are durable.
+    fun enqueuePhotos(rows:List<Record>,files:Map<String,String>,draft:String) {
+        check(signedIn && !updateRequired && draft.isNotEmpty())
+        val current = draftFiles(obj(draft to drafts.obj(draft)))
+        val written = mutableListOf<String>()
+        try {
+            for (row in rows) {
+                val id = files[row.id] ?: continue
+                val data = stagedMedia(id)
+                if (id !in current || queue.any { it.id == row.id } || data == null || data.isEmpty())
+                    throw ServiceError(0,"Photo unavailable. Review your photos and try again.")
+                val file = "$scope\nfiles\n" + row.id
+                storage.write(file,data)
+                written.add(file)
+            }
+            enqueue(rows,draft)
+        } catch (e:Exception) {
+            for (file in written) runCatching { storage.write(file,null) }
+            throw e
+        }
     }
 
     val waitingOnSpeech get() = queue.isNotEmpty() && queue.all { it.has("speech_after") && !it.has("error") }
