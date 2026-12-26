@@ -380,6 +380,8 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             error = refusal(401,obj())
         } else if (route.page == Page.VISIT && issue is ServiceError && issue.status in listOf(403,404,410)) {
             record = obj()
+            currentWork = obj()
+            photo = PhotoReview()
             error = issue.message.orEmpty()
         }
     }
@@ -529,15 +531,26 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         val pendingJob = isJob && workspace.queue.any { it.str("path") == "/v1/jobs" && it.obj("body").id == route.id }
         val fromServer = try {
             if (route.page in listOf(Page.VISIT,Page.READING)) {
-                currentWork = obj()
+                // A same-visit refresh must not unmount the recorder while
+                // its owner is being revalidated. open() clears it on navigation.
                 val job = workspace.get("/jobs/"+route.context)
-                if (job.id != route.context) throw ServiceError(0,"Return to the current work order.")
+                if (job.id != route.context) {
+                    currentWork = obj()
+                    record = obj()
+                    throw ServiceError(0,"Return to the current work order.")
+                }
                 currentWork = job
             }
             if (pendingJob) obj("id" to route.id)
             else workspace.get(path, save = cacheable)
         } catch (e:IOException) {
-            if (e is ServiceError && e.status in listOf(403,404,410)) { record = obj(); results = obj(); photo = PhotoReview() }
+            if (e is ServiceError && e.status in listOf(403,404,410)) {
+                currentWork = obj()
+                record = obj()
+                results = obj()
+                reportLinks = null
+                photo = PhotoReview()
+            }
             if (workspace.offline && route.page == Page.DAY && workspace.queue.any { it.str("path") == "/v1/jobs" })
                 obj("items" to JSONArray())
             else throw e

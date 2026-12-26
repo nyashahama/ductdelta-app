@@ -148,6 +148,9 @@ struct FieldScreen: View {
                 EvidenceViewer(workspace:workspace,source:selection) { gallery = nil }
             }
             .onChange(of:workspace.epoch) { _,_ in gallery = nil }
+            .onChange(of:m.record.id) { _,id in
+                if id.isEmpty || id != route.id { gallery = nil }
+            }
             .modifier(Connectivity(model:m))
             .modifier(PhotoPresentation(m:m))
             .onChange(of:workspace.signedIn) { _,active in

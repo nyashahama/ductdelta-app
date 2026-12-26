@@ -418,6 +418,8 @@ final class FieldModel {
             error = refusal(401,[:])
         } else if route.page == .visit, let failure = issue as? ServiceError, [403,404,410].contains(failure.status) {
             record = [:]
+            currentWork = [:]
+            photo = PhotoReview()
             error = failure.message
         }
     }
@@ -561,15 +563,26 @@ final class FieldModel {
         let fromServer:Record
         do {
             if [.visit,.reading].contains(route.page) {
-                currentWork = [:]
+                // Preserve the mounted recorder and its unsent take during a
+                // same-visit refresh. A new route already cleared currentWork.
                 let job = try await workspace.get("/jobs/"+route.context)
-                guard job.id == route.context else { throw ServiceError("Return to the current work order.") }
+                guard job.id == route.context else {
+                    currentWork = [:]
+                    record = [:]
+                    throw ServiceError("Return to the current work order.")
+                }
                 currentWork = job
             }
             if pending { fromServer = ["id":route.id] }
             else { fromServer = try await workspace.get(path,save:cacheable) }
         } catch {
-            if let failure = error as? ServiceError, [403,404,410].contains(failure.status) { record = [:]; results = [:]; photo = PhotoReview() }
+            if let failure = error as? ServiceError, [403,404,410].contains(failure.status) {
+                currentWork = [:]
+                record = [:]
+                results = [:]
+                reportLinks = nil
+                photo = PhotoReview()
+            }
             guard workspace.offline, route.page == .day, workspace.queue.contains(where:{ $0.str("path") == "/v1/jobs" }) else { throw error }
             fromServer = ["items":[Record]()]
         }
