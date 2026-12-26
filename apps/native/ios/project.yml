@@ -5,9 +5,8 @@ options:
 settings:
   base:
     MARKETING_VERSION: 2.0.0
-    CURRENT_PROJECT_VERSION: 2
+    CURRENT_PROJECT_VERSION: $(DUCTDELTA_BUILD_NUMBER:default=2)
     SWIFT_VERSION: 5.0
-    TARGETED_DEVICE_FAMILY: "1"
     SUPPORTS_MACCATALYST: NO
     GENERATE_INFOPLIST_FILE: YES
 targets:
@@ -23,6 +22,7 @@ targets:
       - ../../mobile/assets/fonts
     settings:
       base:
+        TARGETED_DEVICE_FAMILY: "1"
         PRODUCT_BUNDLE_IDENTIFIER: com.ductdelta.mobile
         DUCTDELTA_SCHEME: ductdelta
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -54,13 +54,16 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIAppFonts: [Geist-Regular.ttf, Geist-Medium.ttf, Geist-SemiBold.ttf, GeistMono-Medium.ttf]
     preBuildScripts:
-      - name: Require HTTPS for release
+      - name: Validate release build number and HTTPS origin
         basedOnDependencyAnalysis: false
         script: |
           if [ "$CONFIGURATION" = Release ]; then
             /usr/bin/python3 - <<'PY'
           import os, re
           from urllib.parse import urlsplit
+          number = os.getenv("CURRENT_PROJECT_VERSION", "")
+          if not re.fullmatch(r"[1-9][0-9]*", number) or os.getenv("DUCTDELTA_BUILD_NUMBER", number) != number:
+              raise SystemExit("error: Set DUCTDELTA_BUILD_NUMBER to a positive decimal integer without leading zeros.")
           url = os.getenv("DUCTDELTA_ORIGIN", "").lower()
           if not re.fullmatch(r"https://[a-z0-9.-]+(:[0-9]{1,5})?/?", url):
               raise SystemExit("error: Set DUCTDELTA_ORIGIN to the HTTPS API origin.")
@@ -80,6 +83,7 @@ targets:
     dependencies:
       - target: DuctDelta
     settings:
+      TARGETED_DEVICE_FAMILY: "1"
       PRODUCT_BUNDLE_IDENTIFIER: com.ductdelta.mobile.uitests
       TEST_TARGET_NAME: DuctDelta
 schemes:

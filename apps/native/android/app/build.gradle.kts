@@ -6,6 +6,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.1.20"
 }
 
+val buildNumber = providers.environmentVariable("DUCTDELTA_BUILD_NUMBER").orElse("2").get()
 val configuredOrigin = providers.gradleProperty("ductDeltaOrigin").orElse("").get().lowercase()
 val origin = configuredOrigin.removeSuffix("/")
 if (configuredOrigin.isNotEmpty()) {
@@ -28,7 +29,9 @@ android {
         minSdk = 26
         targetSdk = 36
         manifestPlaceholders["ductDeltaScheme"] = "ductdelta"
-        versionCode = 2
+        versionCode = requireNotNull(buildNumber.toIntOrNull()?.takeIf {
+            it in 1..2_100_000_000 && it.toString() == buildNumber
+        }) { "DUCTDELTA_BUILD_NUMBER must be a decimal integer from 1 to 2100000000 without leading zeros." }
         versionName = "2.0.0"
         buildConfigField("String", "ORIGIN", "\"$origin\"")
     }
@@ -78,6 +81,10 @@ val brand = tasks.register<Copy>("prepareBrand") {
         include("*.ttf")
         rename { it.lowercase().replace("-", "_") }
         into("font")
+    }
+    from("../../../mobile/assets/fonts/LICENSE.txt") {
+        rename { "geist_license.txt" }
+        into("raw")
     }
     into(layout.buildDirectory.dir("generated/brand"))
 }
