@@ -1,6 +1,7 @@
 import SwiftUI
 
 extension FieldScreen {
+    func displayUnit(_ key:String) -> String { m.specs[key]?.label ?? key }
     func observe(_ kind:String, _ payload:Record) {
         m.submit(event(route.id,kind,payload),Route(.visit,route.id,route.context))
     }
@@ -80,7 +81,7 @@ extension FieldScreen {
         let p = row.obj("payload"), kind = row.str("kind")
         let content = kind == "correction" ? p.obj("replacement") : p
         let q = content.obj("quantity")
-        let quantity = (q["value"] as? NSNumber).map { $0.stringValue + " " + q.str("unit") } ?? ""
+        let quantity = (q["value"] as? NSNumber).map { $0.stringValue + " " + displayUnit(q.str("unit")) } ?? ""
         let text = [content.str("text"),content.str("choice"),content.str("caption"),content.str("reason").words,quantity].joinedNonEmpty()
         return panel {
             kicker([kind.words,row.flag("pending") ? "Waiting to sync" : m.format(row.str("created_at"))].joinedNonEmpty())
@@ -108,7 +109,7 @@ extension FieldScreen {
             panel(.sky) {
                 kicker("Expected")
                 let tolerance = (expected["tolerance"] as? NSNumber).map { " ± " + $0.stringValue } ?? ""
-                heading(value.stringValue + " " + expected.str("unit") + tolerance)
+                heading(value.stringValue + tolerance + " " + displayUnit(expected.str("unit")))
             }
         }
         if kind == "conclude" {
@@ -206,7 +207,7 @@ extension FieldScreen {
                 Button { keypress(digit,raw) } label: {
                     Text(String(digit)).font(.custom("Geist-SemiBold",size:23)).foregroundStyle(Color.ink)
                         .frame(maxWidth:.infinity,minHeight:54).background(Color.mist,in:RoundedRectangle(cornerRadius:14))
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain).accessibilityLabel(digit == "±" ? "Change sign" : digit == "." ? "Decimal point" : String(digit))
             }
         }
         action(unusual ? "Confirm unusual reading" : "Save reading",enabled:number != nil) {
@@ -234,7 +235,7 @@ extension FieldScreen {
             let unit = prior.obj("quantity").str("unit")
             link("Correct last result","pencil") { showCorrection.toggle() }
             if showCorrection {
-                input("correct",unit.isEmpty ? "Correct answer" : "Correct reading (\(unit))")
+                input("correct",unit.isEmpty ? "Correct answer" : "Correct reading (\(displayUnit(unit)))")
                 let number = m.specs[unit]?.parse(field("correct"))
                 let unusual = number.map { m.specs[unit]?.unusual($0) == true } ?? false
                 action(unusual ? "Confirm unusual correction" : "Save correction",primary:false,

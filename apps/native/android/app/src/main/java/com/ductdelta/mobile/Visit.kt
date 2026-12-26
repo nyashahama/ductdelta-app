@@ -13,6 +13,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 
+private fun FieldModel.displayUnit(unit: String) = specs[unit]?.label ?: unit
+private fun Record.decimal(key:String) = (opt(key) as? Number)?.toString()?.removeSuffix(".0").orEmpty()
+
 private fun FieldModel.observation(kind: String, payload: Record) =
     submit(event(route.id,kind,payload),Route(Page.VISIT,route.id,route.context))
 
@@ -75,7 +78,7 @@ private fun FieldModel.observation(kind: String, payload: Record) =
         val content = if (kind == "correction") p.obj("replacement") else p
         val q = content.obj("quantity")
         val text = joined(content.str("text"),content.str("choice"),content.str("caption"),content.str("reason").words(),
-            if (q.length() > 0) "${q.optDouble("value")} ${q.str("unit")}" else "")
+            if (q.length() > 0) "${q.decimal("value")} ${displayUnit(q.str("unit"))}" else "")
         Panel {
             Kicker(joined(kind.words(),if (row.flag("pending")) "Waiting to sync" else format(row.str("created_at"))))
             if (kind == "step_card") {
@@ -108,8 +111,8 @@ private fun FieldModel.observation(kind: String, payload: Record) =
     Copy(card.str("instruction"),Ink,18)
     if (expected.has("value")) Panel(Sky) {
         Kicker("Expected")
-        Heading("${expected.optDouble("value")} ${expected.str("unit")}" +
-            if (expected.has("tolerance")) " ± ${expected.optDouble("tolerance")}" else "")
+        val range = expected.decimal("tolerance").let { if (it.isEmpty()) "" else " ± $it" }
+        Heading(expected.decimal("value") + range + " " + displayUnit(expected.str("unit")))
     }
     if (kind == "conclude") {
         val proposal = card.obj("conclusion")
@@ -190,7 +193,10 @@ private fun FieldModel.observation(kind: String, payload: Record) =
         for (keys in listOf("123","456","789","±0.")) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 keys.forEach { digit ->
-                    Box(Modifier.weight(1f).clip(rounded).background(Mist).clickable {
+                    Box(Modifier.weight(1f).clip(rounded).background(Mist).semantics {
+                        if (digit == '±') contentDescription = "Change sign"
+                        if (digit == '.') contentDescription = "Decimal point"
+                    }.clickable(role = Role.Button) {
                         val next = when (digit) {
                             '±' -> if (raw.startsWith("-")) raw.drop(1) else "-$raw"
                             '.' -> if (raw.contains(".")) raw else raw + "."
@@ -218,7 +224,7 @@ private fun FieldModel.observation(kind: String, payload: Record) =
     var show by remember(last.id) { mutableStateOf(false) }
     Link("Correct last result",Icons.Default.Edit) { show = !show }
     if (show) {
-        Input("correct",if (unit.isEmpty()) "Correct answer" else "Correct reading ($unit)")
+        Input("correct",if (unit.isEmpty()) "Correct answer" else "Correct reading (${displayUnit(unit)})")
         val number = specs[unit]?.parse(field("correct"))
         val unusual = number != null && number !in specs.getValue(unit).normal
         Action(if (unusual) "Confirm unusual correction" else "Save correction",false,

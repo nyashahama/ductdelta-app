@@ -13,7 +13,7 @@ import org.json.JSONArray
 @Composable fun FieldModel.Profile() {
     val changes = workspace.queue
     val drafts = workspace.drafts.keys().asSequence().toList()
-    val pending = "${changes.size} waiting · ${drafts.size} drafts"
+    val pending = "${changes.size} waiting · " + if (drafts.size == 1) "1 draft" else "${drafts.size} drafts"
     when (route.page) {
         Page.PROFILE -> {
             Heading("Profile",34)

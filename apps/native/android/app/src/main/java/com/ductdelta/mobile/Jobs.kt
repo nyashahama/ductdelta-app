@@ -18,7 +18,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     val find = route.page == Page.FIND
     val filter = field("q")
     val scope = field("assigned").ifBlank { "me" }
-    val search = { search(query("/jobs", "assigned" to scope, "q" to filter, "include" to "details", "limit" to "50",
+    val search = { search(query("/jobs", "assigned" to field("assigned").ifBlank { "me" }, "q" to field("q"), "include" to "details", "limit" to "50",
         "view" to if (today) "day" else if (find) "" else "history")) }
     if (today) {
         Kicker(format(Instant.now().toString(), "EEEE, d MMMM"))

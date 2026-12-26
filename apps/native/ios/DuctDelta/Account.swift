@@ -2,7 +2,8 @@ import SwiftUI
 
 extension FieldScreen {
     @ViewBuilder var profile: some View {
-        let pending = "\(workspace.queue.count) waiting · \(workspace.drafts.count) drafts"
+        let draftCount = workspace.drafts.count == 1 ? "1 draft" : "\(workspace.drafts.count) drafts"
+        let pending = "\(workspace.queue.count) waiting · " + draftCount
         switch route.page {
         case .profile:
             heading("Profile",34)

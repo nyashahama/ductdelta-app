@@ -119,7 +119,11 @@ class MainActivity : ComponentActivity() {
                             if (target == Page.NEW) Blue else if (active) Sky else White, rounded)
                             .clickable { go(target) }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(icon, null, tint = color)
-                            Copy(title, color, 13, true)
+                            val scale = LocalDensity.current.fontScale
+                            val cap = if (compact) 1.2f else 1.5f
+                            Text(title, color = color, fontFamily = Face, fontWeight = FontWeight.SemiBold,
+                                fontSize = (13f * minOf(scale,cap) / scale).sp, lineHeight = 18.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1)
                         }
                     }
             }

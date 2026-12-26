@@ -149,6 +149,7 @@ struct FieldScreen: View {
                     VStack(spacing:4) {
                         Image(systemName:item.1).font(.system(size:21))
                         Text(item.0.rawValue).font(.custom("Geist-SemiBold",size:13))
+                            .lineLimit(1).minimumScaleFactor(0.8).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     }.padding(.vertical,9).frame(maxWidth:.infinity,minHeight:56)
                         .foregroundStyle(item.0 == .new ? Color.white : selected ? .cobalt : .muted)
                         .background(item.0 == .new ? Color.cobalt : selected ? .sky : .white,in:RoundedRectangle(cornerRadius:16))
