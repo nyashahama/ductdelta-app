@@ -47,7 +47,7 @@ func safetyStop(_ event: Record) -> Bool {
 }
 
 // Re-check the server verdict and the fields used by the UI, including when offline.
-private let units: Set<String> = [
+let measurementUnits: Set<String> = [
     "VAC", "VDC", "A", "ohm", "uF", "psig", "kPa", "inWC", "Pa", "degF", "degC", "RPM", "percent", "Hz",
 ]
 extension Dictionary where Key == String, Value == Any {
@@ -92,7 +92,7 @@ func reviewedCard(_ event: Record) -> Record? {
     switch kind {
     case "test":
         let expected = card.obj("expected")
-        guard choices.isEmpty, units.contains(expected.str("unit")),
+        guard choices.isEmpty, measurementUnits.contains(expected.str("unit")),
             expected.number("value")?.doubleValue.isFinite == true
         else { return nil }
         if expected["tolerance"] != nil {

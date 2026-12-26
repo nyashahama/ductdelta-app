@@ -56,6 +56,9 @@ source paths, schema and web checks describe the earlier client.
   Show a damaged entry without a navigation link and preserve the others.
   Discard only the precise stored copy the owner reviewed, during the
   same sign-in. A changed draft, receipt or new session ends that review.
+  Group draft readings by visit and order them by card sequence. Show the
+  actual step number. Reject a reading link if its unit is incompatible
+  with the saved check.
 - Use the current authenticated visit and verified evidence for a step.
   Preserve local safety stops even after a failed send or discard. Keep
   unsent observations out of read-only logs. Bind corrections to the

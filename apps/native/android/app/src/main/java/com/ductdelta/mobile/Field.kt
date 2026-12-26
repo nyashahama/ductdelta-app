@@ -61,7 +61,7 @@ fun safetyStop(event: Record): Boolean {
 }
 
 // Re-check the server verdict and the fields used by the UI, including when offline.
-private val units =
+internal val measurementUnits =
     setOf(
         "VAC",
         "VDC",
@@ -144,7 +144,7 @@ fun reviewedCard(event: Record): Record? {
             val value = expected.opt("value") as? Number ?: return null
             if (
                 choices.isNotEmpty() ||
-                    expected.str("unit") !in units ||
+                    expected.str("unit") !in measurementUnits ||
                     !value.toDouble().isFinite() ||
                     (expected.has("tolerance") &&
                         (expected.opt("tolerance") as? Number)?.toDouble()?.let {

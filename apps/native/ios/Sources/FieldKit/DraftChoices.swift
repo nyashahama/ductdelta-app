@@ -14,7 +14,8 @@ private func draftRoute(_ key: String, _ draft: Record) -> Route? {
     let unit = linkID(target.context) != nil
     switch target.page {
     case .reading:
-        guard target.version > 0, unit, !draft.str("reading").trimmed.isEmpty, !draft.str("unit").trimmed.isEmpty
+        guard target.version > 0, unit, !draft.str("reading").trimmed.isEmpty,
+            measurementUnits.contains(draft.str("unit"))
         else { return nil }
     case .visit:
         guard target.version == 0, unit else { return nil }
@@ -38,13 +39,14 @@ private struct DraftLabel {
     let serial: String
     let opened: String
     let note: String
+    var job: String { [.reading, .visit].contains(route.page) ? route.context : route.id }
     var group: String { route.page.rawValue + "\n" + heading.lowercased() }
 }
 
 extension Workspace {
     // Work from the same authorized job projection as Day. Never pull the
     // serial from the old draft or use a fault or a reading as its title.
-    private func draftLabel(_ route: Route, _ draft: Record) -> DraftLabel? {
+    private func draftLabel(_ route: Route, _ draft: Record, step: Int) -> DraftLabel? {
         let visit = [.visit, .reading].contains(route.page)
         let id = visit ? route.context : route.id
         guard ![Page.new, .help, .reply, .edit].contains(route.page),
@@ -68,7 +70,7 @@ extension Workspace {
         let site = singleLine(asset.str("site_name"))
         var note = ""
         if expectsUnit && unit.isEmpty && !route.context.isEmpty { note = "Check unit" }
-        if route.page == .reading { note = "Check " + String(route.version) }
+        if route.page == .reading { note = step > 0 ? "Step " + String(step) : "Check visit" }
         if route.page == .repair && guidedRepair(draft) {
             note = [note, "Review the original visit"].joinedNonEmpty()
         }
@@ -82,13 +84,26 @@ extension Workspace {
     func draftChoices(_ zone: TimeZone) -> [String: DraftChoice] {
         var choices = [String: DraftChoice]()
         var labels = [DraftLabel]()
+        var sessions = [String: Record]()
         for key in drafts.keys where !key.hasPrefix("earlier:") {
             let draft = drafts.obj(key)
             guard let route = draftRoute(key, draft) else {
                 choices[key] = DraftChoice(route: nil, detail: "This draft could not be opened.")
                 continue
             }
-            if let label = draftLabel(route, draft) {
+            var step = 0
+            if route.page == .reading {
+                if sessions[route.id] == nil { sessions[route.id] = (try? cached(route.path)) ?? [:] }
+                if let session = sessions[route.id], !session.rows("events").isEmpty {
+                    guard let card = savedStep(route, draft, session) else {
+                        choices[key] = DraftChoice(
+                            route: nil, detail: "Check the original step and measurement unit.")
+                        continue
+                    }
+                    step = card.int("step")
+                }
+            }
+            if let label = draftLabel(route, draft, step: step) {
                 labels.append(label)
             } else {
                 let fields =
@@ -98,14 +113,15 @@ extension Workspace {
         }
         for group in Dictionary(grouping: labels, by: \.group).values {
             for sameUnit in Dictionary(grouping: group, by: { $0.serial.lowercased() }).values {
-                let repeated = sameUnit.count > 1
+                let calls = Dictionary(grouping: sameUnit, by: \.job).values.compactMap(\.first)
+                let repeated = calls.count > 1
                 let dates =
-                    repeated ? visitDates(sameUnit.map { ["id": $0.key, "opened_at": $0.opened] }, zone) : [:]
+                    repeated ? visitDates(calls.map { ["id": $0.job, "opened_at": $0.opened] }, zone) : [:]
                 for row in sameUnit {
                     let showSerial = group.count > 1 || row.heading.isEmpty
                     let details = [
                         row.heading, showSerial && !row.serial.isEmpty ? "S/N " + row.serial : "",
-                        dates[row.key] ?? "", row.note,
+                        dates[row.job] ?? "", row.note,
                     ]
                     choices[row.key] = DraftChoice(
                         route: row.route, detail: details.joinedNonEmpty("\n").fallback("Check job"))

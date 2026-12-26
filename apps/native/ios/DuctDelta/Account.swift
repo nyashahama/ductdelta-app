@@ -137,7 +137,7 @@ extension FieldScreen {
             let choices = workspace.draftChoices(m.zone)
             previousWork
             if workspace.drafts.isEmpty && workspace.earlierClear { copy("No unfinished drafts on this phone.") }
-            ForEach(workspace.drafts.keys.sorted(), id: \.self) { key in
+            ForEach(orderedDraftKeys(workspace.drafts), id: \.self) { key in
                 if key.hasPrefix("earlier:") {
                     let note = EarlierNote(workspace.drafts.obj(key))
                     panel {

@@ -338,7 +338,7 @@ fun FieldModel.Profile() {
             PreviousWork()
             if (drafts.isEmpty() && workspace.earlierClear)
                 Copy("No unfinished drafts on this phone.")
-            for (key in drafts) {
+            for (key in orderedDraftKeys(workspace.drafts)) {
                 if (key.startsWith("earlier:")) {
                     val note = EarlierNote(workspace.drafts.obj(key))
                     var expanded by remember(key) { mutableStateOf(false) }

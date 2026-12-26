@@ -23,7 +23,7 @@ private fun draftRoute(key: String, draft: Record): Route? {
                 target.version > 0 &&
                     unit &&
                     draft.str("reading").isNotBlank() &&
-                    draft.str("unit").isNotBlank()
+                    draft.str("unit") in measurementUnits
             Page.VISIT -> target.version == 0 && unit
             Page.HELP,
             Page.REPLY -> target.version == 0 && target.context.isEmpty()
@@ -47,13 +47,16 @@ private data class DraftLabel(
     val key
         get() = route.draft
 
+    val job
+        get() = if (route.page in listOf(Page.READING, Page.VISIT)) route.context else route.id
+
     val group
         get() = route.page.name + "\n" + heading.lowercase()
 }
 
 // Work from the same authorized job projection as Day. Never pull the
 // serial from the old draft or use a fault or a reading as its title.
-private fun Workspace.draftLabel(route: Route, draft: Record): DraftLabel? {
+private fun Workspace.draftLabel(route: Route, draft: Record, step: Int): DraftLabel? {
     val visit = route.page in listOf(Page.VISIT, Page.READING)
     val id = if (visit) route.context else route.id
     if (route.page in listOf(Page.NEW, Page.HELP, Page.REPLY, Page.EDIT)) return null
@@ -79,7 +82,7 @@ private fun Workspace.draftLabel(route: Route, draft: Record): DraftLabel? {
     val site = singleLine(asset.str("site_name"))
     var note = ""
     if (expectsUnit && unit.isEmpty() && route.context.isNotEmpty()) note = "Check unit"
-    if (route.page == Page.READING) note = "Check " + route.version
+    if (route.page == Page.READING) note = if (step > 0) "Step " + step else "Check visit"
     if (route.page == Page.REPAIR && guidedRepair { draft.str(it) })
         note = joined(note, "Review the original visit")
     val heading = joined(ref, site)
@@ -90,6 +93,7 @@ private fun Workspace.draftLabel(route: Route, draft: Record): DraftLabel? {
 fun Workspace.draftChoices(zone: ZoneId): Map<String, DraftChoice> {
     val choices = mutableMapOf<String, DraftChoice>()
     val labels = mutableListOf<DraftLabel>()
+    val sessions = mutableMapOf<String, Record>()
     for (key in drafts.keys()) {
         if (key.startsWith("earlier:")) continue
         val draft = drafts.obj(key)
@@ -98,7 +102,27 @@ fun Workspace.draftChoices(zone: ZoneId): Map<String, DraftChoice> {
             choices[key] = DraftChoice(null, "This draft could not be opened.")
             continue
         }
-        val label = draftLabel(route, draft)
+        var step = 0
+        if (route.page == Page.READING) {
+            val session =
+                sessions.getOrPut(route.id) {
+                    try {
+                        cached(route.path)
+                    } catch (_: IOException) {
+                        obj()
+                    }
+                }
+            if (session.rows("events").isNotEmpty()) {
+                val card = savedStep(route, draft, session)
+                if (card == null) {
+                    choices[key] =
+                        DraftChoice(null, "Check the original step and measurement unit.")
+                    continue
+                }
+                step = card.int("step")
+            }
+        }
+        val label = draftLabel(route, draft, step)
         if (label != null) labels.add(label)
         else {
             val fields =
@@ -112,9 +136,10 @@ fun Workspace.draftChoices(zone: ZoneId): Map<String, DraftChoice> {
     }
     for (group in labels.groupBy { it.group }.values) {
         for (sameUnit in group.groupBy { it.serial.lowercase() }.values) {
+            val calls = sameUnit.distinctBy { it.job }
             val dates =
-                if (sameUnit.size > 1)
-                    visitDates(sameUnit.map { obj("id" to it.key, "opened_at" to it.opened) }, zone)
+                if (calls.size > 1)
+                    visitDates(calls.map { obj("id" to it.job, "opened_at" to it.opened) }, zone)
                 else emptyMap()
             for (row in sameUnit) {
                 val showSerial = group.size > 1 || row.heading.isEmpty()
@@ -122,7 +147,7 @@ fun Workspace.draftChoices(zone: ZoneId): Map<String, DraftChoice> {
                     listOf(
                         row.heading,
                         if (showSerial && row.serial.isNotEmpty()) "S/N " + row.serial else "",
-                        dates[row.key].orEmpty(),
+                        dates[row.job].orEmpty(),
                         row.note,
                     )
                 choices[row.key] =
