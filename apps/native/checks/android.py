@@ -24,12 +24,21 @@ def screen():
 
 
 def find(text, scroll=False):
+    nodes = []
     for attempt in range(12):
         try:
             nodes = list(screen().iter("node"))
         except (ET.ParseError,subprocess.CalledProcessError):
             time.sleep(1)
             continue
+        # On cold KVM boots the emulator launcher can show a system ANR
+        # over a healthy app. Never dismiss a DuctDelta error.
+        if any("Quickstep isn't responding" in n.get("text", "") for n in nodes):
+            dismiss = next((n for n in nodes if n.get("text") == "Close app"), None)
+            if dismiss is not None:
+                tap_node(dismiss)
+                time.sleep(1)
+                continue
         for node in nodes:
             if text in (node.get("content-desc"),node.get("text"),node.get("class")):
                 return node
@@ -42,7 +51,11 @@ def find(text, scroll=False):
 
 
 def tap(text, scroll=False):
-    left, top, right, bottom = map(int,re.findall(r"\d+",find(text,scroll).get("bounds")))
+    tap_node(find(text,scroll))
+
+
+def tap_node(node):
+    left, top, right, bottom = map(int,re.findall(r"\d+",node.get("bounds")))
     assert right>left and bottom>top
     shell("input tap", (left+right)//2, (top+bottom)//2)
 
@@ -63,6 +76,8 @@ def type_field(value):
 
 
 adb("reverse","tcp:8787","tcp:8787")
+shell("input keyevent KEYCODE_WAKEUP")
+shell("wm dismiss-keyguard")
 shell("pm clear",package)
 shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
 find("Send code")

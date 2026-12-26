@@ -14,7 +14,8 @@ final class FieldUITests: XCTestCase {
         let button = app.buttons[label].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout:12), "Missing " + label)
         if !button.isHittable { app.swipeUp() }
-        XCTAssertTrue(button.isEnabled)
+        let usable = XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true AND hittable == true"), object: button)
+        XCTAssertEqual(XCTWaiter.wait(for:[usable], timeout:10), .completed, "Unavailable " + label)
         button.tap()
     }
 
@@ -23,7 +24,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(input.waitForExistence(timeout:12))
         input.tap()
         input.typeText(text)
-        if app.buttons["Done"].firstMatch.isHittable { app.buttons["Done"].firstMatch.tap() }
+        if app.buttons["Done"].firstMatch.exists && app.buttons["Done"].firstMatch.isHittable { app.buttons["Done"].firstMatch.tap() }
     }
 
     func testFieldScreens() {

@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: native-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   android:
@@ -67,5 +67,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ios-screens
-          path: apps/native/ios/build/screens/*.png
+          path: apps/native/ios/build/screens/
           retention-days: 7
