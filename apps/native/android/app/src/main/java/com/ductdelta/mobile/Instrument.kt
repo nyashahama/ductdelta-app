@@ -21,6 +21,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
@@ -102,21 +103,43 @@ import kotlin.math.sin
     }
 }
 
-@Composable private fun CompactRange(scale:MeterScale,label:String,short:Boolean) {
+@Composable private fun MeterRange(scale:MeterScale,label:String,compact:Boolean,short:Boolean,help:Boolean) {
     val range = "Expected " + scale.expected(label)
     val comparison = scale.comparison(label)
-    val full = joined(range,comparison)
+    val color = if (scale.outside) Color(0xFFFFCE88) else Mint
+    if (help) {
+        Copy(range,Sky,15)
+        Copy(comparison,color,16,true)
+        return
+    }
+    val density = LocalDensity.current
+    // Choose the number of rows before entry so a changing difference never moves the keys.
+    val inline = compact && density.fontScale <= 1.15f && range.length <= 24
+    val tight = short && density.fontScale <= 1.15f
+    val prefix = if (inline) range else ""
+    val prompt = if (!inline && scale.reading == null) "Enter the meter value" else ""
+    val full = joined(prefix,comparison.ifEmpty { prompt })
     val above = (scale.reading ?: scale.target) > scale.target
-    val status = if (!scale.outside) comparison else if (above) "Above range" else "Below range"
-    val brief = if (!scale.outside) comparison else if (above) "High" else "Low"
-    val style = TextStyle(fontFamily = Face,fontSize = 13.sp,fontWeight = FontWeight.SemiBold,color = White)
+    val status = if (above) "Above range" else "Below range"
+    val brief = if (above) "High" else "Low"
+    val size = if (inline) 13.sp else if (tight) 11.sp else 16.sp
+    val style = TextStyle(fontFamily = Face,fontSize = size,fontWeight = FontWeight.SemiBold,
+        color = if (inline) White else color)
+    if (!inline) {
+        if (tight) BasicText(range,Modifier.fillMaxWidth().height(14.dp),style.copy(color = Sky),
+            maxLines = 1,autoSize = TextAutoSize.StepBased(8.sp,size))
+        else Copy(range,Sky,15)
+    }
     val measure = rememberTextMeasurer()
-    BoxWithConstraints(Modifier.fillMaxWidth().height(if (short) 19.dp else 26.dp)
-        .clearAndSetSemantics { contentDescription = full },contentAlignment = Alignment.CenterStart) {
-        val visible = listOf(full,joined(range,status)).firstOrNull {
-            measure.measure(it,style).size.width <= constraints.maxWidth
-        } ?: joined(range,brief)
-        BasicText(visible,style = style,maxLines = 1,autoSize = TextAutoSize.StepBased(8.sp,13.sp))
+    val height = if (!tight) with(density) { 22.sp.toDp() } else if (inline) 19.dp else 14.dp
+    BoxWithConstraints(Modifier.fillMaxWidth().height(height)
+        .clearAndSetSemantics { if (full.isNotEmpty()) contentDescription = full },contentAlignment = Alignment.CenterStart) {
+        val visible = when {
+            !scale.outside || measure.measure(full,style).size.width <= constraints.maxWidth -> full
+            measure.measure(joined(prefix,status),style).size.width <= constraints.maxWidth -> joined(prefix,status)
+            else -> joined(prefix,brief)
+        }
+        BasicText(visible,style = style,maxLines = 1,autoSize = TextAutoSize.StepBased(9.sp,size))
     }
 }
 
@@ -142,31 +165,65 @@ import kotlin.math.sin
     val scale = meterScale(expected,unit,number)
     var help by remember(route) { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
-    fun changeValue(text:String) { set("reading",text); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-    Column(Modifier.fillMaxWidth().background(Navy,rounded)
-        .padding(horizontal = 13.dp,vertical = if (short) 3.dp else if (compact) 6.dp else 12.dp),
-        verticalArrangement = Arrangement.spacedBy(if (short) 1.dp else 5.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(card.str("title"),Modifier.weight(1f).semantics { heading() },color = Sky,fontFamily = Face,
-                fontWeight = FontWeight.SemiBold,fontSize = if (short) 13.sp else 15.sp,
-                lineHeight = if (short) 17.sp else 20.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
-            Text(spec.label,color = Mint,fontFamily = Face,fontWeight = FontWeight.SemiBold,
-                fontSize = if (short) 14.sp else 17.sp,lineHeight = if (short) 17.sp else 22.sp)
+    fun changeValue(text:String) {
+        // Store the displayed default once. A faster unit tap may already have selected another.
+        if (text.isNotEmpty() && field("unit").isEmpty()) set("unit",unit)
+        set("reading",text)
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+    val controls = Density(density.density,density.fontScale.coerceAtMost(1.5f))
+    CompositionLocalProvider(LocalDensity provides controls) {
+        Column(Modifier.fillMaxWidth().background(Navy,rounded)
+            .padding(horizontal = 13.dp,vertical = if (short) 2.dp else if (compact) 6.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (short) 1.dp else 5.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(card.str("title"),Modifier.weight(1f).semantics { heading() },color = Sky,fontFamily = Face,
+                    fontWeight = FontWeight.SemiBold,fontSize = if (short) 13.sp else 15.sp,
+                    lineHeight = if (short) 17.sp else 20.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                Text(spec.label,color = Mint,fontFamily = Face,fontWeight = FontWeight.SemiBold,
+                    fontSize = if (short) 14.sp else 17.sp,lineHeight = if (short) 17.sp else 22.sp)
+            }
+            // Reserve the full row for the sign, point, 15 digits and first excess digit.
+            Box(Modifier.fillMaxWidth().height(if (short) 34.dp else if (compact) 50.dp else 48.dp),
+                contentAlignment = Alignment.CenterStart) {
+                BasicText(raw.ifEmpty { "—" },Modifier.semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    contentDescription = if (raw.isEmpty()) "No reading" else "$raw ${spec.label}"
+                },style = TextStyle(color = White,fontFamily = Face,
+                    fontWeight = FontWeight.SemiBold,fontFeatureSettings = "tnum"),maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(12.sp,34.sp))
+            }
+            if (scale != null) {
+                ScaleMarks(scale,!compact)
+                MeterRange(scale,spec.label,compact,short,help)
+            }
         }
-        // Reserve the full row for the sign, point, 15 digits and first excess digit.
-        Box(Modifier.fillMaxWidth().height(if (short) 36.dp else if (compact) 50.dp else 48.dp),
-            contentAlignment = Alignment.CenterStart) {
-            BasicText(raw.ifEmpty { "—" },style = TextStyle(color = White,fontFamily = Face,
-                fontWeight = FontWeight.SemiBold,fontFeatureSettings = "tnum"),maxLines = 1,
-                autoSize = TextAutoSize.StepBased(12.sp,34.sp))
+        if (help) return@CompositionLocalProvider
+        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { MeterUnits(compatible,unit) { set("unit",it) } }
+            for (direction in listOf(-1,1)) {
+                IconButton(onClick = { changeValue(adjustReading(field("reading"),direction)) },enabled = number != null,
+                    modifier = Modifier.semantics { contentDescription = if (direction < 0) "Decrease reading" else "Increase reading" }) {
+                    Copy(if (direction < 0) "−" else "+",if (number != null) Blue else Muted,22,true)
+                }
+            }
+            IconButton({ help = true }) { Icon(Icons.Default.Info,"Step help",tint = Blue) }
+            IconButton({ changeValue(field("reading").dropLast(1)) },enabled = raw.isNotEmpty()) {
+                Icon(Icons.Default.Clear,"Delete last digit",tint = if (raw.isEmpty()) Muted else Blue)
+            }
         }
-        if (scale != null) {
-            ScaleMarks(scale,!compact)
-            if (compact && !help) CompactRange(scale,spec.label,short)
-            else {
-                Copy("Expected " + scale.expected(spec.label),Sky,15)
-                Copy(scale.comparison(spec.label).ifEmpty { "Enter the meter value" },
-                    if (scale.outside) Color(0xFFFFCE88) else Mint,16,true)
+        Column(verticalArrangement = Arrangement.spacedBy(if (short) 2.dp else 5.dp)) {
+            for (keys in listOf("123","456","789","±0.")) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    keys.forEach { digit ->
+                        Box(Modifier.weight(1f).clip(rounded).background(Mist).semantics {
+                            if (digit == '±') contentDescription = "Change sign"
+                            if (digit == '.') contentDescription = "Decimal point"
+                        }.clickable(role = Role.Button) {
+                            changeValue(pressMeterKey(field("reading"),digit))
+                        }.heightIn(min = 64.dp),contentAlignment = Alignment.Center) { Copy("$digit",Ink,23,true) }
+                    }
+                }
             }
         }
     }
@@ -180,33 +237,6 @@ import kotlin.math.sin
             go(if (ref.str("source") == "page") Page.DOCUMENT else Page.REPORT,ref.id)
         }
         return
-    }
-    Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { MeterUnits(compatible,unit) { set("unit",it) } }
-        for (direction in listOf(-1,1)) {
-            IconButton(onClick = { changeValue(adjustReading(field("reading"),direction)) },enabled = number != null,
-                modifier = Modifier.semantics { contentDescription = if (direction < 0) "Decrease reading" else "Increase reading" }) {
-                Copy(if (direction < 0) "−" else "+",if (number != null) Blue else Muted,22,true)
-            }
-        }
-        IconButton({ help = true }) { Icon(Icons.Default.Info,"Step help",tint = Blue) }
-        IconButton({ changeValue(field("reading").dropLast(1)) },enabled = raw.isNotEmpty()) {
-            Icon(Icons.Default.Clear,"Delete last digit",tint = if (raw.isEmpty()) Muted else Blue)
-        }
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(if (short) 2.dp else 5.dp)) {
-        for (keys in listOf("123","456","789","±0.")) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                keys.forEach { digit ->
-                    Box(Modifier.weight(1f).clip(rounded).background(Mist).semantics {
-                        if (digit == '±') contentDescription = "Change sign"
-                        if (digit == '.') contentDescription = "Decimal point"
-                    }.clickable(role = Role.Button) {
-                        changeValue(pressMeterKey(field("reading"),digit))
-                    }.heightIn(min = 64.dp),contentAlignment = Alignment.Center) { Copy("$digit",Ink,23,true) }
-                }
-            }
-        }
     }
     when {
         unusual -> Alert("Outside the usual range. Check the meter and unit.")

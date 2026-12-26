@@ -63,7 +63,8 @@ struct ReadingInstrument: View {
     private var short:Bool { UIScreen.main.bounds.height < 620 }
 
     var body: some View {
-        if let spec = compatible[unit] {
+        let visibleUnit = unit
+        if let spec = compatible[visibleUnit] {
             let number = spec.parse(raw)
             let unusual = number.map(spec.unusual) ?? false
             display(spec,number)
@@ -79,8 +80,8 @@ struct ReadingInstrument: View {
                     }
                 }
             } else {
-                controls(number)
-                keypad
+                controls(number,visibleUnit)
+                keypad(visibleUnit)
                 if unusual { warning("Outside the usual range. Check the meter and unit.") }
                 else if raw.filter(\.isNumber).count > 15 { warning("Use at most 15 digits. Delete the extra digit before saving.",danger:true) }
                 else if !raw.isEmpty && raw != "-" && number == nil { warning("Check the value and unit.",danger:true) }
@@ -106,27 +107,41 @@ struct ReadingInstrument: View {
                 .accessibilityLabel(raw.isEmpty ? "No reading" : raw + " " + spec.label)
             if let scale = meterScale(expected,unit,number) {
                 ScaleMarks(scale:scale,dial:!compact)
-                let comparison = scale.comparison(spec.label)
-                let range = "Expected " + scale.expected(spec.label)
-                if compact && !help {
-                    let full = [range,comparison].joinedNonEmpty()
-                    let above = (number ?? scale.target) > scale.target
-                    let status = scale.outside ? (above ? "Above range" : "Below range") : comparison
-                    let brief = scale.outside ? (above ? "High" : "Low") : comparison
-                    ViewThatFits(in:.horizontal) {
-                        Text(full).fixedSize()
-                        Text([range,status].joinedNonEmpty()).fixedSize()
-                        Text([range,brief].joinedNonEmpty()).lineLimit(1).minimumScaleFactor(0.6)
-                    }.font(.custom("Geist-SemiBold",size:13)).foregroundStyle(.white)
-                        .accessibilityLabel(full)
-                } else {
-                    copy(range,.sky,15)
-                    copy(comparison.fallback("Enter the meter value"),scale.outside ? Color(rgb:0xFFCE88) : .accentMint,16,true)
-                }
+                rangeDisplay(scale,spec.label)
             }
         }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .padding(.horizontal,13).padding(.vertical,short ? 4 : compact ? 6 : 12)
             .background(Color.navy,in:RoundedRectangle(cornerRadius:16))
+    }
+
+    @ViewBuilder private func rangeDisplay(_ scale:MeterScale,_ label:String) -> some View {
+        let range = "Expected " + scale.expected(label)
+        let comparison = scale.comparison(label)
+        let color = scale.outside ? Color(rgb:0xFFCE88) : .accentMint
+        // Choose the number of rows before entry so a changing difference never moves the keys.
+        let inline = compact && !help && size <= .xLarge && range.count <= 24
+        if !inline { copy(range,.sky,15) }
+        if help {
+            copy(comparison,color,16,true)
+        } else {
+            let prefix = inline ? range : ""
+            let prompt = !inline && scale.reading == nil ? "Enter the meter value" : ""
+            let full = [prefix,comparison.fallback(prompt)].joinedNonEmpty()
+            let above = (scale.reading ?? scale.target) > scale.target
+            let status = above ? "Above range" : "Below range"
+            let brief = above ? "High" : "Low"
+            ZStack(alignment:.leading) {
+                Text("Within range").hidden()
+                ViewThatFits(in:.horizontal) {
+                    Text(full).fixedSize()
+                    Text(scale.outside ? [prefix,status].joinedNonEmpty() : full).fixedSize()
+                    Text(scale.outside ? [prefix,brief].joinedNonEmpty() : full)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }
+            }.font(.custom("Geist-SemiBold",size:inline ? 13 : 16))
+                .foregroundStyle(inline ? .white : color)
+                .accessibilityElement(children:.ignore).accessibilityLabel(full).accessibilityHidden(full.isEmpty)
+        }
     }
 
     private var units: some View {
@@ -156,28 +171,28 @@ struct ReadingInstrument: View {
         }
     }
 
-    private func controls(_ number:Double?) -> some View {
+    private func controls(_ number:Double?,_ visibleUnit:String) -> some View {
         HStack(spacing:0) {
             if compatible.count > 1 { units }
             else { copy(compatible[unit]?.label ?? unit,.cobalt,16,true) }
             Spacer(minLength:0)
             ForEach([-1,1],id:\.self) { direction in
-                Button { changeValue(adjustReading(raw,direction)) } label: {
+                Button { changeValue(adjustReading(raw,direction),visibleUnit) } label: {
                     Image(systemName:direction < 0 ? "minus" : "plus").frame(width:48,height:48).contentShape(Rectangle())
                 }.accessibilityLabel(direction < 0 ? "Decrease reading" : "Increase reading").disabled(number == nil)
             }
             Button { help = true } label: { Image(systemName:"info.circle").frame(width:48,height:48).contentShape(Rectangle()) }
                 .accessibilityLabel("Step help")
-            Button { changeValue(String(raw.dropLast())) } label: {
+            Button { changeValue(String(raw.dropLast()),visibleUnit) } label: {
                 Image(systemName:"delete.left").frame(width:48,height:48).contentShape(Rectangle())
             }.accessibilityLabel("Delete last digit").disabled(raw.isEmpty)
         }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
-    private var keypad:some View {
+    private func keypad(_ visibleUnit:String) -> some View {
         LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:short ? 3 : 5) {
             ForEach(Array("123456789±0."),id:\.self) { digit in
-                Button { changeValue(pressMeterKey(raw,digit)) } label: {
+                Button { changeValue(pressMeterKey(raw,digit),visibleUnit) } label: {
                     Text(String(digit)).font(.custom("Geist-SemiBold",size:23)).foregroundStyle(Color.ink)
                         .frame(maxWidth:.infinity,minHeight:64).background(Color.mist,in:RoundedRectangle(cornerRadius:14))
                 }.buttonStyle(.plain).accessibilityLabel(digit == "±" ? "Change sign" : digit == "." ? "Decimal point" : String(digit))
@@ -185,7 +200,9 @@ struct ReadingInstrument: View {
         }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
-    private func changeValue(_ text:String) {
+    private func changeValue(_ text:String,_ visibleUnit:String) {
+        // Store the displayed default once. A faster unit tap may already have selected another.
+        if !text.isEmpty && m.field("unit").isEmpty { m.set("unit",visibleUnit) }
         m.set("reading",text)
         UISelectionFeedbackGenerator().selectionChanged()
     }
