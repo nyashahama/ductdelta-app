@@ -11,6 +11,16 @@ import urllib.request
 native = Path(__file__).resolve().parent.parent
 repo = native.parent.parent
 
+# A solid blue JPEG, small enough to share with both isolated test processes.
+PHOTO = (
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCw"
+    "kJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ"
+    "EBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCABAAFADAREAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xA"
+    "AUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFgEBAQEAAAAAAAAAAAAAAAAAAAcI/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/a"
+    "AAwDAQACEQMRAD8AhTWqHgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    "AAAAAAAAAAP//Z"
+)
+
 
 def client(origin):
     if not origin.startswith("http://127.0.0.1:"):
@@ -28,7 +38,7 @@ def client(origin):
     swift = ["swift-test"] if shutil.which("swift-test") else ["swift", "test"]
     command = (swift + ["--filter", "LiveTests"] if platform == "ios" else
                ["./gradlew", "testDebugUnitTest", "--tests", "*LiveTest*", "--rerun-tasks"])
-    subprocess.run(command, cwd=native / platform, check=True, env=dict(os.environ, FIELD_FIXTURE=origin))
+    subprocess.run(command, cwd=native / platform, check=True, env=dict(os.environ, FIELD_FIXTURE=origin, FIELD_PHOTO=PHOTO))
 
 
 def harness(case):
@@ -57,7 +67,7 @@ if __name__ == "__main__":
     if len(sys.argv) == 2 and sys.argv[1].startswith("http://"):
         client(sys.argv[1])
     else:
-        for name in sys.argv[1:] or ["ios", "android", "ios-help", "android-help"]:
-            if name not in ("ios", "android", "ios-help", "android-help"):
-                raise SystemExit("Usage: python3 checks/live.py [ios|android|ios-help|android-help]")
+        for name in sys.argv[1:] or ["ios", "android", "ios-help", "android-help", "ios-report", "android-report"]:
+            if name not in ("ios", "android", "ios-help", "android-help", "ios-report", "android-report"):
+                raise SystemExit("Usage: python3 checks/live.py [ios|android|ios-help|android-help|ios-report|android-report]")
             harness(name)

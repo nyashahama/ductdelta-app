@@ -32,6 +32,10 @@ class LiveTest {
                 handoff(field,asset.id)
                 return@runBlocking
             }
+            if (System.getenv("FIELD_SCENARIO") == "report") {
+                manualReport(field,asset.id)
+                return@runBlocking
+            }
             val manual = field.get("/library/prefetch?asset_ids=${asset.id}")
             val page = manual.rows("pages").first()
             assertTrue(field.image(page.id,page.str("image_url")).isNotEmpty())

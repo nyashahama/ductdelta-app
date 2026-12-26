@@ -38,6 +38,10 @@ final class LiveTests: XCTestCase {
             try await handoff(field,asset.id)
             return
         }
+        if ProcessInfo.processInfo.environment["FIELD_SCENARIO"] == "report" {
+            try await manualReport(field,asset.id)
+            return
+        }
         let manuals = try await field.get("/library/prefetch?asset_ids=" + asset.id)
         let page = try XCTUnwrap(manuals.rows("pages").first)
         let image = try await field.image(page.id, address: page.str("image_url"))
