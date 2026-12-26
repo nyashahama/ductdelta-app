@@ -108,6 +108,9 @@ jobs:
           if [ -d build/Field.xcresult ]; then
             xcrun xcresulttool export attachments --path build/Field.xcresult --output-path build/screens/attachments
           fi
+          if [ -d build/Upgrade.xcresult ]; then
+            xcrun xcresulttool export attachments --path build/Upgrade.xcresult --output-path build/screens/upgrade
+          fi
       - if: always()
         uses: actions/upload-artifact@v4
         with:

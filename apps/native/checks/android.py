@@ -229,7 +229,7 @@ if int(shell("getprop ro.build.version.sdk").strip()) >= 36:
     tap("Move and sync")
     find("Move and sync?")
     tap("Move and sync")
-    find("Earlier compressor note",True)
+    find("Reported issue\nEarlier compressor note",True)
     shot("19-recovered")
     tap("Saved drafts",True)
     find("Earlier compressor note",True)
