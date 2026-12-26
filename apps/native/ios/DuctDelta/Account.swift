@@ -7,6 +7,26 @@ private extension CheckCorrection {
     }
 }
 
+private struct QueuedReportPreview:View {
+    let m:FieldModel
+    let report:QueuedReport
+    @State private var result = ""
+
+    var body:some View {
+        copy("Saved on this phone. The server hasn’t confirmed this repair yet.")
+        copy(report.office,.ink).textSelection(.enabled)
+        action("Copy office notes",primary:false,symbol:"doc.on.doc",enabled:!m.busy) {
+            guard m.route.page == .sync,!m.locked,!m.busy,
+                  let text = m.workspace.queuedOffice(report,m.specs) else {
+                result = "The report changed. Review Sync before copying."
+                return
+            }
+            result = copyLocally(text) ? "Office notes copied" : "Select the notes above to copy them."
+        }
+        if !result.isEmpty { copy(result,.cobalt,16,true) }
+    }
+}
+
 extension FieldScreen {
     @ViewBuilder var profile: some View {
         let pending = workspace.counts.summary
@@ -258,7 +278,8 @@ extension FieldScreen {
         let label = body.str("kind") == "audio" ? voiceTitle(contents) : body.str("kind").fallback(last == resource ? "Job change" : last).words
         let names = ["/v1/jobs":"New job","/v1/sites":"New site","/v1/assets":"New unit"]
         let review = conflictReview(change)
-        copy(review?.title ?? names[change.str("path")] ?? label,.ink,18,true)
+        let closing = last == "close" && change.str("method") == "POST" && body["fix_record"] != nil
+        copy(review?.title ?? names[change.str("path")] ?? (closing ? "Repair report" : label),.ink,18,true)
         if refusedCancellation(change,resource) {
             Confirm("Dismiss cancellation","Remove this refused cancellation? The job and all other changes stay.",danger:true) {
                 m.perform { try workspace.dismissCancellation(change.id,resource) }
@@ -306,7 +327,10 @@ extension FieldScreen {
                     }
                 }.id(discard)
             }
+        } else if closing,let report = workspace.queuedReport(change.id,m.specs) {
+            QueuedReportPreview(m:m,report:report).id(report)
         } else {
+            if closing { copy("We couldn’t match this report to a saved assignment. Check the latest visit before sharing.") }
             copy(["name","manufacturer_text","model_text","reported_fault","text","reason","choice","symptom","root_cause","action","notes"]
                 .map { contents.str($0) }.joinedNonEmpty("\n")).textSelection(.enabled)
             if let value = contents.obj("quantity")["value"] as? NSNumber { copy(value.stringValue + " " + contents.obj("quantity").str("unit")) }

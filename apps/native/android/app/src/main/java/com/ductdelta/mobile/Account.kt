@@ -30,6 +30,22 @@ private val CheckCorrection.assignmentLabel: String
     get() = joined(site,if (serial.isEmpty()) "" else "S/N $serial")
         .ifEmpty { if (session.isEmpty()) "Job report" else "Diagnosis report" }
 
+@Composable private fun FieldModel.QueuedReportPreview(report:QueuedReport) {
+    val context = LocalContext.current
+    var result by remember(report) { mutableStateOf("") }
+    Copy("Saved on this phone. The server hasn’t confirmed this repair yet.")
+    SelectionContainer { Copy(report.office,Ink) }
+    Action("Copy office notes",false,enabled = !busy) {
+        val text = if (route.page == Page.SYNC && !locked && !busy) workspace.queuedOffice(report,specs) else null
+        result = when {
+            text == null -> "The report changed. Review Sync before copying."
+            copyLocally(context,text) -> "Office notes copied"
+            else -> "Select the notes above to copy them."
+        }
+    }
+    if (result.isNotEmpty()) Copy(result,Blue,16,true)
+}
+
 @Composable fun FieldModel.UnsentReports() {
     for (item in workspace.corrections()) {
         Link("Open unsent report",Icons.Default.Edit,item.assignmentLabel) { go(Page.CORRECT,item.id,item.job) }
@@ -248,7 +264,9 @@ private val CheckCorrection.assignmentLabel: String
                             row.str("path").substringAfterLast('/').takeUnless { it == resource } ?: "Job change" }.words()
                         val names = mapOf("/v1/jobs" to "New job","/v1/sites" to "New site","/v1/assets" to "New unit")
                         val review = conflictReview(row)
-                        Copy(review?.title ?: names[row.str("path")] ?: label,Ink,18,true)
+                        val closing = row.str("path").endsWith("/close") && row.str("method") == "POST" && body.has("fix_record")
+                        val report = if (closing && review == null) workspace.queuedReport(row.id,specs) else null
+                        Copy(review?.title ?: names[row.str("path")] ?: if (closing) "Repair report" else label,Ink,18,true)
                         if (refusedCancellation(row,resource)) {
                             Confirm("Dismiss cancellation","Remove this refused cancellation? The job and all other changes stay.",true) {
                                 perform { workspace.dismissCancellation(row.id,resource) }
@@ -290,7 +308,10 @@ private val CheckCorrection.assignmentLabel: String
                                     }
                                 }
                             }
+                        } else if (report != null) {
+                            QueuedReportPreview(report)
                         } else {
+                            if (closing) Copy("We couldn’t match this report to a saved assignment. Check the latest visit before sharing.")
                             SelectionContainer { Copy(listOf("name","manufacturer_text","model_text","reported_fault","text","reason","choice","symptom","root_cause","action","notes")
                                 .map { contents.str(it) }.filter { it.isNotBlank() }.joinToString("\n")) }
                             if (contents.has("quantity")) Copy(contents.obj("quantity").optDouble("value").toString() + " " + contents.obj("quantity").str("unit"))
