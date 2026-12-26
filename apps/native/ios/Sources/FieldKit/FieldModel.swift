@@ -543,6 +543,11 @@ final class FieldModel {
     }
 
     func load() async throws {
+        if route.page == .day {
+            searchPath = ""
+            try await loadDay(append:false,prepare:prepare)
+            return
+        }
         let path = route.path
         if path.isEmpty {
             if route.id.isEmpty && [Page.library,.profile].contains(route.page) {
@@ -615,9 +620,7 @@ final class FieldModel {
                 reportEquipment = [:]
                 photo = PhotoReview()
             }
-            if route.page == .day { selectDay([:]) }
-            guard workspace.offline, route.page == .day, workspace.queue.contains(where:{ $0.str("path") == "/v1/jobs" }) else { throw error }
-            fromServer = ["items":[Record]()]
+            throw error
         }
         let detail = [Page.report,.edit,.log,.unit,.job,.visit,.reading,.evidence].contains(route.page)
         guard (!detail && (fromServer.id.isEmpty || route.id.isEmpty)) || (!route.id.isEmpty && route.id == fromServer.id),
@@ -646,10 +649,6 @@ final class FieldModel {
             }
         }
         record = data
-        if route.page == .day {
-            prepare(data)
-            selectDay(results["items"] != nil ? results : data)
-        }
         if route.page == .visit && visitWritable(currentWork,data,user.id,workspace.queue) {
             preferredDayJob = route.context
         }
@@ -685,6 +684,11 @@ final class FieldModel {
 
     func search(_ path: String, append: Bool = false) {
         perform { [self] in
+            if route.page == .day {
+                searchPath = ""
+                try await loadDay(append:append,prepare:prepare,request:path)
+                return
+            }
             let base = append ? searchPath : path
             let request = append ? searchPath + "&" + query("",[("cursor",results.str("next_cursor"))]).dropFirst() : path
             let data:Record
@@ -698,7 +702,6 @@ final class FieldModel {
                 if let e = error as? ServiceError,[403,404,410].contains(e.status) { deniedSearch.insert(base) }
                 searchPath = base
                 results = deniedSearch.contains(base) ? deniedResults : [:]
-                if route.page == .day { selectDay([:]) }
                 throw error
             }
             if append {
@@ -706,16 +709,19 @@ final class FieldModel {
                 results = data.adding(["items":previous.rows("items") + data.rows("items")])
             }
             else { results = data; searchPath = path }
-            if route.page == .day { selectDay(results) }
         }
     }
 
     func more() {
         perform { [self] in
+            if route.page == .day {
+                searchPath = ""
+                try await loadDay(append:true,prepare:prepare)
+                return
+            }
             let path = route.path + "&" + query("",[("cursor",record.str("next_cursor"))]).dropFirst()
             let data = try await workspace.get(path)
             record = data.adding(["items":record.rows("items") + data.rows("items")])
-            if route.page == .day { prepare(record); selectDay(record) }
         }
     }
 

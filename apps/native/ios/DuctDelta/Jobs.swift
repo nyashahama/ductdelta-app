@@ -69,6 +69,7 @@ extension FieldScreen {
         }
         if m.lead {
             options([("me","My work"),("anyone","All jobs")],field("assigned").fallback("me")) {
+                if today { m.search($0 == "anyone" ? teamDayPath : dayPath); return }
                 set("assigned",$0)
                 m.results = [:]
                 jobSearch()

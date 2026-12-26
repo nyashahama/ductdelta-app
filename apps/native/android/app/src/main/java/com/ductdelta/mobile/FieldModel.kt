@@ -522,6 +522,11 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun load() {
+        if (route.page == Page.DAY) {
+            searchPath = ""
+            loadDay(false,::prepare)
+            return
+        }
         val path = route.path
         if (path.isEmpty()) {
             if (route.id.isEmpty() && route.page in listOf(Page.LIBRARY, Page.PROFILE)) {
@@ -586,10 +591,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 reportEquipment = obj()
                 photo = PhotoReview()
             }
-            if (route.page == Page.DAY) selectDay(obj())
-            if (workspace.offline && route.page == Page.DAY && workspace.queue.any { it.str("path") == "/v1/jobs" })
-                obj("items" to JSONArray())
-            else throw e
+            throw e
         }
         val detail = route.page in listOf(Page.REPORT,Page.EDIT,Page.LOG,Page.UNIT,Page.JOB,Page.VISIT,Page.READING,Page.EVIDENCE)
         if (detail && (route.id.isEmpty() || fromServer.id != route.id) ||
@@ -619,10 +621,6 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             throw ServiceError(0,"This assignment or unit changed. Return to the work order to review it.")
         }
         record = data
-        if (route.page == Page.DAY) {
-            prepare(data)
-            selectDay(if (results.has("items")) results else data)
-        }
         if (route.page == Page.VISIT && visitWritable(currentWork,data,user.id,workspace.queue)) {
             preferredDayJob = route.context
         }
@@ -656,6 +654,11 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     private val deniedResults get() = if (route.page == Page.LIBRARY) obj() else obj("items" to JSONArray())
 
     fun search(path: String, append: Boolean = false) = perform {
+        if (route.page == Page.DAY) {
+            searchPath = ""
+            loadDay(append,::prepare,path)
+            return@perform
+        }
         val base = if (append) searchPath else path
         val request = if (append) searchPath + "&cursor=" + java.net.URLEncoder.encode(results.str("next_cursor"), "UTF-8") else path
         val data = try {
@@ -668,7 +671,6 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             if (e is ServiceError && e.status in listOf(403,404,410) && base !in deniedSearch) deniedSearch.add(base)
             searchPath = base
             results = if (base in deniedSearch) deniedResults else obj()
-            if (route.page == Page.DAY) selectDay(obj())
             throw e
         }
         if (append) {
@@ -676,14 +678,17 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             results = data.put("items", JSONArray(previous.rows("items") + data.rows("items")))
         }
         else { results = data; searchPath = path }
-        if (route.page == Page.DAY) selectDay(results)
     }
 
     fun more() = perform {
+        if (route.page == Page.DAY) {
+            searchPath = ""
+            loadDay(true,::prepare)
+            return@perform
+        }
         val cursor = record.str("next_cursor")
         val data = workspace.get(route.path + "&cursor=" + java.net.URLEncoder.encode(cursor, "UTF-8"))
         record = data.put("items", JSONArray(record.rows("items") + data.rows("items")))
-        if (route.page == Page.DAY) { prepare(record); selectDay(record) }
     }
 
     suspend fun save(rows: List<Record>, destination: Route) {

@@ -75,6 +75,10 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         if (lead) Link("Lead inbox", Icons.Default.Email) { go(Page.INBOX) }
     }
     if (lead) Options(listOf("me" to "My work", "anyone" to "All jobs"), scope) {
+        if (today) {
+            search(if (it == "anyone") teamDayPath else dayPath)
+            return@Options
+        }
         set("assigned",it)
         results = obj()
         search()
