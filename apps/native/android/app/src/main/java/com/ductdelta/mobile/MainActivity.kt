@@ -18,6 +18,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
@@ -125,7 +126,7 @@ class MainActivity : ComponentActivity() {
         horizontalAlignment = Alignment.CenterHorizontally) {
         if (signedIn && !workspace.updateRequired) {
             if (meter?.inlineBack != true || record.length() == 0) {
-                Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 10.dp),
+                Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().heightIn(min = if (typing) 48.dp else 56.dp).padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     val target = visitTarget
                     if (nested) {
@@ -172,7 +173,9 @@ class MainActivity : ComponentActivity() {
             if (editFailure.isNotEmpty()) focusOwner.clearFocus()
             if (editFailure.isNotEmpty() || (error.isNotEmpty() || notice.isNotEmpty()) && focusRequest.isEmpty()) scroll.scrollTo(0)
         }
-        Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth().verticalScroll(scroll)
+        var viewport by remember { mutableIntStateOf(0) }
+        Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth()
+            .onSizeChanged { viewport = it.height }.verticalScroll(scroll)
             .padding(horizontal = if (!signedIn) signIn.page.dp else if (compact) 14.dp else 20.dp)
             .padding(top = if (typing || page == Page.READING) 4.dp else 12.dp, bottom = meter?.bottom?.dp ?: 24.dp),
             verticalArrangement = Arrangement.spacedBy(if (!signedIn && typing) 8.dp else if (meter != null) meter.sectionGap.dp else if (compact) 12.dp else 16.dp)) {
@@ -193,7 +196,9 @@ class MainActivity : ComponentActivity() {
                 }
                 locked -> if (!busy) Action("Retry") { start() }
                 !signedIn -> Login(typing,signIn)
-                else -> Content(page, revision)
+                else -> CompositionLocalProvider(LocalTypingHeight provides if (typing) viewport else 0) {
+                    Content(page, revision)
+                }
             }
         }
         if (signedIn && !workspace.updateRequired && !locked) {

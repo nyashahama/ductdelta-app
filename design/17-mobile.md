@@ -60,6 +60,9 @@ source paths, schema and web checks describe the earlier client.
 
 ### Field interactions
 
+- With the Android keyboard open, fit the focused form label and as many
+  lines as the usable height allows. Respect the text setting. Longer
+  entries scroll within the field until the keyboard is closed.
 - When a short Android screen has enlarged text, first reduce the sign-in
   margins, then the padding inside the email field. Preserve the chosen
   type size and the native cursor. Keep a short error and Send code visible

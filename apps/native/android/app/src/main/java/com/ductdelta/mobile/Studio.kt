@@ -25,6 +25,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
@@ -120,6 +125,8 @@ val rounded = RoundedCornerShape(16.dp)
     }
 }
 
+internal val LocalTypingHeight = compositionLocalOf { 0 }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun FieldModel.Input(name: String, label: String, hint: String = "", lines: Int = 1,
                                  keyboard: KeyboardType = KeyboardType.Text, onSearch: (() -> Unit)? = null,
@@ -161,15 +168,29 @@ val rounded = RoundedCornerShape(16.dp)
             Icon(Icons.Default.Close,"Clear search")
         }
     }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Copy(label, Ink, 15, true)
+    var focused by remember { mutableStateOf(false) }
+    var labelHeight by remember { mutableIntStateOf(0) }
+    val viewport = if (focused) LocalTypingHeight.current else 0
+    val requester = remember { BringIntoViewRequester() }
+    val rows = with(LocalDensity.current) {
+        // 32dp of text field padding, a 6dp label gap and 2dp for rounding.
+        typingRows(lines,viewport,labelHeight,23.sp.roundToPx(),40.dp.roundToPx())
+    }
+    LaunchedEffect(viewport,labelHeight) {
+        if (viewport > 0 && labelHeight > 0) {
+            withFrameNanos { }
+            if (focused) requester.bringIntoView()
+        }
+    }
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(requester),verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Copy(label,Ink,15,true,Modifier.onSizeChanged { labelHeight = it.height })
         OutlinedTextField(value, { input ->
             if (name == "code") enterCode(input) else set(name,input)
-        }, Modifier.fillMaxWidth().focusRequester(target).then(semantic).semantics {
+        }, Modifier.fillMaxWidth().focusRequester(target).onFocusChanged { focused = it.isFocused }.then(semantic).semantics {
             contentDescription = label
             if (problem != null) error(problem)
         }, isError = problem != null,
-            enabled = !busy, singleLine = lines == 1, minLines = lines, maxLines = if (lines > 1) 8 else 1,
+            enabled = !busy, singleLine = lines == 1, minLines = minOf(lines,rows), maxLines = rows,
             textStyle = TextStyle(fontFamily = Face, fontSize = 17.sp, lineHeight = 23.sp, color = Ink),
             shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Blue, unfocusedBorderColor = StrongBorder,
