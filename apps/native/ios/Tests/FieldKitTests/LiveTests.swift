@@ -41,18 +41,70 @@ final class LiveTests: XCTestCase {
         let jobID = uuid7()
         try field.saveDraft("new", fields: ["reported_fault": "Synthetic test"])
         try field.enqueue([change(jobID, "/jobs", ["id": jobID, "reported_fault": "Synthetic test"])], draft: "new")
+        // Lose a committed response and restore the original mutation from disk.
+        try await field.request("/sync", method:"POST", body:["mutations":field.queue])
         let restored = Workspace(origin: origin, api: api, storage: storage)
         try restored.restore()
         XCTAssertTrue(restored.drafts.isEmpty)
         XCTAssertEqual(restored.queue.count, 1)
         try await restored.sync()
         XCTAssertTrue(restored.queue.isEmpty, restored.queue.first?.str("error") ?? "pending")
+        let replayed = try await restored.get(dayPath)
+        XCTAssertEqual(replayed.rows("items").filter { $0.id == jobID }.count, 1)
         let created = try await restored.get("/jobs/" + jobID)
         try restored.enqueue([change(jobID, "/jobs/" + jobID + "/cancel", [:], version: created.int("version"))])
         try await restored.sync()
         XCTAssertTrue(restored.queue.isEmpty)
         let cancelled = try await restored.get("/jobs/" + jobID)
         XCTAssertEqual(cancelled.str("status"), "cancelled")
+        let diagnosis = uuid7()
+        let visitID = uuid7()
+        let symptom = "Outdoor fan will not start. No cooling."
+        try restored.enqueue([change(diagnosis, "/jobs", ["id":diagnosis,"asset_id":asset.id,"reported_fault":symptom])])
+        try await restored.sync()
+        XCTAssertTrue(restored.queue.isEmpty)
+        let started = try await restored.request("/sessions",method:"POST",body:[
+            "id":visitID,"job_id":diagnosis,"expected_asset_id":asset.id,"symptom":symptom,"source":"typed"])
+        XCTAssertEqual(started.obj("session").id,visitID)
+        let visitPath = "/sessions/" + visitID
+        func card(_ kind:String) async throws -> Record {
+            for _ in 0..<20 {
+                let visit = try await restored.get(visitPath)
+                if let next = currentCard(visit) {
+                    XCTAssertEqual(next.str("kind"),kind)
+                    return next
+                }
+                try await Task.sleep(for:.milliseconds(300))
+            }
+            throw ServiceError("Missing verified " + kind)
+        }
+        let first = try await card("test")
+        let reading = event(visitID,"reading",["for_card_seq":first.int("seq"),
+            "quantity":["unit":"uF","value":3.5] as Record,"confirmed_out_of_range":false])
+        try restored.enqueue([reading])
+        try await restored.sync()
+        XCTAssertTrue(restored.queue.isEmpty,restored.queue.first?.str("error") ?? "Pending reading")
+        let ask = try await card("ask")
+        try restored.enqueue([event(visitID,"answer",["for_card_seq":ask.int("seq"),"choice":"Spins freely"])])
+        try await restored.sync()
+        XCTAssertTrue(restored.queue.isEmpty)
+        let proposal = try await card("conclude")
+        try restored.enqueue([change(visitID,visitPath + "/conclusion",["event_id":uuid7(),"card_seq":proposal.int("seq"),"decision":"accept"])])
+        try await restored.sync()
+        XCTAssertTrue(restored.queue.isEmpty)
+        let updated = try await restored.get(visitPath)
+        XCTAssertNil(currentCard(updated))
+        let fixID = uuid7()
+        let fix: Record = ["id":fixID,"root_cause":proposal.obj("conclusion").str("cause"),
+            "accepted_brain_conclusion":true,"action":"Replaced capacitor","notes":"Verification: Fan restarted and cooling restored",
+            "service_result":"restored","parts_used":[["part_number":"CAP-4505","quantity":1] as Record],
+            "fault_codes":[String](),"refrigerant":[Record]()]
+        try restored.enqueue([change(visitID,visitPath + "/close",["fix_record":fix])])
+        try await restored.sync()
+        XCTAssertTrue(restored.queue.isEmpty,restored.queue.first?.str("error") ?? "Pending report")
+        let report = try await restored.get("/fix-records/" + fixID)
+        XCTAssertEqual(report.str("job_id"),diagnosis)
+        XCTAssertEqual(report.str("service_result"),"restored")
         let revoked = try await restored.signOut()
         XCTAssertTrue(revoked)
         XCTAssertFalse(restored.signedIn)

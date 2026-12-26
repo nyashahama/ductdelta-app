@@ -1,0 +1,104 @@
+package com.ductdelta.mobile
+
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.net.URL
+
+class LiveTest {
+    private class TestStorage : Storage {
+        val records = mutableMapOf<String, ByteArray>()
+        override fun write(key: String, bytes: ByteArray?) {
+            if (bytes == null) records.remove(key) else records[key] = bytes
+        }
+        override fun read(key: String) = records[key]
+        override fun clear(scope: String) { records.keys.removeAll { it == scope || it.startsWith("$scope\n") } }
+    }
+
+    @Test fun fieldDay() {
+        val origin = System.getenv("FIELD_FIXTURE").orEmpty()
+        assumeTrue("Requires the disposable field-day API", allowedOrigin(origin,true) && origin.startsWith("http://127.0.0.1:"))
+        runBlocking {
+            val api = API(origin,true)
+            val storage = TestStorage()
+            val field = Workspace(origin,api,storage)
+            val email = "alex@example.test"
+            field.authenticate(email)
+            val code = URL("$origin/__e2e/code?email=alex%40example.test").readText()
+            field.authenticate(email,code)
+            field.refreshAccount()
+            assertTrue(field.signedIn)
+            val day = field.get(dayPath)
+            val unit = day.rows("items").first { it.str("asset_id").isNotEmpty() }
+            val job = field.get("/jobs/${unit.id}")
+            assertEquals(unit.id,job.id)
+            val asset = field.get("/assets/${job.str("asset_id")}")
+            val manual = field.get("/library/prefetch?asset_ids=${asset.id}")
+            val page = manual.rows("pages").first()
+            assertTrue(field.image(page.id,page.str("image_url")).isNotEmpty())
+            val jobID = uuid7()
+            field.saveDraft("new",obj("reported_fault" to "Synthetic test"))
+            val create = change(jobID,"/jobs",obj("id" to jobID,"reported_fault" to "Synthetic test"))
+            field.enqueue(listOf(create),"new")
+            // Apply the write but lose the response before the client clears the queue.
+            field.request("/sync","POST",obj("mutations" to JSONArray().put(create)))
+            val restored = Workspace(origin,api,storage)
+            restored.restore()
+            assertEquals(0,restored.drafts.length())
+            assertEquals(1,restored.queue.size)
+            restored.sync()
+            assertTrue(restored.queue.isEmpty())
+            assertEquals(1,restored.get(dayPath).rows("items").count { it.id == jobID })
+            val created = restored.get("/jobs/$jobID")
+            suspend fun submit(row: Record) {
+                restored.enqueue(listOf(row))
+                restored.sync()
+                assertTrue(restored.queue.firstOrNull()?.str("error") ?: "pending",restored.queue.isEmpty())
+            }
+            submit(change(jobID,"/jobs/$jobID/cancel",obj(),version = created.int("version")))
+            assertEquals("cancelled",restored.get("/jobs/$jobID").str("status"))
+            val diagnosis = uuid7()
+            val visit = uuid7()
+            val symptom = "Outdoor fan will not start. No cooling."
+            submit(change(diagnosis,"/jobs",obj("id" to diagnosis,"asset_id" to asset.id,"reported_fault" to symptom)))
+            val started = restored.request("/sessions","POST",obj("id" to visit,"job_id" to diagnosis,
+                "expected_asset_id" to asset.id,"symptom" to symptom,"source" to "typed"))
+            assertEquals(visit,started.obj("session").id)
+            val path = "/sessions/$visit"
+            suspend fun card(kind: String): Record {
+                repeat(30) {
+                    val step = currentCard(restored.get(path))
+                    if (step != null) {
+                        assertEquals(kind,step.str("kind"))
+                        return step
+                    }
+                    delay(300)
+                }
+                error("Missing verified $kind")
+            }
+            val first = card("test")
+            submit(event(visit,"reading",obj("for_card_seq" to first.int("seq"),"quantity" to obj("unit" to "uF","value" to 3.5),
+                "confirmed_out_of_range" to false)))
+            val ask = card("ask")
+            submit(event(visit,"answer",obj("for_card_seq" to ask.int("seq"),"choice" to "Spins freely")))
+            val proposal = card("conclude")
+            submit(change(visit,"$path/conclusion",obj("event_id" to uuid7(),"card_seq" to proposal.int("seq"),"decision" to "accept")))
+            assertNull(currentCard(restored.get(path)))
+            val fixID = uuid7()
+            val fix = obj("id" to fixID,"root_cause" to proposal.obj("conclusion").str("cause"),
+                "accepted_brain_conclusion" to true,"action" to "Replaced capacitor","notes" to "Verification: Fan restarted and cooling restored",
+                "service_result" to "restored","parts_used" to JSONArray().put(obj("part_number" to "CAP-4505","quantity" to 1)),
+                "fault_codes" to JSONArray(),"refrigerant" to JSONArray())
+            submit(change(visit,"$path/close",obj("fix_record" to fix)))
+            val report = restored.get("/fix-records/$fixID")
+            assertEquals(diagnosis,report.str("job_id"))
+            assertEquals("restored",report.str("service_result"))
+            assertTrue(restored.signOut())
+            assertFalse(restored.signedIn)
+            assertNull(storage.read("credentials"))
+        }
+    }
+}
