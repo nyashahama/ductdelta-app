@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -30,6 +32,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     var lastSync by mutableStateOf("")
         private set
     fun retryIn():Int = (retryAt - java.time.Instant.now().epochSecond).coerceIn(0L,Int.MAX_VALUE.toLong()).toInt()
+    private var reads:ReadCache? = null
     var manuals by mutableStateOf(ManualShelf())
         private set
     private var epoch = 0L
@@ -68,6 +71,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         drafts = state.obj("drafts")
         manuals.close()
         profile = account
+        reads?.close()
+        reads = ReadCache(storage,cache,account.obj("user").id)
         manuals = ManualShelf(ManualStore(storage,"$cache\nlibrary"))
         updateRequired = account.str("retired_version") == BuildConfig.VERSION_NAME
         offline = false
@@ -77,6 +82,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val directory = if (discard) scope else cache
         epoch++
         manuals.close()
+        reads?.close()
+        reads = null
         manuals = ManualShelf()
         profile = obj()
         updateRequired = false
@@ -131,6 +138,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
             if (!signedIn) throw ServiceError(401, refusal(401, obj()))
         }
         val session = epoch
+        val started = reads?.begin() ?: 0L
         try {
             val data = sendWithRetry(session,path,method,if (anonymous) "" else token,body,key,version)
             if (epoch != session) throw CancellationException()
@@ -138,6 +146,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
             return data
         } catch (error: ServiceError) {
             if (epoch != session) throw CancellationException()
+            offline = false
             if (error.status == 401 && !anonymous) end(false)
             if (error.status == 426) {
                 epoch++
@@ -147,11 +156,9 @@ class Workspace(val origin: String, private val api: Transport, private val stor
                     storage.save("credentials",profile)
                 }
             }
-            if (error.status in listOf(403,404) && signedIn) {
-                storage.write(cacheKey(path),null)
-                if (path.startsWith("/jobs/") || path.startsWith("/sessions/") || path.startsWith("/help")) {
-                    storage.clear("$cache\nreplies")
-                }
+            if (error.status in listOf(403,404,410) && signedIn && method == "GET") {
+                val access = reads
+                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { access?.invalidate(path,started) }
             }
             throw error
         } catch (error: IOException) {
@@ -278,28 +285,40 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         persist(queue.map { if (it.id == id) json(it.toString()).apply { remove("error"); remove("status"); remove("speech_after") } else it }, drafts)
     }
 
-    private fun cacheKey(path: String) = if (helpVisit(path) == null) "$cache\n$path" else "$cache\nreplies\n$path"
-    fun cached(path: String): Record = storage.record(cacheKey(path))
-    fun store(path: String, data: Record) = storage.save(cacheKey(path), data)
+    fun cached(path:String):Record = reads?.read(path) ?: obj()
+    fun store(path:String,data:Record) {
+        val cache = reads ?: throw CancellationException()
+        cache.write(path,data)
+    }
 
-    suspend fun get(path: String, save: Boolean = true): Record {
+    suspend fun get(path:String,save:Boolean = true):Record {
         val keep = save && cacheAllowed(path)
-        val result = try { request(path) } catch (error: IOException) {
-            if (offline && keep && signedIn) return cached(path).takeIf { it.length() > 0 } ?: throw error
+        val cache = reads ?: throw ServiceError(401,refusal(401,obj()))
+        val generation = epoch
+        val start = cache.begin()
+        val filter = ReadFilter(path)
+        val result = try {
+            if (keep && filter.savedCursor) {
+                val copy = withContext(Dispatchers.IO) { cache.read(path) }
+                if (generation != epoch) throw CancellationException()
+                return copy
+            }
+            request(path)
+        } catch (error:IOException) {
+            val status = (error as? ServiceError)?.status ?: 0
+            if (keep && signedIn && !updateRequired && (offline || status >= 500 || status == 429)) {
+                val copy = withContext(Dispatchers.IO) { cache.read(path) }
+                if (generation != epoch) throw CancellationException()
+                if (copy.length() > 0) return copy.adding(obj("saved" to true))
+            }
             throw error
         }
-        if (keep) {
-            val visit = helpVisit(path)
-            store(path, if (visit == null) result else helpCopy(result,visit,profile.obj("user").id))
-            if (path.startsWith("/jobs?")) {
-                for (row in result.rows("items")) {
-                    val detail = row.adding(row.obj("details"))
-                    if (row.id.isNotEmpty() && row.has("details") && cached("/jobs/${row.id}").int("version") <= row.int("version"))
-                        store("/jobs/${row.id}", detail)
-                }
-            }
-        }
-        return result
+        if (!keep) return result
+        val visit = helpVisit(path)
+        val copy = if (visit == null) result else helpCopy(result,visit,profile.obj("user").id)
+        val saved = withContext(Dispatchers.IO) { cache.write(path,copy,start) }
+        if (generation != epoch) throw CancellationException()
+        return if (visit == null) saved else result
     }
 
     suspend fun image(id: String, address: String, save: Boolean = true): ByteArray {

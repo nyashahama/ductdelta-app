@@ -1,0 +1,190 @@
+import Foundation
+
+/// Query text is transient. Persist list membership and normalized records,
+/// never an API address containing a technician's search.
+struct ReadFilter {
+    let path:String
+    let term:String
+    let team:Bool
+    let view:String
+    let cursor:String
+    let count:Int
+
+    init(_ request:String) {
+        let parts = URLComponents(string:request)
+        let params = parts?.queryItems ?? []
+        func param(_ key:String) -> String { params.first { $0.name == key }?.value ?? "" }
+        path = parts?.path ?? request
+        term = param("q").trimmed
+        team = param("assigned") == "anyone"
+        view = param("view")
+        cursor = param("cursor")
+        count = max(1,min(50,Int(param("limit")) ?? 50))
+    }
+    var directory:Bool { ["/assets","/sites","/jobs"].contains(path) }
+    var key:String { directory ? path + "/" + (team ? "team" : "mine") + "/" + view : path }
+    var savedCursor:Bool { cursor.hasPrefix("saved-") }
+    var pageKey:String { key + "|" + cursor }
+    var offset:Int { savedCursor ? max(0,Int(cursor.dropFirst(6)) ?? 0) : 0 }
+
+    func allows(_ job:Record,_ user:String) -> Bool {
+        (team || job.str("assigned_to").isEmpty || job.str("assigned_to") == user) &&
+        (view != "history" || ["closed","cancelled"].contains(job.str("status")))
+    }
+}
+
+func matchesFieldRecord(_ row:Record,_ term:String) -> Bool {
+    if term.isEmpty { return true }
+    let unit = row.obj("asset").isEmpty ? row : row.obj("asset")
+    let model = [unit.str("manufacturer_text"),unit.str("model_text")].joinedNonEmpty(" ")
+    let fields = ["external_ref","reported_fault","name","address"].map(row.str) +
+        ["site_name","site_address","serial"].map(unit.str) + [model,row.obj("assignee").str("name")]
+    return fields.contains { $0.localizedCaseInsensitiveContains(term) }
+}
+
+func checkedJob(_ value:Record) throws -> Record {
+    let details = value.obj("details")
+    var job = value.adding(details)
+    job.removeValue(forKey:"details")
+    let unit = job.obj("asset"), assigned = job.obj("assignee"), session = job.obj("session")
+    let history = job.rows("ended_diagnoses")
+    guard !job.id.isEmpty, job.id == value.id,job.int("version") > 0,
+          assigned.isEmpty || assigned.id == job.str("assigned_to"),
+          unit.isEmpty || unit.id == job.str("asset_id"),
+          details.isEmpty || unit.id == job.str("asset_id"),
+          session.isEmpty || session.str("job_id") == job.id,
+          Set(history.map(\.id)).count == history.count,
+          history.allSatisfy({ !$0.id.isEmpty && $0.str("job_id") == job.id && ($0.id != session.id || session.str("status") == "abandoned") })
+    else { throw ServiceError("Work order details do not match. Refresh to check access.") }
+    return job
+}
+
+/// Keep server order without allowing a delayed GET to erase a receipt.
+func mergeVisit(_ old:Record,_ response:Record) throws -> Record {
+    if old.isEmpty { return response }
+    guard old.str("job_id") == response.str("job_id") else { throw ServiceError("Check the visit and try again.") }
+    var events = [Int:Record]()
+    for event in old.rows("events") + response.rows("events") {
+        let seq = event.int("seq")
+        guard seq > 0, events[seq] == nil || events[seq]?.id == event.id else {
+            throw ServiceError("Visit events changed. Refresh before continuing.")
+        }
+        events[seq] = event
+    }
+    var next = response
+    next["events"] = events.keys.sorted().compactMap { events[$0] }
+    let prior = old.str("status")
+    if ["closed","abandoned"].contains(prior) || prior == "concluded" && response.str("status") == "active" {
+        next["status"] = prior
+    }
+    return next
+}
+
+struct FieldDirectory {
+    var items:[String:Record]
+    var lists:[String:Record]
+    var parents:[String:String]
+    var blocked:Set<String>
+    var recent:[String]
+    init(_ data:Record = [:]) {
+        items = data["items"] as? [String:Record] ?? [:]
+        lists = data["lists"] as? [String:Record] ?? [:]
+        parents = data["parents"] as? [String:String] ?? [:]
+        blocked = Set(data.strings("blocked"))
+        recent = data.strings("recent")
+    }
+    var snapshot:Record { ["items":items,"lists":lists,"parents":parents,"blocked":Array(blocked),"recent":recent] }
+
+    mutating func remember(_ path:String,_ row:Record) {
+        if let previous = items[path],previous.int("version") > row.int("version") { return }
+        items[path] = row
+        if !path.hasPrefix("/jobs/") {
+            recent.removeAll { $0 == path }
+            recent.insert(path,at:0)
+        }
+    }
+
+    mutating func rememberUnit(_ unit:Record) {
+        if unit.id.isEmpty || blocked.contains("/assets/"+unit.id) { return }
+        let key = "/assets/"+unit.id
+        let site = unit.str("site_id")
+        if !site.isEmpty,!unit.str("site_name").isEmpty {
+            remember("/sites/"+site,["id":site,"version":unit.int("site_version"),"name":unit.str("site_name"),
+                                     "address":unit.str("site_address")])
+        }
+        var next = unit
+        if unit["history"] == nil { next["history"] = items[key]?["history"] }
+        remember(key,next)
+    }
+
+    mutating func trimDirectory() {
+        let units = Set(items.compactMap { key,item in key.hasPrefix("/jobs/") ? item.str("asset_id") : nil })
+        var sites = Set<String>()
+        for prefix in ["/assets/","/sites/"] {
+            var count = 0
+            for key in recent where key.hasPrefix(prefix) {
+                guard let row = items[key] else { continue }
+                if unitOrSiteLinked(row,prefix,units,sites) { continue }
+                count += 1
+                if count > 200 { items.removeValue(forKey:key) }
+            }
+            if prefix == "/assets/" {
+                sites = Set(items.compactMap { key,item in key.hasPrefix(prefix) ? item.str("site_id") : nil })
+            }
+        }
+        recent = recent.filter { items[$0] != nil }
+    }
+    private func unitOrSiteLinked(_ row:Record,_ prefix:String,_ units:Set<String>,_ sites:Set<String>) -> Bool {
+        prefix == "/assets/" ? units.contains(row.id) || row["history"] != nil : sites.contains(row.id)
+    }
+
+    func current(_ key:String) -> Record {
+        guard !blocked.contains(key),var row = items[key] else { return [:] }
+        if key.hasPrefix("/jobs/") {
+            let id = row.str("asset_id")
+            var asset = current("/assets/"+id)
+            asset.removeValue(forKey:"history")
+            if !asset.isEmpty { row["asset"] = asset }
+            if blocked.contains("/assets/"+id) { row.removeValue(forKey:"asset") }
+            if blocked.contains("/sessions/"+row.obj("session").id) { row.removeValue(forKey:"session") }
+            if blocked.contains("/fix-records/"+row.str("fix_record_id")) { row.removeValue(forKey:"fix_record_id") }
+            if row["fix_record_ids"] != nil {
+                row["fix_record_ids"] = row.strings("fix_record_ids").filter { !blocked.contains("/fix-records/"+$0) }
+            }
+        } else if key.hasPrefix("/assets/") {
+            if let site = items["/sites/"+row.str("site_id")],site.int("version") >= row.int("site_version") {
+                row["site_name"] = site.str("name")
+                row["site_address"] = site.str("address")
+                row["site_version"] = site.int("version")
+            }
+            if row["history"] != nil {
+                row["history"] = row.rows("history").filter { !blocked.contains("/jobs/"+$0.str("job_id")) }.map { history -> Record in
+                    var entry = history
+                    if blocked.contains("/fix-records/"+entry.str("fix_record_id")) { entry.removeValue(forKey:"fix_record_id") }
+                    if blocked.contains("/sessions/"+entry.str("session_id")) { entry.removeValue(forKey:"session_id") }
+                    return entry
+                }
+            }
+        }
+        return row
+    }
+
+    func results(_ filter:ReadFilter,_ user:String) -> Record {
+        if blocked.contains(filter.key) { return [:] }
+        let isJobs = filter.path == "/jobs"
+        let prefix = filter.path+"/"
+        if isJobs, filter.term.isEmpty,!filter.view.isEmpty,let list = lists[filter.pageKey] {
+            let rows = list.strings("ids").map { current(prefix+$0) }.filter { !$0.isEmpty && filter.allows($0,user) }
+            return list.adding(["items":rows])
+        }
+        let all = items.keys.filter { $0.hasPrefix(prefix) }.map(current).filter {
+            !$0.isEmpty && (!isJobs || filter.allows($0,user)) && matchesFieldRecord($0,filter.term)
+        }
+        let ordered = all.sorted {
+            let key = isJobs ? "opened_at" : "name"
+            return isJobs ? ($0.str(key),$0.id) > ($1.str(key),$1.id) : ($0.str(key),$0.equipment,$0.id) < ($1.str(key),$1.equipment,$1.id)
+        }
+        let start = min(filter.offset,ordered.count), end = min(start+filter.count,ordered.count)
+        return ["items":Array(ordered[start..<end]),"next_cursor":end < ordered.count ? "saved-"+String(end) : "","saved":true]
+    }
+}

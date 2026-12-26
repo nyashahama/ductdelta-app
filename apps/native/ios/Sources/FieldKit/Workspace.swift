@@ -21,6 +21,7 @@ final class Workspace {
     private var retryAt = 0
     private(set) var lastSync = ""
     func retryIn() -> Int { max(0,retryAt - Int(Date().timeIntervalSince1970)) }
+    private var reads:ReadCache?
     private(set) var manuals = ManualShelf()
     private var epoch = 0
     private var syncing = false
@@ -63,6 +64,8 @@ final class Workspace {
         holds = Set(state.strings("safety_holds"))
         drafts = state.obj("drafts")
         manuals.close()
+        reads?.close()
+        reads = ReadCache(storage,directory+"\ncache",account.obj("user").id)
         manuals = ManualShelf(ManualStore(storage,directory+"\ncache\nlibrary"))
         profile = account
         updateRequired = account.str("retired_version") == appVersion
@@ -73,6 +76,8 @@ final class Workspace {
         let directory = discard ? scope : cache
         epoch += 1
         manuals.close()
+        reads?.close()
+        reads = nil
         manuals = ManualShelf()
         profile = [:]
         updateRequired = false
@@ -132,6 +137,7 @@ final class Workspace {
             guard signedIn else { throw ServiceError(refusal(401, [:]), status: 401) }
         }
         let session = epoch
+        let started = reads?.begin() ?? 0
         do {
             let data = try await sendWithRetry(session,path,method,anonymous ? "" : token,body,key,version)
             guard epoch == session else { throw CancellationError() }
@@ -139,6 +145,7 @@ final class Workspace {
             return data
         } catch let error as ServiceError {
             guard epoch == session else { throw CancellationError() }
+            offline = false
             if error.status == 401 && !anonymous { try end(discard: false) }
             if error.status == 426 {
                 epoch += 1
@@ -148,11 +155,8 @@ final class Workspace {
                     try storage.save("credentials",profile)
                 }
             }
-            if [403, 404].contains(error.status) && signedIn {
-                try storage.write(cacheKey(path), nil)
-                if path.hasPrefix("/jobs/") || path.hasPrefix("/sessions/") || path.hasPrefix("/help") {
-                    try storage.clear(cache + "\nreplies")
-                }
+            if [403,404,410].contains(error.status),signedIn,method == "GET",let cache = reads {
+                try await Task.detached { try cache.invalidate(path,started) }.value
             }
             throw error
         } catch let error as URLError {
@@ -283,37 +287,42 @@ final class Workspace {
         }, drafts)
     }
 
-    private func cacheKey(_ path: String) -> String {
-        cache + (helpVisit(path) == nil ? "\n" : "\nreplies\n") + path
+    func cached(_ path:String) throws -> Record { try reads?.read(path) ?? [:] }
+    func store(_ path:String,_ data:Record) throws {
+        guard let reads else { throw CancellationError() }
+        try reads.write(path,data)
     }
-    func cached(_ path: String) throws -> Record { try storage.record(cacheKey(path)) }
-    func store(_ path: String, _ data: Record) throws { try storage.save(cacheKey(path), data) }
 
-    func get(_ path: String, save: Bool = true) async throws -> Record {
-        let save = save && cacheAllowed(path)
-        let result: Record
-        do { result = try await request(path) }
-        catch {
-            if offline && save && signedIn {
-                let copy = try cached(path)
-                if !copy.isEmpty { return copy }
+    func get(_ path:String,save:Bool = true) async throws -> Record {
+        let keep = save && cacheAllowed(path)
+        guard let cache = reads else { throw ServiceError(refusal(401,[:]),status:401) }
+        let generation = epoch
+        let start = cache.begin()
+        let filter = ReadFilter(path)
+        let result:Record
+        do {
+            if keep && filter.savedCursor {
+                let copy = try await Task.detached { try cache.read(path) }.value
+                guard generation == epoch else { throw CancellationError() }
+                return copy
+            }
+            result = try await request(path)
+        } catch {
+            let status = (error as? ServiceError)?.status ?? 0
+            if keep && signedIn && !updateRequired && (offline || status >= 500 || status == 429) {
+                let copy = try await Task.detached { try cache.read(path) }.value
+                guard generation == epoch else { throw CancellationError() }
+                if !copy.isEmpty { return copy.adding(["saved":true]) }
             }
             throw error
         }
-        if save {
-            if let visit = helpVisit(path) {
-                try store(path,helpCopy(result,visit,profile.obj("user").id))
-            } else { try store(path, result) }
-            if path.hasPrefix("/jobs?") {
-                for row in result.rows("items") where !row.id.isEmpty && row["details"] != nil {
-                    let target = "/jobs/" + row.id
-                    if try cached(target).int("version") <= row.int("version") {
-                        try store(target, row.adding(row.obj("details")))
-                    }
-                }
-            }
-        }
-        return result
+        guard keep else { return result }
+        let visit = helpVisit(path)
+        let copy = visit.map { helpCopy(result,$0,profile.obj("user").id) } ?? result
+        let saved = try await Task.detached { try cache.write(path,copy,ticket:start) }.value
+        try Task.checkCancellation()
+        guard generation == epoch else { throw CancellationError() }
+        return visit == nil ? saved : result
     }
 
     func image(_ id: String, address: String, save: Bool = true) async throws -> Data {

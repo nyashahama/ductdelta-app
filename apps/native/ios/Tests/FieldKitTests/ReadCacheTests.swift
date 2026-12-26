@@ -1,0 +1,94 @@
+import XCTest
+@testable import FieldKit
+
+final class ReadCacheTests:XCTestCase {
+    let asset:Record = ["id":"unit","site_id":"north","version":2,"site_version":4,"site_name":"Shop","site_address":"1 Main",
+                        "manufacturer_text":"Aero","model_text":"C14","serial":"alpha"]
+    let job:Record = ["id":"work","assigned_to":"tech","version":2,"asset_id":"unit","status":"in_progress","reported_fault":"Bad noise"]
+    let session:Record = ["id":"visit","job_id":"work","status":"active"]
+    var details:Record { ["session":session,"asset":asset,"fix_record_ids":["report"],"fix_record_id":"report"] }
+    var day:Record { ["items":[job.adding(["details":details])],"next_cursor":"more"] }
+
+    @MainActor func testRefusedWorkErasesItsChildrenAcrossRestartButLeavesDraftAndOtherWork() async throws {
+        let service = ServiceStub()
+        let w = try service.restore()
+        service.request = { [self] _,_ in day }
+        _ = try await w.get(dayPath)
+        try w.store("/sessions/visit",session)
+        try w.store("/sessions/other",["id":"other","job_id":"other"])
+        try w.store("/fix-records/report",["id":"report","job_id":"work"])
+        try w.store("/fix-records/earlier",["id":"earlier","job_id":"work"])
+        try w.saveDraft("mine",fields:["issue":"Saved"])
+        service.request = { _,_ in throw ServiceError("Removed",status:410) }
+        do { _ = try await w.get("/jobs/work"); XCTFail() } catch {}
+        let again = try service.restore()
+        for path in ["/jobs/work","/sessions/visit","/fix-records/report","/fix-records/earlier"] {
+            XCTAssertTrue(try again.cached(path).isEmpty,path)
+        }
+        XCTAssertEqual(try again.cached("/sessions/other").id,"other")
+        XCTAssertTrue(try again.cached(dayPath).rows("items").isEmpty)
+        XCTAssertEqual(again.drafts.obj("mine").str("issue"),"Saved")
+    }
+
+    @MainActor func testListsCannotRollBackAssignmentsUnitsOrReports() async throws {
+        let service = ServiceStub(), w = try service.restore()
+        service.request = { [self] _,_ in day }
+        _ = try await w.get(dayPath)
+        try w.store("/jobs/work",job.adding(details).adding(["assigned_to":"other","version":4]))
+        let stale = try await w.get(dayPath)
+        XCTAssertTrue(stale.rows("items").isEmpty)
+        XCTAssertTrue(try w.cached(dayPath).rows("items").isEmpty)
+        XCTAssertEqual(try w.cached(dayPath).str("next_cursor"),"more")
+        try w.store("/fix-records/report",["id":"report","job_id":"work","version":4])
+        service.request = { _,_ in ["id":"report","job_id":"work","version":2] }
+        let latest = try await w.get("/fix-records/report")
+        XCTAssertEqual(latest.int("version"),4)
+        service.request = { _,_ in ["id":"wrong","job_id":"work","version":6] }
+        do { _ = try await w.get("/fix-records/report"); XCTFail() } catch {}
+        XCTAssertEqual(try w.cached("/fix-records/report").id,"report")
+    }
+
+    @MainActor func testSearchDoesNotPersistTermsAndUsesCurrentSavedDetailsWithoutService() async throws {
+        let service = ServiceStub(), w = try service.restore()
+        service.request = { [self] _,_ in day }
+        _ = try await w.get(query("/jobs",[("assigned","me"),("q","private query"),("include","details")]))
+        XCTAssertFalse(service.storage.records.contains { $0.key.contains("private") || String(decoding:$0.value,as:UTF8.self).contains("private query") })
+        service.request = { _,_ in throw URLError(.notConnectedToInternet) }
+        let again = try service.restore()
+        let result = try await again.get(query("/jobs",[("assigned","me"),("q","Aero C14"),("include","details")]))
+        XCTAssertEqual(result.rows("items").map(\.id),["work"])
+        let units = try await again.get(query("/assets",[("q","Main")]))
+        XCTAssertEqual(units.rows("items").map(\.id),["unit"])
+        let sites = try await again.get(query("/sites",[("q","Shop")]))
+        XCTAssertEqual(sites.rows("items").map(\.id),["north"])
+        service.request = { _,_ in throw ServiceError("Removed",status:404) }
+        do { _ = try await again.get("/assets/unit"); XCTFail() } catch {}
+        service.request = { _,_ in throw URLError(.notConnectedToInternet) }
+        do { _ = try await again.get("/assets/unit"); XCTFail() } catch {}
+        let hidden = try await again.get(query("/assets",[("q","Shop")]))
+        XCTAssertTrue(hidden.rows("items").isEmpty)
+    }
+
+    @MainActor func testLateResponsesCannotReinstateDeniedJobOrLoseAReceipt() async throws {
+        let service = ServiceStub(), w = try service.restore()
+        service.request = { [self] path,_ in
+            if path == dayPath {
+                do { _ = try await w.get("/jobs/work"); XCTFail() } catch {}
+                return day
+            }
+            throw ServiceError("Removed",status:403)
+        }
+        _ = try? await w.get(dayPath)
+        XCTAssertTrue(try w.cached("/jobs/work").isEmpty)
+        service.request = { [self] _,_ in job.adding(details) }
+        _ = try await w.get("/jobs/work")
+        let before:Record = ["id":"sym","seq":1,"kind":"symptom"]
+        let note:Record = ["id":"note","seq":2,"kind":"note"]
+        service.request = { [self] _,_ in
+            try w.store("/sessions/visit",session.adding(["events":[before,note]]))
+            return session.adding(["events":[before]])
+        }
+        let saved = try await w.get("/sessions/visit")
+        XCTAssertEqual(saved.rows("events").map(\.id),["sym","note"])
+    }
+}

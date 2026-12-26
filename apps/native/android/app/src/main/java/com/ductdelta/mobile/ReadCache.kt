@@ -1,0 +1,183 @@
+package com.ductdelta.mobile
+
+import java.time.Instant
+import java.util.concurrent.CancellationException
+import org.json.JSONArray
+
+/** The current assignment, equipment and list memberships commit atomically.
+ * Logs and reports live in separate files with links to their owner job. */
+class ReadCache(private val storage:Storage,private val root:String,private val user:String) {
+    private var directory = FieldDirectory()
+    private var opened = false
+    private var closed = false
+    private var clock = 0L
+    private var barrier = 0L
+    private val writes = mutableMapOf<String,Long>()
+    private var pending:String? = null
+    private val catalog = "$root\ndirectory"
+    private val marker = "$root\ncleanup"
+    @Synchronized fun close() { closed = true }
+    @Synchronized fun begin() = ++clock
+    private fun file(path:String) = if (helpVisit(path) == null) "$root\nrecords\n$path" else "$root\nreplies\n$path"
+    private fun check() {
+        if (closed) throw CancellationException()
+        if (!opened) {
+            directory = FieldDirectory(storage.record(catalog))
+            pending = storage.record(marker).str("path").ifEmpty { null }
+            opened = true
+        }
+        pending?.let(::purge)
+    }
+    private fun commit(next:FieldDirectory) {
+        storage.save(catalog,next.snapshot)
+        directory = next
+    }
+
+    // Failed cleanup is retried before reading again, even after process death.
+    @Synchronized fun invalidate(request:String,ticket:Long) {
+        check()
+        val filter = ReadFilter(request)
+        val path = filter.key
+        if ((writes[path] ?: 0L) > ticket) return
+        if (path.startsWith("/help")) { storage.clear("$root\nreplies"); return }
+        if (!filter.directory && helpVisit(path) == null && !isRecord(path)) return
+        barrier = begin()
+        pending = path
+        purge(path)
+    }
+    private fun purge(path:String) {
+        storage.save(marker,obj("path" to path))
+        val next = FieldDirectory(directory.snapshot)
+        val keys = mutableSetOf(path)
+        if (path.startsWith("/jobs/") && isRecord(path)) {
+            val job = path.removePrefix("/jobs/")
+            keys.addAll(next.parents.filterValues { it == job }.keys)
+            for ((key,list) in next.lists) if (job in list.strings("ids")) {
+                next.lists[key] = list.adding(obj("ids" to JSONArray(list.strings("ids") - job)))
+            }
+            for ((key,asset) in next.items) if (key.startsWith("/assets/") && asset.has("history")) {
+                next.items[key] = asset.adding(obj("history" to JSONArray(asset.rows("history").filter { it.str("job_id") != job })))
+            }
+        }
+        for (key in keys) {
+            next.blocked.add(key)
+            next.items.remove(key)
+            next.parents.remove(key)
+            next.lists.keys.removeAll { it.startsWith("$key|") }
+            storage.write(file(key),null)
+            if (key.startsWith("/sessions/") && isRecord(key)) {
+                storage.clear("$root\nphotos\n"+key.removePrefix("/sessions/"))
+                storage.write(file("$key/help"),null)
+            }
+            if (key.startsWith("/assets/") && isRecord(key)) {
+                storage.write("$root\nimages\nplate-"+key.removePrefix("/assets/"),null)
+            }
+        }
+        // Older reply-only entries have no parent job link.
+        if (path.startsWith("/jobs/") || path.startsWith("/sessions/")) storage.clear("$root\nreplies")
+        commit(next)
+        storage.write(marker,null)
+        pending = null
+    }
+
+    private fun isRecord(path:String):Boolean {
+        val parts = path.split('/')
+        return parts.size == 3 && parts[1] in listOf("jobs","assets","sites","sessions","fix-records")
+    }
+    @Synchronized fun read(request:String):Record {
+        check()
+        val filter = ReadFilter(request)
+        val path = filter.path
+        if (filter.key in directory.blocked) return obj()
+        if (filter.directory) return directory.results(filter,user)
+        if (directory.items.containsKey(path)) return directory.current(path)
+        if (helpVisit(path) != null || isRecord(path)) return storage.record(file(path))
+        return obj()
+    }
+
+    @Synchronized fun write(request:String,response:Record,ticket:Long? = null):Record {
+        check()
+        val filter = ReadFilter(request)
+        val path = filter.path
+        val start = ticket ?: begin()
+        if (start < barrier) throw ServiceError(409,"Access changed while loading. Refresh to check again.")
+        val now = Instant.now().toString()
+        val next = FieldDirectory(directory.snapshot)
+        val touched = mutableListOf<String>()
+        if (ticket != null) next.blocked.remove(filter.key)
+        if (filter.key in next.blocked) return obj()
+        if (filter.directory) {
+            val rows = response.rows("items")
+            if (response.optJSONArray("items")?.length() != rows.size) throw ServiceError(0,"The list could not be read.")
+            val ids = mutableListOf<String>()
+            val seen = mutableSetOf<String>()
+            for (raw in rows) {
+                if (raw.id.isEmpty() || !seen.add(raw.id)) throw ServiceError(0,"Check this list and try again.")
+                val key = path+"/"+raw.id
+                if (key in next.blocked) continue
+                val item = if (path == "/jobs") checkedJob(raw) else raw
+                if (upsert(next,key,item,start,now)) touched.add(key)
+                if (path != "/jobs" || filter.allows(next.current(key),user)) ids.add(raw.id)
+            }
+            if (path == "/jobs" && filter.term.isEmpty() && filter.view.isNotEmpty()) {
+                next.lists[filter.pageKey] = obj("ids" to JSONArray(ids),"next_cursor" to response.str("next_cursor"),
+                    "_saved_at" to if (ticket == null) response.str("_saved_at").ifEmpty { now } else now)
+            }
+            val normalized = ids.map { next.current("$path/$it") }.filter { it.length() > 0 }
+            next.trimDirectory()
+            commit(next)
+            for (key in touched) writes[key] = begin()
+            return response.adding(obj("items" to JSONArray(normalized),"_saved_at" to now))
+        }
+        helpVisit(path)?.let { visit ->
+            if ("/sessions/$visit" in next.blocked) return obj()
+            storage.save(file(path),response)
+            if (path in directory.blocked) commit(next)
+            return response
+        }
+        if (!isRecord(path)) return response
+        if (response.id != path.substringAfterLast('/')) throw ServiceError(0,"This record does not match the requested visit.")
+        if (path.startsWith("/jobs/") || path.startsWith("/assets/") || path.startsWith("/sites/")) {
+            val item = if (path.startsWith("/jobs/")) checkedJob(response) else response
+            val used = upsert(next,path,item,start,now)
+            next.trimDirectory()
+            commit(next)
+            if (used) writes[path] = begin()
+            return next.current(path)
+        }
+        val job = response.str("job_id")
+        if (job.isEmpty() || "/jobs/$job" in next.blocked || next.parents.getOrDefault(path,job) != job)
+            throw ServiceError(403,"Check access to this work order.")
+        val old = storage.record(file(path))
+        val resolved = if (path.startsWith("/sessions/")) mergeVisit(old,response)
+        else if (old.int("version") > response.int("version") ||
+            (writes[path] ?: 0L) > start && old.int("version") == response.int("version")) return old
+        else response
+        val saved = resolved.adding(obj("_saved_at" to now))
+        if (next.parents[path] == null || path in directory.blocked) {
+            next.parents[path] = job
+            commit(next)
+        }
+        storage.save(file(path),saved)
+        writes[path] = begin()
+        return saved
+    }
+
+    private fun upsert(next:FieldDirectory,key:String,row:Record,started:Long,now:String):Boolean {
+        val old = next.items[key] ?: obj()
+        val same = old.int("version") == row.int("version")
+        if (old.int("version") > row.int("version") || same && (writes[key] ?: 0L) > started) return false
+        val item = row.adding(obj("_saved_at" to now))
+        if (key.startsWith("/jobs/")) {
+            if (same && old.str("status") in listOf("closed","cancelled") && old.str("status") != row.str("status")) return false
+            if (same && !row.has("asset") && old.str("asset_id") == row.str("asset_id")) {
+                for (name in listOf("asset","session","fix_record_ids","fix_record_id","ended_diagnoses","assignee"))
+                    if (!row.has(name)) item.put(name,old.opt(name))
+            }
+            next.rememberUnit(item.obj("asset"))
+            next.remember(key,item)
+        } else if (key.startsWith("/assets/")) next.rememberUnit(item)
+        else next.remember(key,item)
+        return true
+    }
+}

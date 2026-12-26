@@ -1,0 +1,218 @@
+import Foundation
+
+/// Account-local, disposable read copies. Jobs and directory rows share one
+/// atomic index so every saved list sees a reassignment in the same commit.
+/// Visit logs and reports live in separate files, with job links in the index.
+final class ReadCache: @unchecked Sendable {
+    private let storage:Storage
+    private let root:String
+    private let user:String
+    private let lock = NSRecursiveLock()
+    private var directory = FieldDirectory()
+    private var opened = false
+    private var closed = false
+    private var clock = 0
+    private var barrier = 0
+    private var writes = [String:Int]()
+    private var pending:String?
+    private var catalog:String { root+"\ndirectory" }
+    private var marker:String { root+"\ncleanup" }
+
+    init(_ storage:Storage,_ root:String,_ user:String) {
+        self.storage = storage
+        self.root = root
+        self.user = user
+    }
+    func close() { lock.lock(); closed = true; lock.unlock() }
+    func begin() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        clock += 1
+        return clock
+    }
+    private func file(_ path:String) -> String {
+        root + (helpVisit(path) == nil ? "\nrecords\n" : "\nreplies\n") + path
+    }
+    private func check() throws {
+        guard !closed else { throw CancellationError() }
+        if !opened {
+            directory = FieldDirectory(try storage.record(catalog))
+            let value = try storage.record(marker).str("path")
+            pending = value.isEmpty ? nil : value
+            opened = true
+        }
+        if let pending { try purge(pending) }
+    }
+    private func commit(_ next:FieldDirectory) throws {
+        try storage.save(catalog,next.snapshot)
+        directory = next
+    }
+
+    // Refusal is persisted before deletion, so an interrupted cleanup is retried
+    // before the first cached record is returned, including on the next launch.
+    func invalidate(_ request:String,_ ticket:Int) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        try check()
+        let filter = ReadFilter(request)
+        let path = filter.key
+        if (writes[path] ?? 0) > ticket { return }
+        if path.hasPrefix("/help") { try storage.clear(root+"\nreplies"); return }
+        guard filter.directory || helpVisit(path) != nil || Self.record(path) else { return }
+        barrier = begin()
+        pending = path
+        try purge(path)
+    }
+
+    private func purge(_ path:String) throws {
+        try storage.save(marker,["path":path])
+        var next = directory
+        var keys = Set([path])
+        if path.hasPrefix("/jobs/"),Self.record(path) {
+            let job = String(path.dropFirst(6))
+            for (key,owner) in next.parents where owner == job { keys.insert(key) }
+            for (key,list) in next.lists where list.strings("ids").contains(job) {
+                next.lists[key] = list.adding(["ids":list.strings("ids").filter { $0 != job }])
+            }
+            // A removed job must not survive as a row of a different saved history.
+            for (key,asset) in next.items where key.hasPrefix("/assets/") && asset["history"] != nil {
+                next.items[key] = asset.adding(["history":asset.rows("history").filter { $0.str("job_id") != job }])
+            }
+        }
+        for key in keys {
+            next.blocked.insert(key)
+            next.items.removeValue(forKey:key)
+            next.parents.removeValue(forKey:key)
+            next.lists = next.lists.filter { !$0.key.hasPrefix(key+"|") }
+            try storage.write(file(key),nil)
+            if key.hasPrefix("/sessions/"),Self.record(key) {
+                try storage.clear(root+"\nphotos\n"+String(key.dropFirst(10)))
+                try storage.write(file(key+"/help"),nil)
+            }
+            if key.hasPrefix("/assets/"),Self.record(key) {
+                try storage.write(root+"\nimages\nplate-"+String(key.dropFirst(8)),nil)
+            }
+        }
+        if path.hasPrefix("/jobs/") || path.hasPrefix("/sessions/") {
+            // Older reply-only entries have no parent job link.
+            try storage.clear(root+"\nreplies")
+        }
+        try commit(next)
+        try storage.write(marker,nil)
+        pending = nil
+    }
+
+    static func record(_ path:String) -> Bool {
+        let parts = path.split(separator:"/")
+        return parts.count == 2 && ["jobs","assets","sites","sessions","fix-records"].contains(String(parts[0]))
+    }
+
+    func read(_ request:String) throws -> Record {
+        lock.lock()
+        defer { lock.unlock() }
+        try check()
+        let filter = ReadFilter(request),path = filter.path
+        if directory.blocked.contains(filter.key) { return [:] }
+        if filter.directory { return directory.results(filter,user) }
+        if directory.items[path] != nil { return directory.current(path) }
+        if helpVisit(path) != nil || Self.record(path) { return try storage.record(file(path)) }
+        return [:]
+    }
+
+    @discardableResult
+    func write(_ request:String,_ response:Record,ticket:Int? = nil) throws -> Record {
+        lock.lock()
+        defer { lock.unlock() }
+        try check()
+        let filter = ReadFilter(request),path = filter.path
+        let start = ticket ?? begin()
+        guard start >= barrier else { throw ServiceError("Access changed while loading. Refresh to check again.",status:409) }
+        let now = ISO8601DateFormatter().string(from:Date())
+        var next = directory
+        var touched = [String]()
+        if ticket != nil { next.blocked.remove(filter.key) }
+        if next.blocked.contains(filter.key) { return [:] }
+        if filter.directory {
+            guard let rows = response["items"] as? [Record] else { throw ServiceError("The list could not be read.") }
+            var ids = [String]()
+            var seen = Set<String>()
+            for raw in rows {
+                guard !raw.id.isEmpty, seen.insert(raw.id).inserted else { throw ServiceError("Check this list and try again.") }
+                let key = path+"/"+raw.id
+                if next.blocked.contains(key) { continue }
+                let item = try path == "/jobs" ? checkedJob(raw) : raw
+                let used = Self.upsert(&next,key,item,start,writes[key] ?? 0,now)
+                if used { touched.append(key) }
+                let best = next.current(key)
+                if path != "/jobs" || filter.allows(best,user) { ids.append(raw.id) }
+            }
+            if path == "/jobs",filter.term.isEmpty,!filter.view.isEmpty {
+                next.lists[filter.pageKey] = ["ids":ids,"next_cursor":response.str("next_cursor"),
+                    "_saved_at":ticket == nil ? response.str("_saved_at").fallback(now) : now]
+            }
+            let normalized = ids.map { next.current(path+"/"+$0) }.filter { !$0.isEmpty }
+            next.trimDirectory()
+            try commit(next)
+            for key in touched { writes[key] = begin() }
+            return response.adding(["items":normalized,"_saved_at":now])
+        }
+
+        if let visit = helpVisit(path) {
+            if next.blocked.contains("/sessions/"+visit) { return [:] }
+            try storage.save(file(path),response)
+            if directory.blocked.contains(path) { try commit(next) }
+            return response
+        }
+        guard Self.record(path) else { return response }
+        guard response.id == String(path.split(separator:"/").last ?? "") else {
+            throw ServiceError("This record does not match the requested visit.")
+        }
+        if path.hasPrefix("/jobs/") || path.hasPrefix("/assets/") || path.hasPrefix("/sites/") {
+            let item = try path.hasPrefix("/jobs/") ? checkedJob(response) : response
+            let used = Self.upsert(&next,path,item,start,writes[path] ?? 0,now)
+            next.trimDirectory()
+            try commit(next)
+            if used { writes[path] = begin() }
+            return next.current(path)
+        }
+
+        let job = response.str("job_id")
+        guard !job.isEmpty,!next.blocked.contains("/jobs/"+job),next.parents[path] == nil || next.parents[path] == job else {
+            throw ServiceError("Check access to this work order.",status:403)
+        }
+        let old = try storage.record(file(path))
+        var resolved:Record
+        if path.hasPrefix("/sessions/") { resolved = try mergeVisit(old,response) }
+        else if old.int("version") > response.int("version") ||
+            (writes[path] ?? 0) > start && old.int("version") == response.int("version") { return old }
+        else { resolved = response }
+        resolved["_saved_at"] = now
+        if next.parents[path] == nil || directory.blocked.contains(path) {
+            next.parents[path] = job
+            try commit(next)
+        }
+        try storage.save(file(path),resolved)
+        writes[path] = begin()
+        return resolved
+    }
+
+    private static func upsert(_ next:inout FieldDirectory,_ key:String,_ row:Record,_ started:Int,_ written:Int,_ now:String) -> Bool {
+        let old = next.items[key] ?? [:]
+        let same = old.int("version") == row.int("version")
+        if old.int("version") > row.int("version") || same && written > started { return false }
+        var item = row
+        item["_saved_at"] = now
+        if key.hasPrefix("/jobs/") {
+            if same && ["closed","cancelled"].contains(old.str("status")) && old.str("status") != row.str("status") { return false }
+            if same && row["asset"] == nil && old.str("asset_id") == row.str("asset_id") {
+                for name in ["asset","session","fix_record_ids","fix_record_id","ended_diagnoses","assignee"] where row[name] == nil {
+                    item[name] = old[name]
+                }
+            }
+            next.rememberUnit(item.obj("asset"))
+            next.remember(key,item)
+        } else if key.hasPrefix("/assets/") { next.rememberUnit(item) }
+        else { next.remember(key,item) }
+        return true
+    }
+}
