@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<FieldModel>()
@@ -31,9 +32,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(primary = Blue, onPrimary = White, background = White,
-                surface = White, onSurface = Ink, error = Red)) { model.FieldApp() }
+                surface = White, onSurface = Ink, error = Red)) {
+                // A new screen owns its scroll, text input, focus and layout nodes.
+                key(model.signedIn, model.codeSent, model.route) { model.FieldApp() }
+            }
         }
-        lifecycleScope.launchWhenStarted {
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) {
             var tick = 0
             while (true) {
                 delay(1000)
@@ -45,7 +49,7 @@ class MainActivity : ComponentActivity() {
                         model.resume()
                 }
             }
-        }
+        } }
     }
     override fun onResume() { super.onResume(); model.resume() }
     override fun onPause() { model.flush(); super.onPause() }
@@ -85,7 +89,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        val scroll = key(route, signedIn, codeSent) { rememberScrollState() }
+        val scroll = rememberScrollState()
         LaunchedEffect(error,notice) { if (error.isNotEmpty() || notice.isNotEmpty()) scroll.scrollTo(0) }
         Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth().verticalScroll(scroll)
             .padding(horizontal = if (compact) 14.dp else 20.dp)
@@ -100,7 +104,7 @@ class MainActivity : ComponentActivity() {
                 }
                 locked -> if (!busy) Action("Retry") { start() }
                 !signedIn -> Login(typing)
-                else -> key(route) { Content(page, revision) }
+                else -> Content(page, revision)
             }
         }
         if (tabs && !typing) {
