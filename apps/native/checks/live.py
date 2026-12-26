@@ -67,7 +67,7 @@ if __name__ == "__main__":
     if len(sys.argv) == 2 and sys.argv[1].startswith("http://"):
         client(sys.argv[1])
     else:
-        choices = [platform + suffix for suffix in ("", "-help", "-report", "-reopen", "-devices")
+        choices = [platform + suffix for suffix in ("", "-help", "-report", "-reopen", "-devices", "-queue")
                    for platform in ("ios", "android")]
         for name in sys.argv[1:] or choices:
             if name not in choices:
