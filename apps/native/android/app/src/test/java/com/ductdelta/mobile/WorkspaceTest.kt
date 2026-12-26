@@ -56,6 +56,20 @@ class WorkspaceTest {
         assertFalse(other.displayVisit(stale).rows("events").any(::safetyStop))
     }
 
+    @Test fun incompleteVisitGetsOneRecoveryRead() = runBlocking {
+        val service = ServiceStub()
+        val work = service.restore()
+        var attempts = 0
+        service.request = { path,_ ->
+            assertEquals("/sessions/v",path)
+            attempts++
+            val next = obj("id" to "card","seq" to 2,"kind" to "step_card","payload" to obj("step_number" to 1))
+            visit.adding(obj("step_count" to 2,"events" to JSONArray(listOf(symptom,next))))
+        }
+        assertTrue(missingStep(work.get("/sessions/v")))
+        assertEquals(2,attempts)
+    }
+
     @Test fun deferredSpeechCannotStarveAnotherChange() = runBlocking {
         val service = ServiceStub()
         val rows = List(101) { event("v","audio",obj("key" to "test","duration_ms" to 1000)) }

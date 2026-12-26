@@ -381,7 +381,9 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         cache.write(path,data)
     }
 
-    suspend fun get(path:String,save:Boolean = true):Record {
+    suspend fun get(path:String,save:Boolean = true):Record = loadRecord(path,save,true)
+
+    private suspend fun loadRecord(path:String,save:Boolean,recheck:Boolean):Record {
         val keep = save && cacheAllowed(path)
         val cache = reads ?: throw ServiceError(401,refusal(401,obj()))
         val generation = epoch
@@ -408,6 +410,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val copy = if (visit == null) result else helpCopy(result,visit,profile.obj("user").id)
         val saved = withContext(Dispatchers.IO) { cache.write(path,copy,start) }
         if (generation != epoch) throw CancellationException()
+        if (recheck && visit == null && path.startsWith("/sessions/") && missingStep(saved))
+            return loadRecord(path,save,false)
         return if (visit == null) saved else result
     }
 

@@ -316,6 +316,10 @@ final class Workspace {
     }
 
     func get(_ path:String,save:Bool = true) async throws -> Record {
+        try await loadRecord(path,save:save,recheck:true)
+    }
+
+    private func loadRecord(_ path:String,save:Bool,recheck:Bool) async throws -> Record {
         let keep = save && cacheAllowed(path)
         guard let cache = reads else { throw ServiceError(refusal(401,[:]),status:401) }
         let generation = epoch
@@ -344,6 +348,9 @@ final class Workspace {
         let saved = try await Task.detached { try cache.write(path,copy,ticket:start) }.value
         try Task.checkCancellation()
         guard generation == epoch else { throw CancellationError() }
+        if recheck, visit == nil, path.hasPrefix("/sessions/"), missingStep(saved) {
+            return try await loadRecord(path,save:save,recheck:false)
+        }
         return visit == nil ? saved : result
     }
 

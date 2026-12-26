@@ -45,6 +45,20 @@ final class WorkspaceTests:XCTestCase {
         XCTAssertFalse(other.displayVisit(stale).rows("events").contains(where:safetyStop))
     }
 
+    @MainActor func testIncompleteVisitGetsOneRecoveryRead() async throws {
+        let service = ServiceStub(), work = try service.restore()
+        var attempts = 0
+        service.request = { [self] path,_ in
+            XCTAssertEqual(path,"/sessions/v")
+            attempts += 1
+            let next:Record = ["id":"card","seq":2,"kind":"step_card","payload":["step_number":1]]
+            return visit.adding(["step_count":2,"events":[symptom,next]])
+        }
+        let result = try await work.get("/sessions/v")
+        XCTAssertTrue(missingStep(result))
+        XCTAssertEqual(attempts,2)
+    }
+
     @MainActor func testDeferredSpeechCannotStarveAnotherChange() async throws {
         let service = ServiceStub(), rows = (0..<101).map { _ in event("v","audio",["key":"test","duration_ms":1000]) }
         let w = try service.restore()
