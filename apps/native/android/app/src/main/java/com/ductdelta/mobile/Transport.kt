@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -20,12 +21,47 @@ import javax.crypto.spec.GCMParameterSpec
 class ServiceError(val status: Int, message: String) : IOException(message)
 
 interface Transport {
+    suspend fun follow(id: String, after: Int, token: String, progress: suspend (String) -> Unit)
     suspend fun send(path: String, method: String, token: String, body: Record?, key: String, version: Int): Record
     suspend fun download(address: String, token: String): ByteArray
     suspend fun upload(bytes: ByteArray, slot: Record)
 }
 
 class API(private val origin: String, private val debug: Boolean) : Transport {
+    override suspend fun follow(id: String, after: Int, token: String, progress: suspend (String) -> Unit) {
+        val req = request("/sessions/$id/stream",token).apply {
+            setRequestProperty("Accept","text/event-stream")
+            setRequestProperty("Last-Event-ID",after.toString())
+            readTimeout = 45000
+        }
+        // Disconnect from a sibling job so cancellation also interrupts a blocked socket read.
+        kotlinx.coroutines.coroutineScope {
+            val closer = launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                try { kotlinx.coroutines.awaitCancellation() } finally { req.disconnect() }
+            }
+            try {
+                withContext(Dispatchers.IO) {
+                    if (req.responseCode != 200) throw ServiceError(req.responseCode,refusal(req.responseCode,obj()))
+                    req.inputStream.bufferedReader().use { input ->
+                        var kind = ""
+                        while (true) {
+                            val line = input.readLine() ?: break
+                            if (line.startsWith("event:")) kind = line.substringAfter(':').trim()
+                            if (line.isEmpty()) kind = ""
+                            if (!line.startsWith("data:")) continue
+                            // A frame is only an invalidation. Always reload and validate the durable log.
+                            if (kind in listOf("card","error","superseded")) break
+                            if (kind == "progress") {
+                                val stage = json(line.substringAfter(':')).str("stage")
+                                withContext(Dispatchers.Main) { progress(stage) }
+                            }
+                        }
+                    }
+                }
+            } finally { closer.cancel() }
+        }
+    }
+
     private fun connect(url: URL): HttpURLConnection {
         require(url.userInfo == null && (url.protocol == "https" ||
             debug && url.protocol == "http" && url.host == "127.0.0.1"))

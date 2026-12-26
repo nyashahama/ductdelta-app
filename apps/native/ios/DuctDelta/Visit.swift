@@ -12,7 +12,9 @@ extension FieldScreen {
         let status = session.str("status")
         let active = ["active","concluded"].contains(status) && session.str("job_id") == route.context
         let stopped = events.contains(where:safetyStop)
-        if route.page == .reading {
+        if session.id != route.id || session.str("job_id") != route.context {
+            warning("This visit doesn’t match the job. Return to the work order.",danger:true)
+        } else if route.page == .reading {
             if let card, card.int("seq") == route.version { reading(card) }
             else { warning("The check changed. Return to the visit.") }
         } else {
@@ -20,10 +22,16 @@ extension FieldScreen {
             if !symptom.isEmpty { copy(symptom,.muted,16,true) }
             if stopped { warning("Safety concern reported. Do not perform this check. Consult your lead.",danger:true) }
             else if active, let card { step(card) }
-            else if active && events.contains(where:{ $0.flag("pending") || $0.str("kind") == "pending" }) {
+            else if active, let cause = acceptedCause(session) {
+                panel(.sky) {
+                    kicker("Cause confirmed")
+                    heading(cause,21)
+                    copy("Record the work you completed and how you checked the result.")
+                }
+            } else if active && awaitingCheck(session) {
+                VisitProgress(model:m,id:route.id,job:route.context)
+            } else if active && events.contains(where:{ $0.flag("pending") || $0.str("kind") == "pending" }) {
                 warning("Waiting to sync this visit.")
-            } else if active && m.needsPoll {
-                ProgressView("Checking the latest evidence…")
             } else if active {
                 warning("Guidance paused. There’s no verified next check. Consult your lead or record your own findings.")
                 if events.last?.str("kind") == "error" { action("Try guidance again",primary:false) { observe("resumed",[:]) } }

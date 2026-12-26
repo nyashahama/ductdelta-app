@@ -79,6 +79,7 @@ final class FieldModel {
     var signedIn = false
     var locked = false
     var codeSent = false
+    var refreshNumber = 0
     var revision = 0
     private var searchPath = ""
     private var dirty = false
@@ -205,6 +206,7 @@ final class FieldModel {
     }
 
     func refresh() async throws {
+        refreshNumber += 1
         do { try await workspace.refreshAccount(); try await workspace.sync() }
         catch { if !workspace.offline { throw error } }
         try await load()
@@ -221,17 +223,20 @@ final class FieldModel {
             signedIn = false
             reset()
             error = refusal(401,[:])
-        } else if needsPoll && seconds % 4 == 0 {
-            perform { try await self.load() }
         } else if seconds % 45 == 0 && (workspace.offline || !sendable(workspace.queue).isEmpty) {
             resume()
         }
     }
 
-    var needsPoll: Bool {
-        guard route.page == .visit, record.str("status") == "active", !workspace.offline else { return false }
-        let last = record.rows("events").last { !["note","photo"].contains($0.str("kind")) }
-        return ["symptom","answer","reading","skip","correction","resumed","conclusion_rejected","feedback","transcript"].contains(last?.str("kind") ?? "")
+    func streamFailed(_ issue:Error) {
+        if !workspace.signedIn {
+            signedIn = false
+            reset()
+            error = refusal(401,[:])
+        } else if route.page == .visit, let failure = issue as? ServiceError, [403,404].contains(failure.status) {
+            record = [:]
+            error = failure.message
+        }
     }
 
     func go(_ page: Page, _ id: String = "", _ context: String = "", _ version: Int = 0) {

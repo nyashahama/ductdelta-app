@@ -80,6 +80,9 @@ extension FieldScreen {
                     copy([job.str("assigned_to") == m.user.id ? "" : job.obj("assignee").str("name"),
                           m.format(job.str("closed_at").fallback(job.str("opened_at")))].joinedNonEmpty(),active ? .sky : .muted,14)
                     if active {
+                        if !job.obj("session").id.isEmpty {
+                            VisitProgress(model:m,id:job.obj("session").id,job:job.id,day:true)
+                        }
                         Text("Continue visit").font(.custom("Geist-SemiBold",size:17)).foregroundStyle(.white)
                             .frame(maxWidth:.infinity,minHeight:54).background(Color.cobalt,in:RoundedRectangle(cornerRadius:16))
                     }

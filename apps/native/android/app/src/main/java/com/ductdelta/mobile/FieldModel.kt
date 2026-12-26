@@ -65,6 +65,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var signedIn by mutableStateOf(false)
     var locked by mutableStateOf(false)
     var codeSent by mutableStateOf(false)
+    var refreshNumber by mutableIntStateOf(0)
     var revision by mutableIntStateOf(0)
     var fields by mutableStateOf<Map<String,String>>(emptyMap())
     private var searchPath = ""
@@ -169,6 +170,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun refresh() {
+        refreshNumber++
         try {
             workspace.refreshAccount()
             workspace.sync()
@@ -192,10 +194,15 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun needsPoll(): Boolean {
-        if (route.page != Page.VISIT || record.str("status") != "active" || workspace.offline) return false
-        return record.rows("events").lastOrNull { it.str("kind") !in listOf("note","photo") }
-            ?.str("kind") in listOf("symptom","answer","reading","skip","correction","resumed","conclusion_rejected","feedback","transcript")
+    fun streamFailed(issue:Exception) {
+        if (!workspace.signedIn) {
+            signedIn = false
+            reset()
+            error = refusal(401,obj())
+        } else if (route.page == Page.VISIT && issue is ServiceError && issue.status in listOf(403,404)) {
+            record = obj()
+            error = issue.message.orEmpty()
+        }
     }
 
     fun go(page: Page, id: String = "", context: String = "", version: Int = 0) = perform {

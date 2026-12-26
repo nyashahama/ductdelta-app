@@ -14,12 +14,43 @@ struct ServiceError: LocalizedError {
 }
 
 protocol Transport {
+    func follow(_ id:String, after:Int, token:String, progress:@escaping @MainActor (String) -> Void) async throws
     func send(_ path: String, method: String, token: String, body: Record?, key: String, version: Int) async throws -> Record
     func download(_ address: String, token: String) async throws -> Data
     func upload(_ data: Data, slot: Record) async throws
 }
 
 final class API: NSObject, Transport, URLSessionTaskDelegate, @unchecked Sendable {
+    func follow(_ id:String, after:Int, token:String, progress:@escaping @MainActor (String) -> Void) async throws {
+        #if canImport(Darwin)
+        var req = try request("/sessions/" + id + "/stream",token:token)
+        req.setValue("text/event-stream",forHTTPHeaderField:"Accept")
+        req.setValue(String(after),forHTTPHeaderField:"Last-Event-ID")
+        req.timeoutInterval = 45
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCache = nil
+        let connection = URLSession(configuration:config,delegate:self,delegateQueue:nil)
+        defer { connection.invalidateAndCancel() }
+        let (bytes,response) = try await connection.bytes(for:req)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw ServiceError(refusal(status,[:]),status:status) }
+        var kind = ""
+        for try await line in bytes.lines {
+            try Task.checkCancellation()
+            if line.hasPrefix("event:") { kind = String(line.dropFirst(6)).trimmed }
+            guard line.hasPrefix("data:") else { continue }
+            // A frame is only an invalidation. Always reload and validate the durable log.
+            if ["card","error","superseded"].contains(kind) { return }
+            if kind == "progress", let payload = try? JSONSerialization.jsonObject(with:Data(line.dropFirst(5).utf8)) as? Record {
+                await progress(payload.str("stage"))
+            }
+        }
+        #else
+        throw URLError(.unsupportedURL)
+        #endif
+    }
+
     let origin: String
     let debug: Bool
     init(origin: String, debug: Bool) {

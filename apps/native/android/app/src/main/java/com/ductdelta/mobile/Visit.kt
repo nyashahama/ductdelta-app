@@ -24,6 +24,11 @@ private fun FieldModel.observation(kind: String, payload: Record) =
     val id = route.id
     val active = status in listOf("active","concluded") && view.str("job_id") == route.context
     val stopped = events.any(::safetyStop)
+    val confirmed = acceptedCause(view)
+    if (view.id != id || view.str("job_id") != route.context) {
+        Alert("This visit doesn’t match the job. Return to the work order.",true)
+        return
+    }
     if (route.page == Page.READING) {
         if (card == null || card.int("seq") != route.version) Alert("The check changed. Return to the visit.")
         else Reading(card)
@@ -33,11 +38,14 @@ private fun FieldModel.observation(kind: String, payload: Record) =
     if (symptom.isNotBlank()) Copy(symptom,Muted,16,true)
     if (stopped) Alert("Safety concern reported. Do not perform this check. Consult your lead.",true)
     else if (active && card != null) Step(card)
+    else if (active && confirmed != null) Panel(Sky) {
+        Kicker("Cause confirmed")
+        Heading(confirmed,21)
+        Copy("Record the work you completed and how you checked the result.")
+    }
+    else if (active && awaitingCheck(view)) VisitProgress(id,route.context)
     else if (active && events.any { it.flag("pending") || it.str("kind") == "pending" }) Alert("Waiting to sync this visit.")
-    else if (active && needsPoll()) {
-        LinearProgressIndicator(Modifier.fillMaxWidth())
-        Copy("Checking the latest evidence…")
-    } else if (active) {
+    else if (active) {
         Alert("Guidance paused. There’s no verified next check. Consult your lead or record your own findings.")
         if (events.lastOrNull()?.str("kind") == "error") Action("Try guidance again",false) { observation("resumed",obj()) }
     } else Kicker(status.words())

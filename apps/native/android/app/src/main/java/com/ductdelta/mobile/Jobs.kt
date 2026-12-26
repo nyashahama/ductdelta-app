@@ -77,6 +77,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         Copy(asset.equipment, if (active) Sky else Muted, 15)
         Copy(joined(if (job.str("assigned_to") == user.id) "" else job.obj("assignee").str("name"),
             format(job.str("closed_at").ifBlank { job.str("opened_at") })), if (active) Sky else Muted,14)
+        if (active && job.obj("session").id.isNotEmpty()) VisitProgress(job.obj("session").id,job.id,true)
         if (active) Action("Continue visit") { go(Page.JOB,job.id) }
     }
 }

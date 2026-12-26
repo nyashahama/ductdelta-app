@@ -1,6 +1,12 @@
 package com.ductdelta.mobile
 
 import java.io.IOException
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -9,15 +15,15 @@ import org.json.JSONArray
 /** Only the foreground controller mutates the workspace. A response must still
  * belong to the current login before it can affect the UI or durable state. */
 class Workspace(val origin: String, private val api: Transport, private val storage: Storage) {
-    var profile = obj()
+    var profile by mutableStateOf(obj())
         private set
-    var queue = emptyList<Record>()
+    var queue by mutableStateOf(emptyList<Record>())
         private set
-    var drafts = obj()
+    var drafts by mutableStateOf(obj())
         private set
-    var offline = false
+    var offline by mutableStateOf(false)
         private set
-    var updateRequired = false
+    var updateRequired by mutableStateOf(false)
         private set
     private var epoch = 0L
     private val syncLock = Mutex()
@@ -116,6 +122,41 @@ class Workspace(val origin: String, private val api: Transport, private val stor
             if (epoch != session) throw CancellationException()
             offline = true
             throw error
+        }
+    }
+
+    // A visible screen owns the subscription. A stream message never supplies a
+    // check directly. Auth, ordering and safety are re-evaluated on every GET.
+    suspend fun observeVisit(id:String, job:String, initial:Record?, progress:(String) -> Unit, update:(Record) -> Unit) {
+        val session = epoch
+        var delayMs = 1000L
+        var snapshot = initial
+        while (signedIn && !updateRequired && session == epoch) {
+            currentCoroutineContext().ensureActive()
+            if (snapshot != null) {
+                val view = sessionView(snapshot, queue)
+                if (view.id != id || view.str("job_id") != job) return
+                update(snapshot)
+                if (!awaitingCheck(view) || offline) return
+                val cursor = snapshot.rows("events").maxOfOrNull { it.int("seq") } ?: return
+                try {
+                    api.follow(id,cursor,token) { stage -> if (session == epoch) progress(stage) }
+                } catch (e:ServiceError) {
+                    if (e.status !in listOf(401,403,404,426)) delay(delayMs)
+                } catch (_:IOException) {
+                    delay(delayMs)
+                }
+                currentCoroutineContext().ensureActive()
+                if (session != epoch || !signedIn || updateRequired) return
+            }
+            val previous = snapshot
+            snapshot = get("/sessions/$id")
+            currentCoroutineContext().ensureActive()
+            if (previous != null && snapshot.rows("events").lastOrNull()?.int("seq") ==
+                previous.rows("events").lastOrNull()?.int("seq")) {
+                delay(delayMs)
+                delayMs = minOf(15000L,delayMs*2)
+            } else delayMs = 1000L
         }
     }
 

@@ -43,3 +43,17 @@ fun progressLabel(stage: String) = when (stage) {
     "writing" -> "Preparing the next check…"
     else -> "Waiting for the next check…"
 }
+
+fun visitPreview(visit:Record,stage:String):String {
+    val events = visit.rows("events")
+    val card = currentCard(visit)
+    return when {
+        events.any(::safetyStop) -> "Safety stop · Consult your lead"
+        acceptedCause(visit) != null -> "Cause confirmed"
+        card != null -> "Step ${card.int("step")} · ${card.str("title")}"
+        awaitingCheck(visit) -> progressLabel(stage)
+        events.any { it.flag("pending") || it.str("kind") == "pending" } -> "Waiting to sync"
+        events.isNotEmpty() -> "Open visit to review"
+        else -> ""
+    }
+}

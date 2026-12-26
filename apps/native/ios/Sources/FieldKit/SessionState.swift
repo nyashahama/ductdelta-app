@@ -44,3 +44,13 @@ func progressLabel(_ stage:String) -> String {
     default: return "Waiting for the next check…"
     }
 }
+
+func visitPreview(_ visit:Record,_ stage:String) -> String {
+    let events = visit.rows("events")
+    if events.contains(where:safetyStop) { return "Safety stop · Consult your lead" }
+    if acceptedCause(visit) != nil { return "Cause confirmed" }
+    if let card = currentCard(visit) { return "Step \(card.int("step")) · \(card.str("title"))" }
+    if awaitingCheck(visit) { return progressLabel(stage) }
+    if events.contains(where:{ $0.flag("pending") || $0.str("kind") == "pending" }) { return "Waiting to sync" }
+    return events.isEmpty ? "" : "Open visit to review"
+}

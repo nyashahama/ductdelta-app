@@ -44,8 +44,7 @@ class MainActivity : ComponentActivity() {
                 model.tick()
                 tick++
                 if (!model.busy && model.signedIn) {
-                    if (model.needsPoll() && tick % 4 == 0) model.perform { load() }
-                    else if (tick % 45 == 0 && (model.workspace.offline || sendable(model.workspace.queue).isNotEmpty()))
+                    if (tick % 45 == 0 && (model.workspace.offline || sendable(model.workspace.queue).isNotEmpty()))
                         model.resume()
                 }
             }

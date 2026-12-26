@@ -1,6 +1,12 @@
 import Foundation
+#if canImport(SwiftUI)
+import Observation
+#endif
 
 /// Isolate every response by login generation, including late media and sync replies.
+#if canImport(SwiftUI)
+@Observable
+#endif
 @MainActor
 final class Workspace {
     let origin: String
@@ -121,6 +127,42 @@ final class Workspace {
             guard epoch == session, error.code != .cancelled else { throw CancellationError() }
             offline = true
             throw error
+        }
+    }
+
+    // A visible screen owns the subscription. A stream message never supplies a
+    // check directly. Auth, ordering and safety are re-evaluated on every GET.
+    func observeVisit(_ id:String, job:String, initial:Record?, progress:@escaping @MainActor (String) -> Void,
+                      update:(Record) -> Void) async throws {
+        let session = epoch
+        var wait = 1
+        var snapshot = initial
+        while signedIn && !updateRequired && session == epoch {
+            try Task.checkCancellation()
+            if let snapshot {
+                let view = sessionView(snapshot,queue)
+                guard view.id == id, view.str("job_id") == job else { return }
+                update(snapshot)
+                guard awaitingCheck(view), !offline, let cursor = snapshot.rows("events").last?.int("seq") else { return }
+                do {
+                    try await api.follow(id,after:cursor,token:token) { [weak self] stage in
+                        if self?.epoch == session { progress(stage) }
+                    }
+                } catch let issue as ServiceError where [401,403,404,426].contains(issue.status) {
+                    // The subsequent read enforces revoked access and version gates.
+                } catch {
+                    try await Task.sleep(for:.seconds(wait))
+                }
+                try Task.checkCancellation()
+                guard session == epoch, signedIn, !updateRequired else { return }
+            }
+            let previous = snapshot
+            snapshot = try await get("/sessions/" + id)
+            try Task.checkCancellation()
+            if let previous, snapshot?.rows("events").last?.int("seq") == previous.rows("events").last?.int("seq") {
+                try await Task.sleep(for:.seconds(wait))
+                wait = min(15,wait*2)
+            } else { wait = 1 }
         }
     }
 
