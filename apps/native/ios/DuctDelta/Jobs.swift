@@ -178,7 +178,7 @@ extension FieldScreen {
         let menu = workspace.jobActions(data)
         kicker([data.str("external_ref"),menu.status].joinedNonEmpty())
         heading(unit.site,29)
-        if !unit.str("site_address").isEmpty { copy(unit.str("site_address")) }
+        if let site = SiteAddress(unit.str("site_address")) { SiteAddressRow(site:site).id(site.text) }
         panel {
             kicker("Reported issue")
             copy(data.str("reported_fault").fallback("No issue recorded"),.ink,19,true)
@@ -240,7 +240,7 @@ extension FieldScreen {
         kicker(data.site)
         heading(data.equipment,27)
         if route.context != "history" {
-            copy(data.str("site_address"))
+            if let site = SiteAddress(data.str("site_address")) { SiteAddressRow(site:site).id(site.text) }
             copy([data.str("refrigerant"),data.str("voltage"),data.str("installed_on")].joinedNonEmpty())
             if !data.str("nameplate_photo_key").isEmpty {
                 link("View nameplate","photo") { gallery = .nameplate(route.id) }
@@ -373,6 +373,42 @@ extension FieldScreen {
             } else {
                 action("Close without diagnosis",primary:false) { m.closeWithoutDiagnosis() }
             }
+        }
+    }
+}
+
+private struct SiteAddressRow:View {
+    let site:SiteAddress
+    @Environment(\.openURL) private var openURL
+    @State private var feedback = ""
+
+    @ViewBuilder private var controls:some View {
+        Button {
+            feedback = ""
+            openURL(site.maps) { opened in
+                if !opened { feedback = "Couldn’t open Maps. Copy the address and paste it into your map app." }
+            }
+        } label: {
+            Label("Open in Maps",systemImage:"map").frame(minHeight:48)
+        }.accessibilityValue(site.text)
+        Button {
+            feedback = copyLocally(site.text) ? "Address copied" : "Couldn’t copy. Hold the address to select it."
+        } label: {
+            Label("Copy address",systemImage:"doc.on.doc").frame(minHeight:48)
+        }
+    }
+
+    var body:some View {
+        VStack(alignment:.leading,spacing:0) {
+            copy(site.text).textSelection(.enabled)
+            ViewThatFits(in:.horizontal) {
+                HStack(spacing:20) { controls }.fixedSize(horizontal:true,vertical:false)
+                VStack(alignment:.leading,spacing:0) { controls }
+            }
+            .font(.custom("Geist-SemiBold",size:15,relativeTo:.body))
+            .foregroundStyle(Color.onSecondary)
+            .buttonStyle(.plain)
+            if !feedback.isEmpty { copy(feedback,.ink,15,true) }
         }
     }
 }

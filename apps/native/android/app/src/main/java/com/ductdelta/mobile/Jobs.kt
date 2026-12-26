@@ -1,6 +1,9 @@
 package com.ductdelta.mobile
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
@@ -168,7 +171,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
             val menu = workspace.jobActions(job)
             Kicker(joined(job.str("external_ref"),menu.status))
             Heading(asset.title(), 29)
-            Copy(asset.str("site_address"))
+            SiteAddressRow(asset.str("site_address"))
             Panel {
                 Kicker("Reported issue")
                 Copy(job.str("reported_fault").ifBlank { "No issue recorded" }, Ink, 19, true)
@@ -227,7 +230,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
             Kicker(job.title())
             Heading(job.equipment,27)
             if (route.context != "history") {
-                Copy(job.str("site_address"))
+                SiteAddressRow(job.str("site_address"))
                 Copy(joined(job.str("refrigerant"),job.str("voltage"),job.str("installed_on")))
                 if (job.str("nameplate_photo_key").isNotEmpty()) {
                     var gallery by remember(id) { mutableStateOf<PhotoGallery?>(null) }
@@ -473,5 +476,34 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         Action("More saved results",false) { search("",true) }
     } else if (cursor.isNotEmpty()) {
         RequestAction("More results",false) { search("",true) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun FieldModel.SiteAddressRow(address:String) {
+    val site = siteAddress(address) ?: return
+    val context = LocalContext.current
+    val opener = LocalUriHandler.current
+    var feedback by remember(route,site) { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth()) {
+        SelectionContainer { Copy(site.text) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = {
+                feedback = ""
+                runCatching { opener.openUri(site.maps) }.onFailure {
+                    feedback = "Couldn’t open Maps. Copy the address and paste it into your map app."
+                }
+            },modifier = Modifier.heightIn(min = 48.dp),enabled = !busy) {
+                Icon(Icons.Default.LocationOn,null,Modifier.size(18.dp),tint = OnSecondary)
+                Spacer(Modifier.width(5.dp))
+                Copy("Open in Maps",OnSecondary,15,true)
+            }
+            TextButton(onClick = {
+                feedback = if (copyLocally(context,site.text)) "Address copied" else "Couldn’t copy. Hold the address to select it."
+            },modifier = Modifier.heightIn(min = 48.dp),enabled = !busy) {
+                Copy("Copy address",OnSecondary,15,true)
+            }
+        }
+        Copy(feedback,Ink,15,true,Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
 }
