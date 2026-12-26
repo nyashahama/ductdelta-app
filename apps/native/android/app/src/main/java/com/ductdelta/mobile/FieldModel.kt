@@ -83,6 +83,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         private set
     val resendSeconds get() = loginLimits.remaining(field("email"),false,loginTime)
     val verifySeconds get() = loginLimits.remaining(field("email"),true,loginTime)
+    var photo by mutableStateOf(PhotoReview())
     var editingResult by mutableStateOf<VisitCorrection?>(null)
     var originalEdit by mutableStateOf<Map<String,String>>(emptyMap())
     var showDiscard by mutableStateOf(false)
@@ -111,7 +112,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (link.epoch != null && link.epoch != workspace.epoch) return
-        if (editChanged || showDiscard || showLeaveIssue || route.page == Page.START && issueChanged) {
+        if (photo.pending || editChanged || showDiscard || showLeaveIssue || route.page == Page.START && issueChanged) {
             notice = "Finish reviewing your changes, then open the link again."
             return
         }
@@ -189,6 +190,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 if (signedIn && !workspace.signedIn) reset()
                 signedIn = workspace.signedIn
                 if (workspace.cleanupRequired) locked = true
+                if (workspace.updateRequired || !workspace.signedIn) photo = PhotoReview()
                 retrySeconds = workspace.retryIn()
                 revision++
                 busy = false
@@ -198,6 +200,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun reset() {
+        photo = PhotoReview()
         correction = null
         editingResult = null
         pendingLink = null
@@ -384,6 +387,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun open(next: Route, replace: Boolean = false,review:RepairStart? = null,keepParent:Boolean = false) {
+        if (photo.pending) throw ServiceError(0,"Use or discard the photo first.")
         if (next.page == Page.REPAIR) {
             val item = workspace.corrections(next.id).firstOrNull()
             if (item != null) {
@@ -464,6 +468,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun back() {
+        if (photo.pending) return
         if (busy) { stopTransfer(); return }
         if (closeCorrection()) return
         if (route.page == Page.START && issueChanged) { showLeaveIssue = true; return }
@@ -529,7 +534,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             if (pendingJob) obj("id" to route.id)
             else workspace.get(path, save = cacheable)
         } catch (e:IOException) {
-            if (e is ServiceError && e.status in listOf(403,404,410)) { record = obj(); results = obj() }
+            if (e is ServiceError && e.status in listOf(403,404,410)) { record = obj(); results = obj(); photo = PhotoReview() }
             if (workspace.offline && route.page == Page.DAY && workspace.queue.any { it.str("path") == "/v1/jobs" })
                 obj("items" to JSONArray())
             else throw e

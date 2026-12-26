@@ -53,7 +53,9 @@ class MainActivity : ComponentActivity() {
                 surface = White, onSurface = Ink, error = Red)) {
                 Connectivity(model)
                 // A new screen owns its scroll, text input, focus and layout nodes.
-                key(model.signedIn, model.codeSent, model.route) { model.FieldApp() }
+                model.PhotoHost {
+                    key(model.signedIn, model.codeSent, model.route) { model.FieldApp() }
+                }
             }
         }
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.RESUMED) {

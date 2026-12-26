@@ -109,7 +109,7 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
         Heading("Visit notes",21)
         Input("note","Observation","Add a private visit note",2)
         Action("Save note",false,enabled = field("note").isNotBlank()) { observation("note",obj("text" to field("note"))) }
-        Photo { bytes -> addMedia(bytes,"photo",obj("caption" to field("note").ifBlank { null })) }
+        Photo(PhotoPurpose.VisitNote)
         if (card?.str("kind") !in listOf("ask","inspect")) key(card?.int("seq")) {
             Voice("voice note") { bytes,duration -> addMedia(bytes,"audio",obj("duration_ms" to duration)) }
         }
@@ -200,7 +200,7 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
             }
             if (kind == "inspect") {
                 Copy("Photo answer",Ink,16,true)
-                key(seq) { Photo { bytes -> addMedia(bytes,"photo",obj("for_card_seq" to seq)) } }
+                key(seq) { Photo(PhotoPurpose.Inspect(seq)) }
             }
         }
         var skipping by remember(seq) { mutableStateOf(false) }

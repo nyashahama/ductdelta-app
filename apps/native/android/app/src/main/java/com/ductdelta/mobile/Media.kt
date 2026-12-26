@@ -6,7 +6,9 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import androidx.exifinterface.media.ExifInterface
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.*
@@ -24,15 +26,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.UUID
 
 // Only touch the native app's throwaway captures. Persistent evidence and
 // files awaiting an earlier-version import are in separate directories.
@@ -42,7 +45,7 @@ fun cleanCaptureCache(context:Context) {
     for ((dir,ext) in listOf(cache to "m4a",File(cache,"capture") to "jpg")) {
         dir.listFiles()?.forEach { file ->
             if (file.isFile && file.extension == ext && file.lastModified() < stale &&
-                runCatching { java.util.UUID.fromString(file.nameWithoutExtension) }.isSuccess) file.delete()
+                runCatching { UUID.fromString(file.nameWithoutExtension) }.isSuccess) file.delete()
         }
     }
 }
@@ -80,44 +83,165 @@ private fun encode(context:Context,uri:Uri):ByteArray {
     } finally { result.recycle() }
 }
 
-@Composable fun FieldModel.Photo(onPhoto: (ByteArray) -> Unit) {
-    val context = LocalContext.current
-    val filename = rememberSaveable { uuid7() + ".jpg" }
-    val file = remember(filename) { File(context.cacheDir,"capture/$filename") }
-    var loading by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    var preview by remember { mutableStateOf<ByteArray?>(null) }
-    fun select(uri: Uri) {
-        loading = true
-        scope.launch {
-            try { preview = withContext(Dispatchers.IO) { encode(context,uri) } }
-            catch (e: CancellationException) { throw e }
-            catch (_: Exception) { error = "Couldn’t open the photo. Choose another or type the details." }
-            finally { file.delete(); loading = false }
+private fun FieldModel.currentPhotoScope(scope:PhotoScope) = signedIn && workspace.signedIn &&
+    !workspace.updateRequired && !locked && scope.epoch == workspace.epoch && scope.route == route
+
+private const val photoError = "Couldn’t open the photo. Choose another or type the details."
+
+private fun FieldModel.readPhoto(context:Context,token:UUID,scope:PhotoScope,uri:Uri?,file:File? = null) {
+    fun waiting() = currentPhotoScope(scope) && photo.matches(token,scope) && !photo.hasPreview
+    if (uri == null || !waiting()) {
+        file?.delete()
+        photo = photo.complete(token,scope,null)
+        return
+    }
+    viewModelScope.launch {
+        try {
+            val bytes = withContext(Dispatchers.IO) { encode(context,uri) }
+            if (waiting()) photo = photo.complete(token,scope,bytes)
+        } catch (e:CancellationException) { throw e }
+        catch (_:Exception) {
+            if (waiting()) {
+                photo = photo.complete(token,scope,null)
+                error = photoError
+            }
+        } finally { file?.delete() }
+    }
+}
+
+// Bind each callback to its original request, even if a different check is
+// visible when Android returns. Re-register after rotation without relaunching.
+private class PhotoLaunchers(
+    private val model:FieldModel, private val context:Context, private val registry:ActivityResultRegistry
+) {
+    private var active:UUID? = null
+    private var camera:ActivityResultLauncher<Uri>? = null
+    private var picker:ActivityResultLauncher<PickVisualMediaRequest>? = null
+    private fun file(token:UUID) = File(context.cacheDir,"capture/$token.jpg")
+
+    fun close() {
+        camera?.unregister()
+        picker?.unregister()
+        camera = null
+        picker = null
+        active?.let { if (it != model.photo.token) file(it).delete() }
+        active = null
+    }
+
+    fun bind() {
+        val review = model.photo
+        val token = if (review.hasPreview) null else review.token
+        if (active == token) return
+        close()
+        val scope = review.scope ?: return
+        if (token == null) return
+        active = token
+        val capture = file(token)
+        camera = registry.register("camera-$token",TakePicture()) { ok ->
+            model.readPhoto(context,token,scope,if (ok) Uri.fromFile(capture) else null,capture)
+        }
+        picker = registry.register("picker-$token",PickVisualMedia()) { uri ->
+            model.readPhoto(context,token,scope,uri)
         }
     }
-    val camera = rememberLauncherForActivityResult(TakePicture()) { if (it) select(Uri.fromFile(file)) else file.delete() }
-    val picker = rememberLauncherForActivityResult(PickVisualMedia()) { it?.let { uri -> select(uri) } }
-    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-    else if (preview == null) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f)) { Action("Take photo", false) {
-                runCatching {
-                    file.parentFile?.mkdirs()
-                    camera.launch(FileProvider.getUriForFile(context,context.packageName + ".files",file))
-                }.onFailure { error = "No camera available. Choose a saved photo or type the details." }
-            } }
-            Box(Modifier.weight(1f)) { Action("Choose photo", false) {
-                runCatching { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
-                    .onFailure { error = "No photo picker available. You can type the details." }
-            } }
+
+    fun open(scope:PhotoScope,take:Boolean) {
+        if (model.busy || model.photo.pending || !model.currentPhotoScope(scope)) return
+        model.photo = model.photo.begin(scope)
+        val token = model.photo.token ?: return
+        model.error = ""
+        try {
+            bind()
+            if (take) {
+                val capture = file(token)
+                capture.parentFile?.mkdirs()
+                checkNotNull(camera).launch(FileProvider.getUriForFile(context,context.packageName + ".files",capture))
+            } else checkNotNull(picker).launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+        } catch (_:Exception) {
+            model.photo = model.photo.complete(token,scope,null)
+            close()
+            model.error = if (take) "No camera available. Choose a saved photo or type the details."
+                else "No photo picker available. You can type the details."
         }
-    } else {
-        val bytes = preview ?: return
-        val image = remember(bytes) { BitmapFactory.decodeByteArray(bytes,0,bytes.size).asImageBitmap() }
-        Image(image,"Review photo",Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(rounded))
-        Action("Use photo",enabled = !busy) { onPhoto(bytes); preview = null }
-        Action("Discard photo", false) { preview = null }
+    }
+}
+
+private val LocalPhotoLaunchers = staticCompositionLocalOf<PhotoLaunchers> { error("Missing photo host") }
+
+@Composable fun FieldModel.PhotoHost(content:@Composable ()->Unit) {
+    val registry = checkNotNull(LocalActivityResultRegistryOwner.current).activityResultRegistry
+    val context = LocalContext.current.applicationContext
+    val launchers = remember(registry,this) { PhotoLaunchers(this,context,registry) }
+    DisposableEffect(launchers) { onDispose { launchers.close() } }
+    SideEffect { launchers.bind() }
+    CompositionLocalProvider(LocalPhotoLaunchers provides launchers,content = content)
+    val review = photo
+    val scope = review.scope ?: return
+    val token = review.token ?: return
+    if (!currentPhotoScope(scope)) {
+        LaunchedEffect(review) { photo = photo.discard(token,scope) }
+        return
+    }
+    key(token) { PhotoDialog(review,token,scope) }
+}
+
+@Composable fun FieldModel.Photo(purpose:PhotoPurpose) {
+    val launchers = LocalPhotoLaunchers.current
+    val scope = PhotoScope(workspace.epoch,route,purpose)
+    val ready = !busy && !photo.pending
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.weight(1f)) { Action("Take photo",false,enabled = ready) { launchers.open(scope,true) } }
+        Box(Modifier.weight(1f)) { Action("Choose photo",false,enabled = ready) { launchers.open(scope,false) } }
+    }
+}
+
+@Composable private fun FieldModel.PhotoDialog(review:PhotoReview,token:UUID,scope:PhotoScope) {
+    var image by remember { mutableStateOf<ImageBitmap?>(null) }
+    var zoom by remember { mutableStateOf(false) }
+    LaunchedEffect(review) {
+        if (!review.hasPreview) return@LaunchedEffect
+        try {
+            image = withContext(Dispatchers.Default) {
+                val bytes = checkNotNull(review.preview)
+                decoded { options -> BitmapFactory.decodeByteArray(bytes,0,bytes.size,options) }.asImageBitmap()
+            }
+        } catch (e:CancellationException) { throw e }
+        catch (_:Exception) {
+            if (currentPhotoScope(scope) && photo.matches(token,scope)) {
+                photo = photo.discard(token,scope)
+                error = photoError
+            }
+        }
+    }
+    val picture = image
+    if (zoom && picture != null) {
+        Dialog({ zoom = false },properties = viewerProperties) { PhotoViewer(picture) { zoom = false } }
+        return
+    }
+    // Dismissing the system picker cancels its request. Once the image
+    // arrives, keep it available until the technician explicitly decides.
+    Dialog(onDismissRequest = {},properties = DialogProperties(dismissOnClickOutside = false,dismissOnBackPress = false)) {
+        Column(Modifier.fillMaxWidth().background(White,rounded).verticalScroll(rememberScrollState()).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Heading(if (picture == null) "Preparing photo…" else when (scope.purpose) {
+                PhotoPurpose.Issue -> "Review issue photo"
+                PhotoPurpose.Nameplate -> "Review nameplate photo"
+                PhotoPurpose.VisitNote -> "Review visit photo"
+                is PhotoPurpose.Inspect -> "Review step photo"
+            },20)
+            if (picture == null || busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (picture != null) {
+                Image(picture,"Review photo",Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(rounded)
+                    .clickable(onClickLabel = "Enlarge photo") { zoom = true })
+                if (error.isNotEmpty()) Alert(error,true)
+                Action("Use photo",enabled = !busy) {
+                    if (!busy && currentPhotoScope(scope) && photo.matches(token,scope)) usePhoto()
+                }
+            }
+            if (review.hasPreview) Action("Discard photo",false,enabled = !busy) {
+                if (!busy && photo.matches(token,scope)) discardPhoto()
+            } else Action("Cancel",false) { photo = photo.complete(token,scope,null) }
+        }
     }
 }
 

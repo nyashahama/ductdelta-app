@@ -250,6 +250,11 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     }
     val photos = issuePhotos(fields)
     var current by remember(route) { mutableIntStateOf(0) }
+    var previousCount by remember(route) { mutableIntStateOf(photos.size) }
+    LaunchedEffect(photos.size) {
+        if (photos.size > previousCount) current = photos.lastIndex
+        previousCount = photos.size
+    }
     if (photos.isNotEmpty()) {
         val index = minOf(current,photos.lastIndex)
         val slot = photos[index]
@@ -268,10 +273,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         }
     }
     if (photos.size < 10 && (!comparing || results.str("status") == "active")) {
-        Photo { bytes -> perform {
-            fields = workspace.stageIssuePhoto(route,fields,bytes)
-            current = photos.size
-        } }
+        Photo(PhotoPurpose.Issue)
     }
     if (comparing) {
         if (results.str("status") == "active" && visitWritable(record,results,user.id,workspace.queue))
@@ -287,36 +289,6 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         if (report.isNotBlank() && field("symptom").isNotBlank() && report != field("symptom"))
             Confirm("Close without diagnosis","Replace the symptom in the saved repair draft? Other report fields will stay as entered.") { closeWithoutDiagnosis() }
         else Action("Close without diagnosis",false) { closeWithoutDiagnosis() }
-    }
-}
-
-private suspend fun FieldModel.readPlate() {
-    if (actionWait > 0) return
-    val bytes = workspace.stagedMedia(field("_plate")) ?: throw ServiceError(0,"Choose a new photo.")
-    try {
-        val key = workspace.upload(bytes,"photo")
-        set("plate",key)
-        val site = field("siteId").takeIf { it.isNotEmpty() && field("site") == field("selectedSite") }
-        val response = workspace.request("/assets/identify","POST",obj("photo_key" to key,"site_id" to site))
-        val scan = response.obj("fields")
-        for (name in listOf("manufacturer","model","serial","voltage","refrigerant")) {
-            val value = scan.obj(name).str("value")
-            if (value.isNotEmpty() && field(name).isEmpty()) set(name,value)
-        }
-        if (field("manufacturer") == scan.obj("manufacturer").str("value") && field("model") == scan.obj("model").str("value")) {
-            set("modelId",response.obj("equipment_model").id)
-            set("matched",field("manufacturer") + "|" + field("model"))
-        }
-        if (response.obj("existing_asset").id.isNotBlank()) {
-            set("mode","existing")
-            results = obj("items" to org.json.JSONArray().put(response.obj("existing_asset")))
-            notice = "Possible match. Compare the unit and site before linking."
-        } else notice = "Review every field against the nameplate."
-    } catch (issue:ServiceError) {
-        if (issue.retryAfter > 0 || issue.status !in listOf(422,503)) throw issue
-        notice = "Couldn’t read the label. Type the details or try another photo."
-    } catch (_:java.io.IOException) {
-        notice = "Photo saved on this phone. Type the details or retry when connected."
     }
 }
 
@@ -352,10 +324,7 @@ private suspend fun FieldModel.readPlate() {
             Copy("Photo saved with this unit. Check the label and correct any details.")
             RequestAction("Read nameplate",false) { perform { readPlate() } }
             Link("Remove photo",Icons.Default.Delete,danger = true) { set("_plate",""); set("plate",""); flush() }
-        } else Photo { bytes -> perform {
-            fields = workspace.stageNameplate(route.draft,fields,bytes)
-            if (!workspace.offline) readPlate()
-        } }
+        } else Photo(PhotoPurpose.Nameplate)
         Input("site","Site name")
         if (results.flag("saved")) Copy("Showing only sites saved on this phone.",Blue,15,true)
         RequestAction(if (results.flag("saved")) "Retry full list" else "Find existing sites",false) {
