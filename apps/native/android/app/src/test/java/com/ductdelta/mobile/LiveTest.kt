@@ -90,11 +90,24 @@ class LiveTest {
                 change(offlineJob,"/assets",obj("id" to offlineUnit,"site_id" to offlineSite,"manufacturer_text" to "Test","model_text" to "EX-10","serial" to "EX123")),
                 change(offlineJob,"/jobs/$offlineJob",obj("asset_id" to offlineUnit),"PATCH",1))
             restored.enqueue(work)
-            assertEquals(offlineUnit,jobView(obj("id" to offlineJob),restored.queue).str("asset_id"))
+            val order = jobView(obj("id" to offlineJob),restored.queue)
+            val target = requireNotNull(restored.firstUnitRepairRoute(order))
+            assertEquals(offlineUnit,target.context)
+            val shown = order.adding(obj("version" to target.version,"assigned_to" to restored.profile.obj("user").id))
+            assertEquals(0,restored.closeEvidence(target,shown).visit.length())
+            val localFix = obj("id" to uuid7(),"root_cause" to "Blocked drain","action" to "Cleaned drain",
+                "service_result" to "restored","notes" to "Verification: Water drains freely","accepted_brain_conclusion" to false,
+                "fault_codes" to JSONArray(),"parts_used" to JSONArray(),"refrigerant" to JSONArray())
+            restored.enqueue(listOf(change(offlineJob,"/jobs/$offlineJob/close",
+                obj("fix_record" to localFix,"expected_asset_id" to offlineUnit,"expected_fix_count" to 0))))
+            assertNull(restored.firstUnitRepairRoute(order))
             restored.sync()
             assertTrue(restored.queue.firstOrNull()?.str("error") ?: "pending",restored.queue.isEmpty())
             assertEquals(offlineUnit,restored.cached("/jobs/$offlineJob").obj("asset").id)
-            assertEquals(offlineUnit,restored.get("/jobs/$offlineJob").str("asset_id"))
+            val linked = restored.get("/jobs/$offlineJob")
+            assertEquals(offlineUnit,linked.str("asset_id"))
+            assertEquals("closed",linked.str("status"))
+            assertEquals(listOf(localFix.id),linked.strings("fix_record_ids"))
             val diagnosis = uuid7()
             val visit = uuid7()
             val symptom = "Outdoor fan will not start. No cooling."

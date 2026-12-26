@@ -95,12 +95,24 @@ final class LiveTests: XCTestCase {
             change(offlineJob,"/sites",["id":offlineSite,"name":"Test gym","address":"200 Sample Rd"]),
             change(offlineJob,"/assets",["id":offlineUnit,"site_id":offlineSite,"manufacturer_text":"Test","model_text":"EX-10","serial":"EX123"]),
             change(offlineJob,"/jobs/" + offlineJob,["asset_id":offlineUnit],method:"PATCH",version:1)])
-        XCTAssertEqual(jobView(["id":offlineJob],restored.queue).str("asset_id"),offlineUnit)
+        let order = jobView(["id":offlineJob],restored.queue)
+        let target = try XCTUnwrap(restored.firstUnitRepairRoute(order))
+        XCTAssertEqual(target.context,offlineUnit)
+        let shown = order.adding(["version":target.version,"assigned_to":restored.profile.obj("user").id])
+        XCTAssertTrue(try restored.closeEvidence(target,shown).visit.isEmpty)
+        let localFix:Record = ["id":uuid7(),"root_cause":"Blocked drain","action":"Cleaned drain",
+            "service_result":"restored","notes":"Verification: Water drains freely","accepted_brain_conclusion":false,
+            "fault_codes":[],"parts_used":[],"refrigerant":[]]
+        try restored.enqueue([change(offlineJob,"/jobs/"+offlineJob+"/close",
+            ["fix_record":localFix,"expected_asset_id":offlineUnit,"expected_fix_count":0])])
+        XCTAssertNil(restored.firstUnitRepairRoute(order))
         try await restored.sync()
         XCTAssertTrue(restored.queue.isEmpty,restored.queue.first?.str("error") ?? "pending")
         XCTAssertEqual(try restored.cached("/jobs/" + offlineJob).obj("asset").id,offlineUnit)
         let linked = try await restored.get("/jobs/" + offlineJob)
         XCTAssertEqual(linked.str("asset_id"),offlineUnit)
+        XCTAssertEqual(linked.str("status"),"closed")
+        XCTAssertEqual(linked.strings("fix_record_ids"),[localFix.id])
         let diagnosis = uuid7()
         let visitID = uuid7()
         let symptom = "Outdoor fan will not start. No cooling."
