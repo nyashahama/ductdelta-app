@@ -153,7 +153,6 @@ extension FieldScreen {
             if let label = serviceResults.first(where:{ $0.0 == confirmedResult(data,evidence) })?.1 { copy(label,.cobalt,16,true) }
             if !check.verification.isEmpty { copy("Verification: " + check.verification,.ink) }
             if !check.notes.isEmpty { copy(check.notes) }
-            if !data.str("team_note").isEmpty { copy(data.str("team_note")) }
             if !data.strings("fault_codes").isEmpty { copy(data.strings("fault_codes").joined(separator:", ")) }
             ForEach(Array(data.rows("parts_used").enumerated()),id:\.offset) { _,part in
                 let quantity = (part["quantity"] as? NSNumber)?.stringValue ?? ""
@@ -165,10 +164,20 @@ extension FieldScreen {
                 copy("\(gas.str("refrigerant")) · recovered \(recovered) lb · charged \(charged) lb")
             }
         }
+        let review = ReviewDecision(data)
+        VStack(alignment:.leading,spacing:6) {
+            kicker("Review outcome")
+            copy(review.label,.ink,17,true)
+            if let date = review.reviewedAt { copy("Reviewed · " + m.format(date,"d MMM yyyy")) }
+            if let note = review.teamNote {
+                kicker("Note for technicians")
+                copy(note,.ink).textSelection(.enabled)
+            }
+        }
+        if workspace.editAccess(data,route).allowed {
+            link("Edit report","pencil") { m.go(.edit,route.id,data.str("asset_id"),data.int("version")) }
+        }
         reportActions
-        let editable = data.str("confirmed_by") == m.user.id && data.str("reviewed_at").isEmpty &&
-            (timestamp(data.str("editable_until")) ?? .distantPast) > Date()
-        if !earlier && !workspace.offline && !data.flag("saved") && (m.lead || editable) { link("Edit report","pencil") { m.go(.edit,route.id,data.str("asset_id"),data.int("version")) } }
         if !data.str("session_id").isEmpty {
             if m.results.id == data.str("session_id") && m.results.str("job_id") == data.str("job_id") {
                 link("Visit log","list.bullet") { m.go(.log,data.str("session_id"),data.str("job_id")) }

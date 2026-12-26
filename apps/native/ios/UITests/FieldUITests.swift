@@ -32,7 +32,8 @@ final class FieldUITests: XCTestCase {
     }
 
     private func tap(_ label:String) {
-        let lazyRow = label.hasPrefix("View issue photo") || label.hasPrefix("reference-")
+        let lazyRow = label.hasPrefix("View issue photo") || label.hasPrefix("reference-") ||
+            ["Edit report","Start diagnosis","View nameplate","View report"].contains(label)
         let button = lazyRow ? reveal(label) : app.buttons[label].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout:30), "Missing " + label)
         for _ in 0..<6 {

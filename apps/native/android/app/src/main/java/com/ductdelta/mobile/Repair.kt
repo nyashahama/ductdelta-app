@@ -6,7 +6,6 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.text.input.KeyboardType
-import java.time.Instant
 import org.json.JSONArray
 
 val serviceResults = listOf("restored" to "Repaired and checked","unverified" to "Unable to verify")
@@ -132,15 +131,24 @@ fun FieldModel.prefill(report: Record) {
             Copy(serviceResults.toMap()[result].orEmpty(),Blue,16,true)
             if (check.verification.isNotEmpty()) Copy("Verification: " + check.verification, Ink)
             Copy(check.notes)
-            Copy(record.str("team_note"))
             Copy(record.strings("fault_codes").joinToString(", "))
             record.rows("parts_used").forEach { Copy(joined(it.str("part_number"),it.str("description"),"× ${it.optDouble("quantity")}")) }
             record.rows("refrigerant").forEach { Copy("${it.str("refrigerant")} · recovered ${it.optDouble("recovered_lb")} lb · charged ${it.optDouble("charged_lb")} lb") }
         }
+        val review = ReviewDecision(record)
+        androidx.compose.foundation.layout.Column {
+            Kicker("Review outcome")
+            Copy(review.label,Ink,17,true)
+            review.reviewedAt?.let { Copy("Reviewed · " + format(it,"d MMM yyyy")) }
+            review.teamNote?.let { note ->
+                Kicker("Note for technicians")
+                SelectionContainer { Copy(note,Ink) }
+            }
+        }
+        if (workspace.editAccess(record,route).allowed) Link("Edit report",Icons.Default.Edit) {
+            go(Page.EDIT,id,record.str("asset_id"),record.int("version"))
+        }
         ReportActions()
-        val canEdit = lead || (record.str("confirmed_by") == user.id && record.str("reviewed_at").isEmpty() &&
-            runCatching { Instant.parse(record.str("editable_until")).isAfter(Instant.now()) }.getOrDefault(false))
-        if (canEdit && !earlier && !workspace.offline && !record.flag("saved")) Link("Edit report",Icons.Default.Edit) { go(Page.EDIT,id,record.str("asset_id"),record.int("version")) }
         if (record.str("session_id").isNotEmpty()) {
             if (results.id == record.str("session_id") && results.str("job_id") == record.str("job_id")) {
                 Link("Visit log", Icons.AutoMirrored.Filled.List) { go(Page.LOG,record.str("session_id"),record.str("job_id")) }

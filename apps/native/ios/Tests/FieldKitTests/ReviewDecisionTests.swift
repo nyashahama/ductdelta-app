@@ -1,0 +1,35 @@
+import XCTest
+@testable import FieldKit
+
+final class ReviewDecisionTests:XCTestCase {
+    func testOnlyOutcomeSourceCanConfirmHeldOrCallback() {
+        let saved:Record = ["saved":true,"reviewed_at":"2026-11-08T12:00:00Z","reviewed_by":"lead",
+                            "service_result":"restored","outcome":"held"]
+        for change:Record in [[:],["outcome_source":NSNull()],["outcome_source":"labeller"],
+                              ["outcome_source":"future"],["outcome_source":true]] {
+            let report = saved.adding(change)
+            XCTAssertEqual(ReviewDecision(report).label,"Outcome unknown")
+            XCTAssertEqual(ReviewDecision(report.adding(["outcome":"callback"])).label,"Possible callback")
+        }
+        XCTAssertEqual(ReviewDecision(saved.adding(["outcome_source":"lead"])).label,"Lead confirmed fix held")
+        let callback = ReviewDecision(["outcome":"callback","outcome_source":"lead"])
+        XCTAssertEqual(callback.label,"Confirmed callback")
+        XCTAssertNil(callback.reviewedAt)
+    }
+
+    func testReviewDateAndTeamNoteAreIndependentOfOutcome() {
+        let date = "2026-11-09T00:30:00.123456+02:00"
+        let review = ReviewDecision(["outcome":"pending","reviewed_at":date,"team_note":"  Check filter.\nCall lead.  "])
+        XCTAssertEqual(review.label,"Waiting on outcome")
+        XCTAssertEqual(review.reviewedAt,date)
+        XCTAssertEqual(review.teamNote,"Check filter.\nCall lead.")
+        for value:Any in [NSNull(),false,"","2026-02-30T12:00:00Z","2026-11-09T00:30:00Zextra"] {
+            let old = ReviewDecision(["outcome":"future","outcome_source":"lead","reviewed_at":value,
+                                      "team_note":" \n","notes":"Service notes"])
+            XCTAssertEqual(old.label,"Outcome unknown")
+            XCTAssertNil(old.reviewedAt)
+            XCTAssertNil(old.teamNote)
+        }
+        XCTAssertEqual(ReviewDecision([:]).label,"Outcome unknown")
+    }
+}
