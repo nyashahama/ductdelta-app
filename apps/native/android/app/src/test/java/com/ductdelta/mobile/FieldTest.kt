@@ -4,6 +4,34 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FieldTest {
+    @Test fun reviewedAudioAndUnrelatedDraftSurvival() {
+        val typed = diagnosisRequest("j","a","Noise",emptyList(),obj())
+        val spoken = diagnosisRequest("j","a","Noise",emptyList(),typed,"clip")
+        assertEquals("voice",spoken.str("source"))
+        assertEquals("clip",spoken.str("audio_key"))
+        assertNotEquals(spoken.id,typed.id)
+        assertEquals(spoken.id,diagnosisRequest("j","a","Noise",emptyList(),spoken,"clip").id)
+        assertNotEquals(spoken.id,diagnosisRequest("j","a","Noise",emptyList(),spoken).id)
+        val fields = mapOf("answer-4" to "Typed","answer-2" to "Older","note" to "Private")
+        val answer = event("v","answer",obj("for_card_seq" to 4,"text" to "Typed"))
+        assertEquals(mapOf("answer-2" to "Older","note" to "Private"),remainingVisitFields(fields,answer))
+        val photo = event("v","photo",obj("caption" to "Private"))
+        assertEquals(mapOf("answer-2" to "Older","answer-4" to "Typed"),remainingVisitFields(fields,photo))
+        val clip = event("v","audio",obj("for_card_seq" to 4))
+        assertEquals(fields,remainingVisitFields(fields,clip))
+        val gate = VoiceGate()
+        val early = gate.begin(true)
+        gate.cancel()
+        val current = gate.begin(false)
+        assertFalse(gate.canStart(early,true))
+        assertFalse(gate.canStart(current,false))
+        assertTrue(gate.canStart(current,true))
+        assertEquals(TakeResult.REVIEW,gate.finish(current,TakeEnd.LIMIT))
+        assertEquals(TakeResult.DISCARD,gate.finish(current,TakeEnd.SEND))
+        val hold = gate.begin(true)
+        assertEquals(TakeResult.SUBMIT,gate.finish(hold,TakeEnd.RELEASE))
+    }
+
     @Test fun identifiers() {
         assertTrue(uuid7().matches(Regex("[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")))
     }

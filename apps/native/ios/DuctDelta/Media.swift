@@ -79,64 +79,6 @@ private struct Camera: UIViewControllerRepresentable {
     }
 }
 
-struct Voice: View {
-    let send: (Data,Int) -> Void
-    @Environment(\.scenePhase) private var phase
-    @State private var recorder: AVAudioRecorder?
-    @State private var failure = ""
-    @State private var limit: Task<Void,Never>?
-
-    var body: some View {
-        if recorder == nil {
-            action("Record voice",primary:false,symbol:"mic") { Task { await start() } }
-                .onChange(of:phase) { _,phase in if phase == .background { stop(false) } }
-        } else {
-            warning("Recording · Up to 59 seconds")
-            action("Stop and send") { stop(true) }
-            action("Cancel recording",primary:false) { stop(false) }
-                .onChange(of:phase) { _,phase in if phase != .active { stop(false) } }
-                .onDisappear { stop(false) }
-        }
-        if !failure.isEmpty { warning(failure) }
-    }
-
-    private func start() async {
-        guard await AVAudioApplication.requestRecordPermission() else { failure = "Microphone access is off. You can type instead."; return }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(uuid7() + ".m4a")
-        do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record)
-            try session.setActive(true)
-            let audio = try AVAudioRecorder(url:url,settings:[
-                AVFormatIDKey:kAudioFormatMPEG4AAC, AVSampleRateKey:44100,AVNumberOfChannelsKey:1,AVEncoderBitRateKey:64000])
-            guard audio.record() else { throw ServiceError("Recording unavailable.") }
-            failure = ""
-            recorder = audio
-            limit = Task {
-                try? await Task.sleep(for:.seconds(59))
-                if !Task.isCancelled { stop(true) }
-            }
-        } catch {
-            try? AVAudioSession.sharedInstance().setActive(false)
-            try? FileManager.default.removeItem(at:url)
-            failure = "Microphone unavailable. You can type instead."
-        }
-    }
-
-    private func stop(_ submit:Bool) {
-        guard let audio = recorder else { return }
-        limit?.cancel()
-        let duration = Int(audio.currentTime*1000)
-        audio.stop()
-        recorder = nil
-        try? AVAudioSession.sharedInstance().setActive(false)
-        defer { try? FileManager.default.removeItem(at:audio.url) }
-        guard submit else { return }
-        if duration >= 500, let bytes = try? Data(contentsOf:audio.url) { send(bytes,duration) }
-        else { failure = "Recording too short. Try again or type your note." }
-    }
-}
-
 struct MediaImage: View {
     let workspace: Workspace
     let id: String

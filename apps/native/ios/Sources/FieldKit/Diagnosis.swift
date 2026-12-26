@@ -1,9 +1,11 @@
 import Foundation
 
-func diagnosisRequest(_ job:String,_ unit:String,_ issue:String,_ photos:[String],_ previous:Record) -> Record {
+func diagnosisRequest(_ job:String,_ unit:String,_ issue:String,_ photos:[String],_ previous:Record,audio:String = "") -> Record {
     if !previous.id.isEmpty, previous.str("job_id") == job, previous.str("expected_asset_id") == unit,
-       previous.str("symptom") == issue, previous.strings("photo_keys") == photos { return previous }
-    return ["id":uuid7(),"job_id":job,"expected_asset_id":unit,"symptom":issue,"source":"typed","photo_keys":photos]
+       previous.str("symptom") == issue, previous.strings("photo_keys") == photos,previous.str("audio_key") == audio { return previous }
+    var body:Record = ["id":uuid7(),"job_id":job,"expected_asset_id":unit,"symptom":issue,"source":audio.isEmpty ? "typed" : "voice","photo_keys":photos]
+    if !audio.isEmpty { body["audio_key"] = audio }
+    return body
 }
 
 extension Workspace {
@@ -55,7 +57,7 @@ extension FieldModel {
             let issue = field("symptom").fallback(record.str("reported_fault"))
             guard !issue.isEmpty, issue.count <= 4000 else { throw ServiceError("Enter a symptom of up to 4,000 characters.") }
             let previous = (try? JSONSerialization.jsonObject(with:Data(field("_attempt").utf8)) as? Record) ?? [:]
-            let body = diagnosisRequest(route.id,route.context,issue,startPhotos,previous)
+            let body = diagnosisRequest(route.id,route.context,issue,startPhotos,previous,audio:field("issueAudio"))
             set("_attempt",String(decoding:try JSONSerialization.data(withJSONObject:body),as:UTF8.self))
             guard flush() else { return }
             let id = try await workspace.beginDiagnosis(body)

@@ -85,63 +85,6 @@ private fun encode(context: Context, uri: Uri): ByteArray {
     }
 }
 
-@Composable fun FieldModel.Voice(onRecord: (ByteArray,Int) -> Unit) {
-    val context = LocalContext.current
-    val owner = LocalLifecycleOwner.current
-    val file = remember { File(context.cacheDir,"${uuid7()}.m4a") }
-    var audio by remember { mutableStateOf<MediaRecorder?>(null) }
-    var started by remember { mutableLongStateOf(0L) }
-    fun end(send: Boolean) {
-        val device = audio ?: return
-        audio = null
-        val duration = (SystemClock.elapsedRealtime()-started).toInt()
-        val ok = runCatching { device.stop() }.isSuccess
-        device.release()
-        if (send) {
-            if (ok && duration >= 500 && file.isFile) onRecord(file.readBytes(),duration)
-            else error = "Recording too short. Try again or type your note."
-        }
-        file.delete()
-    }
-    fun begin() {
-        @Suppress("DEPRECATION")
-        val device = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else MediaRecorder()
-        try {
-            device.setAudioSource(MediaRecorder.AudioSource.MIC)
-            device.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            device.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            device.setAudioSamplingRate(44100)
-            device.setAudioEncodingBitRate(64000)
-            device.setOutputFile(file.absolutePath)
-            device.prepare()
-            device.start()
-            audio = device
-            started = SystemClock.elapsedRealtime()
-        } catch (_: Exception) {
-            device.release()
-            file.delete()
-            error = "Microphone unavailable. You can type instead."
-        }
-    }
-    val permission = rememberLauncherForActivityResult(RequestPermission()) {
-        if (it) begin() else error = "Microphone permission denied. Type instead or enable it in Settings."
-    }
-    DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) end(false) }
-        owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer); end(false) }
-    }
-    LaunchedEffect(audio) { if (audio != null) { delay(59000); end(true) } }
-    if (audio != null) {
-        Alert("Recording · Up to 59 seconds")
-        Action("Stop and send", enabled = !busy) { end(true) }
-        Action("Cancel recording",false) { end(false) }
-    } else Action("Record voice",false) {
-        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) begin()
-        else permission.launch(Manifest.permission.RECORD_AUDIO)
-    }
-}
-
 @Composable fun FieldModel.MediaImage(id: String, address: String) {
     var bitmap by remember(id) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(id) { mutableStateOf(false) }

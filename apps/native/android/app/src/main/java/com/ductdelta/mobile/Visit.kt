@@ -1,6 +1,7 @@
 package com.ductdelta.mobile
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -18,6 +19,25 @@ private fun Record.decimal(key:String) = (opt(key) as? Number)?.toString()?.remo
 
 private fun FieldModel.observation(kind: String, payload: Record) =
     submit(event(route.id,kind,payload),Route(Page.VISIT,route.id,route.context))
+
+private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = perform {
+    workspace.attach(route.id,bytes,kind,details,route.draft,fields)
+    clearForm()
+    finishSave(listOf(workspace.queue.last()),route)
+}
+
+@Composable private fun FieldModel.UnsentAnswers(current:Int?,active:Boolean) {
+    val kept = fields.keys.filter { it.startsWith("answer-") && field(it).isNotBlank() && it != "answer-$current" }
+    for (name in kept.sorted()) Panel(Sky) {
+        Kicker("Unsent answer · Earlier step")
+        SelectionContainer { Copy(field(name),Ink) }
+        Copy("The step changed. Your text has not been sent.")
+        if (active) Action("Save as visit note",false) {
+            submit(event(route.id,"note",obj("text" to field(name))).put("input",name))
+        }
+        Link("Dismiss unsent answer",danger = true) { set(name,"") }
+    }
+}
 
 @Composable fun FieldModel.Visit() {
     val readOnly = route.page == Page.EVIDENCE
@@ -54,6 +74,7 @@ private fun FieldModel.observation(kind: String, payload: Record) =
         Alert("Guidance paused. There’s no verified next check. Consult your lead or record your own findings.")
         if (events.lastOrNull()?.str("kind") == "error") Action("Try guidance again",false) { observation("resumed",obj()) }
     } else Kicker(status.words())
+    UnsentAnswers(card?.int("seq"),active)
     if (active) {
         Link("Ask a lead",Icons.Default.Email) { go(Page.HELP,id) }
         Link("Plan a follow-up",Icons.Default.DateRange) { perform {
@@ -67,19 +88,15 @@ private fun FieldModel.observation(kind: String, payload: Record) =
         Heading("Visit notes",21)
         Input("note","Observation","Add a private visit note",2)
         Action("Save note",false,enabled = field("note").isNotBlank()) { observation("note",obj("text" to field("note"))) }
-        Photo { bytes -> perform {
-            workspace.attach(id,bytes,"photo",obj("caption" to field("note").ifBlank { null }))
-            finishSave(listOf(workspace.queue.last()),route)
-        } }
-        Voice { bytes, duration -> perform {
-            workspace.attach(id,bytes,"audio",obj("duration_ms" to duration))
-            finishSave(listOf(workspace.queue.last()),route)
-        } }
+        Photo { bytes -> addMedia(bytes,"photo",obj("caption" to field("note").ifBlank { null })) }
+        if (card?.str("kind") !in listOf("ask","inspect")) key(card?.int("seq")) {
+            Voice("voice note") { bytes,duration -> addMedia(bytes,"audio",obj("duration_ms" to duration)) }
+        }
         Correction(events)
     }
     var photoID by remember { mutableStateOf("") }
     Heading("Visit log",21)
-    events.asReversed().forEach { row ->
+    events.asReversed().filter { it.str("kind") != "transcript" }.forEach { row ->
         val p = row.obj("payload")
         val kind = row.str("kind")
         val content = if (kind == "correction") p.obj("replacement") else p
@@ -87,8 +104,13 @@ private fun FieldModel.observation(kind: String, payload: Record) =
         val text = joined(content.str("text"),content.str("choice"),content.str("caption"),content.str("reason").words(),
             if (q.length() > 0) "${q.decimal("value")} ${displayUnit(q.str("unit"))}" else "")
         Panel {
-            Kicker(joined(kind.words(),if (row.flag("pending")) "Waiting to sync" else format(row.str("created_at"))))
-            if (kind == "step_card") {
+            val title = if (kind == "audio") voiceTitle(p) else kind.words()
+            Kicker(joined(title,if (row.flag("pending")) "Waiting to sync" else format(row.str("created_at"))))
+            if (kind == "audio") {
+                val transcript = events.firstOrNull { it.str("kind") == "transcript" && it.obj("payload").int("audio_seq") == row.int("seq") }
+                val text = transcript?.obj("payload")?.str("text").orEmpty()
+                Copy(text.ifEmpty { if (active) "Waiting for transcription." else "Transcript unavailable." },Ink)
+            } else if (kind == "step_card") {
                 val trusted = reviewedCard(row)
                 Copy(if (stopped || trusted == null) "Guidance withheld" else trusted.str("title"),Ink,16,true)
             } else Copy(text,Ink)
@@ -143,16 +165,21 @@ private fun FieldModel.observation(kind: String, payload: Record) =
             observation("answer",obj("for_card_seq" to seq,"choice" to choice))
         }
         if (kind != "test") {
-            Input("answer","Your answer",lines = 2)
-            Action("Submit answer",enabled = field("answer").isNotEmpty()) {
-                observation("answer",obj("for_card_seq" to seq,"text" to field("answer")))
+            val name = "answer-$seq"
+            val waiting = waitingForSpeech(workspace.displayVisit(record),seq)
+            if (waiting) Alert("Voice answer saved. You can type instead while transcription is pending.")
+            Input(name,if (waiting) "Type answer" else "Your answer",lines = 2)
+            Action("Submit answer",enabled = field(name).isNotEmpty()) {
+                observation("answer",obj("for_card_seq" to seq,"text" to field(name)))
+            }
+            if (!waiting) key(seq) {
+                Voice("voice answer") { bytes,duration ->
+                    addMedia(bytes,"audio",obj("for_card_seq" to seq,"duration_ms" to duration))
+                }
             }
             if (kind == "inspect") {
                 Copy("Photo answer",Ink,16,true)
-                Photo { bytes -> perform {
-                    workspace.attach(id,bytes,"photo",obj("for_card_seq" to seq))
-                    finishSave(listOf(workspace.queue.last()),route)
-                } }
+                key(seq) { Photo { bytes -> addMedia(bytes,"photo",obj("for_card_seq" to seq)) } }
             }
         }
         var skipping by remember(seq) { mutableStateOf(false) }

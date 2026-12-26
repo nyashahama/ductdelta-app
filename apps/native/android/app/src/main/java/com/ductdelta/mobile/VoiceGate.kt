@@ -1,0 +1,52 @@
+package com.ductdelta.mobile
+
+import java.util.UUID
+
+enum class TakeEnd { RELEASE, SEND, LIMIT, CANCEL }
+enum class TakeResult { REVIEW, SUBMIT, DISCARD }
+
+// A permission dialog can outlive the touch, screen or microphone request.
+class VoiceGate {
+    private var current:UUID? = null
+    var held = false
+        private set
+    fun begin(held:Boolean):UUID {
+        val id = UUID.randomUUID()
+        current = id
+        this.held = held
+        return id
+    }
+    fun canStart(id:UUID,active:Boolean) = current == id && active
+    fun cancel() { current = null; held = false }
+    fun finish(id:UUID,reason:TakeEnd):TakeResult {
+        if (current != id) return TakeResult.DISCARD
+        val result = when (reason) {
+            TakeEnd.CANCEL -> TakeResult.DISCARD
+            TakeEnd.LIMIT -> TakeResult.REVIEW
+            TakeEnd.RELEASE -> if (held) TakeResult.SUBMIT else TakeResult.DISCARD
+            TakeEnd.SEND -> TakeResult.SUBMIT
+        }
+        cancel()
+        return result
+    }
+}
+
+fun remainingVisitFields(fields:Map<String,String>,row:Record):Map<String,String> {
+    val body = row.obj("body")
+    val payload = body.obj("payload")
+    val next = fields.toMutableMap()
+    when (body.str("kind")) {
+        "audio" -> Unit
+        "photo" -> if (payload.str("caption").isNotBlank()) next.remove("note")
+        "note" -> next.remove(row.str("input").ifEmpty { "note" })
+        "answer" -> next.remove("answer-" + payload.int("for_card_seq"))
+        "feedback" -> { next.remove("feedback"); next.remove("why") }
+        "skip" -> { next.remove("skip"); next.remove("why") }
+        "correction" -> next.remove("correct")
+        else -> {
+            if (row.str("path").endsWith("/conclusion")) next.remove("reason")
+            if (row.str("path").endsWith("/abandon")) return emptyMap()
+        }
+    }
+    return next.filterValues { it.isNotBlank() }
+}

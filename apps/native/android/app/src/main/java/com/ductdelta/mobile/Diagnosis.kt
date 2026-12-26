@@ -3,11 +3,11 @@ package com.ductdelta.mobile
 import java.io.IOException
 import org.json.JSONArray
 
-fun diagnosisRequest(job:String, unit:String, issue:String, photos:List<String>, previous:Record):Record {
+fun diagnosisRequest(job:String, unit:String, issue:String, photos:List<String>, previous:Record,audio:String = ""):Record {
     if (previous.id.isNotEmpty() && previous.str("job_id") == job && previous.str("expected_asset_id") == unit &&
-        previous.str("symptom") == issue && previous.strings("photo_keys") == photos) return previous
+        previous.str("symptom") == issue && previous.strings("photo_keys") == photos && previous.str("audio_key") == audio) return previous
     return obj("id" to uuid7(),"job_id" to job,"expected_asset_id" to unit,"symptom" to issue,
-        "source" to "typed","photo_keys" to JSONArray(photos))
+        "source" to if (audio.isBlank()) "typed" else "voice","audio_key" to audio.ifBlank { null },"photo_keys" to JSONArray(photos))
 }
 
 fun Workspace.checkJob(job:Record, id:String, unit:String) {
@@ -52,7 +52,7 @@ fun FieldModel.startDiagnosis() = perform {
     val issue = field("symptom").ifBlank { record.str("reported_fault") }
     if (issue.isBlank() || issue.length > 4000) throw ServiceError(0,"Enter a symptom of up to 4,000 characters.")
     val previous = field("_attempt").takeIf { it.isNotEmpty() }?.let(::json) ?: obj()
-    val body = diagnosisRequest(route.id,route.context,issue,startPhotos(),previous)
+    val body = diagnosisRequest(route.id,route.context,issue,startPhotos(),previous,field("issueAudio"))
     set("_attempt",body.toString())
     if (!flush()) return@perform
     val id = workspace.beginDiagnosis(body)

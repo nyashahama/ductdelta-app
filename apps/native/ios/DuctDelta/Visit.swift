@@ -39,12 +39,15 @@ extension FieldScreen {
                 warning("Guidance paused. There’s no verified next check. Consult your lead or record your own findings.")
                 if events.last?.str("kind") == "error" { action("Try guidance again",primary:false) { observe("resumed",[:]) } }
             } else { kicker(status.words) }
+            unsentAnswers(card?.int("seq"),active)
             if active {
                 tools
                 correction(events)
             }
             heading("Visit log",21)
-            ForEach(events.indices.reversed().map { $0 },id:\.self) { index in logRow(events[index],stopped:stopped) }
+            ForEach(events.indices.reversed().map { $0 },id:\.self) { index in
+                if events[index].str("kind") != "transcript" { logRow(events[index],events:events,active:active,stopped:stopped) }
+            }
             if active {
                 heading("End diagnosis",20)
                 options(["fixed_without_app","wrong_asset","escalated","other"].map { ($0,$0.words) },field("end")) { set("end",$0) }
@@ -59,7 +62,8 @@ extension FieldScreen {
 
     func attach(_ bytes:Data, _ kind:String, _ details:Record) {
         m.perform {
-            try workspace.attach(route.id,bytes:bytes,kind:kind,details:details)
+            try workspace.attach(route.id,bytes:bytes,kind:kind,details:details,draft:route.draft,fields:m.fields)
+            m.clearForm()
             if let row = workspace.queue.last { try await m.finishSave([row],route) }
         }
     }
@@ -82,18 +86,44 @@ extension FieldScreen {
         input("note","Observation","Add a private visit note",lines:2)
         action("Save note",primary:false,enabled:!field("note").isEmpty) { observe("note",["text":field("note")]) }
         Photo { bytes in attach(bytes,"photo",field("note").isEmpty ? [:] : ["caption":field("note")]) }
-        Voice { bytes,duration in attach(bytes,"audio",["duration_ms":duration]) }
+        let card = currentCard(workspace.displayVisit(data))
+        if !["ask","inspect"].contains(card?.str("kind") ?? "") {
+            Voice(purpose:"voice note") { bytes,duration in attach(bytes,"audio",["duration_ms":duration]) }
+                .id(card?.int("seq") ?? 0)
+        }
     }
 
-    func logRow(_ row:Record,stopped:Bool) -> some View {
+    @ViewBuilder func unsentAnswers(_ current:Int?, _ active:Bool) -> some View {
+        let kept = m.fields.keys.filter { $0.hasPrefix("answer-") && !field($0).isEmpty && $0 != "answer-" + String(current ?? 0) }
+        ForEach(kept.sorted(),id:\.self) { name in
+            panel(.sky) {
+                kicker("Unsent answer · Earlier step")
+                copy(field(name),.ink).textSelection(.enabled)
+                copy("The step changed. Your text has not been sent.")
+                if active {
+                    action("Save as visit note",primary:false) {
+                        m.submit(event(route.id,"note",["text":field(name)]).adding(["input":name]))
+                    }
+                }
+                link("Dismiss unsent answer",danger:true) { set(name,"") }
+            }
+        }
+    }
+
+    func logRow(_ row:Record,events:[Record],active:Bool,stopped:Bool) -> some View {
         let p = row.obj("payload"), kind = row.str("kind")
         let content = kind == "correction" ? p.obj("replacement") : p
         let q = content.obj("quantity")
         let quantity = (q["value"] as? NSNumber).map { $0.stringValue + " " + displayUnit(q.str("unit")) } ?? ""
         let text = [content.str("text"),content.str("choice"),content.str("caption"),content.str("reason").words,quantity].joinedNonEmpty()
         return panel {
-            kicker([kind.words,row.flag("pending") ? "Waiting to sync" : m.format(row.str("created_at"))].joinedNonEmpty())
-            if kind == "step_card" {
+            let title = kind == "audio" ? voiceTitle(p) : kind.words
+            kicker([title,row.flag("pending") ? "Waiting to sync" : m.format(row.str("created_at"))].joinedNonEmpty())
+            if kind == "audio" {
+                let transcript = events.first { $0.str("kind") == "transcript" && $0.obj("payload").int("audio_seq") == row.int("seq") }
+                let words = transcript?.obj("payload").str("text") ?? ""
+                copy(words.fallback(active ? "Waiting for transcription." : "Transcript unavailable."),.ink)
+            } else if kind == "step_card" {
                 let trusted = reviewedCard(row)
                 copy(stopped ? "Guidance withheld" : trusted?.str("title") ?? "Guidance withheld",.ink,16,true)
             } else if !text.isEmpty { copy(text,.ink) }
@@ -142,13 +172,21 @@ extension FieldScreen {
                 action(choice,primary:false) { observe("answer",["for_card_seq":seq,"choice":choice]) }
             }
             if kind != "test" {
-                input("answer","Your answer",lines:2)
-                action("Submit answer",enabled:!field("answer").isEmpty) {
-                    observe("answer",["for_card_seq":seq,"text":field("answer")])
+                let name = "answer-\(seq)"
+                let waiting = waitingForSpeech(workspace.displayVisit(data),seq)
+                if waiting { warning("Voice answer saved. You can type instead while transcription is pending.") }
+                input(name,waiting ? "Type answer" : "Your answer",lines:2)
+                action("Submit answer",enabled:!field(name).isEmpty) {
+                    observe("answer",["for_card_seq":seq,"text":field(name)])
+                }
+                if !waiting {
+                    Voice(purpose:"voice answer") { bytes,duration in
+                        attach(bytes,"audio",["duration_ms":duration,"for_card_seq":seq])
+                    }.id(seq)
                 }
                 if kind == "inspect" {
                     copy("Photo answer",.ink,16,true)
-                    Photo { attach($0,"photo",["for_card_seq":seq]) }
+                    Photo { attach($0,"photo",["for_card_seq":seq]) }.id(seq)
                 }
             }
             link("Skip or report a concern","exclamationmark.triangle") { showSkip.toggle() }

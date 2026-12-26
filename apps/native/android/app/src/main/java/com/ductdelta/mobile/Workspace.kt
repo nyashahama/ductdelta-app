@@ -252,10 +252,10 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         persist(queue, edits)
     }
 
-    fun enqueue(changes: List<Record>, draft: String = "") {
+    fun enqueue(changes: List<Record>, draft: String = "", retaining:Record? = null) {
         require(signedIn && (queue + changes).map { it.id }.toSet().size == queue.size + changes.size)
         val edits = json(drafts.toString())
-        edits.remove(draft)
+        if (retaining == null) edits.remove(draft) else edits.put(draft,retaining)
         persist(queue + changes, edits)
     }
 
@@ -317,10 +317,13 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         return slot.getString("key")
     }
 
-    fun attach(session: String, bytes: ByteArray, kind: String, details: Record) {
+    fun attach(session: String, bytes: ByteArray, kind: String, details: Record,draft:String = "",fields:Map<String,String> = emptyMap()) {
         val row = event(session, kind, details).put("blob", kind)
-        storage.write("$scope\nfiles\n${row.id}", bytes)
-        enqueue(listOf(row))
+        val file = "$scope\nfiles\n" + row.id
+        val remaining = remainingVisitFields(fields,row)
+        storage.write(file,bytes)
+        try { enqueue(listOf(row),draft,if (remaining.isEmpty()) null else Record(remaining)) }
+        catch (e:Exception) { runCatching { storage.write(file,null) }; throw e }
     }
 
     val waitingOnSpeech get() = queue.isNotEmpty() && queue.all { it.has("speech_after") && !it.has("error") }
@@ -351,6 +354,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     private suspend fun syncBatch(batch:List<Record>) {
         val wire = batch.map { row ->
             val copy = json(row.toString())
+            copy.remove("input")
             copy.remove("blob")
             copy.remove("speech_after")
             copy.remove("status")

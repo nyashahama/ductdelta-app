@@ -253,12 +253,12 @@ final class Workspace {
         try persist(queue, edits)
     }
 
-    func enqueue(_ changes: [Record], draft: String = "") throws {
+    func enqueue(_ changes: [Record], draft: String = "", retaining:Record? = nil) throws {
         guard Set((queue + changes).map(\.id)).count == queue.count + changes.count else {
             throw ServiceError("This change is already waiting to sync.")
         }
         var edits = drafts
-        edits.removeValue(forKey: draft)
+        edits[draft] = retaining
         try persist(queue + changes, edits)
     }
 
@@ -333,10 +333,13 @@ final class Workspace {
         return slot.str("key")
     }
 
-    func attach(_ session: String, bytes: Data, kind: String, details: Record) throws {
+    func attach(_ session: String, bytes: Data, kind: String, details: Record, draft:String = "", fields:[String:String] = [:]) throws {
         let row = event(session, kind, details).adding(["blob": kind])
-        try storage.write(scope + "\nfiles\n" + row.id, bytes)
-        try enqueue([row])
+        let file = scope + "\nfiles\n" + row.id
+        let remaining = remainingVisitFields(fields,row)
+        try storage.write(file,bytes)
+        do { try enqueue([row],draft:draft,retaining:remaining.isEmpty ? nil : remaining) }
+        catch { try? storage.write(file,nil); throw error }
     }
 
     var waitingOnSpeech:Bool { !queue.isEmpty && queue.allSatisfy { $0["speech_after"] != nil && $0["error"] == nil } }
@@ -374,6 +377,7 @@ final class Workspace {
         var wire: [Record] = []
         for row in batch {
             var copy = row
+            copy.removeValue(forKey:"input")
             copy.removeValue(forKey: "blob")
             copy.removeValue(forKey:"speech_after")
             copy.removeValue(forKey:"status")

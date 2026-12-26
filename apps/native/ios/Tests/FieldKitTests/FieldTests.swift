@@ -2,6 +2,34 @@ import XCTest
 @testable import FieldKit
 
 final class FieldTests: XCTestCase {
+    func testReviewedAudioAndUnrelatedDraftSurvival() {
+        let typed = diagnosisRequest("j","a","Noise",[],[:])
+        let spoken = diagnosisRequest("j","a","Noise",[],typed,audio:"clip")
+        XCTAssertEqual(spoken.str("source"),"voice")
+        XCTAssertEqual(spoken.str("audio_key"),"clip")
+        XCTAssertNotEqual(spoken.id,typed.id)
+        XCTAssertEqual(diagnosisRequest("j","a","Noise",[],spoken,audio:"clip").id,spoken.id)
+        XCTAssertNotEqual(diagnosisRequest("j","a","Noise",[],spoken).id,spoken.id)
+        let fields = ["answer-4":"Typed","answer-2":"Older","note":"Private"]
+        let answer = event("v","answer",["for_card_seq":4,"text":"Typed"] as Record)
+        XCTAssertEqual(remainingVisitFields(fields,answer),["answer-2":"Older","note":"Private"])
+        let photo = event("v","photo",["caption":"Private"])
+        XCTAssertEqual(remainingVisitFields(fields,photo),["answer-2":"Older","answer-4":"Typed"])
+        let clip = event("v","audio",["for_card_seq":4])
+        XCTAssertEqual(remainingVisitFields(fields,clip),fields)
+        let gate = VoiceGate()
+        let early = gate.begin(held:true)
+        gate.cancel()
+        let current = gate.begin(held:false)
+        XCTAssertFalse(gate.canStart(early,active:true))
+        XCTAssertFalse(gate.canStart(current,active:false))
+        XCTAssertTrue(gate.canStart(current,active:true))
+        XCTAssertEqual(gate.finish(current,reason:.limit),.review)
+        XCTAssertEqual(gate.finish(current,reason:.send),.discard)
+        let hold = gate.begin(held:true)
+        XCTAssertEqual(gate.finish(hold,reason:.release),.submit)
+    }
+
     func testRecordIDs() {
         XCTAssertNotNil(uuid7().range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", options: .regularExpression))
     }

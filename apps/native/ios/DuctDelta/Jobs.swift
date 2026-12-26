@@ -222,26 +222,37 @@ extension FieldScreen {
         if !data.str("reported_fault").isEmpty {
             action("Use reported issue",primary:false) { set("symptom",data.str("reported_fault")) }
         }
-        if !comparing && field("transcript").isEmpty {
-            Voice { bytes,_ in
+        if !comparing && field("pendingAudio").isEmpty && field("issueAudio").isEmpty {
+            Voice(purpose:"symptom") { bytes,_ in
                 m.perform {
                     let key = try await workspace.upload(bytes,kind:"audio")
                     let text = try await workspace.request("/jobs/\(route.id)/symptom-transcript",method:"POST",
                         body:["audio_key":key,"expected_asset_id":unit.id])
                     guard !text.str("text").trimmed.isEmpty else { throw ServiceError("No words transcribed. Try again or type the symptom.") }
                     set("transcript",text.str("text"))
+                    set("pendingAudio",key)
                 }
             }
         }
-        if !field("transcript").isEmpty {
+        if !field("pendingAudio").isEmpty {
             input("transcript","Review transcription",lines:3)
+            copy("Review the words before you attach the recording. You can remove the audio and keep the text.")
+            if !field("transcript").isEmpty {
             action("Append to symptom",primary:false) {
                 set("symptom",field("symptom").fallback(data.str("reported_fault")) + "\n" + field("transcript"))
-                set("transcript","")
+                set("issueAudio",field("pendingAudio")); set("pendingAudio",""); set("transcript","")
             }
-            action("Use transcription",primary:false) { set("symptom",field("transcript")); set("transcript","") }
-            link("Discard transcription",danger:true) { set("transcript","") }
+            action("Use transcription",primary:false) {
+                set("symptom",field("transcript")); set("issueAudio",field("pendingAudio"))
+                set("pendingAudio",""); set("transcript","")
+            }
+            }
+            link("Discard recording",danger:true) { set("transcript",""); set("pendingAudio","") }
         } else {
+            if !field("issueAudio").isEmpty {
+                copy(comparing ? "Only the reviewed text can be added to an existing visit." : "Reviewed audio will be attached to the symptom.",.ink)
+                link("Remove audio and keep text","minus.circle") { set("issueAudio","") }
+            }
             startAttachments(comparing)
         }
     }

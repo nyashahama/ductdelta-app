@@ -201,21 +201,32 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     }
     Input("symptom",if (comparing) "Your observation" else "Confirm the symptom",record.str("reported_fault"),3)
     if (record.str("reported_fault").isNotBlank()) Action("Use reported issue",false) { set("symptom",record.str("reported_fault")) }
-    if (!comparing && field("transcript").isEmpty()) Voice { bytes, _ -> perform {
+    if (!comparing && field("pendingAudio").isEmpty() && field("issueAudio").isEmpty()) Voice("symptom") { bytes, _ -> perform {
         val key = workspace.upload(bytes,"audio")
         val text = workspace.request("/jobs/${route.id}/symptom-transcript","POST",obj("audio_key" to key,"expected_asset_id" to asset.id))
         if (text.str("text").isBlank()) throw ServiceError(0,"No words transcribed. Try again or type the symptom.")
         set("transcript",text.str("text"))
+        set("pendingAudio",key)
     } }
-    if (field("transcript").isNotEmpty()) {
+    if (field("pendingAudio").isNotEmpty()) {
         Input("transcript","Review transcription",lines = 3)
+        Copy("Review the words before you attach the recording. You can remove the audio and keep the text.")
+        if (field("transcript").isNotEmpty()) {
         Action("Append to symptom",false) {
             set("symptom",field("symptom").ifBlank { record.str("reported_fault") } + "\n" + field("transcript"))
-            set("transcript","")
+            set("issueAudio",field("pendingAudio")); set("pendingAudio",""); set("transcript","")
         }
-        Action("Use transcription",false) { set("symptom",field("transcript")); set("transcript","") }
-        Link("Discard transcription",danger = true) { set("transcript","") }
+        Action("Use transcription",false) {
+            set("symptom",field("transcript")); set("issueAudio",field("pendingAudio"))
+            set("pendingAudio",""); set("transcript","")
+        }
+        }
+        Link("Discard recording",danger = true) { set("transcript",""); set("pendingAudio","") }
         return
+    }
+    if (field("issueAudio").isNotEmpty()) {
+        Copy(if (comparing) "Only the reviewed text can be added to an existing visit." else "Reviewed audio will be attached to the symptom.",Ink)
+        Link("Remove audio and keep text") { set("issueAudio","") }
     }
     val photos = startPhotos()
     if (photos.size < 10 && (!comparing || results.str("status") == "active")) {
