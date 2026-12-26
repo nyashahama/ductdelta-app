@@ -61,6 +61,15 @@ private fun ManualState.pageStatus(id:String):String {
 @Composable fun FieldModel.Library() {
     val shelf = workspace.manuals
     val state = shelf.state
+    val source = unitLibrary
+    if (source != null && !manualAccess) {
+        if (state.revision == 0 && busy) Copy("Checking unit references…")
+        else {
+            Alert("The manual match has changed. Check this unit before using its references.")
+            Action("Refresh unit") { go(Page.UNIT,source.id) }
+        }
+        return
+    }
     if (route.page == Page.DOCUMENT) {
         if (route.id.isEmpty() || record.id != route.id) return
         val number = record.int("number")
@@ -83,7 +92,6 @@ private fun ManualState.pageStatus(id:String):String {
     }
     val model = libraryModel
     if (route.id.isEmpty()) { Heading("Library",34); UnsentReports() }
-    else if (model.isEmpty()) Alert("No model linked. Searching the company library.")
     val title = field("filterName").ifEmpty { shelf.assigned.firstOrNull { it.model == model }?.name ?: state.index.model(model).str("title") }
     if (route.context.isEmpty()) ModelPicker(title)
     else Heading(title.ifEmpty { "Unit references" },24)
@@ -93,7 +101,7 @@ private fun ManualState.pageStatus(id:String):String {
         val active = shelf.isDownloading(model)
         if (model in shelf.stale && !active) Alert("Couldn’t refresh these manuals. Saved copies may be out of date.")
         if (ids.isNotEmpty()) Copy(coverage.summary)
-        val unit = if (route.id.isEmpty()) shelf.assigned.firstOrNull { it.model == model } else ManualUnit(route.id,model,title)
+        val unit = if (route.id.isEmpty()) shelf.assigned.firstOrNull { it.model == model } else workspace.linkedManual(route)
         if (active) Copy("Updating unit references…",Blue,15,true)
         else if (unit != null) Action(if (model in shelf.stale || coverage.needsDownload) "Retry download" else "Update references",false) { saveManuals(unit) }
     }

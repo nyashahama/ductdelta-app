@@ -24,6 +24,20 @@ final class UnitManualTests:XCTestCase {
         XCTAssertNil(work.linkedManual(route))
     }
 
+    @MainActor func testAStaleUnitLinkCannotFetchOrReadAPage() async throws {
+        let api = ServiceStub(), work = try api.restore()
+        try work.store("/assets/a",asset.adding(["equipment_model_id":"different"]))
+        let model = FieldModel(workspace:work,specs:[:])
+        api.request = { _,_ in XCTFail("No manual request should be issued"); return [:] }
+        try await model.open(route)
+        XCTAssertFalse(model.manualAccess)
+        try await model.open(Route(.document,"p","m"))
+        XCTAssertFalse(model.manualAccess)
+        XCTAssertTrue(model.record.isEmpty)
+        try await model.open(Route(.library))
+        XCTAssertTrue(model.manualAccess)
+    }
+
     @MainActor func testOnlyAFreshMatchRestoresTheUnitAfterRestart() async throws {
         let api = ServiceStub()
         var work = try api.restore()

@@ -144,6 +144,12 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     if (log != null) Link("Review safety concern",Icons.Default.Warning,format(log.str("ended_at"))) { go(Page.LOG,log.id,record.id) }
 }
 
+@Composable private fun FieldModel.UnitManualLink(id:String,unit:Record) {
+    val target = unitManualRoute(id,unit)
+    if (target != null) Link("Unit manuals",Icons.AutoMirrored.Filled.List) { go(Page.LIBRARY,target.id,target.context) }
+    else Copy("No matching manuals for this unit.",Muted,15)
+}
+
 @Composable fun FieldModel.WorkOrder() {
     val job = record
     val id = route.id
@@ -195,14 +201,14 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
                     val planDraft = Route(Page.PLAN,id,asset.id,version).draft
                     val title = if (workspace.drafts.has(planDraft)) "Continue follow-up draft" else if (results.obj("pending").has("result")) "Review follow-up" else "Leave a follow-up"
                     Link(title,Icons.Default.DateRange) { go(Page.PLAN,id,asset.id,version) }
-                    Link("Unit manuals",Icons.AutoMirrored.Filled.List) { go(Page.LIBRARY,asset.id,asset.str("equipment_model_id")) }
+                    UnitManualLink(job.str("asset_id"),asset)
                     if (!active && job.strings("fix_record_ids").isEmpty() && job.str("fix_record_id").isEmpty())
                         Link("Change unit", Icons.Default.Edit) { go(Page.IDENTIFY,id,version = version) }
                 }
             }
             HistoryLinks()
             if ((!active || !mine) && session.id.isNotEmpty()) Link("Diagnosis log",Icons.AutoMirrored.Filled.List) { go(Page.LOG,session.id,id) }
-            if (!mine && asset.id.isNotEmpty()) Link("Unit manuals",Icons.AutoMirrored.Filled.List) { go(Page.LIBRARY,asset.id,asset.str("equipment_model_id")) }
+            if (!mine && asset.id.isNotEmpty()) UnitManualLink(job.str("asset_id"),asset)
             job.rows("ended_diagnoses").filter { it.id != session.id }.forEach {
                 Link("Earlier diagnosis", Icons.AutoMirrored.Filled.List, joined(it.str("reason").words(),format(it.str("ended_at")))) { go(Page.LOG,it.id,id) }
             }
@@ -218,7 +224,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
                     Link("View nameplate",Icons.Default.Search) { gallery = PhotoGallery.nameplate(id) }
                     gallery?.let { EvidenceViewer(it) { gallery = null } }
                 }
-                Link("Unit manuals",Icons.AutoMirrored.Filled.List) { go(Page.LIBRARY,id,job.str("equipment_model_id")) }
+                UnitManualLink(id,job)
             }
             Heading("Service history")
             if (job.rows("history").isEmpty()) Copy("No previous visits.")

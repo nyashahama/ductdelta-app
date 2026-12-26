@@ -176,6 +176,16 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     private var foreground = true
     var modelOptions by mutableStateOf(emptyList<Record>())
     val deniedSearch = mutableStateListOf<String>()
+    val unitLibrary:Route? get() {
+        val source = if (route.page == Page.DOCUMENT) stack.dropLast(1).lastOrNull() else route
+        return source?.takeIf { it.page == Page.LIBRARY && it.id.isNotEmpty() }
+    }
+    val manualAccess:Boolean get() {
+        val source = unitLibrary ?: return true
+        val shelf = workspace.manuals.state
+        return shelf.revision > 0 && source.id !in shelf.changed &&
+            source.context == route.context && workspace.linkedManual(source) != null
+    }
     val libraryModel get() = route.context.ifEmpty { field("filter") }
     val libraryRequest get() = query("/library/search","q" to field("q"),"equipment_model_id" to libraryModel,"kind" to field("kind"))
 
@@ -579,10 +589,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                     val shelf = workspace.manuals
                     shelf.load()
                     if (shelf.assigned.isEmpty()) prepare(workspace.cached(dayPath))
-                    if (route.id.isNotEmpty() && route.context.isNotEmpty() && !workspace.offline) {
-                        val title = shelf.assigned.firstOrNull { it.model == route.context }?.name ?: shelf.state.index.model(route.context).str("title")
-                        saveManuals(ManualUnit(route.id,route.context,title.ifEmpty { "Unit manual" }))
-                    }
+                    if (!workspace.offline) workspace.linkedManual(route)?.let { saveManuals(it) }
                     obj()
                 }
                 Page.FIND -> workspace.cached(dayPath)
@@ -591,8 +598,11 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (route.page == Page.DOCUMENT) {
-            try { record = workspace.manuals.page(route.id,workspace) }
-            catch (e:Exception) { record = obj(); throw e }
+            if (!manualAccess) { record = obj(); return }
+            try {
+                val page = workspace.manuals.page(route.id,workspace)
+                record = if (manualAccess) page else obj()
+            } catch (e:Exception) { record = obj(); throw e }
             return
         }
         if (route.page == Page.JOB || route.page == Page.PLAN) {
@@ -708,6 +718,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             loadDay(append,::prepare,path)
             return@perform
         }
+        if (route.page == Page.LIBRARY && (!manualAccess || field("document").isNotEmpty())) { results = obj(); return@perform }
         val base = if (append) searchPath else path
         val request = if (append) searchPath + "&cursor=" + java.net.URLEncoder.encode(results.str("next_cursor"), "UTF-8") else path
         val data = try {

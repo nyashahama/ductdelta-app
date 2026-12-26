@@ -175,6 +175,17 @@ final class FieldModel {
     private var foreground = true
     var modelOptions:[Record] = []
     var deniedSearch = Set<String>()
+    var unitLibrary:Route? {
+        let source = route.page == .document ? stack.dropLast().last : route
+        guard let source,source.page == .library,!source.id.isEmpty else { return nil }
+        return source
+    }
+    var manualAccess:Bool {
+        guard let source = unitLibrary else { return true }
+        let shelf = workspace.manuals.state
+        return shelf.revision > 0 && !shelf.changed.contains(source.id) &&
+            source.context == route.context && workspace.linkedManual(source) != nil
+    }
     var libraryModel:String { route.context.fallback(field("filter")) }
     var libraryRequest:String { query("/library/search",[("q",field("q")),("equipment_model_id",libraryModel),("kind",field("kind"))]) }
 
@@ -601,18 +612,17 @@ final class FieldModel {
                 let shelf = workspace.manuals
                 try await shelf.load()
                 if shelf.assigned.isEmpty { prepare(try workspace.cached(dayPath)) }
-                if !route.id.isEmpty, !route.context.isEmpty, !workspace.offline {
-                    let title = shelf.assigned.first { $0.model == route.context }?.name ?? shelf.state.index.model(route.context).str("title")
-                    let unit = ManualUnit(id:route.id,model:route.context,name:title.fallback("Unit manual"))
-                    saveManuals(unit)
-                }
+                if !workspace.offline,let unit = workspace.linkedManual(route) { saveManuals(unit) }
             }
             else if route.page == .find { record = try workspace.cached(dayPath) }
             return
         }
         if route.page == .document {
-            do { record = try await workspace.manuals.page(route.id,workspace) }
-            catch { record = [:]; throw error }
+            guard manualAccess else { record = [:]; return }
+            do {
+                let page = try await workspace.manuals.page(route.id,workspace)
+                record = manualAccess ? page : [:]
+            } catch { record = [:]; throw error }
             return
         }
         if route.page == .job || route.page == .plan {
@@ -743,6 +753,7 @@ final class FieldModel {
                 try await loadDay(append:append,prepare:prepare,request:path)
                 return
             }
+            if route.page == .library && (!manualAccess || !field("document").isEmpty) { results = [:]; return }
             let base = append ? searchPath : path
             let request = append ? searchPath + "&" + query("",[("cursor",results.str("next_cursor"))]).dropFirst() : path
             let data:Record

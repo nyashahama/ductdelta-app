@@ -38,11 +38,16 @@ extension FieldScreen {
     }
 
     @ViewBuilder var library:some View {
-        if route.page == .document {
+        if let source = m.unitLibrary,!m.manualAccess {
+            if shelf.state.revision == 0 && m.busy { copy("Checking unit references…") }
+            else {
+                warning("The manual match has changed. Check this unit before using its references.")
+                action("Refresh unit") { m.go(.unit,source.id) }
+            }
+        } else if route.page == .document {
             if !route.id.isEmpty && data.id == route.id { manualPage }
         } else {
             if route.id.isEmpty { heading("Library",34); unsentReports }
-            else if modelID.isEmpty { warning("No model linked. Searching the company library.") }
             if route.context.isEmpty { modelPicker }
             else { heading(modelTitle.fallback("Unit references"),24) }
             if !modelID.isEmpty { downloadStatus }
@@ -124,7 +129,7 @@ extension FieldScreen {
         if stale && !active { warning("Couldn’t refresh these manuals. Saved copies may be out of date.") }
         if !ids.isEmpty { copy(coverage.summary) }
         let unit = route.id.isEmpty ? shelf.assigned.first(where:{ $0.model == modelID }) :
-            ManualUnit(id:route.id,model:modelID,name:modelTitle)
+            workspace.linkedManual(route)
         if active { copy("Updating unit references…",.cobalt,15,true) }
         else if let unit {
             action(stale || coverage.needsDownload ? "Retry download" : "Update references",primary:false) { m.saveManuals(unit) }

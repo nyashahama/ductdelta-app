@@ -161,6 +161,12 @@ extension FieldScreen {
         }
     }
 
+    @ViewBuilder private func unitManualLink(_ id:String,_ unit:Record) -> some View {
+        if let target = unitManualRoute(id,unit) {
+            link("Unit manuals","book") { m.go(.library,target.id,target.context) }
+        } else { copy("No matching manuals for this unit.",.muted,15) }
+    }
+
     @ViewBuilder var jobDetail: some View {
         let unit = workspace.withJobSite(data).obj("asset"), session = data.obj("session")
         let version = data.int("version"), id = route.id
@@ -207,14 +213,14 @@ extension FieldScreen {
                 let planDraft = Route(.plan,id,unit.id,version).draft
                 let title = workspace.drafts[planDraft] != nil ? "Continue follow-up draft" : m.results.obj("pending").isEmpty ? "Leave a follow-up" : "Review follow-up"
                 link(title,"calendar") { m.go(.plan,id,unit.id,version) }
-                link("Unit manuals","book") { m.go(.library,unit.id,unit.str("equipment_model_id")) }
+                unitManualLink(data.str("asset_id"),unit)
                 if !active && data.strings("fix_record_ids").isEmpty && data.str("fix_record_id").isEmpty {
                     link("Change unit","pencil") { m.go(.identify,id,"",version) } }
             }
         }
         historyLinks
         if (!active || !mine) && !session.id.isEmpty { link("Diagnosis log","list.bullet") { m.go(.log,session.id,id) } }
-        if !mine && !unit.id.isEmpty { link("Unit manuals","book") { m.go(.library,unit.id,unit.str("equipment_model_id")) } }
+        if !mine && !unit.id.isEmpty { unitManualLink(data.str("asset_id"),unit) }
         ForEach(data.rows("ended_diagnoses").filter { $0.id != session.id },id:\.id) { ended in
             link("Earlier diagnosis","list.bullet",[ended.str("reason").words,m.format(ended.str("ended_at"))].joinedNonEmpty()) {
                 m.go(.log,ended.id,id)
@@ -231,7 +237,7 @@ extension FieldScreen {
             if !data.str("nameplate_photo_key").isEmpty {
                 link("View nameplate","photo") { gallery = .nameplate(route.id) }
             }
-            link("Unit manuals","book") { m.go(.library,route.id,data.str("equipment_model_id")) }
+            unitManualLink(route.id,data)
         }
         heading("Service history")
         if data.rows("history").isEmpty { copy("No previous visits.") }
