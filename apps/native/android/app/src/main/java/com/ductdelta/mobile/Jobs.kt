@@ -138,9 +138,10 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
 }
 
 @Composable fun FieldModel.EarlierSafety() {
-    val log = safetyLog(record) ?: return
-    Alert("A safety concern was reported during an earlier diagnosis. Check the original equipment and consult your lead.",true)
-    Link("Review safety concern",Icons.Default.Warning,format(log.str("ended_at"))) { go(Page.LOG,log.id,record.id) }
+    val log = safetyLog(record)
+    if (log != null || record.flag("_safety_reported"))
+        Alert("A safety concern was reported during an earlier diagnosis. Check the original equipment and consult your lead.",true)
+    if (log != null) Link("Review safety concern",Icons.Default.Warning,format(log.str("ended_at"))) { go(Page.LOG,log.id,record.id) }
 }
 
 @Composable fun FieldModel.WorkOrder() {

@@ -79,10 +79,46 @@ func checkedJob(_ value:Record) throws -> Record {
     return job
 }
 
+/// A refresh can omit a local safety hold. Carry facts only to a matching
+/// visit still linked by this job. An omitted visit leaves just the warning.
+func preserveDiagnosisHistory(_ job:inout Record,_ previous:Record) {
+    guard previous.id == job.id,previous.str("tenant_id") == job.str("tenant_id") else { return }
+    var known = [String:Record]()
+    for log in previous.rows("ended_diagnoses") where !log.id.isEmpty && log.str("job_id") == job.id {
+        known[log.id] = log
+    }
+    if previous.flag("_safety_reported") || known.values.contains(where:{ $0.flag("safety_reported") }) {
+        job["_safety_reported"] = true
+    }
+    var logs = job.rows("ended_diagnoses")
+    for i in logs.indices {
+        guard let prior = known[logs[i].id] else { continue }
+        if prior.flag("safety_reported") { logs[i]["safety_reported"] = true }
+        for key in ["reason","ended_at"] where logs[i].str(key).isEmpty && !prior.str(key).isEmpty {
+            logs[i][key] = prior[key]
+        }
+    }
+    let old = previous.obj("session")
+    var session = keepingSteps(job.obj("session"),old)
+    if !session.id.isEmpty {
+        if old.id == session.id,old.str("job_id") == job.id {
+            if ["closed","abandoned"].contains(old.str("status")) { session["status"] = old["status"] }
+            if !old.str("created_at").isEmpty { session["created_at"] = old["created_at"] }
+        }
+        if let ended = known[session.id] {
+            session["status"] = "abandoned"
+            if !logs.contains(where:{ $0.id == session.id }) { logs.insert(ended,at:0) }
+        }
+        job["session"] = session
+    }
+    if !logs.isEmpty { job["ended_diagnoses"] = logs }
+}
+
 /// Keep server order without allowing a delayed GET to erase a receipt.
 func mergeVisit(_ old:Record,_ response:Record) throws -> Record {
     if old.isEmpty { return response }
-    guard old.str("job_id") == response.str("job_id") else { throw ServiceError("Check the visit and try again.") }
+    guard !old.id.isEmpty,old.id == response.id,!old.str("job_id").isEmpty,old.str("job_id") == response.str("job_id")
+    else { throw ServiceError("Check the visit and try again.") }
     let cached = old.rows("events"), incoming = response.rows("events")
     var events = [Int:Record]()
     for event in cached + incoming {
@@ -93,6 +129,11 @@ func mergeVisit(_ old:Record,_ response:Record) throws -> Record {
         events[seq] = event
     }
     var next = keepingSteps(response,old)
+    let original = old.obj("equipment_at_start"), detail = response.obj("equipment_at_start")
+    if !original.id.isEmpty {
+        next["equipment_at_start"] = original.id == detail.id ? detail.adding(original) : original
+    }
+    if !old.str("created_at").isEmpty { next["created_at"] = old["created_at"] }
     next["events"] = events.keys.sorted().compactMap { events[$0] }
     // A receipt may know a step before the log arrives. Within the same
     // step a rejection, correction or alternative advances only the sequence.
@@ -175,6 +216,11 @@ struct FieldDirectory {
             if !asset.isEmpty { row["asset"] = asset }
             if blocked.contains("/assets/"+id) { row.removeValue(forKey:"asset") }
             if blocked.contains("/sessions/"+row.obj("session").id) { row.removeValue(forKey:"session") }
+            if row["ended_diagnoses"] != nil {
+                let logs = row.rows("ended_diagnoses")
+                if logs.contains(where:{ $0.flag("safety_reported") }) { row["_safety_reported"] = true }
+                row["ended_diagnoses"] = logs.filter { !blocked.contains("/sessions/"+$0.id) }
+            }
             if blocked.contains("/fix-records/"+row.str("fix_record_id")) { row.removeValue(forKey:"fix_record_id") }
             if row["fix_record_ids"] != nil {
                 row["fix_record_ids"] = row.strings("fix_record_ids").filter { !blocked.contains("/fix-records/"+$0) }

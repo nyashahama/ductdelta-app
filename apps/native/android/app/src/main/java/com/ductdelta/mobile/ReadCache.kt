@@ -279,10 +279,10 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
         if (key.startsWith("/jobs/")) {
             if (same && old.str("status") in listOf("closed","cancelled") && old.str("status") != row.str("status")) return false
             if (same && !row.has("asset") && old.str("asset_id") == row.str("asset_id")) {
-                for (name in listOf("asset","session","fix_record_ids","fix_record_id","ended_diagnoses","assignee"))
+                for (name in listOf("asset","fix_record_ids","fix_record_id","assignee"))
                     if (!row.has(name)) item.put(name,old.opt(name))
             }
-            if (item.obj("session").id.isNotEmpty()) item.put("session",keepingSteps(item.obj("session"),old.obj("session")))
+            preserveDiagnosisHistory(item,old)
             next.rememberUnit(item.obj("asset"))
             next.remember(key,item)
         } else if (key.startsWith("/assets/")) next.rememberUnit(item)

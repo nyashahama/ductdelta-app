@@ -150,8 +150,11 @@ extension FieldScreen {
     }
 
     @ViewBuilder var earlierSafety:some View {
-        if let log = safetyLog(data) {
+        let earlier = safetyLog(data)
+        if earlier != nil || data.flag("_safety_reported") {
             warning("A safety concern was reported during an earlier diagnosis. Check the original equipment and consult your lead.",danger:true)
+        }
+        if let log = earlier {
             link("Review safety concern","exclamationmark.triangle",m.format(log.str("ended_at"))) {
                 m.go(.log,log.id,data.id)
             }

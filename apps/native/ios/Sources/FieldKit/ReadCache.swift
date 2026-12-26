@@ -339,13 +339,11 @@ final class ReadCache: @unchecked Sendable {
         if key.hasPrefix("/jobs/") {
             if same && ["closed","cancelled"].contains(old.str("status")) && old.str("status") != row.str("status") { return false }
             if same && row["asset"] == nil && old.str("asset_id") == row.str("asset_id") {
-                for name in ["asset","session","fix_record_ids","fix_record_id","ended_diagnoses","assignee"] where row[name] == nil {
+                for name in ["asset","fix_record_ids","fix_record_id","assignee"] where row[name] == nil {
                     item[name] = old[name]
                 }
             }
-            if !item.obj("session").id.isEmpty {
-                item["session"] = keepingSteps(item.obj("session"),old.obj("session"))
-            }
+            preserveDiagnosisHistory(&item,old)
             next.rememberUnit(item.obj("asset"))
             next.remember(key,item)
         } else if key.hasPrefix("/assets/") { next.rememberUnit(item) }

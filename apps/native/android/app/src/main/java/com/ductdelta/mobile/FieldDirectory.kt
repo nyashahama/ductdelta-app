@@ -69,10 +69,43 @@ fun checkedJob(value:Record):Record {
     return job
 }
 
+/** A refresh can omit a local safety hold. Carry facts only to a matching
+ * visit still linked by this job. An omitted visit leaves just the warning. */
+fun preserveDiagnosisHistory(job:Record,previous:Record) {
+    if (previous.id != job.id || previous.str("tenant_id") != job.str("tenant_id")) return
+    val known = previous.rows("ended_diagnoses").filter {
+        it.id.isNotEmpty() && it.str("job_id") == job.id
+    }.associateBy { it.id }
+    if (previous.flag("_safety_reported") || known.values.any { it.flag("safety_reported") })
+        job.put("_safety_reported",true)
+    val logs = job.rows("ended_diagnoses").toMutableList()
+    for (log in logs) {
+        val prior = known[log.id] ?: continue
+        if (prior.flag("safety_reported")) log.put("safety_reported",true)
+        for (key in listOf("reason","ended_at")) if (log.str(key).isEmpty() && prior.str(key).isNotEmpty())
+            log.put(key,prior.str(key))
+    }
+    val old = previous.obj("session")
+    val session = keepingSteps(job.obj("session"),old)
+    if (session.id.isNotEmpty()) {
+        if (old.id == session.id && old.str("job_id") == job.id) {
+            if (old.str("status") in listOf("closed","abandoned")) session.put("status",old.str("status"))
+            if (old.str("created_at").isNotEmpty()) session.put("created_at",old.str("created_at"))
+        }
+        known[session.id]?.let { ended ->
+            session.put("status","abandoned")
+            if (logs.none { it.id == session.id }) logs.add(0,ended)
+        }
+        job.put("session",session)
+    }
+    if (logs.isNotEmpty()) job.put("ended_diagnoses",JSONArray(logs))
+}
+
 /** An older response may fill a gap, but cannot remove an acknowledged event. */
 fun mergeVisit(old:Record,response:Record):Record {
     if (old.length() == 0) return response
-    if (old.str("job_id") != response.str("job_id")) throw ServiceError(0,"Check the visit and try again.")
+    if (old.id.isEmpty() || old.id != response.id || old.str("job_id").isEmpty() || old.str("job_id") != response.str("job_id"))
+        throw ServiceError(0,"Check the visit and try again.")
     val cached = old.rows("events")
     val incoming = response.rows("events")
     val events = sortedMapOf<Int,Record>()
@@ -83,6 +116,11 @@ fun mergeVisit(old:Record,response:Record):Record {
         events[seq] = event
     }
     val next = keepingSteps(response,old).adding(obj("events" to JSONArray(events.values)))
+    val original = old.obj("equipment_at_start")
+    val detail = response.obj("equipment_at_start")
+    if (original.id.isNotEmpty())
+        next.put("equipment_at_start",if (original.id == detail.id) detail.adding(original) else original)
+    if (old.str("created_at").isNotEmpty()) next.put("created_at",old.str("created_at"))
     // A receipt may know a step before the log arrives. Within the same
     // step a rejection, correction or alternative advances only the sequence.
     val prior = old.str("status")
@@ -158,6 +196,11 @@ class FieldDirectory(data:Record = obj()) {
             if (asset.length() > 0) row.put("asset",asset)
             if ("/assets/$id" in blocked) row.remove("asset")
             if ("/sessions/"+row.obj("session").id in blocked) row.remove("session")
+            if (row.has("ended_diagnoses")) {
+                val logs = row.rows("ended_diagnoses")
+                if (logs.any { it.flag("safety_reported") }) row.put("_safety_reported",true)
+                row.put("ended_diagnoses",JSONArray(logs.filterNot { "/sessions/"+it.id in blocked }))
+            }
             if ("/fix-records/"+row.str("fix_record_id") in blocked) row.remove("fix_record_id")
             if (row.has("fix_record_ids")) row.put("fix_record_ids",JSONArray(row.strings("fix_record_ids").filter { "/fix-records/$it" !in blocked }))
         } else if (key.startsWith("/assets/")) {
