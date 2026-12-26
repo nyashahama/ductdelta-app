@@ -4,7 +4,11 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -39,37 +43,48 @@ interface Transport {
 }
 
 class API(private val origin: String, private val debug: Boolean) : Transport {
+    private suspend fun <T> HttpURLConnection.exchange(block: suspend HttpURLConnection.() -> T): T =
+        withContext(Dispatchers.IO) {
+            // A blocked read or write cannot observe cancellation. Close the socket from a
+            // sibling on IO, including when the caller cancels from the main thread.
+            val closer = launch(start = CoroutineStart.UNDISPATCHED) {
+                try { awaitCancellation() } finally { disconnect() }
+            }
+            try {
+                ensureActive()
+                block()
+            } catch (error: Exception) {
+                // Disconnect can surface as an IOException. A cancelled call must not trigger retries.
+                ensureActive()
+                throw error
+            } finally {
+                closer.cancel()
+            }
+        }
+
     override suspend fun follow(id: String, after: Int, token: String, progress: suspend (String) -> Unit) {
         val req = request("/sessions/$id/stream",token).apply {
             setRequestProperty("Accept","text/event-stream")
             setRequestProperty("Last-Event-ID",after.toString())
             readTimeout = 45000
         }
-        // Disconnect from a sibling job so cancellation also interrupts a blocked socket read.
-        kotlinx.coroutines.coroutineScope {
-            val closer = launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                try { kotlinx.coroutines.awaitCancellation() } finally { req.disconnect() }
-            }
-            try {
-                withContext(Dispatchers.IO) {
-                    if (req.responseCode != 200) throw ServiceError(req.responseCode,refusal(req.responseCode,obj()))
-                    req.inputStream.bufferedReader().use { input ->
-                        var kind = ""
-                        while (true) {
-                            val line = input.readLine() ?: break
-                            if (line.startsWith("event:")) kind = line.substringAfter(':').trim()
-                            if (line.isEmpty()) kind = ""
-                            if (!line.startsWith("data:")) continue
-                            // A frame is only an invalidation. Always reload and validate the durable log.
-                            if (kind in listOf("card","error","superseded")) break
-                            if (kind == "progress") {
-                                val stage = json(line.substringAfter(':')).str("stage")
-                                withContext(Dispatchers.Main) { progress(stage) }
-                            }
-                        }
+        req.exchange {
+            if (responseCode != 200) throw ServiceError(responseCode,refusal(responseCode,obj()))
+            inputStream.bufferedReader().use { input ->
+                var kind = ""
+                while (true) {
+                    val line = input.readLine() ?: break
+                    if (line.startsWith("event:")) kind = line.substringAfter(':').trim()
+                    if (line.isEmpty()) kind = ""
+                    if (!line.startsWith("data:")) continue
+                    // A frame is only an invalidation. Always reload and validate the durable log.
+                    if (kind in listOf("card","error","superseded")) break
+                    if (kind == "progress") {
+                        val stage = json(line.substringAfter(':')).str("stage")
+                        withContext(Dispatchers.Main) { progress(stage) }
                     }
                 }
-            } finally { closer.cancel() }
+            }
         }
     }
 
@@ -93,12 +108,13 @@ class API(private val origin: String, private val debug: Boolean) : Transport {
         }
     }
 
-    private fun execute(connection: HttpURLConnection, bytes: ByteArray? = null,limit:Int = 24 * 1024 * 1024): ByteArray = with(connection) {
-        try {
+    private suspend fun execute(connection: HttpURLConnection, bytes: ByteArray? = null,limit:Int = 24 * 1024 * 1024): ByteArray =
+        connection.exchange {
             if (bytes != null) {
                 doOutput = true
                 setFixedLengthStreamingMode(bytes.size)
                 outputStream.use { it.write(bytes) }
+                currentCoroutineContext().ensureActive()
             }
             val status = responseCode
             if (status !in 200..299) {
@@ -106,10 +122,7 @@ class API(private val origin: String, private val debug: Boolean) : Transport {
                 throw ServiceError(status, refusal(status, problem),serverDelay(getHeaderField("Retry-After")),problem.str("code"))
             }
             inputStream.use { it.readBounded(limit,contentLengthLong) }
-        } finally {
-            disconnect()
         }
-    }
 
     override suspend fun send(path: String, method: String, token: String, body: Record?, key: String, version: Int) =
         withContext(Dispatchers.IO) {
