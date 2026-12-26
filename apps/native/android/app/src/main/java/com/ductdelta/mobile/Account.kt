@@ -238,6 +238,7 @@ private val CheckCorrection.assignmentLabel: String
             if (retrySeconds > 0) Alert("The server asked us to wait. Retrying in $retrySeconds s.")
             Action("Sync now",icon = Icons.Default.Refresh,enabled = retrySeconds == 0) { perform { workspace.retrySpeech(); refresh() } }
             for ((resource,group) in changes.groupBy { it.str("resource_id") }) {
+                val discard = group.firstNotNullOfOrNull { workspace.refusedEvent(it) }
                 Panel {
                     for (row in group) {
                         val body = row.obj("body")
@@ -276,13 +277,26 @@ private val CheckCorrection.assignmentLabel: String
                             if (review.report.isNotEmpty()) Link("Review latest report") { go(Page.REPORT,review.report) }
                             if (review.job.isNotEmpty()) Link("Review latest job") { go(Page.JOB,review.job) }
                             if (!refused && !refusedCancellation(row,resource) && row.int("status") !in listOf(409,412)) Action("Retry this change",false) { perform { workspace.retry(row.id); refresh() } }
+                            if (discard != null && discard.id == row.id) key(discard) {
+                                val saved = runCatching { java.time.Instant.parse(body.str("client_created_at")) }.getOrNull()
+                                    ?.let { "Saved " + format(it.toString(),"d MMM yyyy · HH:mm:ss") }
+                                val file = if (row.has("blob")) "This also removes its file from this phone." else null
+                                val stop = if (safetyStop(body)) "Guidance stays paused for safety." else null
+                                val detail = listOfNotNull(saved,file,stop,"Your other changes and drafts stay saved. This cannot be undone.").joinToString("\n")
+                                Confirm("Discard this " + review.title.lowercase(),detail,true) {
+                                    perform {
+                                        workspace.discardRefusedEvent(discard)
+                                        if (!workspace.offline && sendable(workspace.queue).isNotEmpty()) refresh()
+                                    }
+                                }
+                            }
                         } else {
                             SelectionContainer { Copy(listOf("name","manufacturer_text","model_text","reported_fault","text","reason","choice","symptom","root_cause","action","notes")
                                 .map { contents.str(it) }.filter { it.isNotBlank() }.joinToString("\n")) }
                             if (contents.has("quantity")) Copy(contents.obj("quantity").optDouble("value").toString() + " " + contents.obj("quantity").str("unit"))
                         }
                     }
-                    if (group.none { refusedCancellation(it,resource) }) Confirm("Discard unsent changes","Remove all ${group.size} listed changes for this record? This cannot be undone.",true) {
+                    if (discard == null && group.none { refusedCancellation(it,resource) }) Confirm("Discard unsent changes","Remove all ${group.size} listed changes for this record? This cannot be undone.",true) {
                         perform { workspace.discard(resource) }
                     }
                 }

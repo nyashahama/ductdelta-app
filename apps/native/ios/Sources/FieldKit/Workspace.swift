@@ -485,6 +485,15 @@ final class Workspace {
         try persist(queue.filter { $0.id != id },drafts)
     }
 
+    func discardRefusedEvent(_ review:RefusedEvent) throws {
+        try expireIfNeeded()
+        guard !syncing,let row = queue.first(where:{ $0.id == review.id }),refusedEvent(row) == review else {
+            throw ServiceError("The saved changes have moved. Review Sync again.")
+        }
+        try persist(review.remaining(queue),restoringReadings([row],drafts))
+        if row["blob"] != nil { try storage.write(scope + "\nfiles\n" + row.id,nil) }
+    }
+
     func discard(_ resource: String) throws {
         guard !syncing else { throw ServiceError("Please wait for sync to finish.") }
         let removed = queue.filter { $0.str("resource_id") == resource }

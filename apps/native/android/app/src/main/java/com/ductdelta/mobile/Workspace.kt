@@ -569,6 +569,15 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         persist(queue.filterNot { it.id == id },drafts)
     }
 
+    fun discardRefusedEvent(review:RefusedEvent) {
+        expireIfNeeded()
+        val row = queue.singleOrNull { it.id == review.id }
+        if (syncLock.isLocked || row == null || refusedEvent(row) != review)
+            throw ServiceError(0,"The saved changes have moved. Review Sync again.")
+        persist(review.remaining(queue),restoringReadings(listOf(row),json(drafts.toString())))
+        if (row.has("blob")) storage.write("$scope\nfiles\n${row.id}",null)
+    }
+
     fun discard(resource: String) {
         check(!syncLock.isLocked)
         val removed = queue.filter { it.str("resource_id") == resource }

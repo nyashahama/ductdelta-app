@@ -237,9 +237,10 @@ extension FieldScreen {
         ForEach(keys,id:\.self) { key in
             let rows = groups[key] ?? []
             let group = rows.filter { $0.id == route.id } + rows.filter { $0.id != route.id }
+            let discard = rows.first(where:{ $0["error"] != nil }).flatMap { workspace.refusedEvent($0) }
             panel {
-                ForEach(group,id:\.id) { change in syncRow(change,key) }
-                if !group.contains(where:{ refusedCancellation($0,key) }) {
+                ForEach(group,id:\.id) { change in syncRow(change,key,discard) }
+                if discard == nil && !group.contains(where:{ refusedCancellation($0,key) }) {
                     Confirm("Discard unsent changes","Remove all \(group.count) listed changes for this record? This cannot be undone.",danger:true) {
                         m.perform { try workspace.discard(key) }
                     }
@@ -248,7 +249,7 @@ extension FieldScreen {
         }
     }
 
-    @ViewBuilder func syncRow(_ change: Record, _ resource: String) -> some View {
+    @ViewBuilder func syncRow(_ change: Record, _ resource: String, _ discard:RefusedEvent?) -> some View {
         let body = change.obj("body")
         let contents = body.adding(body.obj("payload")).adding(body.obj("fix_record"))
         let last = change.str("path").components(separatedBy:"/").last ?? ""
@@ -292,6 +293,18 @@ extension FieldScreen {
             if !review.job.isEmpty { link("Review latest job","briefcase") { m.go(.job,review.job) } }
             if !refused && !refusedCancellation(change,resource) && ![409,412].contains(change.int("status")) {
                 action("Retry this change",primary:false) { m.perform { try workspace.retry(change.id); try await m.refresh() } }
+            }
+            if let discard,discard.id == change.id {
+                let saved = timestamp(body.str("client_created_at")).map { "Saved " + m.format($0,"d MMM yyyy · HH:mm:ss") } ?? ""
+                let file = change["blob"] == nil ? "" : "This also removes its file from this phone."
+                let stop = safetyStop(body) ? "Guidance stays paused for safety." : ""
+                let detail = [saved,file,stop,"Your other changes and drafts stay saved. This cannot be undone."].joinedNonEmpty("\n")
+                Confirm("Discard this " + review.title.lowercased(),detail,danger:true) {
+                    m.perform {
+                        try workspace.discardRefusedEvent(discard)
+                        if !workspace.offline && !sendable(workspace.queue).isEmpty { try await m.refresh() }
+                    }
+                }.id(discard)
             }
         } else {
             copy(["name","manufacturer_text","model_text","reported_fault","text","reason","choice","symptom","root_cause","action","notes"]
