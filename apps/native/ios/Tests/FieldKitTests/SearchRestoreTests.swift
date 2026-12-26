@@ -48,6 +48,15 @@ final class SearchRestoreTests:XCTestCase {
         XCTAssertNil(rows.first?["fix_record_id"])
     }
 
+    @MainActor func testIdentifyKeepsEarlierPagesWhenAppendingResults() async throws {
+        let work = try ServiceStub().restore()
+        let list:Record = ["items":[["id":"one","name":"Fan","model_text":"Fan"]]]
+        for path in ["/assets?q=Fan","/sites?q=Fan","/equipment-models?q=Fan"] {
+            try work.store(path,list)
+            XCTAssertEqual(try work.restored(path,list).rows("items").map(\.id),["one"])
+        }
+    }
+
     @MainActor func testRefusedSearchDoesNotBlockOrReopenWithAnUnrelatedSearch() async throws {
         let service = ServiceStub(), work = try service.restore()
         let denied = "/jobs?assigned=me&q=nois", other = "/jobs?assigned=me&q=oise"
@@ -68,6 +77,7 @@ final class SearchRestoreTests:XCTestCase {
     @MainActor func testManualRefusalFiltersEarlierAndLateSearchResultsOnly() async throws {
         let service = ServiceStub(), work = try service.restore()
         let path = "/library/search?q=coil"
+        XCTAssertTrue(try work.restored(path,[:]).isEmpty)
         let matches:Record = ["hits":[["id":"first"],["id":"gone"],["page_id":"last"]],
                               "parts":[["page_id":"gone"]],"fault_codes":[["page_id":"gone"]]]
         service.request = { _,_ in matches }

@@ -144,6 +144,7 @@ final class ReadCache: @unchecked Sendable {
         if filter.path == "/library/search" {
             // Manual matches are memory-only. Only a search started after a
             // refusal can supply a fresh match for the page.
+            if ticket == nil,previous.isEmpty { return [:] }
             let start = ticket ?? previous.int("_search_ticket")
             var result = previous
             result["_search_ticket"] = start
@@ -155,14 +156,16 @@ final class ReadCache: @unchecked Sendable {
             }
             return result
         }
-        guard filter.path == "/jobs",previous["items"] != nil else { return [:] }
+        if filter.path == "/equipment-models" { return previous }
+        guard filter.directory,previous["items"] != nil else { return [:] }
         if refused(filter) { return ["items":[Record]()] }
         var seen = Set<String>()
         let rows = previous.rows("items").compactMap { item -> Record? in
             guard !item.id.isEmpty,seen.insert(item.id).inserted else { return nil }
-            let job = directory.current("/jobs/"+item.id)
-            guard job.id == item.id,filter.allows(job,user),matchesFieldRecord(job,filter.term) else { return nil }
-            return job
+            let row = directory.current(filter.path+"/"+item.id)
+            guard row.id == item.id,filter.path != "/jobs" || filter.allows(row,user),
+                  matchesFieldRecord(row,filter.term) else { return nil }
+            return row
         }
         var result = previous.adding(["items":rows])
         result.removeValue(forKey:"ids")

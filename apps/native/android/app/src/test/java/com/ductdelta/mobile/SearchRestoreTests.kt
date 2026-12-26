@@ -45,6 +45,15 @@ class SearchRestoreTests {
         assertFalse(rows.single().has("fix_record_id"))
     }
 
+    @Test fun identifyKeepsEarlierPagesWhenAppendingResults() {
+        val work = ServiceStub().restore()
+        val list = obj("items" to JSONArray().put(obj("id" to "one","name" to "Fan","model_text" to "Fan")))
+        for (path in listOf("/assets?q=Fan","/sites?q=Fan","/equipment-models?q=Fan")) {
+            work.store(path,list)
+            assertEquals(listOf("one"),work.restored(path,list).rows("items").map { it.id })
+        }
+    }
+
     @Test fun refusedSearchDoesNotBlockOrReopenWithAnUnrelatedSearch() = runBlocking {
         val service = ServiceStub()
         val work = service.restore()
@@ -67,6 +76,7 @@ class SearchRestoreTests {
         val service = ServiceStub()
         val work = service.restore()
         val path = "/library/search?q=coil"
+        assertEquals(0,work.restored(path,obj()).length())
         val gone = obj("page_id" to "gone")
         val matches = obj("hits" to JSONArray(listOf(obj("id" to "first"),obj("id" to "gone"),obj("page_id" to "last"))),
             "parts" to JSONArray().put(gone),"fault_codes" to JSONArray().put(gone))

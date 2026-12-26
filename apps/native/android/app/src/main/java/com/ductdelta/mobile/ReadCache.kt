@@ -114,6 +114,7 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
         val filter = ReadFilter(request)
         if (filter.path == "/library/search") {
             // Only a search started after a refusal can supply a fresh match.
+            if (ticket == null && previous.length() == 0) return obj()
             val start = ticket ?: previous.optLong("_search_ticket")
             val result = previous.adding(obj("_search_ticket" to start))
             for (key in listOf("hits","parts","fault_codes")) if (previous.has(key)) {
@@ -124,13 +125,14 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
             }
             return result
         }
-        if (filter.path != "/jobs" || !previous.has("items")) return obj()
+        if (filter.path == "/equipment-models") return previous
+        if (!filter.directory || !previous.has("items")) return obj()
         if (refused(filter)) return obj("items" to JSONArray())
         val seen = mutableSetOf<String>()
         val rows = previous.rows("items").mapNotNull { item ->
             if (item.id.isEmpty() || !seen.add(item.id)) return@mapNotNull null
-            val job = directory.current("/jobs/"+item.id)
-            job.takeIf { it.id == item.id && filter.allows(it,user) && matchesFieldRecord(it,filter.term) }
+            val row = directory.current(filter.path+"/"+item.id)
+            row.takeIf { it.id == item.id && (filter.path != "/jobs" || filter.allows(it,user)) && matchesFieldRecord(it,filter.term) }
         }
         return previous.adding(obj("items" to JSONArray(rows))).also { it.remove("ids") }
     }
