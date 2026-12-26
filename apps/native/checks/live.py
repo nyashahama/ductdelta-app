@@ -67,7 +67,9 @@ if __name__ == "__main__":
     if len(sys.argv) == 2 and sys.argv[1].startswith("http://"):
         client(sys.argv[1])
     else:
-        for name in sys.argv[1:] or ["ios", "android", "ios-help", "android-help", "ios-report", "android-report", "ios-reopen", "android-reopen"]:
-            if name not in ("ios", "android", "ios-help", "android-help", "ios-report", "android-report", "ios-reopen", "android-reopen"):
-                raise SystemExit("Usage: python3 checks/live.py [ios|android|ios-help|android-help|ios-report|android-report|ios-reopen|android-reopen]")
+        choices = [platform + suffix for suffix in ("", "-help", "-report", "-reopen", "-devices")
+                   for platform in ("ios", "android")]
+        for name in sys.argv[1:] or choices:
+            if name not in choices:
+                raise SystemExit("Usage: python3 checks/live.py [" + "|".join(choices) + "]")
             harness(name)

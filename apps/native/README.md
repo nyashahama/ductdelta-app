@@ -84,9 +84,12 @@ on Linux). Linux excludes SwiftUI and the Apple event stream implementation.
 Android unit tests run on the JVM. Both suites skip live cases outside the harness.
 `just mobile-check` covers the separate Expo app.
 
-**API integration** — Run `python3 apps/native/checks/live.py` for all eight
+**API integration** — Run `python3 apps/native/checks/live.py` for all ten
 cases or append any of `ios`, `android`, `ios-help`, `android-help`,
-`ios-report`, `android-report`, `ios-reopen` or `android-reopen`. Install the selected host toolchains,
+`ios-report`, `android-report`, `ios-reopen`, `android-reopen`, `ios-devices`
+or `android-devices`. The device cases sign the same technician in twice,
+revoke one session, then check both phones against the API.
+Install the selected host toolchains,
 [Go 1.26.12](../../go.mod), PostgreSQL 18 server binaries and
 [pgvector 0.8.7 or 0.8.1](../../design/setup.md#3-local-tools). Set
 `PG_BINDIR` if `pg_config --bindir` selects another version. Run as a

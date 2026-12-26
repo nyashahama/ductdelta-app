@@ -38,6 +38,29 @@ final class LiveTests: XCTestCase {
         try await field.authenticate(email, code: String(decoding: code, as: UTF8.self))
         try await field.refreshAccount()
         XCTAssertTrue(field.signedIn)
+        if ProcessInfo.processInfo.environment["FIELD_SCENARIO"] == "devices" {
+            // Sign in a second phone against the real auth service, revoke it from
+            // the first phone, then verify that both sessions have the expected access.
+            let peer = Workspace(origin:origin,api:api,storage:TestStorage())
+            try await peer.authenticate(email)
+            let (secondCode,_) = try await URLSession.shared.data(from:inbox)
+            try await peer.authenticate(email,code:String(decoding:secondCode,as:UTF8.self))
+            let peerList = try await peer.get("/auth/sessions",save:false)
+            let other = try XCTUnwrap(deviceRows(peerList)?.first)
+            XCTAssertEqual(other.name,"iPhone")
+            let devices = try await field.get("/auth/sessions",save:false)
+            let selection = try XCTUnwrap(field.deviceReview(devices,other.id))
+            let remaining = try await field.revokeDevice(selection,devices)
+            XCTAssertEqual(deviceRows(remaining)?.map(\.id),[selection.current])
+            do {
+                try await peer.refreshAccount()
+                XCTFail("The revoked phone still has access")
+            } catch let issue as ServiceError { XCTAssertEqual(issue.status,401) }
+            XCTAssertFalse(peer.signedIn)
+            try await field.refreshAccount()
+            XCTAssertTrue(field.signedIn)
+            return
+        }
         let day = try await field.get(dayPath)
         let unit = try XCTUnwrap(day.rows("items").first { !$0.str("asset_id").isEmpty })
         let job = try await field.get("/jobs/" + unit.id)
@@ -131,7 +154,8 @@ final class LiveTests: XCTestCase {
                     XCTAssertEqual(next.str("kind"),kind)
                     return next
                 }
-                try await Task.sleep(for:.milliseconds(300))
+                // Poll below the API budget of two reads per second per user.
+                try await Task.sleep(for:.milliseconds(600))
             }
             throw ServiceError("Missing verified " + kind)
         }

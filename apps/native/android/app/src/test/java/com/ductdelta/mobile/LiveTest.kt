@@ -30,6 +30,24 @@ class LiveTest {
             field.authenticate(email,code)
             field.refreshAccount()
             assertTrue(field.signedIn)
+            if (System.getenv("FIELD_SCENARIO") == "devices") {
+                // Exercise real bearer sessions and verify both phones after removal.
+                val peer = Workspace(origin,api,MemoryStore())
+                peer.authenticate(email)
+                peer.authenticate(email,URL("$origin/__e2e/code?email=alex%40example.test").readText())
+                val other = requireNotNull(deviceRows(peer.get("/auth/sessions",save = false))).first()
+                assertEquals("Android phone",other.name)
+                val devices = field.get("/auth/sessions",save = false)
+                val selection = requireNotNull(field.deviceReview(devices,other.id))
+                val remaining = field.revokeDevice(selection,devices)
+                assertEquals(listOf(selection.current),deviceRows(remaining)?.map { it.id })
+                val denied = runCatching { peer.refreshAccount() }.exceptionOrNull() as? ServiceError
+                assertEquals(401,denied?.status)
+                assertFalse(peer.signedIn)
+                field.refreshAccount()
+                assertTrue(field.signedIn)
+                return@runBlocking
+            }
             val day = field.get(dayPath)
             val unit = day.rows("items").first { it.str("asset_id").isNotEmpty() }
             val job = field.get("/jobs/${unit.id}")
@@ -123,7 +141,8 @@ class LiveTest {
                         assertEquals(kind,step.str("kind"))
                         return step
                     }
-                    delay(300)
+                    // Poll below the API budget of two reads per second per user.
+                    delay(600)
                 }
                 error("Missing verified $kind")
             }
