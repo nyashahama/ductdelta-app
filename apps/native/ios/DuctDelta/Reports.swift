@@ -13,7 +13,7 @@ extension FieldScreen {
                 earlierSafety
                 heading(data.obj("asset").equipment)
                 copy(data.str("reported_fault"))
-                if !["active","concluded"].contains(session.str("status")) { input("symptom","Symptom",data.str("reported_fault")) }
+                if !["active","concluded"].contains(session.str("status")) || m.fields["symptom"] != nil { input("symptom","Symptom",data.str("reported_fault")) }
                 if m.stopped { warning("Safety concern reported. Do not perform the disputed check. Record only your own findings.",danger:true) }
                 if !field("_original").isEmpty { warning("The evidence changed. Review your own work and choose the service result again.") }
                 if m.results.flag("missing") { warning("Visit evidence is unavailable. Only your own findings can be used.") }
@@ -32,6 +32,11 @@ extension FieldScreen {
             copy("This can appear in the customer update. Put technical details in private service notes.",.muted,15)
             if let evidence = m.evidence { readingCheck(evidence) }
             heading("Service at visit",21)
+            if !field("_previousVerification").isEmpty {
+                copy("Previous check for reference",.ink,16,true)
+                copy(field("_previousVerification")).textSelection(.enabled)
+                copy("Confirm the service result again before saving.")
+            }
             options(serviceResults,field("result")) { set("result",$0) }
             if field("result") == "restored" { input("restored","How did you verify service?","Test performed and result",lines:2) }
             if field("result") == "unverified" { input("unverified","Why couldn’t you verify service?",lines:2) }

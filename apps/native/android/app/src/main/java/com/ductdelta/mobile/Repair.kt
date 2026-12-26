@@ -126,7 +126,7 @@ fun FieldModel.prefill(report: Record) {
         EarlierSafety()
         Heading(record.obj("asset").equipment)
         Copy(record.str("reported_fault"))
-        if (!active) Input("symptom","Symptom",record.str("reported_fault"))
+        if (!active || fields.containsKey("symptom")) Input("symptom","Symptom",record.str("reported_fault"))
         if (stopped) Alert("Safety concern reported. Do not perform the disputed check. Record only your own findings.",true)
         if (field("_original").isNotEmpty()) Alert("The evidence changed. Review your own work and choose the service result again.")
         if (results.flag("missing")) Alert("Visit evidence is unavailable. Only your own findings can be used.")
@@ -143,6 +143,11 @@ fun FieldModel.prefill(report: Record) {
     Copy("This can appear in the customer update. Put technical details in private service notes.",size = 15)
     evidence?.let { ReadingCheck(it) }
     Heading("Service at visit",21)
+    if (field("_previousVerification").isNotBlank()) {
+        Copy("Previous check for reference",Ink,16,true)
+        Copy(field("_previousVerification"))
+        Copy("Confirm the service result again before saving.")
+    }
     Options(serviceResults,field("result")) { set("result",it) }
     if (field("result") == "restored") Input("restored","How did you verify service?","Test performed and result",2)
     if (field("result") == "unverified") Input("unverified","Why couldn’t you verify service?",lines = 2)

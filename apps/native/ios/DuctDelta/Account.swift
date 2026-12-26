@@ -62,6 +62,14 @@ extension FieldScreen {
                         DisclosureGroup(note.title) {
                             copy(note.text,.ink).textSelection(.enabled)
                             CopyButton("Copy draft",note.text)
+                            if let snapshot = workspace.recovery(key) {
+                                Confirm("Resume draft","Check your current assignment and copy these entries to a new draft? The earlier copy stays here. Nothing is sent.") {
+                                    m.perform {
+                                        let target = try await workspace.recoverNote(snapshot,m.specs)
+                                        try await m.open(target)
+                                    }
+                                }
+                            }
                             Confirm("Discard earlier draft","Remove this copy from this phone?",danger:true) {
                                 m.perform { try workspace.saveDraft(key,fields:nil) }
                             }
@@ -144,21 +152,34 @@ extension FieldScreen {
         kicker(failed ? "Needs attention" : "Waiting to send",failed ? .danger : .cobalt)
         let label = body.str("kind") == "audio" ? voiceTitle(contents) : body.str("kind").fallback(last == resource ? "Job change" : last).words
         let names = ["/v1/jobs":"New job","/v1/sites":"New site","/v1/assets":"New unit"]
-        copy(names[change.str("path")] ?? label,.ink,18,true)
+        let review = conflictReview(change)
+        copy(review?.title ?? names[change.str("path")] ?? label,.ink,18,true)
         if change.str("blob") == "photo" { MediaImage(workspace:workspace,id:change.id,address:"",queued:change) }
         if change["speech_after"] != nil { copy("Saved. Waiting for a transcript. You can type instead.") }
-        copy(["name","manufacturer_text","model_text","reported_fault","text","reason","choice","symptom","root_cause","action","notes"]
-            .map { contents.str($0) }.joinedNonEmpty("\n")).textSelection(.enabled)
-        if let value = contents.obj("quantity")["value"] as? NSNumber { copy(value.stringValue + " " + contents.obj("quantity").str("unit")) }
-        if failed {
+        if let review {
+            let generation = workspace.epoch
             warning(change.str("error"),danger:true)
+            if review.text != review.title {
+                copy(review.text,.ink).textSelection(.enabled)
+                CopyButton("Copy details",review.text)
+            }
+            if review.canRecover {
+                Confirm("Move to draft","Move this rejected work into an editable draft? Any linked unit selection moves with it. Nothing is sent.") {
+                    m.perform {
+                        let target = try await workspace.recoverChange(change,generation:generation)
+                        try await m.open(target,replace:true)
+                    }
+                }
+            }
+            if !review.report.isEmpty { link("Review latest report","doc.text") { m.go(.report,review.report) } }
+            if !review.job.isEmpty { link("Review latest job","briefcase") { m.go(.job,review.job) } }
             if ![409,412].contains(change.int("status")) {
                 action("Retry this change",primary:false) { m.perform { try workspace.retry(change.id); try await m.refresh() } }
-            } else if change.str("path").hasPrefix("/v1/fix-records/") {
-                link("Review latest report","doc.text") { m.go(.report,resource) }
-            } else if change.str("path").hasPrefix("/v1/jobs/") {
-                link("Review latest job","briefcase") { m.go(.job,resource) }
             }
+        } else {
+            copy(["name","manufacturer_text","model_text","reported_fault","text","reason","choice","symptom","root_cause","action","notes"]
+                .map { contents.str($0) }.joinedNonEmpty("\n")).textSelection(.enabled)
+            if let value = contents.obj("quantity")["value"] as? NSNumber { copy(value.stringValue + " " + contents.obj("quantity").str("unit")) }
         }
     }
 }

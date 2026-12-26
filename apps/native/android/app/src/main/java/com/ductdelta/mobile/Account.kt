@@ -100,6 +100,13 @@ import org.json.JSONArray
                         if (expanded) {
                             SelectionContainer { Copy(note.text,Ink) }
                             ClipboardAction("Copy draft",note.text)
+                            workspace.recovery(key)?.let { snapshot ->
+                                androidx.compose.runtime.key(key,note.text,workspace.epoch) {
+                                    Confirm("Resume draft","Check your current assignment and copy these entries to a new draft? The earlier copy stays here. Nothing is sent.") {
+                                        perform { open(workspace.recoverNote(snapshot,specs)) }
+                                    }
+                                }
+                            }
                             Confirm("Discard earlier draft","Remove this copy from this phone?",true) {
                                 perform { workspace.saveDraft(key,null) }
                             }
@@ -137,19 +144,27 @@ import org.json.JSONArray
                         val label = if (body.str("kind") == "audio") voiceTitle(contents) else body.str("kind").ifBlank {
                             row.str("path").substringAfterLast('/').takeUnless { it == resource } ?: "Job change" }.words()
                         val names = mapOf("/v1/jobs" to "New job","/v1/sites" to "New site","/v1/assets" to "New unit")
-                        Copy(names[row.str("path")] ?: label,Ink,18,true)
+                        val review = conflictReview(row)
+                        Copy(review?.title ?: names[row.str("path")] ?: label,Ink,18,true)
                         if (row.str("blob") == "photo") MediaImage(row.id,"",queued = row)
                         if (row.has("speech_after")) Copy("Saved. Waiting for a transcript. You can type instead.")
-                        SelectionContainer { Copy(listOf("name","manufacturer_text","model_text","reported_fault","text","reason","choice","symptom","root_cause","action","notes")
-                            .map { contents.str(it) }.filter { it.isNotBlank() }.joinToString("\n")) }
-                        if (contents.has("quantity")) Copy("${contents.obj("quantity").optDouble("value")} ${contents.obj("quantity").str("unit")}")
-                        if (row.has("error")) {
+                        if (review != null) key(row.id,review.text,workspace.epoch) {
+                            val generation = workspace.epoch
                             Alert(row.str("error"),true)
+                            if (review.text != review.title) {
+                                SelectionContainer { Copy(review.text,Ink) }
+                                ClipboardAction("Copy details",review.text)
+                            }
+                            if (review.canRecover) Confirm("Move to draft","Move this rejected work into an editable draft? Any linked unit selection moves with it. Nothing is sent.") {
+                                perform { open(workspace.recoverChange(row,generation),replace = true) }
+                            }
+                            if (review.report.isNotEmpty()) Link("Review latest report") { go(Page.REPORT,review.report) }
+                            if (review.job.isNotEmpty()) Link("Review latest job") { go(Page.JOB,review.job) }
                             if (row.int("status") !in listOf(409,412)) Action("Retry this change",false) { perform { workspace.retry(row.id); refresh() } }
-                            else if (row.str("path").startsWith("/v1/fix-records/"))
-                                Link("Review latest report") { go(Page.REPORT,resource) }
-                            else if (row.str("path").startsWith("/v1/jobs/"))
-                                Link("Review latest job") { go(Page.JOB,resource) }
+                        } else {
+                            SelectionContainer { Copy(listOf("name","manufacturer_text","model_text","reported_fault","text","reason","choice","symptom","root_cause","action","notes")
+                                .map { contents.str(it) }.filter { it.isNotBlank() }.joinToString("\n")) }
+                            if (contents.has("quantity")) Copy(contents.obj("quantity").optDouble("value").toString() + " " + contents.obj("quantity").str("unit"))
                         }
                     }
                     Confirm("Discard unsent changes","Remove all ${group.size} listed changes for this record? This cannot be undone.",true) {
