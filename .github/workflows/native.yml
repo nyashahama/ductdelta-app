@@ -48,8 +48,6 @@ jobs:
     # Use a separate runner pool while hosted Apple Silicon jobs are timing
     # out during allocation. Simulator signing and Keychain remain enabled.
     runs-on: macos-15-intel
-    env:
-      HOMEBREW_NO_AUTO_UPDATE: "1"
     concurrency:
       group: native-ios-intel-${{ github.ref }}
       cancel-in-progress: false
@@ -59,7 +57,12 @@ jobs:
       - working-directory: apps/native/ios
         run: swift test
       - name: Prepare Xcode project generator
-        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 --max-time 90 -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
+          echo 'a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  xcodegen.zip' | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Exercise field screens on iPhone
         run: apps/native/checks/ios.sh
       - name: Collect synthetic simulator screens
