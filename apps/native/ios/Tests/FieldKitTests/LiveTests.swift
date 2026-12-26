@@ -26,6 +26,30 @@ private struct Disconnected: Transport {
     { XCTFail() }
 }
 
+// Exercise the same queue and retry deadline as the foreground timer.
+// A busy API may throttle two phones with the same technician account.
+extension Workspace {
+    fileprivate func syncFieldChanges() async throws {
+        for attempt in 0...2 {
+            let pending = queue.map(\.id)
+            do {
+                try await sync(interrupt: attempt == 0)
+                return
+            } catch let issue as ServiceError {
+                guard attempt < 2, issue.status == 429, issue.retryAfter == 1 else { throw issue }
+                XCTAssertEqual(queue.map(\.id), pending)
+                XCTAssertFalse(replayDue)
+                for _ in 0..<50 {
+                    if replayDue { break }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                guard replayDue else { throw issue }
+                XCTAssertEqual(retryIn(), 0)
+            }
+        }
+    }
+}
+
 final class LiveTests: XCTestCase {
     // Only the isolated, loopback field-day harness provides this test inbox.
     @MainActor
@@ -118,13 +142,13 @@ final class LiveTests: XCTestCase {
         try restored.restore()
         XCTAssertTrue(restored.drafts.isEmpty)
         XCTAssertEqual(restored.queue.count, 1)
-        try await restored.sync()
+        try await restored.syncFieldChanges()
         XCTAssertTrue(restored.queue.isEmpty, restored.queue.first?.str("error") ?? "pending")
         let replayed = try await restored.get(dayPath)
         XCTAssertEqual(replayed.rows("items").filter { $0.id == jobID }.count, 1)
         let created = try await restored.get("/jobs/" + jobID)
         try restored.enqueue([change(jobID, "/jobs/" + jobID + "/cancel", [:], version: created.int("version"))])
-        try await restored.sync()
+        try await restored.syncFieldChanges()
         XCTAssertTrue(restored.queue.isEmpty)
         let cancelled = try await restored.get("/jobs/" + jobID)
         XCTAssertEqual(cancelled.str("status"), "cancelled")
@@ -159,7 +183,7 @@ final class LiveTests: XCTestCase {
                 ["fix_record": localFix, "expected_asset_id": offlineUnit, "expected_fix_count": 0])
         ])
         XCTAssertNil(restored.firstUnitRepairRoute(order))
-        try await restored.sync()
+        try await restored.syncFieldChanges()
         XCTAssertTrue(restored.queue.isEmpty, restored.queue.first?.str("error") ?? "pending")
         XCTAssertEqual(try restored.cached("/jobs/" + offlineJob).obj("asset").id, offlineUnit)
         let linked = try await restored.get("/jobs/" + offlineJob)
@@ -188,7 +212,7 @@ final class LiveTests: XCTestCase {
         try restored.enqueue([
             change(diagnosis, "/jobs", ["id": diagnosis, "asset_id": asset.id, "reported_fault": symptom])
         ])
-        try await restored.sync()
+        try await restored.syncFieldChanges()
         XCTAssertTrue(restored.queue.isEmpty)
         let body = diagnosisRequest(diagnosis, asset.id, symptom, [], [:]).adding(["id": visitID])
         let started = try await restored.beginDiagnosis(body)
@@ -224,7 +248,7 @@ final class LiveTests: XCTestCase {
                 "quantity": ["unit": "uF", "value": 3.5] as Record, "confirmed_out_of_range": false,
             ])
         try restored.enqueue([reading])
-        try await restored.sync()
+        try await restored.syncFieldChanges()
         XCTAssertTrue(restored.queue.isEmpty, restored.queue.first?.str("error") ?? "Pending reading")
         let ask = try await card("ask")
         let recorded = try await otherPhone.get(visitPath)
@@ -237,7 +261,7 @@ final class LiveTests: XCTestCase {
         XCTAssertTrue(otherPhone.drafts.isEmpty)
         _ = try await otherPhone.signOut()
         try restored.enqueue([event(visitID, "answer", ["for_card_seq": ask.int("seq"), "choice": "Spins freely"])])
-        try await restored.sync()
+        try await restored.syncFieldChanges()
         XCTAssertTrue(restored.queue.isEmpty)
         let proposal = try await card("conclude")
         try restored.enqueue([
@@ -245,7 +269,7 @@ final class LiveTests: XCTestCase {
                 visitID, visitPath + "/conclusion",
                 ["event_id": uuid7(), "card_seq": proposal.int("seq"), "decision": "accept"])
         ])
-        try await restored.sync()
+        try await restored.syncFieldChanges()
         XCTAssertTrue(restored.queue.isEmpty)
         let updated = try await restored.get(visitPath)
         XCTAssertNil(currentCard(updated))
@@ -265,7 +289,7 @@ final class LiveTests: XCTestCase {
             "fault_codes": [String](), "refrigerant": [Record](),
         ]
         try restored.enqueue([change(visitID, visitPath + "/close", ["fix_record": fix])])
-        try await restored.sync()
+        try await restored.syncFieldChanges()
         XCTAssertTrue(restored.queue.isEmpty, restored.queue.first?.str("error") ?? "Pending report")
         let report = try await restored.get("/fix-records/" + fixID)
         XCTAssertEqual(report.str("job_id"), diagnosis)

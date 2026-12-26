@@ -31,6 +31,28 @@ private class Disconnected : Transport {
     ): Unit = error("Offline")
 }
 
+// Exercise the same queue and retry deadline as the foreground timer.
+// A busy API may throttle two phones with the same technician account.
+private suspend fun Workspace.syncFieldChanges() {
+    for (attempt in 0..2) {
+        val pending = queue.map { it.id }
+        try {
+            sync(interrupt = attempt == 0)
+            return
+        } catch (issue: ServiceError) {
+            if (attempt >= 2 || issue.status != 429 || issue.retryAfter != 1) throw issue
+            assertEquals(pending, queue.map { it.id })
+            assertFalse(replayDue)
+            for (check in 0 until 50) {
+                if (replayDue) break
+                delay(100)
+            }
+            if (!replayDue) throw issue
+            assertEquals(0, retryIn())
+        }
+    }
+}
+
 class LiveTest {
 
     @Test
@@ -124,13 +146,13 @@ class LiveTest {
             restored.restore()
             assertEquals(0, restored.drafts.length())
             assertEquals(1, restored.queue.size)
-            restored.sync()
+            restored.syncFieldChanges()
             assertTrue(restored.queue.isEmpty())
             assertEquals(1, restored.get(dayPath).rows("items").count { it.id == jobID })
             val created = restored.get("/jobs/$jobID")
             suspend fun submit(row: Record) {
                 restored.enqueue(listOf(row))
-                restored.sync()
+                restored.syncFieldChanges()
                 assertTrue(
                     restored.queue.firstOrNull()?.str("error") ?: "pending",
                     restored.queue.isEmpty(),
@@ -210,7 +232,7 @@ class LiveTest {
                 )
             )
             assertNull(restored.firstUnitRepairRoute(order))
-            restored.sync()
+            restored.syncFieldChanges()
             assertTrue(
                 restored.queue.firstOrNull()?.str("error") ?: "pending",
                 restored.queue.isEmpty(),
