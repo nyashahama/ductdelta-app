@@ -103,6 +103,7 @@ class API(private val origin: String, private val debug: Boolean) : Transport {
         require(allowedOrigin(origin, debug) && path.startsWith("/") && !path.contains(".."))
         return connect(URL("$origin/v1$path")).apply {
             setRequestProperty("X-App-Version", BuildConfig.VERSION_NAME)
+            setRequestProperty("User-Agent","DuctDelta/" + BuildConfig.VERSION_NAME + " (Android)")
             setRequestProperty("X-Request-ID", uuid7())
             if (token.isNotEmpty()) setRequestProperty("Authorization", "Bearer $token")
         }

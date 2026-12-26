@@ -104,6 +104,7 @@ final class API: NSObject, Transport, URLSessionTaskDelegate, @unchecked Sendabl
         }
         var request = URLRequest(url: url, timeoutInterval: 35)
         request.setValue(appVersion, forHTTPHeaderField: "X-App-Version")
+        request.setValue("DuctDelta/" + appVersion + " (iPhone)",forHTTPHeaderField:"User-Agent")
         request.setValue(uuid7(), forHTTPHeaderField: "X-Request-ID")
         if !token.isEmpty { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         return request
