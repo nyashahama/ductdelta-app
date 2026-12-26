@@ -1,0 +1,348 @@
+import Foundation
+#if canImport(SwiftUI)
+import Observation
+#endif
+
+enum Page: String {
+    case day = "Day", library = "Library", profile = "Profile", new = "New job", find = "Find a job"
+    case history = "History", job = "Work order", unit = "Equipment", identify = "Identify unit"
+    case start = "Start diagnosis", visit = "Diagnosis", repair = "Repair report", plan = "Follow-up"
+    case report = "Service report", document = "Manual page", sync = "Sync", devices = "Signed-in devices"
+    case drafts = "Saved drafts", help = "Ask a lead", inbox = "Lead inbox", reply = "Visit question"
+    case account = "App details", signOut = "Sign out", reading = "Meter reading", edit = "Edit report"
+}
+
+struct Route: Hashable {
+    let page: Page
+    let id: String
+    let context: String
+    let version: Int
+
+    init(_ page: Page, _ id: String = "", _ context: String = "", _ version: Int = 0) {
+        self.page = page
+        self.id = id
+        self.context = context
+        self.version = version
+    }
+
+    var path: String {
+        switch page {
+        case .day: return dayPath
+        case .history: return historyPath
+        case .job, .start, .repair, .identify: return "/jobs/" + id
+        case .unit: return "/assets/" + id
+        case .visit, .reading: return "/sessions/" + id
+        case .plan: return "/jobs/\(id)/follow-up"
+        case .report, .edit: return "/fix-records/" + id
+        case .document: return "/library/pages/" + id
+        case .help: return "/sessions/\(id)/help"
+        case .inbox: return "/help"
+        case .reply: return "/help/" + id
+        case .devices: return "/auth/sessions"
+        default: return ""
+        }
+    }
+
+    var draft: String {
+        guard [.new,.start,.repair,.edit,.help,.reply,.plan,.identify,.reading,.visit].contains(page) else { return "" }
+        return [page.rawValue,id,context,String(version)].joined(separator: "|")
+    }
+
+    init?(draft key: String) {
+        let parts = key.components(separatedBy: "|")
+        guard parts.count == 4, let page = Page(rawValue: parts[0]), let version = Int(parts[3]) else { return nil }
+        self.init(page,parts[1],parts[2],version)
+    }
+}
+
+extension String {
+    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+    var words: String { replacingOccurrences(of: "_", with: " ").capitalized }
+    func fallback(_ other: String) -> String { isEmpty ? other : self }
+}
+
+#if canImport(SwiftUI)
+@Observable
+#endif
+@MainActor
+final class FieldModel {
+    let workspace: Workspace
+    let specs: [String: UnitSpec]
+    private var stack = [Route(.day)]
+    private(set) var route = Route(.day)
+    var record: Record = [:]
+    var results: Record = [:]
+    var fields: [String:String] = [:]
+    var busy = false
+    var notice = ""
+    var error = ""
+    var signedIn = false
+    var locked = false
+    var codeSent = false
+    var revision = 0
+    private var searchPath = ""
+    private var dirty = false
+    private var pendingSave: Task<Void,Never>?
+
+    init(workspace: Workspace, specs: [String:UnitSpec]) {
+        self.workspace = workspace
+        self.specs = specs
+    }
+
+    var user: Record { workspace.profile.obj("user") }
+    var company: Record { workspace.profile.obj("tenant") }
+    var lead: Bool { ["lead","admin"].contains(user.str("role")) }
+    var zone: TimeZone { TimeZone(identifier: company.str("time_zone")) ?? .gmt }
+    var canBack: Bool { stack.count > 1 }
+    func format(_ date: String, _ pattern: String = "d MMM yyyy · HH:mm") -> String {
+        guard let time = timestamp(date) else { return date }
+        return format(time,pattern)
+    }
+    func format(_ date: Date, _ pattern: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
+        formatter.dateFormat = pattern
+        return formatter.string(from: date)
+    }
+
+    func perform(_ action: @escaping @MainActor () async throws -> Void) {
+        guard !busy else { return }
+        busy = true
+        error = ""
+        notice = ""
+        Task {
+            defer {
+                signedIn = workspace.signedIn
+                if !signedIn && !codeSent { reset() }
+                revision += 1
+                busy = false
+            }
+            do { try await action() }
+            catch is CancellationError { return }
+            catch let issue as ServiceError {
+                error = issue.status == 401 && codeSent ? "Use the most recent code sent to your email." : issue.message
+            } catch is URLError { error = "No connection. Check your network and try again." }
+            catch { self.error = "Couldn’t complete this action. Check your entries and try again." }
+        }
+    }
+
+    func start() {
+        perform {
+            self.locked = true
+            try self.workspace.restore()
+            self.locked = false
+            if self.workspace.signedIn { try await self.refresh() }
+        }
+    }
+
+    private func reset() {
+        stack = [Route(.day)]
+        route = Route(.day)
+        pendingSave?.cancel()
+        dirty = false
+        record = [:]
+        results = [:]
+        fields = [:]
+        searchPath = ""
+    }
+
+    func field(_ name: String) -> String { fields[name]?.trimmed ?? "" }
+    func required(_ key: String, _ label: String) throws -> String {
+        guard !field(key).isEmpty else { throw ServiceError("Enter \(label).") }
+        return field(key)
+    }
+    func set(_ name: String, _ value: String) {
+        fields[name] = value
+        if signedIn && !route.draft.isEmpty {
+            dirty = true
+            pendingSave?.cancel()
+            pendingSave = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(250))
+                if !Task.isCancelled { self?.flush() }
+            }
+        }
+    }
+
+    @discardableResult func flush() -> Bool {
+        guard dirty, !route.draft.isEmpty, workspace.signedIn else { return true }
+        do {
+            try workspace.saveDraft(route.draft, fields: fields.values.allSatisfy { $0.trimmed.isEmpty } ? nil : fields)
+            dirty = false
+            return true
+        } catch {
+            self.error = "Couldn't save this draft. Free some space and try again."
+            return false
+        }
+    }
+
+    func clearForm() {
+        pendingSave?.cancel()
+        dirty = false
+        fields = [:]
+    }
+
+    func login(resend: Bool = false) {
+        perform { [self] in
+            let email = field("email").lowercased(), code = codeSent && !resend ? field("code") : ""
+            guard email.range(of: #"^[^\s@]+@[^\s@]+\.[^\s@]+$"#,options:.regularExpression) != nil else {
+                throw ServiceError("Enter a valid work email.")
+            }
+            if codeSent && !resend && code.count != 6 { throw ServiceError("Enter all six digits.") }
+            try await workspace.authenticate(email,code: code)
+            codeSent = code.isEmpty
+            if codeSent { fields = ["email":email] }
+            else { reset(); try await refresh() }
+        }
+    }
+
+    func logout() {
+        perform { [self] in
+            signedIn = false
+            reset()
+            if try await !workspace.signOut() { notice = "Signed out on this phone. Review signed-in devices when you reconnect." }
+        }
+    }
+
+    func refresh() async throws {
+        do { try await workspace.refreshAccount(); try await workspace.sync() }
+        catch { if !workspace.offline { throw error } }
+        try await load()
+    }
+
+    func resume() {
+        if signedIn { perform { try await self.refresh() } }
+    }
+
+    func tick(_ seconds: Int) {
+        guard workspace.signedIn else { return }
+        if !validSession(workspace.origin, workspace.profile) {
+            try? workspace.expireIfNeeded()
+            signedIn = false
+            reset()
+            error = refusal(401,[:])
+        } else if needsPoll && seconds % 4 == 0 {
+            perform { try await self.load() }
+        } else if seconds % 45 == 0 && (workspace.offline || !sendable(workspace.queue).isEmpty) {
+            resume()
+        }
+    }
+
+    var needsPoll: Bool {
+        guard route.page == .visit, record.str("status") == "active", !workspace.offline else { return false }
+        let last = record.rows("events").last { !["note","photo"].contains($0.str("kind")) }
+        return ["symptom","answer","reading","skip","correction","resumed","conclusion_rejected","feedback","transcript"].contains(last?.str("kind") ?? "")
+    }
+
+    func go(_ page: Page, _ id: String = "", _ context: String = "", _ version: Int = 0) {
+        perform { try await self.open(Route(page,id,context,version)) }
+    }
+
+    func open(_ next: Route, replace: Bool = false) async throws {
+        guard flush() else { return }
+        if [.day,.profile,.library].contains(next.page) && next.id.isEmpty { stack = [next] }
+        else if let index = stack.firstIndex(of: next) { stack = Array(stack.prefix(index + 1)) }
+        else {
+            if replace && !stack.isEmpty { stack.removeLast() }
+            stack.append(next)
+        }
+        route = next
+        record = [:]
+        results = [:]
+        searchPath = ""
+        fields = workspace.drafts[next.draft] as? [String:String] ?? [:]
+        try await load()
+    }
+
+    func back() {
+        if codeSent {
+            codeSent = false
+            fields = ["email":field("email")]
+            error = ""
+        } else if signedIn {
+            perform { try await self.open(self.stack.dropLast().last ?? Route(.day)) }
+        }
+    }
+
+    func load() async throws {
+        let path = route.path
+        if path.isEmpty {
+            if route.page == .library { record = try workspace.cached("manuals") }
+            else if route.page == .find { record = try workspace.cached(dayPath) }
+            return
+        }
+        let cacheable = ![Page.devices,.reply,.inbox].contains(route.page)
+        let data: Record
+        do { data = try await workspace.get(path, save: cacheable) }
+        catch {
+            guard workspace.offline, route.page == .job,
+                  let saved = workspace.queue.first(where: { $0.str("path") == "/v1/jobs" && $0.obj("body").id == route.id }) else { throw error }
+            data = saved.obj("body").adding(["status":"open","pending":true,"version":1])
+        }
+        if !data.id.isEmpty && !route.id.isEmpty && route.id != data.id { throw ServiceError("This record does not match the visit.") }
+        record = data
+        if route.page == .job && !data.str("asset_id").isEmpty {
+            do { results = try await workspace.get(path + "/follow-up") }
+            catch { if !workspace.signedIn || workspace.updateRequired { throw error } }
+        }
+    }
+
+    func search(_ path: String, append: Bool = false) {
+        perform { [self] in
+            let request = append ? searchPath + "&" + query("",[("cursor",results.str("next_cursor"))]).dropFirst() : path
+            let data = try await workspace.get(request)
+            if append { results = data.adding(["items":results.rows("items") + data.rows("items")]) }
+            else { results = data; searchPath = path }
+        }
+    }
+
+    func more() {
+        perform { [self] in
+            let path = route.path + "&" + query("",[("cursor",record.str("next_cursor"))]).dropFirst()
+            let data = try await workspace.get(path)
+            record = data.adding(["items":record.rows("items") + data.rows("items")])
+        }
+    }
+
+    func save(_ rows: [Record], _ destination: Route) async throws {
+        try workspace.enqueue(rows, draft: route.draft)
+        clearForm()
+        try await finishSave(rows, destination)
+    }
+
+    func finishSave(_ rows: [Record], _ destination: Route) async throws {
+        do { try await workspace.sync() }
+        catch { if !workspace.signedIn || workspace.updateRequired { throw error } }
+        let ids = Set(rows.map(\.id))
+        let waiting = workspace.queue.filter { ids.contains($0.id) }
+        if waiting.contains(where: { $0["error"] != nil }) {
+            try await open(Route(.sync))
+            return
+        }
+        notice = waiting.isEmpty ? "Saved" : "Saved on this phone. Waiting to sync."
+        try await open(!waiting.isEmpty && destination.page == .report ? Route(.sync) : destination, replace: true)
+    }
+
+    func submit(_ row: Record, _ destination: Route? = nil) {
+        perform { try await self.save([row],destination ?? self.route) }
+    }
+
+    func saveManuals(_ asset: String) {
+        perform { [self] in
+            let data = try await workspace.get("/library/prefetch?asset_ids=" + asset)
+            let old = try workspace.cached("manuals")
+            var merged: Record = [:]
+            for key in ["pages","parts","fault_codes"] {
+                var ids = Set<String>()
+                merged[key] = (data.rows(key) + old.rows(key)).filter { ids.insert($0.id).inserted }
+            }
+            for page in data.rows("pages") {
+                try workspace.store("/library/pages/" + page.id,page)
+                if !page.str("image_url").isEmpty { _ = try await workspace.image(page.id,address: page.str("image_url")) }
+            }
+            try workspace.store("manuals",merged)
+            record = merged
+            notice = "\(data.rows("pages").count) pages saved for offline use."
+        }
+    }
+}

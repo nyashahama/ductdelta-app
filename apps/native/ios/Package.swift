@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "DuctDelta",
-    platforms: [.iOS(.v16)],
+    platforms: [.iOS(.v17), .macOS(.v14)],
     products: [.library(name: "FieldKit", targets: ["FieldKit"])],
     targets: [
         .target(name: "FieldKit"),
