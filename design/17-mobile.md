@@ -89,6 +89,8 @@ source paths, schema and web checks describe the earlier client.
   time, falling back to the opening time. Keep the first page if connectivity
   drops during a live page request. Show more must never append an offline
   first page to a server cursor or bring back a reopened visit.
+  Keep the serial on its own line. A tap opens the matching current report
+  or, when unavailable, the work order. Back returns to the same scope.
 - Day highlights one active visit and gives the technician a job picker.
   Distinguish similar calls with equipment, serial, site and precise opening
   time. Keep the continuation action available from the top-level screens.

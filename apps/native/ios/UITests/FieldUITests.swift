@@ -484,5 +484,17 @@ final class FieldUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
         capture("15-large-type")
+        tap("History")
+        let earlier = app.buttons["match-prior"].firstMatch
+        ready(earlier, "History")
+        XCTAssertTrue(earlier.label.contains("Closed 16 Apr 2026, 09:15"))
+        XCTAssertTrue(earlier.label.contains("A1452"))
+        capture("60-history")
+        earlier.tap()
+        XCTAssertTrue(app.staticTexts["Service report"].firstMatch.waitForExistence(timeout: 30))
+        tap("Back")
+        XCTAssertTrue(earlier.waitForExistence(timeout: 30))
+        tap("Back")
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
     }
 }
