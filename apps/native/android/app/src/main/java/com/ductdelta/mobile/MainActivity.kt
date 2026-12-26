@@ -178,7 +178,7 @@ class MainActivity : ComponentActivity() {
         if (!typing) Heading("Check your email", 32)
         Copy(field("email"), Ink, 17, true)
         Input("code","Email code","6 digits") { login() }
-        Action("Verify & sign in", enabled = !busy && field("code").length == 6) { login() }
+        Action(if (verifySeconds > 0) "Retry in $verifySeconds s" else "Verify & sign in", enabled = !busy && field("code").length == 6 && verifySeconds == 0) { login() }
         Link("Change email", Icons.Default.Edit) { back() }
         if (resendSeconds > 0) Copy("Resend in $resendSeconds s",Muted,15,true)
         else Link("Send a new code", Icons.Default.Email) { login(true) }

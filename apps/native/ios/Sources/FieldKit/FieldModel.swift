@@ -81,11 +81,11 @@ final class FieldModel {
     var signedIn = false
     var locked = false
     var codeSent = false
-    private var resendAt = 0
-    private var resendAddress = ""
+    private var loginLimits = LoginLimits()
+    private var loginTime = Int(Date().timeIntervalSince1970)
     private(set) var retrySeconds = 0
-    private var codeSeconds = 0
-    var resendSeconds:Int { field("email").lowercased() == resendAddress ? codeSeconds : 0 }
+    var resendSeconds:Int { loginLimits.remaining(field("email"),verifying:false,now:loginTime) }
+    var verifySeconds:Int { loginLimits.remaining(field("email"),verifying:true,now:loginTime) }
     var originalEdit:[String:String] = [:]
     var showDiscard = false
     var reviewDraft = false
@@ -229,10 +229,13 @@ final class FieldModel {
                 throw ServiceError("Enter a valid work email.")
             }
             if codeSent && !resend && code.count != 6 { throw ServiceError("Enter all six digits.") }
-            if code.isEmpty && resendSeconds > 0 { return }
+            loginTime = Int(Date().timeIntervalSince1970)
+            if (code.isEmpty ? resendSeconds : verifySeconds) > 0 { return }
             do { try await workspace.authenticate(email,code: code) }
             catch let issue as ServiceError {
-                if code.isEmpty && issue.status == 429 { cooldown(email,max(30,issue.retryAfter)) }
+                if issue.status == 429 {
+                    cooldown(email,max(code.isEmpty ? 30 : 1,issue.retryAfter),verifying:!code.isEmpty)
+                }
                 throw issue
             }
             codeSent = code.isEmpty
@@ -240,7 +243,7 @@ final class FieldModel {
                 cooldown(email,30)
                 fields = ["email":email]
             }
-            else { reset(); try await refresh() }
+            else { loginLimits = LoginLimits(); reset(); try await refresh() }
         }
     }
 
@@ -272,21 +275,28 @@ final class FieldModel {
 
     func resume() {
         foreground = true
+        loginTime = Int(Date().timeIntervalSince1970)
         if signedIn {
             if busy { resuming = true }
             else { perform { try await self.refresh() } }
         }
     }
 
-    private func cooldown(_ email:String,_ seconds:Int) {
-        resendAddress = email
-        resendAt = Int(Date().timeIntervalSince1970) + seconds
-        codeSeconds = seconds
+    private func cooldown(_ email:String,_ seconds:Int,verifying:Bool = false) {
+        loginTime = Int(Date().timeIntervalSince1970)
+        loginLimits.pause(email,verifying:verifying,seconds:seconds,now:loginTime)
+    }
+
+    func enterCode(_ text:String) {
+        let code = loginCode(text)
+        let changed = code != field("code")
+        set("code",code)
+        if codeSent && changed && code.count == 6 && verifySeconds == 0 { login() }
     }
 
     func tick(_ seconds: Int) {
         guard workspace.signedIn else {
-            codeSeconds = max(0,resendAt-Int(Date().timeIntervalSince1970))
+            loginTime = Int(Date().timeIntervalSince1970)
             return
         }
         let previous = retrySeconds

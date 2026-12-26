@@ -48,7 +48,6 @@ final class FieldUITests: XCTestCase {
         type("email","alex@example.test")
         tap("Send code")
         type("code","123456")
-        tap("Verify & sign in")
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:12))
         XCTAssertTrue(app.buttons["Continue visit"].waitForExistence(timeout:12))
         capture("02-day")

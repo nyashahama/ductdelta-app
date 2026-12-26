@@ -174,7 +174,7 @@ struct FieldScreen: View {
     func input(_ name: String, _ label: String, _ hint: String = "", lines: Int = 1,
                next: String? = nil, done: (() -> Void)? = nil) -> some View {
         let value = Binding(get: { m.fields[name] ?? "" }, set: { text in
-            set(name, name == "code" ? String(text.filter { $0.isASCII && $0.isNumber }.prefix(6)) : text)
+            if name == "code" { m.enterCode(text) } else { set(name,text) }
         })
         return VStack(alignment:.leading,spacing:6) {
             copy(label,.ink,15,true)
@@ -204,7 +204,7 @@ struct FieldScreen: View {
             if focus == nil { heading("Check your email",32) }
             copy(field("email"),.ink,17,true)
             input("code","Email code","6 digits",done:{ m.login() })
-            action("Verify & sign in",enabled:field("code").count == 6) { m.login() }
+            action(m.verifySeconds > 0 ? "Retry in \(m.verifySeconds) s" : "Verify & sign in",enabled:field("code").count == 6 && m.verifySeconds == 0) { m.login() }
             link("Change email","pencil") { focus = nil; m.back() }
             if m.resendSeconds > 0 { copy("Resend in \(m.resendSeconds) s",.muted,15,true) }
             else { link("Send a new code","envelope") { m.login(resend:true) } }

@@ -116,7 +116,7 @@ val rounded = RoundedCornerShape(16.dp)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Copy(label, Ink, 15, true)
         OutlinedTextField(fields[name].orEmpty(), { input ->
-            set(name, if (name == "code") input.filter { it in '0'..'9' }.take(6) else input)
+            if (name == "code") enterCode(input) else set(name,input)
         }, Modifier.fillMaxWidth().then(semantic).semantics { contentDescription = label },
             enabled = !busy, singleLine = lines == 1, minLines = lines, maxLines = if (lines > 1) 8 else 1,
             textStyle = TextStyle(fontFamily = Face, fontSize = 17.sp, lineHeight = 23.sp, color = Ink),

@@ -67,12 +67,12 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var signedIn by mutableStateOf(false)
     var locked by mutableStateOf(false)
     var codeSent by mutableStateOf(false)
-    private var resendAt = 0L
-    private var resendAddress = ""
+    private var loginLimits = LoginLimits()
+    private var loginTime by mutableLongStateOf(Instant.now().epochSecond)
     var retrySeconds by mutableIntStateOf(0)
         private set
-    private var codeSeconds by mutableIntStateOf(0)
-    val resendSeconds get() = if (field("email").lowercase() == resendAddress) codeSeconds else 0
+    val resendSeconds get() = loginLimits.remaining(field("email"),false,loginTime)
+    val verifySeconds get() = loginLimits.remaining(field("email"),true,loginTime)
     var originalEdit by mutableStateOf<Map<String,String>>(emptyMap())
     var showDiscard by mutableStateOf(false)
     var reviewDraft by mutableStateOf(false)
@@ -197,11 +197,12 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         val code = if (codeSent && !resend) field("code") else ""
         if (!android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()) throw ServiceError(0,"Enter a valid work email.")
         if (codeSent && !resend && !code.matches(Regex("[0-9]{6}"))) throw ServiceError(0,"Enter all six digits.")
-        if (code.isEmpty() && resendSeconds > 0) return@perform
+        loginTime = Instant.now().epochSecond
+        if ((if (code.isEmpty()) resendSeconds else verifySeconds) > 0) return@perform
         try {
             workspace.authenticate(email, code)
         } catch (e:ServiceError) {
-            if (code.isEmpty() && e.status == 429) cooldown(email,e.retryAfter.coerceAtLeast(30))
+            if (e.status == 429) cooldown(email,e.retryAfter.coerceAtLeast(if (code.isEmpty()) 30 else 1),code.isNotEmpty())
             throw e
         }
         codeSent = code.isEmpty()
@@ -209,7 +210,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             cooldown(email,30)
             fields = mapOf("email" to email)
         }
-        else { reset(); refresh() }
+        else { loginLimits = LoginLimits(); reset(); refresh() }
     }
 
     fun logout() = perform {
@@ -242,21 +243,28 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
 
     fun resume() {
         foreground = true
+        loginTime = Instant.now().epochSecond
         if (signedIn) {
             if (busy) resuming = true
             else perform { refresh() }
         }
     }
 
-    private fun cooldown(email:String,seconds:Int) {
-        resendAt = Instant.now().epochSecond + seconds
-        resendAddress = email
-        codeSeconds = seconds
+    private fun cooldown(email:String,seconds:Int,verifying:Boolean = false) {
+        loginTime = Instant.now().epochSecond
+        loginLimits.pause(email,verifying,seconds,loginTime)
+    }
+
+    fun enterCode(text:String) {
+        val code = loginCode(text)
+        val changed = code != field("code")
+        set("code",code)
+        if (codeSent && changed && code.length == 6 && verifySeconds == 0) login()
     }
 
     fun tick() {
         if (!workspace.signedIn) {
-            codeSeconds = (resendAt - Instant.now().epochSecond).coerceAtLeast(0).toInt()
+            loginTime = Instant.now().epochSecond
             return
         }
         val previous = retrySeconds
