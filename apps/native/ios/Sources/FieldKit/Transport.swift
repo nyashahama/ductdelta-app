@@ -1,0 +1,126 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+struct ServiceError: LocalizedError {
+    let status: Int
+    let message: String
+    var errorDescription: String? { message }
+    init(_ message: String, status: Int = 0) {
+        self.message = message
+        self.status = status
+    }
+}
+
+protocol Transport {
+    func send(_ path: String, method: String, token: String, body: Record?, key: String, version: Int) async throws -> Record
+    func download(_ address: String, token: String) async throws -> Data
+    func upload(_ data: Data, slot: Record) async throws
+}
+
+final class API: NSObject, Transport, URLSessionTaskDelegate, @unchecked Sendable {
+    let origin: String
+    let debug: Bool
+    init(origin: String, debug: Bool) {
+        self.origin = origin
+        self.debug = debug
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+
+    private func execute(_ request: URLRequest) async throws -> Data {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCache = nil
+        let connection = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        defer { connection.finishTasksAndInvalidate() }
+        let (data, response) = try await connection.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let problem = (try? JSONSerialization.jsonObject(with: data)) as? Record ?? [:]
+            throw ServiceError(refusal(status, problem), status: status)
+        }
+        return data
+    }
+
+    private func request(_ path: String, token: String) throws -> URLRequest {
+        guard allowedOrigin(origin, debug: debug), path.hasPrefix("/"), !path.contains(".."),
+              let url = URL(string: origin + "/v1" + path) else {
+            throw ServiceError("Check the server address in this build.")
+        }
+        var request = URLRequest(url: url, timeoutInterval: 35)
+        request.setValue("2.0.0", forHTTPHeaderField: "X-App-Version")
+        request.setValue(uuid7(), forHTTPHeaderField: "X-Request-ID")
+        if !token.isEmpty { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        return request
+    }
+
+    func send(_ path: String, method: String, token: String, body: Record?, key: String, version: Int) async throws -> Record {
+        var req = try request(path, token: token)
+        req.httpMethod = method
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if !key.isEmpty { req.setValue(key, forHTTPHeaderField: "Idempotency-Key") }
+        if version > 0 { req.setValue("\"\(version)\"", forHTTPHeaderField: "If-Match") }
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        }
+        let data = try await execute(req)
+        if data.isEmpty { return [:] }
+        guard let result = try JSONSerialization.jsonObject(with: data) as? Record else {
+            throw ServiceError("Unexpected server response.")
+        }
+        return result
+    }
+
+    private func mediaURL(_ address: String) throws -> URL {
+        guard let url = URL(string: address), url.host != nil, url.user == nil, url.password == nil,
+              url.scheme == "https" || (debug && url.host == "127.0.0.1" && url.scheme == "http") else {
+            throw ServiceError("Invalid media address.")
+        }
+        return url
+    }
+
+    func download(_ address: String, token: String) async throws -> Data {
+        if address.hasPrefix("/v1/") {
+            return try await execute(request(String(address.dropFirst(3)), token: token))
+        }
+        // Object storage uses a signed URL. Never forward a DuctDelta bearer.
+        return try await execute(URLRequest(url: mediaURL(address), timeoutInterval: 45))
+    }
+
+    func upload(_ data: Data, slot: Record) async throws {
+        var req = URLRequest(url: try mediaURL(slot.str("put_url")), timeoutInterval: 60)
+        req.httpMethod = "PUT"
+        for (key, value) in slot.obj("required_headers") {
+            guard let text = value as? String else { throw ServiceError("Invalid upload details.") }
+            req.setValue(text, forHTTPHeaderField: key)
+        }
+        req.httpBody = data
+        _ = try await execute(req)
+    }
+}
+
+protocol Storage {
+    func read(_ key: String) throws -> Data?
+    func write(_ key: String, _ data: Data?) throws
+    func clear(_ scope: String) throws
+}
+
+extension Storage {
+    func record(_ key: String) throws -> Record {
+        guard let data = try read(key) else { return [:] }
+        guard let value = try JSONSerialization.jsonObject(with: data) as? Record else {
+            throw ServiceError("Could not open your saved work.")
+        }
+        return value
+    }
+
+    func save(_ key: String, _ record: Record) throws {
+        try write(key, JSONSerialization.data(withJSONObject: record))
+    }
+}

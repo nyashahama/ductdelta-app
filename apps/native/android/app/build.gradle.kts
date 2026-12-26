@@ -23,6 +23,10 @@ android {
     buildTypes {
         debug { applicationIdSuffix = ".nativepreview" }
     }
+    val checkServer = tasks.register("verifyReleaseOrigin") {
+        doLast { check(origin.isNotEmpty()) { "Supply -PductDeltaOrigin=https://your-server" } }
+    }
+    tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkServer) }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -45,3 +49,19 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
+
+// Package the same Studio art and typefaces as the web client.
+val brand = tasks.register<Copy>("prepareBrand") {
+    from("../../../mobile/assets") {
+        include("studio.png", "icon.png")
+        rename("icon.png", "launcher.png")
+        into("drawable-nodpi")
+    }
+    from("../../../mobile/assets/fonts") {
+        include("*.ttf")
+        rename { it.lowercase().replace("-", "_") }
+        into("font")
+    }
+    into(layout.buildDirectory.dir("generated/brand"))
+}
+android.sourceSets["main"].res.srcDir(brand)

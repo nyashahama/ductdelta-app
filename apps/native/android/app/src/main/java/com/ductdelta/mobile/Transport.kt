@@ -1,0 +1,151 @@
+package com.ductdelta.mobile
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.AtomicFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.KeyStore
+import java.security.MessageDigest
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+class ServiceError(val status: Int, message: String) : IOException(message)
+
+interface Transport {
+    suspend fun send(path: String, method: String, token: String, body: Record?, key: String, version: Int): Record
+    suspend fun download(address: String, token: String): ByteArray
+    suspend fun upload(bytes: ByteArray, slot: Record)
+}
+
+class API(private val origin: String, private val debug: Boolean) : Transport {
+    private fun connect(url: URL): HttpURLConnection {
+        require(url.userInfo == null && (url.protocol == "https" ||
+            debug && url.protocol == "http" && url.host == "127.0.0.1"))
+        return (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 12000
+            readTimeout = 35000
+            instanceFollowRedirects = false
+            useCaches = false
+        }
+    }
+
+    private fun request(path: String, token: String): HttpURLConnection {
+        require(allowedOrigin(origin, debug) && path.startsWith("/") && !path.contains(".."))
+        return connect(URL("$origin/v1$path")).apply {
+            setRequestProperty("X-App-Version", BuildConfig.VERSION_NAME)
+            setRequestProperty("X-Request-ID", uuid7())
+            if (token.isNotEmpty()) setRequestProperty("Authorization", "Bearer $token")
+        }
+    }
+
+    private fun execute(connection: HttpURLConnection, bytes: ByteArray? = null): ByteArray = with(connection) {
+        try {
+            if (bytes != null) {
+                doOutput = true
+                setFixedLengthStreamingMode(bytes.size)
+                outputStream.use { it.write(bytes) }
+            }
+            val status = responseCode
+            if (status !in 200..299) {
+                val problem = runCatching { json(errorStream.bufferedReader().use { it.readText() }) }.getOrDefault(obj())
+                throw ServiceError(status, refusal(status, problem))
+            }
+            inputStream.use { it.readBytes() }
+        } finally {
+            disconnect()
+        }
+    }
+
+    override suspend fun send(path: String, method: String, token: String, body: Record?, key: String, version: Int) =
+        withContext(Dispatchers.IO) {
+            val req = request(path, token).apply {
+                requestMethod = method
+                setRequestProperty("Accept", "application/json")
+                if (key.isNotEmpty()) setRequestProperty("Idempotency-Key", key)
+                if (version > 0) setRequestProperty("If-Match", "\"$version\"")
+                if (body != null) setRequestProperty("Content-Type", "application/json")
+            }
+            val response = execute(req, body?.toString()?.toByteArray())
+            if (response.isEmpty()) obj() else json(response.decodeToString())
+        }
+
+    override suspend fun download(address: String, token: String) = withContext(Dispatchers.IO) {
+        // Object storage uses a signed URL. Never forward a DuctDelta bearer.
+        execute(if (address.startsWith("/v1/")) request(address.drop(3), token) else connect(URL(address)))
+    }
+
+    override suspend fun upload(bytes: ByteArray, slot: Record) = withContext(Dispatchers.IO) {
+        val req = connect(URL(slot.str("put_url"))).apply {
+            requestMethod = "PUT"
+            val headers = slot.obj("required_headers")
+            headers.keys().forEach { setRequestProperty(it, headers.getString(it)) }
+        }
+        execute(req, bytes)
+        Unit
+    }
+}
+
+interface Storage {
+    fun read(key: String): ByteArray?
+    fun write(key: String, bytes: ByteArray?)
+    fun clear(scope: String)
+    fun record(key: String) = read(key)?.let { json(it.decodeToString()) } ?: obj()
+    fun save(key: String, data: Record) = write(key, data.toString().toByteArray())
+}
+
+class PrivateStorage(context: Context) : Storage {
+    private val root = context.noBackupFilesDir
+    private val secret by lazy {
+        val alias = "field.credentials.v2"
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        store.getKey(alias, null) as? SecretKey ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").run {
+            init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256).build())
+            generateKey()
+        }
+    }
+
+    private fun file(key: String) = key.split('\n').fold(root) { dir, name ->
+        File(dir, MessageDigest.getInstance("SHA-256").digest(name.toByteArray()).joinToString("") { "%02x".format(it) })
+    }
+
+    @Synchronized override fun read(key: String): ByteArray? {
+        val source = AtomicFile(file(key))
+        if (!source.baseFile.exists() && !File(source.baseFile.path + ".bak").exists()) return null
+        val data = source.readFully()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(128, data, 0, 12))
+        cipher.updateAAD(key.toByteArray())
+        return cipher.doFinal(data, 12, data.size - 12)
+    }
+
+    @Synchronized override fun write(key: String, bytes: ByteArray?) {
+        val target = AtomicFile(file(key))
+        if (bytes == null) return target.delete()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secret)
+        cipher.updateAAD(key.toByteArray())
+        val encrypted = cipher.iv + cipher.doFinal(bytes)
+        val stream = target.startWrite()
+        try {
+            stream.write(encrypted)
+            target.finishWrite(stream)
+        } catch (error: Exception) {
+            target.failWrite(stream)
+            throw error
+        }
+    }
+
+    @Synchronized override fun clear(scope: String) {
+        check(file(scope).deleteRecursively())
+    }
+}
