@@ -49,7 +49,7 @@ data class Route(val page: Page, val id: String = "", val context: String = "", 
 
 class FieldModel(app: Application) : AndroidViewModel(app) {
     val origin = canonicalOrigin(BuildConfig.ORIGIN.ifEmpty { if (BuildConfig.DEBUG) "http://127.0.0.1:8787" else "" },BuildConfig.DEBUG).orEmpty()
-    val workspace = Workspace(origin, API(origin, BuildConfig.DEBUG), PrivateStorage(app))
+    val workspace = Workspace(origin, API(origin, BuildConfig.DEBUG), PrivateStorage(app), EarlierDatabase(app.filesDir))
     val specs = json(app.assets.open("units.json").bufferedReader().use { it.readText() }).let { data ->
         data.keys().asSequence().associateWith { UnitSpec(data.obj(it)) }
     }

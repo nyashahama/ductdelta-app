@@ -14,7 +14,8 @@ struct DuctDeltaApp: App {
         let debug = false
         #endif
         let api = API(origin:origin,debug:debug)
-        let workspace = Workspace(origin:origin,api:api,storage:PrivateStorage())
+        let documents = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask).first
+        let workspace = Workspace(origin:origin,api:api,storage:PrivateStorage(),earlier:documents.map(EarlierDatabase.init))
         let url = Bundle.main.url(forResource:"units",withExtension:"json")
         let specs = url.flatMap { try? JSONDecoder().decode([String:UnitSpec].self,from:Data(contentsOf:$0)) } ?? [:]
         _model = State(initialValue: FieldModel(workspace:workspace,specs:specs))

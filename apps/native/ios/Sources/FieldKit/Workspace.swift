@@ -12,6 +12,11 @@ final class Workspace {
     let origin: String
     private let api: Transport
     private let storage: Storage
+    private let earlier:EarlierSource?
+    private var retiring:Record = [:]
+    private var checkedEarlier = false
+    private(set) var previous:EarlierWork?
+    private(set) var moveProblem = ""
     private(set) var profile: Record = [:]
     private(set) var queue: [Record] = []
     private var holds = Set<String>()
@@ -31,7 +36,8 @@ final class Workspace {
     private var token: String { profile.str("token") }
     var signedIn: Bool { !token.isEmpty }
 
-    init(origin: String, api: Transport, storage: Storage) {
+    init(origin: String, api: Transport, storage: Storage,earlier:EarlierSource? = nil) {
+        self.earlier = earlier
         self.origin = origin
         self.api = api
         self.storage = storage
@@ -63,6 +69,10 @@ final class Workspace {
         queue = state.rows("queue")
         holds = Set(state.strings("safety_holds"))
         drafts = state.obj("drafts")
+        retiring = state.obj("retiring")
+        previous = nil
+        moveProblem = ""
+        checkedEarlier = false
         manuals.close()
         reads?.close()
         reads = ReadCache(storage,directory+"\ncache",account.obj("user").id)
@@ -86,6 +96,10 @@ final class Workspace {
         queue = []
         holds = []
         drafts = [:]
+        previous = nil
+        retiring = [:]
+        moveProblem = ""
+        checkedEarlier = false
         offline = false
         try storage.save("credentials", ["cleanup": directory])
         try storage.clear(directory)
@@ -232,13 +246,14 @@ final class Workspace {
         try storage.save("credentials", updated)
         profile = updated
         updateRequired = false
+        try await checkEarlier()
     }
 
     private func persist(_ changes: [Record], _ edits: Record) throws {
         guard signedIn else { throw ServiceError("Sign in again.") }
         let stops = changes.filter { safetyStop($0.obj("body")) }.map { $0.str("resource_id") }
         let next = holds.union(stops)
-        try storage.save(work, ["queue": changes, "drafts": edits, "retry_at":retryAt,"last_sync":lastSync,"safety_holds":Array(next)])
+        try storage.save(work, ["queue": changes, "drafts": edits, "retry_at":retryAt,"last_sync":lastSync,"safety_holds":Array(next),"retiring":retiring])
         let removed = draftFiles(drafts).subtracting(draftFiles(edits))
         holds = next
         drafts = edits
@@ -474,5 +489,71 @@ final class Workspace {
         for row in batch where !remaining.contains(where: { $0.id == row.id }) {
             if row["blob"] != nil { try storage.write(scope + "\nfiles\n" + row.id, nil) }
         }
+    }
+}
+
+extension Workspace {
+    private var owner:String { earlierOwner(origin,profile.obj("user").id) }
+
+    // The work file is the journal. A crash after commit resumes cleanup only.
+    private func checkEarlier() async throws {
+        guard let earlier, !checkedEarlier else { return }
+        let session = epoch, account = owner
+        do {
+            if !retiring.isEmpty {
+                guard retiring.str("owner") == account else { throw earlierFailure }
+                let work = try EarlierWork(retiring.rows("rows"),retiring.rows("notes"),owner:account)
+                try await Task.detached { try earlier.finish(account,work) }.value
+                guard session == epoch else { throw CancellationError() }
+                let receipt = retiring
+                retiring = [:]
+                do { try persist(queue,drafts) }
+                catch { retiring = receipt; throw error }
+            }
+            let work = try await Task.detached { try earlier.read(account) }.value
+            guard session == epoch else { throw CancellationError() }
+            guard work.owner == account else { throw earlierFailure }
+            previous = work.isEmpty ? nil : work
+            checkedEarlier = true
+            moveProblem = ""
+        } catch {
+            guard session == epoch else { throw CancellationError() }
+            moveProblem = retiring.isEmpty ? earlierFailure.message : "Work moved. Reconnect to finish clearing the earlier copy."
+        }
+    }
+
+    func moveEarlier() async throws {
+        try expireIfNeeded()
+        guard let earlier, let old = previous, signedIn, !updateRequired, owner == old.owner, !syncing,
+              Set(old.changes.map(\.id)).isDisjoint(with:queue.map(\.id)) else { throw earlierFailure }
+        let session = epoch, directory = scope
+        var saved:[String] = []
+        var changes = old.changes
+        do {
+            for index in changes.indices {
+                let row = changes[index]
+                guard let file = old.files[row.id] else { continue }
+                let data = try await Task.detached { try earlier.bytes(file) }.value
+                guard session == epoch else { throw CancellationError() }
+                if let data {
+                    let path = directory + "\nfiles\n" + row.id
+                    try storage.write(path,data)
+                    saved.append(path)
+                } else if captureKey(row).isEmpty {
+                    changes[index]["error"] = "The earlier attachment is unavailable. Review this change."
+                }
+            }
+            try expireIfNeeded()
+            guard session == epoch, !syncing, Set(changes.map(\.id)).isDisjoint(with:queue.map(\.id)) else { throw earlierFailure }
+            retiring = ["owner":old.owner,"rows":old.rows,"notes":old.notes]
+            try persist(changes + queue,old.mergeDrafts(drafts))
+        } catch {
+            if session == epoch { retiring = [:] }
+            for path in saved { try? storage.write(path,nil) }
+            throw error
+        }
+        previous = nil
+        checkedEarlier = false
+        try await checkEarlier()
     }
 }

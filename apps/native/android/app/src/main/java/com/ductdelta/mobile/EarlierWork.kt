@@ -3,7 +3,7 @@ package com.ductdelta.mobile
 // Only a server-scoped owner written by the earlier client is eligible.
 fun earlierOwner(origin:String,user:String) = "#" + origin.replace(":","%3A").replace("/","%2F") + "#" + user
 const val earlierFailure = "Couldn’t verify earlier work. Keep this installation and contact your lead before removing it."
-private val identifier = Regex("[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
+internal val identifier = Regex("[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
 
 class EarlierFile(row:Record, change:Record) {
     val name = row.str("local_uri").substringAfterLast('/')

@@ -16,7 +16,13 @@ import org.json.JSONArray
 
 /** Only the foreground controller mutates the workspace. A response must still
  * belong to the current login before it can affect the UI or durable state. */
-class Workspace(val origin: String, private val api: Transport, private val storage: Storage) {
+class Workspace(val origin: String, private val api: Transport, private val storage: Storage,private val earlier:EarlierSource? = null) {
+    private var retiring = obj()
+    private var checkedEarlier = false
+    var previous by mutableStateOf<EarlierWork?>(null)
+        private set
+    var moveProblem by mutableStateOf("")
+        private set
     var profile by mutableStateOf(obj())
         private set
     private var holds by mutableStateOf(emptySet<String>())
@@ -69,6 +75,10 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         queue = state.rows("queue")
         holds = state.strings("safety_holds").toSet()
         drafts = state.obj("drafts")
+        retiring = state.obj("retiring")
+        previous = null
+        moveProblem = ""
+        checkedEarlier = false
         manuals.close()
         profile = account
         reads?.close()
@@ -92,6 +102,10 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         queue = emptyList()
         holds = emptySet()
         drafts = obj()
+        previous = null
+        retiring = obj()
+        moveProblem = ""
+        checkedEarlier = false
         offline = false
         storage.save("credentials", obj("cleanup" to directory))
         storage.clear(directory)
@@ -235,13 +249,81 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         storage.save("credentials", updated)
         profile = updated
         updateRequired = false
+        checkEarlier()
+    }
+
+    private val owner get() = earlierOwner(origin,profile.obj("user").id)
+
+    // The work file is the journal. A crash after commit resumes cleanup only.
+    private suspend fun checkEarlier() {
+        if (earlier == null || checkedEarlier) return
+        val session = epoch
+        val account = owner
+        try {
+            if (retiring.length() != 0) {
+                check(retiring.str("owner") == account)
+                val work = EarlierWork(retiring.rows("rows"),retiring.rows("notes"),account)
+                withContext(Dispatchers.IO) { earlier.finish(account,work) }
+                if (session != epoch) throw CancellationException()
+                val receipt = retiring
+                retiring = obj()
+                try { persist(queue,drafts) }
+                catch (e:Exception) { retiring = receipt; throw e }
+            }
+            val work = withContext(Dispatchers.IO) { earlier.read(account) }
+            if (session != epoch) throw CancellationException()
+            check(work.owner == account)
+            previous = work.takeUnless { it.isEmpty }
+            checkedEarlier = true
+            moveProblem = ""
+        } catch (e:CancellationException) { throw e }
+        catch (_:Exception) {
+            if (session != epoch) throw CancellationException()
+            moveProblem = if (retiring.length() == 0) earlierFailure else "Work moved. Reconnect to finish clearing the earlier copy."
+        }
+    }
+
+    suspend fun moveEarlier() {
+        expireIfNeeded()
+        val old = previous ?: throw ServiceError(0,earlierFailure)
+        check(earlier != null && signedIn && !updateRequired && old.owner == owner && !syncLock.isLocked)
+        val session = epoch
+        val directory = scope
+        val saved = mutableListOf<String>()
+        val changes = old.changes.toMutableList()
+        check(changes.none { row -> queue.any { it.id == row.id } })
+        try {
+            for ((index,row) in changes.withIndex()) {
+                val file = old.files[row.id] ?: continue
+                val data = withContext(Dispatchers.IO) { earlier.bytes(file) }
+                if (session != epoch) throw CancellationException()
+                if (data != null) {
+                    val path = "$directory\nfiles\n" + row.id
+                    storage.write(path,data)
+                    saved.add(path)
+                } else if (captureKey(row).isEmpty()) {
+                    changes[index] = row.adding(obj("error" to "The earlier attachment is unavailable. Review this change."))
+                }
+            }
+            expireIfNeeded()
+            check(session == epoch && !syncLock.isLocked && changes.none { row -> queue.any { it.id == row.id } })
+            retiring = obj("owner" to old.owner,"rows" to JSONArray(old.rows),"notes" to JSONArray(old.notes))
+            persist(changes + queue,old.mergeDrafts(drafts))
+        } catch (e:Exception) {
+            if (session == epoch) retiring = obj()
+            for (path in saved) runCatching { storage.write(path,null) }
+            throw e
+        }
+        previous = null
+        checkedEarlier = false
+        checkEarlier()
     }
 
     private fun persist(changes: List<Record>, edits: Record) {
         check(signedIn)
         val next = holds + changes.filter { safetyStop(it.obj("body")) }.map { it.str("resource_id") }
         storage.save(work, obj("queue" to JSONArray(changes), "drafts" to edits,"retry_at" to retryAt,"last_sync" to lastSync,
-            "safety_holds" to JSONArray(next)))
+            "safety_holds" to JSONArray(next),"retiring" to retiring))
         val removed = draftFiles(drafts) - draftFiles(edits)
         holds = next
         drafts = edits

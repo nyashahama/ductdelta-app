@@ -1,0 +1,54 @@
+package com.ductdelta.mobile
+
+private fun compatibleDraft(name:String,value:Record):Pair<Route,Record>? {
+    val site = value.obj("site")
+    if (name == "new-job" && (value.str("fault").isNotEmpty() || site.length() > 0)) {
+        val draft = obj("fault" to value.str("fault"))
+        if (site.str("name").isNotEmpty()) {
+            draft.put("site",site.str("name")).put("address",site.str("address"))
+            if (site.str("kind") == "existing" && identifier.matches(site.id)) {
+                draft.put("siteId",site.id).put("selectedSite",site.str("name"))
+            }
+        }
+        return Route(Page.NEW) to draft
+    }
+    val parts = name.split(":")
+    if (parts.size != 2 || !identifier.matches(parts[1])) return null
+    val id = parts[1]
+    return when (parts[0]) {
+        "lead-question" -> {
+            if (!identifier.matches(value.id)) return null
+            val person = value.str("recipient")
+            val text = value.str("text")
+            Route(Page.HELP,id) to obj("question" to text,"recipient" to person,"_key" to value.id,"_fingerprint" to person+text.trim())
+        }
+        "lead-reply" -> if (id == value.id) Route(Page.REPLY,id) to obj("reply" to value.str("text")) else null
+        "follow-up" -> {
+            if (value.int("version") < 1 || !identifier.matches(value.str("asset"))) return null
+            val input = value.obj("input")
+            val fields = obj()
+            for (key in listOf("result","owner_id","summary","next_action","update_by")) {
+                if (input.opt(key) !is String) return null
+                fields.put(key,input.str(key))
+            }
+            if (identifier.matches(value.str("key"))) {
+                val fingerprint = fields.toString()
+                fields.put("_key",value.str("key")).put("_fingerprint",fingerprint)
+            }
+            Route(Page.PLAN,id,value.str("asset"),value.int("version")) to fields
+        }
+        else -> null
+    }
+}
+
+fun EarlierWork.mergeDrafts(existing:Record):Record {
+    val result = json(existing.toString())
+    for (note in notes) {
+        val key = note.str("key")
+        val original = note.str("value")
+        val draft = runCatching { compatibleDraft(key,json(original)) }.getOrNull()
+        if (draft != null && !result.has(draft.first.draft)) result.put(draft.first.draft,draft.second)
+        else result.put("earlier:" + uuid7(),obj("name" to key,"original" to original))
+    }
+    return result
+}
