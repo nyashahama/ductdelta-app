@@ -1,5 +1,6 @@
 """Loopback-only synthetic server for rendering checks. Never packaged in either client."""
 import json
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -24,7 +25,7 @@ card = dict(kind="test", title="Check supply air temperature", instruction="Read
             expected=dict(value=55, unit="degF", tolerance=3), safety=["Keep all equipment guards in place."],
             citations=[dict(source="page", id="page", verified=True, claim="Operating temperature range", label="AR-48 · Page 3")],
             hypotheses=[])
-events = [dict(id="s", seq=1, kind="symptom", payload=dict(v=1, text=order["reported_fault"])),
+events = [dict(id="s", seq=1, kind="symptom", payload=dict(v=1, text=order["reported_fault"], photo_keys=["first","second"])),
           dict(id="c", seq=2, kind="step_card", payload=dict(v=1, step_number=1, for_seq=1, card=card,
                validation=dict(evidence_reviewed=True, unverified_claims=False, escalation=False)))]
 book = dict(document_id="guide", document_title="AR-48 Service Manual", image_url="")
@@ -46,7 +47,7 @@ routes = {
     "/jobs/job/follow-up": dict(job=order, pending=None, owners=[user]),
     "/sessions/visit": dict(visit, events=events),
     "/sessions/visit/help": dict(active=True, recipients=[dict(id="lead", name="Jo Field",role="lead")],requests=[]),
-    "/assets/unit": dict(asset, refrigerant="R-410A", voltage="208–230 V", history=[
+    "/assets/unit": dict(asset, nameplate_photo_key="plate", refrigerant="R-410A", voltage="208–230 V", history=[
         dict(job_id="prior", status="closed", opened_at="2026-04-16T13:30:00Z",
              reported_fault="Poor cooling in the lobby", root_cause="Restricted airflow", fix_record_id="report")]),
     "/sessions/archive": dict(id="archive", job_id="prior", status="closed",
@@ -66,6 +67,15 @@ routes = {
 }
 
 
+# Exercise the real protected download, decode and zoom paths with licensed site artwork.
+photos = Path(__file__).resolve().parents[2] / "site" / "src" / "assets" / "photos"
+pictures = {
+    "/sessions/visit/events/s/photos/1": photos / "panel-test.jpg",
+    "/sessions/visit/events/s/photos/2": photos / "condenser-rows.jpg",
+    "/assets/unit/nameplate": photos / "panel-test.jpg",
+}
+
+
 class Handler(BaseHTTPRequestHandler):
     def respond(self, obj, status=200):
         data = json.dumps(obj).encode()
@@ -79,6 +89,14 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path.removeprefix("/v1")
         if self.headers.get("Authorization") != "Bearer synthetic":
             return self.respond({}, 401)
+        if path in pictures:
+            data = pictures[path].read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if path == "/library/search":
             params = parse_qs(urlsplit(self.path).query)
             model = params.get("equipment_model_id", [None])[0]

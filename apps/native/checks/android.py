@@ -23,7 +23,7 @@ def screen():
     return ET.fromstring(adb("exec-out","cat","/sdcard/field.xml"))
 
 
-def find(text, scroll=False):
+def find(text, scroll=False, action=False):
     nodes = []
     for attempt in range(12):
         try:
@@ -45,9 +45,19 @@ def find(text, scroll=False):
                 tap_node(dismiss)
                 time.sleep(1)
                 continue
+        parents = {child: parent for parent in nodes for child in parent}
         for node in nodes:
-            if text in (node.get("content-desc"),node.get("text"),node.get("class")):
-                return node
+            if text not in (node.get("content-desc"),node.get("text"),node.get("class")):
+                continue
+            if action:
+                # The title and primary action may share a label. A Compose
+                # text child inherits the click target of its containing button.
+                target = node
+                while target is not None and target.get("clickable") != "true":
+                    target = parents.get(target)
+                if target is None or target.get("enabled") != "true":
+                    continue
+            return node
         if scroll and attempt in (1,3,5,7):
             shell("input swipe 400 1400 400 580 380")
         time.sleep(0.5)
@@ -57,7 +67,7 @@ def find(text, scroll=False):
 
 
 def tap(text, scroll=False):
-    tap_node(find(text,scroll))
+    tap_node(find(text,scroll,action=True))
 
 
 def tap_node(node):
@@ -97,6 +107,15 @@ find("Civic Center")
 shot("02-day")
 tap("Continue visit",True)
 find("Enter reading",True)
+tap("View issue photo 1 of 2",True)
+find("Zoom in")
+tap("Next")
+find("Issue photo 2 of 2")
+find("Zoom in")
+shot("24-evidence")
+tap("Previous")
+find("Issue photo 1 of 2")
+tap("Done")
 shell("input keyevent 4")
 tap("Civic Center",True)
 find("Continue diagnosis",True)
@@ -126,8 +145,14 @@ find("Why is this open?",True)
 shot("08-follow-up")
 shell("input keyevent 4")
 tap("Aero · AR-48 · A1452",True)
-find("View report",True)
+find("View nameplate",True)
 shot("09-equipment")
+tap("View nameplate")
+tap("Zoom in")
+shot("23-zoom")
+tap("Reset")
+tap("Done")
+find("View report",True)
 tap("View report")
 find("After · 54 °F",True)
 shot("10-report")
@@ -172,6 +197,10 @@ find("Outdoor fan overload",True)
 tap("Profile")
 find("Saved drafts")
 shot("14-profile")
+shell("am start -W -a android.intent.action.VIEW -d ductdelta-preview://profile/about",package)
+find("DuctDelta")
+shot("25-link")
+shell("input keyevent 4")
 tap("Day")
 find("Your day")
 shell("wm size 640x1136")

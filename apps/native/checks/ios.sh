@@ -33,3 +33,6 @@ echo "Simulator ready for the field walkthrough"
 xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath build/DerivedData -resultBundlePath build/Field.xcresult \
   -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 1200 test
+grep -F 'POST /v1/sessions HTTP/1.1" 201' ../fixture.log
+grep -F 'GET /v1/sessions/visit/events/s/photos/2 HTTP/1.1" 200' ../fixture.log
+grep -F 'GET /v1/assets/unit/nameplate HTTP/1.1" 200' ../fixture.log
