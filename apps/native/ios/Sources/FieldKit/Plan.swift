@@ -31,12 +31,37 @@ func samePlan(_ lhs: Record,_ rhs: Record) -> Bool {
 
 func customerPlanText(_ state:Record,_ id:String,_ asset:String,_ today:String) -> String? {
     let plan = state.obj("pending")
-    guard !state.flag("offline"),planReceipt(state.obj("job"),id,asset,0), plan.str("job_id") == id,
+    guard !state.flag("offline"), !state.flag("blocked"), planReceipt(state.obj("job"),id,asset,0), plan.str("job_id") == id,
           !plan.flag("overdue"),plan.flag("owner_active"), !plan.str("owner_name").trimmed.isEmpty,
           planFields.allSatisfy({ !plan.str($0).trimmed.isEmpty }),
           let date = planDate(plan.str("update_by")), date >= today,
           let result = outcomes.first(where: { $0.0 == plan.str("result") })?.1 else { return nil }
     return "\(result). \(plan.str("summary"))\nNext step: \(plan.str("next_action"))\nWe’ll update you by \(date)."
+}
+
+extension Workspace {
+    func followUp(_ jobID:String, local:Record? = nil) async throws -> Record {
+        let state:Record
+        do { state = try await get("/jobs/" + jobID + "/follow-up",save:false) }
+        catch {
+            guard offline, let local, local.id == jobID else { throw error }
+            state = ["job":local,"offline":true]
+        }
+        let job = state.obj("job"), pending = state.obj("pending")
+        guard job.id == jobID, pending.isEmpty || pending.str("job_id") == jobID else {
+            throw ServiceError("The follow-up belongs to another job.")
+        }
+        // The follow-up omits the session. Use the matching visit only to check
+        // the queue, keeping the office job and promise intact for comparison.
+        let saved = try local ?? cached("/jobs/" + jobID)
+        let user = profile.obj("user").id
+        let linked = saved.id == jobID && saved.str("asset_id") == job.str("asset_id") &&
+            visitWritable(saved,saved.obj("session"),user,[])
+        let blocked = !assignedWork(job,user) || job.str("asset_id").isEmpty ||
+            (saved.id == jobID && saved.int("version") > job.int("version")) ||
+            jobView(linked ? saved : job,queue).flag("pending")
+        return blocked ? state.adding(["blocked":true]) : state
+    }
 }
 
 extension FieldModel {
@@ -47,17 +72,7 @@ extension FieldModel {
     }
 
     func loadPlan(_ jobID:String, local:Record) async throws -> Record {
-        let state:Record
-        do { state = try await workspace.get("/jobs/" + jobID + "/follow-up",save:false) }
-        catch {
-            guard workspace.offline && local.id == jobID else { throw error }
-            return ["job":local,"offline":true]
-        }
-        let pending = state.obj("pending")
-        guard state.obj("job").id == jobID, pending.isEmpty || pending.str("job_id") == jobID else {
-            throw ServiceError("The follow-up belongs to another job.")
-        }
-        return state
+        try await workspace.followUp(jobID,local:local)
     }
 
     func recheckPlan(_ state:Record, copy:@escaping @MainActor (String)->Bool) {
@@ -68,7 +83,7 @@ extension FieldModel {
             copyResult = ""
             defer { checkingPlan = false }
             if shown.page == .job { results = [:] } else { record = [:] }
-            let fresh = try await loadPlan(shown.id,local:[:])
+            let fresh = try await workspace.followUp(shown.id)
             guard foreground == activity, shown == route else { return }
             if shown.page == .job { results = fresh } else { record = fresh }
             guard samePlan(state,fresh), let update = customerPlanText(fresh,shown.id,asset,companyDay()) else {

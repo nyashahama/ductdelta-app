@@ -2,7 +2,7 @@ import XCTest
 @testable import FieldKit
 
 final class PlanTests: XCTestCase {
-    let job: Record = ["id":"j","asset_id":"a","version":2]
+    let job: Record = ["id":"j","asset_id":"a","version":2,"assigned_to":"tech","status":"open"]
     let plan: Record = ["owner_id":"owner","owner_active":true,"owner_name":"Alex","job_id":"j",
         "result":"awaiting_part","summary":"Part ordered","next_action":"Check delivery","update_by":"2032-02-29"]
     func testNeverCopyUnconfirmedOrExpiredPlan() {
