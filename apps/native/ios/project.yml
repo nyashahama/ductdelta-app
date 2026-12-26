@@ -24,17 +24,23 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ductdelta.mobile
+        DUCTDELTA_SCHEME: ductdelta
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_USER_SCRIPT_SANDBOXING: YES
       configs:
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: com.ductdelta.mobile.nativepreview
+          DUCTDELTA_SCHEME: ductdelta-preview
     info:
       path: DuctDelta/Info.plist
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         DuctDeltaOrigin: $(DUCTDELTA_ORIGIN)
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleURLSchemes:
+              - $(DUCTDELTA_SCHEME)
         NSCameraUsageDescription: Photograph equipment labels, fault displays and completed work.
         NSMicrophoneUsageDescription: Record issues and notes to send for transcription. You can also type.
         NSAppTransportSecurity:

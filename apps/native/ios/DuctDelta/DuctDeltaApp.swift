@@ -22,7 +22,16 @@ struct DuctDeltaApp: App {
     }
 
     var body: some Scene {
-        WindowGroup { FieldScreen(m:model).tint(.cobalt).preferredColorScheme(.light) }
+        WindowGroup {
+            FieldScreen(m:model).tint(.cobalt).preferredColorScheme(.light)
+                .onOpenURL { url in
+                    #if DEBUG
+                    model.receiveLink(url.absoluteString,scheme:"ductdelta-preview")
+                    #else
+                    model.receiveLink(url.absoluteString,scheme:"ductdelta")
+                    #endif
+                }
+        }
     }
 }
 

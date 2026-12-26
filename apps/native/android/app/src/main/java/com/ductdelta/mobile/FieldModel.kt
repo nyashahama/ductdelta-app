@@ -92,6 +92,36 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var activity = 0
         private set
     private var resuming = false
+    private var restored = false
+    private data class Incoming(val address:String,val scheme:String,val epoch:Long?)
+    private var pendingLink:Incoming? = null
+
+    fun receiveLink(address:String,scheme:String) {
+        if (address.length > 100) return
+        pendingLink = Incoming(address,scheme,workspace.epoch.takeIf { workspace.signedIn })
+        followLink()
+    }
+    private fun followLink() {
+        val link = pendingLink ?: return
+        if (!restored || !foreground || busy) return
+        pendingLink = null
+        if (!workspace.signedIn || workspace.updateRequired) {
+            if (!workspace.signedIn) notice = "Sign in, then open the link again."
+            return
+        }
+        if (link.epoch != null && link.epoch != workspace.epoch) return
+        if (editChanged || showDiscard || showLeaveIssue || route.page == Page.START && issueChanged) {
+            notice = "Finish reviewing your changes, then open the link again."
+            return
+        }
+        val epoch = workspace.epoch
+        perform {
+            if (epoch != workspace.epoch || !flush()) return@perform
+            val next = workspace.resolveLink(link.address,link.scheme)
+            if (next == null) notice = "This link is unavailable for this account."
+            else if (epoch == workspace.epoch) open(next)
+        }
+    }
     var refreshNumber by mutableIntStateOf(0)
     var revision by mutableIntStateOf(0)
     var fields by mutableStateOf<Map<String,String>>(emptyMap())
@@ -120,6 +150,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     fun start() = perform {
         locked = true
         workspace.restore()
+        restored = true
         locked = false
         if (workspace.signedIn) refresh()
     }
@@ -151,12 +182,13 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 retrySeconds = workspace.retryIn()
                 revision++
                 busy = false
-                if (resuming) { resuming = false; resume() }
+                if (resuming) { resuming = false; resume() } else followLink()
             }
         }
     }
 
     private fun reset() {
+        pendingLink = null
         showLeaveIssue = false
         focusIssue = false
         actionWait = 0
@@ -268,6 +300,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             if (busy) resuming = true
             else perform { refresh() }
         }
+        followLink()
     }
 
     private fun cooldown(email:String,seconds:Int,verifying:Boolean = false) {

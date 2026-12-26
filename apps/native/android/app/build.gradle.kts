@@ -27,12 +27,16 @@ android {
         applicationId = "com.ductdelta.mobile"
         minSdk = 26
         targetSdk = 36
+        manifestPlaceholders["ductDeltaScheme"] = "ductdelta"
         versionCode = 2
         versionName = "2.0.0"
         buildConfigField("String", "ORIGIN", "\"$origin\"")
     }
     buildTypes {
-        debug { applicationIdSuffix = ".nativepreview" }
+        debug {
+            applicationIdSuffix = ".nativepreview"
+            manifestPlaceholders["ductDeltaScheme"] = "ductdelta-preview"
+        }
     }
     val checkServer = tasks.register("verifyReleaseOrigin") {
         doLast { check(origin.isNotEmpty()) { "Supply -PductDeltaOrigin=https://your-server" } }

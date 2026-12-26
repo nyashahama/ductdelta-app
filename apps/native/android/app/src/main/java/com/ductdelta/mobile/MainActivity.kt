@@ -28,9 +28,21 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<FieldModel>()
+    private fun receiveLink(intent:Intent) {
+        if (intent.action != Intent.ACTION_VIEW) return
+        val address = intent.dataString ?: return
+        model.receiveLink(address,if (BuildConfig.DEBUG) "ductdelta-preview" else "ductdelta")
+    }
+
+    override fun onNewIntent(intent:Intent) {
+        super.onNewIntent(intent)
+        receiveLink(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) receiveLink(intent)
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { cleanCaptureCache(applicationContext) }
         if (!BuildConfig.DEBUG) {
             if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)

@@ -102,6 +102,38 @@ final class FieldModel {
     var copyResult = ""
     private(set) var activity = 0
     private var resuming = false
+    private var restored = false
+    private var pendingLink:(address:String,scheme:String,epoch:Int?)?
+
+    func receiveLink(_ address:String,scheme:String) {
+        guard address.utf8.count <= 100 else { return }
+        pendingLink = (address,scheme,workspace.signedIn ? workspace.epoch : nil)
+        followLink()
+    }
+
+    private func followLink() {
+        guard let link = pendingLink,restored,foreground,!busy else { return }
+        pendingLink = nil
+        guard workspace.signedIn,!workspace.updateRequired else {
+            if !workspace.signedIn { notice = "Sign in, then open the link again." }
+            return
+        }
+        guard link.epoch == nil || link.epoch == workspace.epoch else { return }
+        guard !editChanged,!showDiscard,!showLeaveIssue,route.page != .start || !issueChanged else {
+            notice = "Finish reviewing your changes, then open the link again."
+            return
+        }
+        let epoch = workspace.epoch
+        perform { [self] in
+            guard epoch == workspace.epoch,flush() else { return }
+            guard let next = try await workspace.resolveLink(link.address,scheme:link.scheme) else {
+                notice = "This link is unavailable for this account."
+                return
+            }
+            guard epoch == workspace.epoch else { return }
+            try await open(next)
+        }
+    }
     var refreshNumber = 0
     var revision = 0
     private var searchPath = ""
@@ -152,7 +184,7 @@ final class FieldModel {
                 retrySeconds = workspace.retryIn()
                 revision += 1
                 busy = false
-                if resuming { resuming = false; resume() }
+                if resuming { resuming = false; resume() } else { followLink() }
             }
             do { try await action() }
             catch is CancellationError { return }
@@ -172,12 +204,14 @@ final class FieldModel {
         perform {
             self.locked = true
             try self.workspace.restore()
+            self.restored = true
             self.locked = false
             if self.workspace.signedIn { try await self.refresh() }
         }
     }
 
     private func reset() {
+        pendingLink = nil
         showLeaveIssue = false
         actionWait = 0
         actionRetryUntil = 0
@@ -293,6 +327,7 @@ final class FieldModel {
 
     func resume() {
         foreground = true
+        defer { followLink() }
         loginTime = Int(Date().timeIntervalSince1970)
         if signedIn {
             if busy { resuming = true }
