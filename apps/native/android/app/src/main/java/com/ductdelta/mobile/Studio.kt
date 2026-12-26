@@ -34,11 +34,17 @@ val Blue = Color(0xFF193FCD)
 val Ink = Color(0xFF101318)
 val Muted = Color(0xFF404957)
 val Mist = Color(0xFFF5F6F8)
+val Sunken = Color(0xFFE9ECF0)
 val Sky = Color(0xFFE7EEFF)
+val OnSecondary = Color(0xFF173CC9)
 val Mint = Color(0xFF91F5D0)
 val Navy = Color(0xFF121929)
+val SafetySurface = Color(0xFFFFF3CD)
+val SafetyText = Color(0xFF451A03)
+val DangerSurface = Color(0xFFFFE8E6)
 val Red = Color(0xFF961D21)
 val Border = Color(0xFFDDE0E5)
+val StrongBorder = Color(0xFF707A8B)
 val White = Color.White
 val Face = FontFamily(Font(R.font.geist_regular), Font(R.font.geist_medium, FontWeight.Medium),
     Font(R.font.geist_semibold, FontWeight.SemiBold))
@@ -56,7 +62,7 @@ val rounded = RoundedCornerShape(16.dp)
         lineHeight = (size+5).sp, letterSpacing = (-size*0.04).sp, color = color)
 }
 
-@Composable fun Kicker(text: String, color: Color = Blue) {
+@Composable fun Kicker(text: String, color: Color = OnSecondary) {
     if (text.isNotBlank()) Text(text.uppercase(), color = color, fontFamily = Mono,
         fontSize = 12.sp, lineHeight = 17.sp, letterSpacing = 0.6.sp)
 }
@@ -70,11 +76,12 @@ val rounded = RoundedCornerShape(16.dp)
 @Composable fun Action(label: String, primary: Boolean = true, icon: ImageVector? = null,
                         danger: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val focus = LocalFocusManager.current
-    Button({ focus.clearFocus(); onClick() }, Modifier.fillMaxWidth().heightIn(min = if (primary) 58.dp else 50.dp),
+    Button({ focus.clearFocus(); onClick() }, Modifier.fillMaxWidth().heightIn(min = if (primary || danger) 60.dp else 50.dp),
         shape = rounded, enabled = enabled,
         colors = ButtonDefaults.buttonColors(
             containerColor = if (danger) Red else if (primary) Blue else Sky,
-            contentColor = if (!primary && !danger) Blue else White),
+            contentColor = if (primary || danger) White else OnSecondary,
+            disabledContainerColor = Sunken, disabledContentColor = Muted),
         contentPadding = PaddingValues(14.dp, 12.dp)) {
         if (icon != null) { Icon(icon, null); Spacer(Modifier.width(9.dp)) }
         Copy(label, LocalContentColor.current, 17, true)
@@ -85,8 +92,8 @@ val rounded = RoundedCornerShape(16.dp)
     Row(Modifier.fillMaxWidth().clip(rounded).clickable(role = Role.Button, onClick = onClick)
         .heightIn(min = 52.dp).padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (icon != null) Box(Modifier.size(42.dp).background(if (danger) Color(0xFFFFE8E6) else Sky, pill),
-            contentAlignment = Alignment.Center) { Icon(icon, null, tint = if (danger) Red else Blue) }
+        if (icon != null) Box(Modifier.size(42.dp).background(if (danger) DangerSurface else Sky, pill),
+            contentAlignment = Alignment.Center) { Icon(icon, null, tint = if (danger) Red else OnSecondary) }
         Column(Modifier.weight(1f)) {
             Copy(label, if (danger) Red else Ink, 17, true)
             Copy(detail, size = 14)
@@ -97,8 +104,8 @@ val rounded = RoundedCornerShape(16.dp)
 
 @Composable fun Alert(text: String, danger: Boolean = false) {
     if (text.isBlank()) return
-    val color = if (danger) Red else Color(0xFF451A03)
-    Row(Modifier.fillMaxWidth().background(if (danger) Color(0xFFFFE8E6) else Color(0xFFFFF3CD), rounded)
+    val color = if (danger) Red else SafetyText
+    Row(Modifier.fillMaxWidth().background(if (danger) DangerSurface else SafetySurface, rounded)
         .padding(14.dp).semantics { liveRegion = LiveRegionMode.Polite }, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         Icon(Icons.Default.Warning, null, tint = color)
         Copy(text, color, 16, true)
@@ -132,7 +139,7 @@ val rounded = RoundedCornerShape(16.dp)
             enabled = !busy, singleLine = lines == 1, minLines = lines, maxLines = if (lines > 1) 8 else 1,
             textStyle = TextStyle(fontFamily = Face, fontSize = 17.sp, lineHeight = 23.sp, color = Ink),
             shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Blue, unfocusedBorderColor = Color(0xFF707A8B),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Blue, unfocusedBorderColor = StrongBorder,
                 unfocusedContainerColor = White, focusedContainerColor = White),
             placeholder = { Copy(hint, Muted, 16) },
             keyboardOptions = KeyboardOptions(keyboardType = type,

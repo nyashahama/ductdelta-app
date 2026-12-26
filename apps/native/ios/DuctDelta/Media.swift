@@ -75,7 +75,7 @@ struct Photo: View {
                     }
                 }.fullScreenCover(isPresented:$camera) { Camera(preview:$preview,failure:$failure).ignoresSafeArea() }
                 PhotosPicker(selection:$item,matching:.images) {
-                    Text("Choose photo").font(.custom("Geist-SemiBold",size:17)).foregroundStyle(Color.cobalt)
+                    Text("Choose photo").font(.custom("Geist-SemiBold",size:17)).foregroundStyle(Color.onSecondary)
                         .multilineTextAlignment(.center).padding(10).frame(maxWidth:.infinity,minHeight:50)
                         .background(Color.sky,in:RoundedRectangle(cornerRadius:16))
                 }.onChange(of:item) { _,next in

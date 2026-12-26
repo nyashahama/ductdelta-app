@@ -8,10 +8,16 @@ extension Color {
     static let ink = Color(rgb: 0x101318)
     static let muted = Color(rgb: 0x404957)
     static let mist = Color(rgb: 0xF5F6F8)
+    static let sunken = Color(rgb: 0xE9ECF0)
     static let sky = Color(rgb: 0xE7EEFF)
+    static let onSecondary = Color(rgb: 0x173CC9)
     static let accentMint = Color(rgb: 0x91F5D0)
     static let navy = Color(rgb: 0x121929)
+    static let safetySurface = Color(rgb: 0xFFF3CD)
+    static let safetyText = Color(rgb: 0x451A03)
+    static let dangerSurface = Color(rgb: 0xFFE8E6)
     static let danger = Color(rgb: 0x961D21)
+    static let strongBorder = Color(rgb: 0x707A8B)
 }
 
 func copy(_ value: String, _ color: Color = .muted, _ size: CGFloat = 16, _ bold: Bool = false) -> some View {
@@ -27,7 +33,7 @@ func heading(_ text: String, _ size: CGFloat = 23, _ color: Color = .ink) -> som
         .frame(maxWidth:.infinity,alignment:.leading).accessibilityAddTraits(.isHeader)
 }
 
-func kicker(_ text: String, _ color: Color = .cobalt) -> some View {
+func kicker(_ text: String, _ color: Color = .onSecondary) -> some View {
     Text(text.uppercased()).font(.custom("GeistMono-Medium",size:12,relativeTo:.footnote))
         .tracking(0.6).foregroundStyle(color).frame(maxWidth:.infinity,alignment:.leading)
 }
@@ -35,6 +41,26 @@ func kicker(_ text: String, _ color: Color = .cobalt) -> some View {
 func panel<Content: View>(_ color: Color = .mist, @ViewBuilder content: () -> Content) -> some View {
     VStack(alignment:.leading,spacing:9,content:content).frame(maxWidth:.infinity,alignment:.leading)
         .padding(18).background(color,in: RoundedRectangle(cornerRadius:20))
+}
+
+private struct ActionButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    let primary: Bool
+    let danger: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let foreground: Color = primary || danger ? .white : .onSecondary
+        let fill: Color = danger ? .danger : primary ? .cobalt : .sky
+        return configuration.label
+            .frame(maxWidth:.infinity,minHeight:primary || danger ? 60 : 50)
+            .foregroundStyle(enabled ? foreground : .muted)
+            .background(enabled ? fill : .sunken,in:RoundedRectangle(cornerRadius:16))
+            .overlay {
+                if enabled && configuration.isPressed {
+                    RoundedRectangle(cornerRadius:13).strokeBorder(foreground,lineWidth:2).padding(3)
+                }
+            }
+    }
 }
 
 func action(_ label: String, primary: Bool = true, symbol: String? = nil, danger: Bool = false,
@@ -47,10 +73,7 @@ func action(_ label: String, primary: Bool = true, symbol: String? = nil, danger
             if let symbol { Image(systemName:symbol).accessibilityHidden(true) }
             Text(label).font(.custom("Geist-SemiBold",size:17)).fixedSize(horizontal:false,vertical:true)
         }.padding(.horizontal,12).padding(.vertical,10)
-        .frame(maxWidth:.infinity,minHeight: primary ? 58 : 50)
-        .foregroundStyle(primary || danger ? Color.white : .cobalt)
-        .background(danger ? Color.danger : primary ? .cobalt : .sky,in:RoundedRectangle(cornerRadius:16))
-    }.buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1 : 0.5)
+    }.buttonStyle(ActionButtonStyle(primary:primary,danger:danger)).disabled(!enabled)
 }
 
 func link(_ title: String, _ icon: String? = nil, _ detail: String = "", danger: Bool = false,
@@ -58,8 +81,8 @@ func link(_ title: String, _ icon: String? = nil, _ detail: String = "", danger:
     Button(action:callback) {
         HStack(spacing:12) {
             if let icon {
-                Image(systemName:icon).foregroundStyle(danger ? Color.danger : .cobalt).frame(width:42,height:42)
-                    .background(danger ? Color(rgb:0xFFE8E6) : .sky,in: Circle()).accessibilityHidden(true)
+                Image(systemName:icon).foregroundStyle(danger ? Color.danger : .onSecondary).frame(width:42,height:42)
+                    .background(danger ? Color.dangerSurface : .sky,in: Circle()).accessibilityHidden(true)
             }
             VStack(alignment:.leading, spacing:3) {
                 copy(title, danger ? .danger : .ink,17,true)
@@ -73,9 +96,9 @@ func link(_ title: String, _ icon: String? = nil, _ detail: String = "", danger:
 func warning(_ message: String, danger: Bool = false) -> some View {
     HStack(alignment:.top,spacing:10) {
         Image(systemName:"exclamationmark.triangle.fill").accessibilityHidden(true)
-        copy(message,danger ? .danger : Color(rgb:0x451A03),16,true)
-    }.padding(14).foregroundStyle(danger ? .danger : Color(rgb:0x451A03))
-        .background(Color(rgb: danger ? 0xFFE8E6 : 0xFFF3CD),in:RoundedRectangle(cornerRadius:16))
+        copy(message,danger ? .danger : .safetyText,16,true)
+    }.padding(14).foregroundStyle(danger ? Color.danger : .safetyText)
+        .background(danger ? Color.dangerSurface : .safetySurface,in:RoundedRectangle(cornerRadius:16))
 }
 
 func options(_ choices: [(String,String)], _ selection: String, _ set: @escaping (String) -> Void) -> some View {

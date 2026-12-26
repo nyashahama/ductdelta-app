@@ -51,7 +51,7 @@ struct Voice: View {
                         Label(label,systemImage:audio == nil ? "mic" : "stop.circle.fill")
                             .font(.custom("Geist-SemiBold",size:17)).padding(.horizontal,10)
                             .frame(maxWidth:.infinity,maxHeight:.infinity)
-                            .foregroundStyle(audio == nil ? Color.cobalt : .white)
+                            .foregroundStyle(audio == nil ? Color.onSecondary : .white)
                             .background(audio == nil ? Color.sky : .cobalt,in:RoundedRectangle(cornerRadius:16))
                     }
                     .buttonStyle(.plain)

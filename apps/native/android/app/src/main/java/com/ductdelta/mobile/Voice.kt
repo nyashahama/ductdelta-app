@@ -233,7 +233,7 @@ private fun MediaRecorder.hasInput():Boolean = Build.VERSION.SDK_INT < 29 ||
                 }
             }
         }.heightIn(min = 54.dp).padding(14.dp),contentAlignment = Alignment.Center) {
-        Copy(label,if (audio == null) Blue else White,17,true)
+        Copy(label,if (audio == null) OnSecondary else White,17,true)
     }
     if (audio != null) Copy("Recording $purpose · $elapsed of 59 seconds. $label.",Ink,16,true)
     else if (take == null) Copy("Tap for hands-free recording or hold and release to send.",size = 15)

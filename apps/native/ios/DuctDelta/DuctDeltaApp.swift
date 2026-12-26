@@ -67,7 +67,7 @@ struct FieldScreen: View {
                         VStack(alignment:.leading,spacing:route.page == .reading ? 7 : geometry.size.width < 360 ? 12 : 16) {
                             Color.clear.frame(height:0).id("start")
                             if !m.error.isEmpty { warning(m.error,danger:true) }
-                            if !m.notice.isEmpty { panel(.sky) { copy(m.notice,.cobalt,15,true) } }
+                            if !m.notice.isEmpty { panel(.sky) { copy(m.notice,.onSecondary,15,true) } }
                             if workspace.origin.isEmpty {
                                 heading("Setup incomplete")
                                 copy("This build needs a valid DuctDelta server address. Contact your administrator.")
@@ -109,7 +109,9 @@ struct FieldScreen: View {
                 if focus != nil {
                     HStack {
                         Spacer()
-                        Button("Done") { focus = nil }.frame(minWidth:70,minHeight:44)
+                        Button { focus = nil } label: {
+                            Text("Done").frame(minWidth:70,minHeight:48).contentShape(Rectangle())
+                        }
                     }.background(Color.mist)
                 } else if m.signedIn && !nested && !workspace.updateRequired { tabBar }
             }.background(Color.white).disabled(m.busy)
@@ -156,7 +158,8 @@ struct FieldScreen: View {
 
     var logo: some View {
         HStack(spacing:8) {
-            Image("icon").resizable().frame(width:34,height:34).clipShape(RoundedRectangle(cornerRadius:9)).accessibilityHidden(true)
+            Image("LaunchMark").renderingMode(.original).resizable().frame(width:34,height:34)
+                .clipShape(RoundedRectangle(cornerRadius:9)).accessibilityHidden(true)
             Text("DuctDelta").font(.custom("Geist-SemiBold",size:23)).tracking(-1).foregroundStyle(Color.ink)
         }
     }
@@ -197,8 +200,8 @@ struct FieldScreen: View {
                         Image(systemName:item.1).font(.system(size:21)).accessibilityHidden(true)
                         Text(item.0.rawValue).font(.custom("Geist-SemiBold",size:13))
                             .lineLimit(1).minimumScaleFactor(0.8).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    }.padding(.vertical,9).frame(maxWidth:.infinity,minHeight:56)
-                        .foregroundStyle(item.0 == .new ? Color.white : selected ? .cobalt : .muted)
+                    }.padding(.vertical,9).frame(maxWidth:.infinity,minHeight:60)
+                        .foregroundStyle(item.0 == .new ? Color.white : selected ? .onSecondary : .muted)
                         .background(item.0 == .new ? Color.cobalt : selected ? .sky : .white,in:RoundedRectangle(cornerRadius:16))
                 }.accessibilityLabel(item.0.rawValue).accessibilityAddTraits(selected ? .isSelected : [])
             }
@@ -212,7 +215,7 @@ struct FieldScreen: View {
         })
         return VStack(alignment:.leading,spacing:6) {
             copy(label,.ink,15,true)
-            TextField(hint,text:value,axis:lines > 1 ? .vertical : .horizontal)
+            TextField(label,text:value,prompt:Text(hint).foregroundColor(.muted),axis:lines > 1 ? .vertical : .horizontal)
                 .lineLimit(lines...max(lines,lines > 1 ? 8 : 1))
                 .keyboardType(name == "email" ? .emailAddress : name == "code" ? .numberPad : .default)
                 .textContentType(name == "email" ? .emailAddress : name == "code" ? .oneTimeCode : nil)
@@ -222,7 +225,7 @@ struct FieldScreen: View {
                 .onSubmit { focus = next; done?() }
                 .font(.custom("Geist-Regular",size:17)).foregroundStyle(Color.ink)
                 .padding(14).frame(minHeight:55).background(Color.white,in:RoundedRectangle(cornerRadius:14))
-                .overlay(RoundedRectangle(cornerRadius:14).stroke(focus == name ? Color.cobalt : Color(rgb:0x707A8B),lineWidth:focus == name ? 2 : 1))
+                .overlay(RoundedRectangle(cornerRadius:14).stroke(focus == name ? Color.cobalt : .strongBorder,lineWidth:focus == name ? 2 : 1))
                 .accessibilityLabel(label).accessibilityIdentifier(name)
         }.id(name)
     }

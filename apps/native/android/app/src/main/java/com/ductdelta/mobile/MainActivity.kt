@@ -139,7 +139,7 @@ class MainActivity : ComponentActivity() {
             .padding(top = if (typing || page == Page.READING) 4.dp else 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(if (page == Page.READING) 7.dp else if (compact) 12.dp else 16.dp)) {
             if (error.isNotEmpty()) Alert(error, true)
-            if (notice.isNotEmpty()) Panel(Sky) { Copy(notice, Blue, 15, true) }
+            if (notice.isNotEmpty()) Panel(Sky) { Copy(notice, OnSecondary, 15, true) }
             when {
                 origin.isEmpty() -> {
                     Heading("Setup incomplete")
@@ -166,10 +166,11 @@ class MainActivity : ComponentActivity() {
                     Triple(Page.PROFILE,"Profile", Icons.Default.Person), Triple(Page.NEW, "New job", Icons.Default.Add))
                     .forEach { (target, title, icon) ->
                         val active = page == target
-                        val color = if (target == Page.NEW) White else if (active) Blue else Muted
+                        val color = if (target == Page.NEW) White else if (active) OnSecondary else Muted
                         Column(Modifier.weight(1f).padding(horizontal = 2.dp).background(
                             if (target == Page.NEW) Blue else if (active) Sky else White, rounded)
-                            .clickable { go(target) }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            .clickable { go(target) }.heightIn(min = 60.dp).padding(vertical = 8.dp),
+                            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(icon, null, tint = color)
                             val scale = LocalDensity.current.fontScale
                             val cap = if (compact) 1.2f else 1.5f
