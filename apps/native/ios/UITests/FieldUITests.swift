@@ -80,7 +80,17 @@ final class FieldUITests: XCTestCase {
 
     private func lostNoteReceipt() throws {
         // Simulate a lost acknowledgement and an offline cold start.
-        type("note","Vent checked")
+        tap("Note")
+        XCTAssertTrue(app.buttons["Close note"].waitForExistence(timeout:15))
+        tap("Close note")
+        tap("More actions")
+        tap("Add note")
+        let observation = app.descendants(matching:.any).matching(identifier:"visit-note-input").firstMatch
+        ready(observation,"Observation")
+        XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout:10))
+        observation.typeText("Vent checked")
+        tap("Hide keyboard")
+        capture("39-visit-note")
         tap("Save note")
         let banner = "Offline · 1 waiting"
         XCTAssertTrue(app.buttons[banner].firstMatch.waitForExistence(timeout:30))
@@ -88,6 +98,7 @@ final class FieldUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons[banner].firstMatch.waitForExistence(timeout:30))
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:30))
+        XCTAssertFalse(app.buttons["Review earlier work"].firstMatch.exists)
         capture("33-offline-day")
         tap("Library")
         tap("Open manual")

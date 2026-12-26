@@ -57,6 +57,10 @@ def find(text, scroll=False, action=False, *, contains=False):
             elif text not in (node.get("content-desc"),node.get("text"),node.get("class")):
                 continue
             if action:
+                # Compose can publish a fully clipped child at a scroll edge.
+                bounds = list(map(int,re.findall(r"-?\d+", node.get("bounds",""))))
+                if len(bounds) != 4 or bounds[2] <= bounds[0] or bounds[3] <= bounds[1]:
+                    continue
                 # The title and primary action may share a label. A Compose
                 # text child inherits the click target of its containing button.
                 target = node
@@ -79,7 +83,7 @@ def tap(text, scroll=False):
 
 
 def tap_node(node):
-    left, top, right, bottom = map(int,re.findall(r"\d+",node.get("bounds")))
+    left, top, right, bottom = map(int,re.findall(r"-?\d+",node.get("bounds")))
     assert right>left and bottom>top
     shell("input tap", (left+right)//2, (top+bottom)//2)
 
@@ -183,18 +187,41 @@ def compact_meter():
 def lost_note_receipt():
     # The host commits this observation but drops the response and goes
     # offline. The app must journal it and recover the original request.
-    tap("Observation",True)
-    shell("input text","Vent%schecked")
-    if keyboard_shown():
+    previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
+    try:
+        shell("settings put secure show_ime_with_hard_keyboard 1")
+        tap("Note")
+        find("Visit note")
+        wait_keyboard(True)
+        shell("input text","Vent")
         shell("input keyevent KEYCODE_BACK")
         wait_keyboard(False)
-    tap("Save note",True)
+        tap("Close note")
+        find("Diagnosis")
+        wait_keyboard(False)
+        tap("More actions")
+        tap("Add note")
+        wait_keyboard(True)
+        assert find("android.widget.EditText").get("focused") == "true"
+        shell("input keyevent KEYCODE_MOVE_END")
+        shell("input text","%schecked")
+        shell("input keyevent KEYCODE_BACK")
+        wait_keyboard(False)
+        find("Vent checked",contains=True)
+        shot("39-visit-note")
+        tap("Save note",True)
+    finally:
+        if previous == "null":
+            shell("settings delete secure show_ime_with_hard_keyboard")
+        else:
+            shell("settings put secure show_ime_with_hard_keyboard",previous)
     banner = "Offline · 1 waiting"
     find(banner)
     shell("am force-stop",package)
     shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
     find(banner)
     find("Your day")
+    assert all(n.get("text") != "Review earlier work" for n in screen().iter("node"))
     shot("33-offline-day")
     tap("Library")
     tap("Open manual",True)
