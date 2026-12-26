@@ -9,10 +9,23 @@ struct ManualUnit:Equatable {
     let name:String
     init(id:String,model:String,name:String) { self.id = id; self.model = model; self.name = name }
     init?(_ asset:Record) {
-        guard !asset.id.isEmpty, !asset.str("equipment_model_id").isEmpty else { return nil }
+        guard validEditID(asset.id),validEditID(asset.str("equipment_model_id")),asset.bool("has_manuals") != false else { return nil }
         id = asset.id
         model = asset.str("equipment_model_id")
         name = [asset.str("manufacturer_text"),asset.str("model_text")].joinedNonEmpty(" ").fallback("Unit manual")
+    }
+}
+
+func unitManualRoute(_ id:String,_ asset:Record) -> Route? {
+    guard id == asset.id,asset.flag("has_manuals"),let unit = ManualUnit(asset) else { return nil }
+    return Route(.library,id,unit.model)
+}
+
+extension Workspace {
+    func linkedManual(_ route:Route) -> ManualUnit? {
+        guard signedIn,!updateRequired,route.page == .library,validEditID(route.id),
+              let asset = try? cached("/assets/"+route.id),unitManualRoute(route.id,asset) == route else { return nil }
+        return ManualUnit(asset)
     }
 }
 
@@ -35,7 +48,8 @@ func manualAssignments(_ jobs:[Record],_ user:String) -> [ManualUnit] {
 final class ManualShelf {
     private let store:ManualStore?
     private(set) var state = ManualState()
-    private(set) var downloads = [String:Task<Void,Error>]()
+    private(set) var downloads = [String:(model:String,task:Task<Void,Error>)]()
+    func isDownloading(_ model:String) -> Bool { downloads.values.contains { $0.model == model } }
     private(set) var stale = Set<String>()
     var assigned:[ManualUnit] = []
     private var protected:Set<String> { Set(assigned.map(\.model)) }
@@ -49,7 +63,7 @@ final class ManualShelf {
     private var reading = [String:PageRead]()
     private var recent = [Citation]()
     init(_ store:ManualStore? = nil) { self.store = store }
-    func stop() { for task in downloads.values { task.cancel() } }
+    func stop() { for entry in downloads.values { entry.task.cancel() } }
     func close() { closed = true; recent.removeAll(); reading.removeAll(); stop(); store?.close() }
     private func update(_ next:ManualState,replacing model:String? = nil) throws {
         try Task.checkCancellation()
@@ -73,10 +87,10 @@ final class ManualShelf {
     }
     func fetch(_ unit:ManualUnit,_ service:Workspace) async throws {
         try Task.checkCancellation()
-        if let active = downloads[unit.model] { return try await active.value }
+        if let active = downloads[unit.id] { return try await active.task.value }
         let task = Task { try await download(unit,service) }
-        downloads[unit.model] = task
-        defer { downloads[unit.model] = nil }
+        downloads[unit.id] = (unit.model,task)
+        defer { downloads[unit.id] = nil }
         do {
             try await task.value
             if state.index.model(unit.model).int("checked") == 0 { stale.insert(unit.model) }
@@ -89,9 +103,24 @@ final class ManualShelf {
     private func download(_ unit:ManualUnit,_ service:Workspace) async throws {
         guard let store,!closed else { throw CancellationError() }
         let started = state.revision
-        let data = try await service.get(query("/library/prefetch",[("asset_ids",unit.id)]),save:false)
+        let data:Record
+        do {
+            data = try await service.get(query("/library/prefetch",[("asset_ids",unit.id)]),save:false)
+        } catch {
+            if let failure = error as? ServiceError,[403,404,410].contains(failure.status) {
+                try update(await Task.detached { try store.checkUnit(unit.id,changed:true) }.value)
+            }
+            throw error
+        }
+        guard data.str("equipment_model_id") == unit.model else {
+            try update(await Task.detached { try store.checkUnit(unit.id,changed:true) }.value)
+            throw ServiceError("The manual match changed. Refresh this unit.")
+        }
         try Task.checkCancellation()
-        try update(await Task.detached(priority:.utility) { try store.replace(data,unit.model,unit.name,started:started) }.value,replacing:unit.model)
+        try update(await Task.detached(priority:.utility) {
+            _ = try store.replace(data,unit.model,unit.name,started:started)
+            return try store.checkUnit(unit.id,changed:false)
+        }.value,replacing:unit.model)
         let accepted = Set(state.index.model(unit.model).strings("ids"))
         for item in data.rows("pages") where accepted.contains(item.id) && state.index.page(item.id).flag("scan")
             && !state.available.contains(item.id) && !item.str("image_url").isEmpty {

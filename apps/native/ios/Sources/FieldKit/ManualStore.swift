@@ -4,6 +4,7 @@ struct ManualState {
     var index = ManualIndex()
     var available = Set<String>()
     var revision = 0
+    var changed = Set<String>()
     func complete(_ model:String) -> Bool {
         let entry = index.model(model), ids = entry.strings("ids")
         // Removing a refused page clears checked even when other pages remain.
@@ -34,6 +35,8 @@ final class ManualStore: @unchecked Sendable {
     private var directory:String { folder+"\nscans" }
     private var manifest:String { folder+"\nmanifest" }
     private var library:String { folder+"\nindex" }
+    private var links:String { folder+"\nunitChecks" }
+    private var linksDirty = false
     private var marker:String { folder+"\ncleanup" }
     init(_ storage:Storage,_ folder:String,limit:Int = 250_000_000) {
         self.storage = storage
@@ -48,6 +51,7 @@ final class ManualStore: @unchecked Sendable {
         defer { lock.unlock() }
         try open()
         try finishRemovals()
+        if linksDirty { try saveLinks(state.changed) }
         return state
     }
 
@@ -62,8 +66,33 @@ final class ManualStore: @unchecked Sendable {
             }
             let found = try storage.reconcileFiles(directory,scans.mapValues(\.bytes))
             scans = scans.filter { found.contains($0.key) }
-            state = ManualState(index:index,available:found,revision:1)
+            let changed = Set(try storage.record(links).strings("ids"))
+            state = ManualState(index:index,available:found,revision:1,changed:changed)
         }
+    }
+
+    // A different machine may still need the same model. Block only the
+    // changed unit, and release it only after a verified download commits.
+    private func saveLinks(_ changed:Set<String>) throws {
+        try storage.save(links,["ids":Array(changed)])
+        linksDirty = false
+    }
+    func checkUnit(_ id:String,changed:Bool) throws -> ManualState {
+        lock.lock()
+        defer { lock.unlock() }
+        try open()
+        if changed {
+            if state.changed.insert(id).inserted { state.revision += 1 }
+            linksDirty = true
+            try? saveLinks(state.changed)
+        } else if state.changed.contains(id) {
+            var verified = state.changed
+            verified.remove(id)
+            try saveLinks(verified)
+            state.changed = verified
+            state.revision += 1
+        }
+        return state
     }
 
     private func saveScans() throws {

@@ -7,7 +7,8 @@ import java.util.concurrent.CancellationException
 data class ManualState(
     val index:ManualIndex = ManualIndex(),
     val available:Set<String> = emptySet(),
-    val revision:Int = 0
+    val revision:Int = 0,
+    val changed:Set<String> = emptySet()
 ) {
     fun complete(model:String):Boolean {
         val entry = index.model(model)
@@ -39,6 +40,8 @@ class ManualStore(private val storage:Storage,folder:String,private val limit:In
     private val directory = "$folder\nscans"
     private val manifest = "$folder\nmanifest"
     private val library = "$folder\nindex"
+    private val links = "$folder\nunitChecks"
+    private var linksDirty = false
     private val marker = "$folder\ncleanup"
 
     @Synchronized fun close() { closed = true }
@@ -46,6 +49,7 @@ class ManualStore(private val storage:Storage,folder:String,private val limit:In
     @Synchronized fun load():ManualState {
         open()
         finishRemovals()
+        if (linksDirty) saveLinks(state.changed)
         return state
     }
 
@@ -60,8 +64,28 @@ class ManualStore(private val storage:Storage,folder:String,private val limit:In
             }
             val found = storage.reconcileFiles(directory,scans.mapValues { it.value.bytes })
             scans.keys.retainAll(found)
-            state = ManualState(index,found,1)
+            state = ManualState(index,found,1,storage.record(links).strings("ids").toSet())
         }
+    }
+
+    // A different machine may still need the same model. Block only the
+    // changed unit, and release it only after a verified download commits.
+    private fun saveLinks(changed:Set<String>) {
+        storage.save(links,obj("ids" to JSONArray(changed.toList())))
+        linksDirty = false
+    }
+    @Synchronized fun checkUnit(id:String,changed:Boolean):ManualState {
+        open()
+        if (changed) {
+            if (id !in state.changed) state = state.copy(changed = state.changed + id,revision = state.revision + 1)
+            linksDirty = true
+            runCatching { saveLinks(state.changed) }
+        } else if (id in state.changed) {
+            val verified = state.changed - id
+            saveLinks(verified)
+            state = state.copy(changed = verified,revision = state.revision + 1)
+        }
+        return state
     }
 
     private fun saveScans() {

@@ -8,9 +8,21 @@ import java.io.IOException
 data class ManualUnit(val id:String,val model:String,val name:String)
 fun manualUnit(asset:Record):ManualUnit? {
     val model = asset.str("equipment_model_id")
-    if (asset.id.isEmpty() || model.isEmpty()) return null
+    if (!validEditID(asset.id) || !validEditID(model) || asset.opt("has_manuals") == false) return null
     val title = listOf(asset.str("manufacturer_text"),asset.str("model_text")).filter { it.isNotEmpty() }.joinToString(" ")
     return ManualUnit(asset.id,model,title.ifEmpty { "Unit manual" })
+}
+
+fun unitManualRoute(id:String,asset:Record):Route? {
+    if (id != asset.id || !asset.flag("has_manuals")) return null
+    val unit = manualUnit(asset) ?: return null
+    return Route(Page.LIBRARY,id,unit.model)
+}
+
+fun Workspace.linkedManual(route:Route):ManualUnit? {
+    if (!signedIn || updateRequired || route.page != Page.LIBRARY || !validEditID(route.id)) return null
+    val asset = runCatching { cached("/assets/" + route.id) }.getOrNull() ?: return null
+    return if (unitManualRoute(route.id,asset) == route) manualUnit(asset) else null
 }
 
 fun manualAssignments(jobs:List<Record>,user:String):List<ManualUnit> {
@@ -26,7 +38,8 @@ fun manualAssignments(jobs:List<Record>,user:String):List<ManualUnit> {
 class ManualShelf(private val store:ManualStore? = null) {
     var state by mutableStateOf(ManualState())
         private set
-    val downloads = mutableStateMapOf<String,Deferred<Unit>>()
+    val downloads = mutableStateMapOf<String,Pair<String,Deferred<Unit>>>()
+    fun isDownloading(model:String) = downloads.values.any { it.first == model }
     var stale by mutableStateOf(emptySet<String>())
         private set
     var assigned by mutableStateOf(emptyList<ManualUnit>())
@@ -36,7 +49,7 @@ class ManualShelf(private val store:ManualStore? = null) {
     private class PageRead { val refreshed = mutableSetOf<String>() }
     private val reading = mutableMapOf<String,PageRead>()
     private val recent = LinkedHashMap<String,Citation>(12,0.75f,true)
-    fun stop() { downloads.values.toList().forEach { it.cancel() } }
+    fun stop() { downloads.values.toList().forEach { it.second.cancel() } }
     fun close() { closed = true; recent.clear(); reading.clear(); stop(); store?.close() }
     private suspend fun update(next:ManualState,replacing:String? = null) {
         currentCoroutineContext().ensureActive()
@@ -59,24 +72,38 @@ class ManualShelf(private val store:ManualStore? = null) {
         update(withContext(Dispatchers.IO) { disk.load() })
     }
     suspend fun fetch(unit:ManualUnit,service:Workspace) = supervisorScope {
-        downloads[unit.model]?.let { return@supervisorScope it.await() }
+        downloads[unit.id]?.let { return@supervisorScope it.second.await() }
         val task = async(start = CoroutineStart.LAZY) { download(unit,service) }
-        downloads[unit.model] = task
+        downloads[unit.id] = unit.model to task
         try {
             task.await()
             stale = if (state.index.model(unit.model).optLong("checked",0) == 0L) stale + unit.model else stale - unit.model
         } catch (e:Exception) {
             if (e !is CancellationException) stale = stale + unit.model
             throw e
-        } finally { downloads.remove(unit.model) }
+        } finally { downloads.remove(unit.id) }
         Unit
     }
     private suspend fun download(unit:ManualUnit,service:Workspace) {
         val disk = store ?: throw CancellationException()
         if (closed) throw CancellationException()
         val started = state.revision
-        val data = service.get(query("/library/prefetch","asset_ids" to unit.id),save = false)
-        update(withContext(Dispatchers.IO) { disk.replace(data,unit.model,unit.name,started) },replacing = unit.model)
+        val data = try {
+            service.get(query("/library/prefetch","asset_ids" to unit.id),save = false)
+        } catch (error:ServiceError) {
+            if (error.status in listOf(403,404,410)) {
+                update(withContext(NonCancellable + Dispatchers.IO) { disk.checkUnit(unit.id,true) })
+            }
+            throw error
+        }
+        if (data.str("equipment_model_id") != unit.model) {
+            update(withContext(NonCancellable + Dispatchers.IO) { disk.checkUnit(unit.id,true) })
+            throw ServiceError(0,"The manual match changed. Refresh this unit.")
+        }
+        update(withContext(Dispatchers.IO) {
+            disk.replace(data,unit.model,unit.name,started)
+            disk.checkUnit(unit.id,false)
+        },replacing = unit.model)
         val accepted = state.index.model(unit.model).strings("ids").toSet()
         for (item in data.rows("pages")) {
             if (item.id !in accepted || !state.index.page(item.id).flag("scan") ||

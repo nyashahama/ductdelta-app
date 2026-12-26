@@ -119,7 +119,7 @@ extension FieldScreen {
     @ViewBuilder private var downloadStatus:some View {
         let ids = catalog.model(modelID).strings("ids")
         let coverage = shelf.state.coverage(ids.compactMap { catalog.byID[$0] })
-        let active = shelf.downloads[modelID] != nil
+        let active = shelf.isDownloading(modelID)
         let stale = shelf.stale.contains(modelID)
         if stale && !active { warning("Couldn’t refresh these manuals. Saved copies may be out of date.") }
         if !ids.isEmpty { copy(coverage.summary) }

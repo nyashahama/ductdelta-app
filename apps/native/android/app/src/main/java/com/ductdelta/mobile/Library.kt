@@ -90,7 +90,7 @@ private fun ManualState.pageStatus(id:String):String {
     if (model.isNotEmpty()) {
         val ids = state.index.model(model).strings("ids")
         val coverage = state.coverage(ids.mapNotNull { state.index.byID[it] })
-        val active = model in shelf.downloads
+        val active = shelf.isDownloading(model)
         if (model in shelf.stale && !active) Alert("Couldn’t refresh these manuals. Saved copies may be out of date.")
         if (ids.isNotEmpty()) Copy(coverage.summary)
         val unit = if (route.id.isEmpty()) shelf.assigned.firstOrNull { it.model == model } else ManualUnit(route.id,model,title)
