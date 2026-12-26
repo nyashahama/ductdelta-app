@@ -45,7 +45,9 @@ private fun FieldModel.DayHeader(
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { Kicker(format(Instant.now().toString(), "EEEE, d MMMM")) }
-            TextButton({ go(Page.HISTORY) }) { Copy("History", Blue, 16, true) }
+            TextButton({ go(Page.HISTORY, context = field("assigned")) }) {
+                Copy("History", Blue, 16, true)
+            }
         }
         Row(
             Modifier.fillMaxWidth(),
@@ -84,7 +86,7 @@ private fun FieldModel.DayHeader(
                                 text = { Copy("Show more", Blue, 16, true) },
                                 onClick = {
                                     expanded = false
-                                    if (results.has("items")) search("", true) else more()
+                                    more()
                                 },
                             )
                     }
@@ -101,91 +103,41 @@ private fun FieldModel.DayHeader(
 
 @Composable
 fun FieldModel.Jobs() {
-    val today = route.page == Page.DAY
-    val filter = field("q")
     val scope = field("assigned").ifBlank { "me" }
-    val search = {
-        search(
-            query(
-                "/jobs",
-                "assigned" to field("assigned").ifBlank { "me" },
-                "q" to field("q"),
-                "include" to "details",
-                "limit" to "50",
-                "view" to if (today) "day" else "history",
-            )
-        )
-    }
-    val source = if (results.has("items")) results else record
-    val jobs =
-        listJobs(source.rows("items"), workspace.queue, route.page, filter, results.has("items"))
-    val labels =
-        if (route.page == Page.HISTORY) emptyMap()
-        else workLabels(jobs.map { workspace.withJobSite(it) }, zone)
-    if (today) {
-        DayHeader(jobs, labels, source.str("next_cursor").isNotBlank())
-        if (!workspace.earlierClear)
-            Link("Review earlier work", Icons.Default.Refresh, "Earlier version of DuctDelta") {
-                go(Page.SYNC)
-            }
-        if (lead) Link("Lead inbox", Icons.Default.Email) { go(Page.INBOX) }
-    }
-    if (lead)
-        Options(listOf("me" to "My work", "anyone" to "All jobs"), scope) {
-            if (today) {
-                search(if (it == "anyone") teamDayPath else dayPath)
-                return@Options
-            }
-            set("assigned", it)
-            results = obj()
-            search()
+    val jobs = listJobs(record.rows("items"), workspace.queue, Page.DAY, "", false)
+    val labels = workLabels(jobs.map { workspace.withJobSite(it) }, zone)
+    DayHeader(jobs, labels, record.str("next_cursor").isNotBlank())
+    if (!workspace.earlierClear)
+        Link("Review earlier work", Icons.Default.Refresh, "Earlier version of DuctDelta") {
+            go(Page.SYNC)
         }
-    if (source.flag("saved") && jobs.isNotEmpty())
-        Copy(
-            if (route.page == Page.HISTORY) "Showing completed jobs saved on this phone."
-            else "Showing saved jobs.",
-            Blue,
-            15,
-            true,
-        )
+    if (lead) {
+        Link("Lead inbox", Icons.Default.Email) { go(Page.INBOX) }
+        Options(listOf("me" to "My work", "anyone" to "All jobs"), scope) {
+            search(if (it == "anyone") teamDayPath else dayPath)
+        }
+    }
+    if (record.flag("saved") && jobs.isNotEmpty()) Copy("Showing saved jobs.", Blue, 15, true)
     if (jobs.isEmpty() && !busy) {
         Heading(
-            if (workspace.offline || source.flag("saved")) "No saved jobs here"
-            else if (today) "No visits scheduled" else "No matching jobs"
+            if (workspace.offline || record.flag("saved")) "No saved jobs here"
+            else "No visits scheduled"
         )
-        Copy(
-            if (today) "Refresh to check for assignments or start a new job."
-            else "Try another search or check your connection."
-        )
-        if (today) {
-            Action("New job", icon = Icons.Default.Add) { go(Page.NEW) }
-            if (!workspace.offline) Action("Refresh schedule", false) { resume() }
-        }
+        Copy("Refresh to check for assignments or start a new job.")
+        Action("New job", icon = Icons.Default.Add) { go(Page.NEW) }
+        if (!workspace.offline) Action("Refresh schedule", false) { resume() }
     }
-    if (today) {
-        if (dayOrder.id.isNotEmpty()) ActiveDay(dayOrder)
-        val active = jobs.filter { it.str("status") == "in_progress" && it.id != dayOrder.id }
-        val waiting =
-            jobs.filter { it.str("status") !in listOf("closed", "cancelled", "in_progress") }
-        val recent = jobs.filter { it.str("status") in listOf("closed", "cancelled") }
-        if (active.isNotEmpty()) Kicker("In progress   /   ${active.size}", Muted)
-        active.forEach { JobTile(it, labels[it.id]?.detail.orEmpty()) }
-        if (waiting.isNotEmpty()) Kicker("Open jobs   /   ${waiting.size}", Muted)
-        waiting.forEach { JobTile(it, labels[it.id]?.detail.orEmpty()) }
-        if (recent.isNotEmpty()) Kicker("Recently finished", Muted)
-        recent.forEach { JobTile(it, labels[it.id]?.detail.orEmpty()) }
-    } else if (route.page == Page.HISTORY) {
-        for ((date, rows) in
-            jobs.groupBy {
-                format(it.str("closed_at"), "EEEE, d MMMM yyyy").ifEmpty { "Earlier" }
-            }) {
-            Kicker(date + "   /   " + rows.size, Muted)
-            val dated = workLabels(rows.map { workspace.withJobSite(it) }, zone)
-            rows.forEach { JobTile(it, dated[it.id]?.detail.orEmpty()) }
-        }
-    } else jobs.forEach { JobTile(it, labels[it.id]?.detail.orEmpty()) }
-    if (source.str("next_cursor").isNotBlank())
-        Action("Show more", false) { if (results.has("items")) search("", true) else more() }
+    if (dayOrder.id.isNotEmpty()) ActiveDay(dayOrder)
+    val active = jobs.filter { it.str("status") == "in_progress" && it.id != dayOrder.id }
+    val waiting = jobs.filter { it.str("status") !in listOf("closed", "cancelled", "in_progress") }
+    val recent = jobs.filter { it.str("status") in listOf("closed", "cancelled") }
+    if (active.isNotEmpty()) Kicker("In progress   /   " + active.size, Muted)
+    active.forEach { JobTile(it, labels[it.id]?.detail.orEmpty()) }
+    if (waiting.isNotEmpty()) Kicker("Open jobs   /   " + waiting.size, Muted)
+    waiting.forEach { JobTile(it, labels[it.id]?.detail.orEmpty()) }
+    if (recent.isNotEmpty()) Kicker("Recently finished", Muted)
+    recent.forEach { JobTile(it, labels[it.id]?.detail.orEmpty()) }
+    if (record.str("next_cursor").isNotBlank()) Action("Show more", false) { more() }
 }
 
 @Composable

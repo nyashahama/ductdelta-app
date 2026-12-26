@@ -291,7 +291,12 @@ private fun FieldModel.FieldApp() {
                 scroll.scrollTo(0)
         }
         var viewport by remember { mutableIntStateOf(0) }
-        if (page == Page.FIND && signedIn && !locked && !workspace.updateRequired) {
+        if (
+            page in listOf(Page.FIND, Page.HISTORY) &&
+                signedIn &&
+                !locked &&
+                !workspace.updateRequired
+        ) {
             JobMatches(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth(), compact)
         } else
             Column(
@@ -540,14 +545,17 @@ private fun FieldModel.Login(typing: Boolean, insets: SignInInsets) {
 @Composable
 private fun FieldModel.Content(page: Page, revision: Int) {
     if (route.path.isNotEmpty() && record.length() == 0) {
-        if (page == Page.DAY && !busy) Link("History", Icons.Default.DateRange) { go(Page.HISTORY) }
+        if (page == Page.DAY && !busy)
+            Link("History", Icons.Default.DateRange) {
+                go(Page.HISTORY, context = field("assigned"))
+            }
         if (!busy) Action("Try again") { perform { load() } }
         return
     }
     when (page) {
-        Page.DAY,
-        Page.HISTORY -> Jobs()
-        Page.FIND -> Unit // The search header owns its own lazy list.
+        Page.DAY -> Jobs()
+        Page.HISTORY,
+        Page.FIND -> Unit // Both use the scrolling results list.
         Page.NEW,
         Page.JOB,
         Page.START,

@@ -30,6 +30,19 @@ fun FieldModel.JobMatches(modifier: Modifier, compact: Boolean) {
         }
     val dates = remember(rows, zone) { visitDates(rows, zone) }
     val saved = results.flag("saved")
+    val history = key.history
+    val opened =
+        remember(rows, zone, history) {
+            if (history)
+                rows
+                    .groupBy {
+                        format(it.str("closed_at").ifEmpty { it.str("opened_at") }, "yyyy-MM-dd")
+                    }
+                    .values
+                    .flatMap { workLabels(it, zone).entries }
+                    .associate { it.key to it.value.detail }
+            else emptyMap()
+        }
     val more = results.str("next_cursor").isNotEmpty()
     LazyColumn(
         modifier,
@@ -46,7 +59,7 @@ fun FieldModel.JobMatches(modifier: Modifier, compact: Boolean) {
                 }
             }
         when {
-            key.term.isEmpty() ->
+            !history && key.term.isEmpty() ->
                 item { Copy("Search by site, address, work order, issue, make, model or serial.") }
             !key.valid -> item { Alert("Use 201 characters or fewer.") }
             lookupFailure.isNotEmpty() -> {
@@ -58,6 +71,11 @@ fun FieldModel.JobMatches(modifier: Modifier, compact: Boolean) {
                     val count =
                         if (rows.size == 1 && !more) "1 match"
                         else rows.size.toString() + if (more) "+ matches" else " matches"
+                    val visits =
+                        if (rows.size == 1 && !more) "1 visit"
+                        else rows.size.toString() + if (more) "+ visits" else " visits"
+                    val savedTitle = if (history) "Saved visits only" else "Saved jobs"
+                    val checking = if (history) "Checking visits…" else "Checking jobs…"
                     if (checkingJobs)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -69,21 +87,35 @@ fun FieldModel.JobMatches(modifier: Modifier, compact: Boolean) {
                                 strokeWidth = 2.dp,
                             )
                             Copy(
-                                if (rows.isEmpty()) "Checking jobs…" else "Saved jobs · Checking…",
+                                if (rows.isEmpty()) checking else "$savedTitle · Checking…",
                                 Blue,
                                 15,
                                 true,
                             )
                         }
                     else if (rows.isEmpty()) {
+                        if (history)
+                            Copy(
+                                if (saved) "No saved visits. Reconnect to check History."
+                                else "No completed or cancelled jobs."
+                            )
+                        else
+                            Copy(
+                                if (saved) "No saved matches. Reconnect to search all jobs."
+                                else "No matching jobs. Try a shorter search."
+                            )
+                    } else
                         Copy(
-                            if (saved) "No saved matches. Reconnect to search all jobs."
-                            else "No matching jobs. Try a shorter search."
+                            if (saved) savedTitle else if (history) visits else count,
+                            Blue,
+                            15,
+                            true,
                         )
-                    } else Copy(if (saved) "Saved jobs" else count, Blue, 15, true)
                 }
-                items(rows, key = { it.id }) { job -> JobMatch(job, dates[job.id].orEmpty()) }
-                if (more && !checkingJobs) item { Action("Show more", false) { search("", true) } }
+                items(rows, key = { it.id }) { job ->
+                    JobMatch(job, dates[job.id].orEmpty(), opened[job.id].orEmpty())
+                }
+                if (more && !checkingJobs) item { Action("Show more", false) { moreJobs() } }
                 if (saved && !checkingJobs)
                     item { Action("Check for updates", false) { retryLookup() } }
             }
@@ -92,14 +124,22 @@ fun FieldModel.JobMatches(modifier: Modifier, compact: Boolean) {
 }
 
 @Composable
-private fun FieldModel.JobMatch(job: Record, date: String) {
+private fun FieldModel.JobMatch(job: Record, date: String, opened: String) {
+    val history = route.page == Page.HISTORY
+    val status = jobStatus(job, workspace.offline)
+    val simple = history && date.startsWith(status + " ")
     val unit = job.obj("asset")
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Mist).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(
-            Modifier.fillMaxWidth().clickable(role = Role.Button) { go(Page.JOB, job.id) },
+            Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                val target =
+                    if (history) workspace.historyTarget(job, results.flag("saved"))
+                    else Route(Page.JOB, job.id)
+                go(target.page, target.id, target.context)
+            },
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Copy(date, OnSecondary, 14, true)
@@ -107,18 +147,36 @@ private fun FieldModel.JobMatch(job: Record, date: String) {
                 Box(Modifier.weight(1f)) { Heading(unit.title(), 21) }
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Ink)
             }
+            if (history) {
+                val identity = visitUnit(unit)
+                if (identity.serial.isNotEmpty())
+                    Copy(
+                        "S/N " + identity.serial,
+                        Ink,
+                        16,
+                        true,
+                        Modifier.clearAndSetSemantics {
+                            contentDescription = "Serial number " + identity.serial
+                        },
+                    )
+                Copy(unit.str("site_address"), Muted, 15)
+                if (identity.equipment != unit.title()) Copy(identity.equipment, Muted, 15)
+                if (opened.isNotEmpty() && date != opened) Copy(opened, Muted, 15)
+            }
             Copy(
                 joined(
                     job.str("external_ref"),
-                    jobStatus(job, workspace.offline),
+                    if (simple) "" else status,
                     assignedToLabel(job, user.id),
                 ),
                 Ink,
                 15,
                 true,
             )
-            Copy(unit.str("site_address"), Muted, 15)
-            Copy(unit.equipment, Muted, 15)
+            if (!history) {
+                Copy(unit.str("site_address"), Muted, 15)
+                Copy(unit.equipment, Muted, 15)
+            }
             Copy(job.str("reported_fault").take(140), Ink, 16)
         }
         val item = workspace.corrections(job.id).firstOrNull()

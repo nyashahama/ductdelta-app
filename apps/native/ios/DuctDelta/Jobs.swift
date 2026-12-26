@@ -6,29 +6,13 @@ extension Dictionary where Key == String, Value == Any {
 }
 
 extension FieldScreen {
-    func jobSearch() {
-        let view = route.page == .day ? "day" : route.page == .history ? "history" : ""
-        m.search(
-            query(
-                "/jobs",
-                [
-                    ("assigned", field("assigned").fallback("me")), ("q", field("q")), ("include", "details"),
-                    ("limit", "50"), ("view", view),
-                ]))
-    }
-
-    var visibleJobs: [Record] {
-        let source = m.results["items"] != nil ? m.results : data
-        return listJobs(source.rows("items"), workspace.queue, route.page, field("q"), m.results["items"] != nil)
-    }
-
     private func dayHeader(_ orders: [Record], _ more: Bool) -> some View {
         let labels = workLabels(orders.map { workspace.withJobSite($0) }, m.zone)
         let count = more ? "All jobs" : orders.count == 1 ? "1 job" : "\(orders.count) jobs"
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 kicker(m.format(Date(), "EEEE, d MMMM"))
-                Button("History") { m.go(.history) }
+                Button("History") { m.go(.history, "", field("assigned")) }
                     .font(.custom("Geist-SemiBold", size: 16))
                     .frame(minWidth: 48, minHeight: 48)
             }
@@ -44,7 +28,7 @@ extension FieldScreen {
                         }
                         if more {
                             Button("Show more") {
-                                if m.results["items"] != nil { m.search("", append: true) } else { m.more() }
+                                m.more()
                             }
                         }
                     } label: {
@@ -66,67 +50,33 @@ extension FieldScreen {
     }
 
     @ViewBuilder var jobs: some View {
-        let today = route.page == .day
-        let orders = visibleJobs
-        let source = m.results["items"] != nil ? m.results : data
-        if today {
-            dayHeader(orders, !source.str("next_cursor").isEmpty)
-            if !workspace.earlierClear {
-                link("Review earlier work", "arrow.triangle.2.circlepath", "Earlier version of DuctDelta") {
-                    m.go(.sync)
-                }
+        let orders = listJobs(data.rows("items"), workspace.queue, .day, "", false)
+        dayHeader(orders, !data.str("next_cursor").isEmpty)
+        if !workspace.earlierClear {
+            link("Review earlier work", "arrow.triangle.2.circlepath", "Earlier version of DuctDelta") {
+                m.go(.sync)
             }
-            if m.lead { link("Lead inbox", "envelope") { m.go(.inbox) } }
         }
         if m.lead {
+            link("Lead inbox", "envelope") { m.go(.inbox) }
             options([("me", "My work"), ("anyone", "All jobs")], field("assigned").fallback("me")) {
-                if today {
-                    m.search($0 == "anyone" ? teamDayPath : dayPath)
-                    return
-                }
-                set("assigned", $0)
-                m.results = [:]
-                jobSearch()
+                m.search($0 == "anyone" ? teamDayPath : dayPath)
             }
         }
-        if source.flag("saved") && !orders.isEmpty {
-            copy(
-                route.page == .history ? "Showing completed jobs saved on this phone." : "Showing saved jobs.",
-                .cobalt, 15, true)
-        }
+        if data.flag("saved") && !orders.isEmpty { copy("Showing saved jobs.", .cobalt, 15, true) }
         if orders.isEmpty && !m.busy {
-            heading(
-                (workspace.offline || source.flag("saved"))
-                    ? "No saved jobs here" : today ? "No visits scheduled" : "No matching jobs")
-            copy(
-                today
-                    ? "Refresh to check for assignments or start a new job."
-                    : "Try another search or check your connection.")
-            if today {
-                action("New job", symbol: "plus") { m.go(.new) }
-                if !workspace.offline { action("Refresh schedule", primary: false) { m.resume() } }
-            }
+            heading((workspace.offline || data.flag("saved")) ? "No saved jobs here" : "No visits scheduled")
+            copy("Refresh to check for assignments or start a new job.")
+            action("New job", symbol: "plus") { m.go(.new) }
+            if !workspace.offline { action("Refresh schedule", primary: false) { m.resume() } }
         }
-        if today {
-            let selected = m.dayOrder
-            if !selected.id.isEmpty { activeDay(selected) }
-            jobGroup("In progress", orders.filter { $0.str("status") == "in_progress" && $0.id != selected.id })
-            jobGroup(
-                "Open jobs", orders.filter { !["closed", "cancelled", "in_progress"].contains($0.str("status")) })
-            jobGroup("Recently finished", orders.filter { ["closed", "cancelled"].contains($0.str("status")) })
-        } else if route.page == .history {
-            let days = Dictionary(grouping: orders) { m.format($0.str("closed_at"), "yyyy-MM-dd") }
-            ForEach(days.keys.sorted(by: >), id: \.self) { date in
-                let rows = days[date] ?? []
-                let label = m.format(rows.first?.str("closed_at") ?? "", "EEEE, d MMMM yyyy").fallback("Earlier")
-                jobGroup(label, rows)
-            }
-        } else {
-            jobGroup("", orders)
-        }
-        let results = m.results["items"] != nil
-        if !(results ? m.results : data).str("next_cursor").isEmpty {
-            action("Show more", primary: false) { if results { m.search("", append: true) } else { m.more() } }
+        let selected = m.dayOrder
+        if !selected.id.isEmpty { activeDay(selected) }
+        jobGroup("In progress", orders.filter { $0.str("status") == "in_progress" && $0.id != selected.id })
+        jobGroup("Open jobs", orders.filter { !["closed", "cancelled", "in_progress"].contains($0.str("status")) })
+        jobGroup("Recently finished", orders.filter { ["closed", "cancelled"].contains($0.str("status")) })
+        if !data.str("next_cursor").isEmpty {
+            action("Show more", primary: false) { m.more() }
         }
     }
 

@@ -148,8 +148,8 @@ struct FieldScreen: View {
                             proxy.scrollTo("start", anchor: .top)
                         }
                         .onChange(of: m.signedIn) { _, _ in proxy.scrollTo("start", anchor: .top) }
-                        .task(id: route.page == .find ? m.lookup : nil) {
-                            guard route.page == .find else { return }
+                        .task(id: [Page.find, .history].contains(route.page) ? m.lookup : nil) {
+                            guard [Page.find, .history].contains(route.page) else { return }
                             let query = m.lookup
                             proxy.scrollTo("start", anchor: .top)
                             await m.findJobs(query)
@@ -500,12 +500,14 @@ struct FieldScreen: View {
 
     @ViewBuilder var content: some View {
         if !route.path.isEmpty && data.isEmpty {
-            if route.page == .day && !m.busy { link("History", "clock.arrow.circlepath") { m.go(.history) } }
+            if route.page == .day && !m.busy {
+                link("History", "clock.arrow.circlepath") { m.go(.history, "", field("assigned")) }
+            }
             if !m.busy { action("Try again") { m.perform { try await m.load() } } }
         } else {
             switch route.page {
-            case .day, .history: jobs
-            case .find: jobMatches
+            case .day: jobs
+            case .find, .history: jobMatches
             case .new, .job, .start, .unit, .identify: workOrder
             case .profile, .sync, .correct, .account, .drafts, .devices, .signOut: profile
             case .library, .document: library
