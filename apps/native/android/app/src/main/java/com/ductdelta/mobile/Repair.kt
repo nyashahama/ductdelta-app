@@ -146,11 +146,14 @@ fun FieldModel.prefill(report: Record) {
         if (results.flag("missing")) Alert("Visit evidence is unavailable. Only your own findings can be used.")
         Link("Plan a follow-up",Icons.Default.DateRange) { go(Page.PLAN,route.id,route.context,route.version) }
         val accepted = acceptedCause(results)
-        if (accepted != null && !stopped) Action("Check accepted cause",false) { perform {
-            val draft = workspace.request("/sessions/${session.id}/fix-draft")
-            if (draft.str("root_cause").isEmpty() || draft.str("root_cause") != accepted) throw ServiceError(0,"No reviewed cause has been accepted.")
-            set("root_cause",draft.str("root_cause")); set("proposal",draft.str("root_cause")); set("accepted","yes")
-        } }
+        if (accepted != null && !stopped && !missingStep(results) &&
+            (field("root_cause") != accepted || field("accepted") != "yes")) {
+            Confirm("Use accepted cause","Replace the current cause with the one you accepted in this visit?") {
+                set("root_cause",accepted)
+                set("proposal",accepted)
+                set("accepted","yes")
+            }
+        }
     }
     Input("root_cause","Confirmed cause","What did you find?",2)
     Input("action","Work performed","What did you do?",3)

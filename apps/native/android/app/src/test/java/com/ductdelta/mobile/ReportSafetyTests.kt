@@ -1,5 +1,6 @@
 package com.ductdelta.mobile
 
+import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
@@ -60,5 +61,37 @@ class ReportSafetyTests {
         assertEquals("Fan motor",acceptedCause(feedback("other",false)))
         assertNull(acceptedCause(feedback("other",true)))
         assertNull(acceptedCause(feedback("unsafe_suggestion",false)))
+    }
+
+    @Test fun decisionOpensFromLocalEvidenceWhileTheSendContinues() = runBlocking {
+        val api = ServiceStub()
+        val work = api.restore()
+        val job = obj("id" to "job","status" to "in_progress","assigned_to" to "tech","version" to 3,
+            "asset_id" to "unit","asset" to obj("id" to "unit"),"session" to proposal)
+        work.store("/jobs/job",job)
+        work.store("/sessions/visit",proposal)
+        val route = Route(Page.VISIT,"visit","job")
+        val row = work.queueDecision(route,job,proposal,2,true,mapOf("note" to "Keep this note"))
+        assertEquals("Keep this note",work.drafts.obj(route.draft).str("note"))
+        assertTrue(runCatching { work.queueDecision(route,job,proposal,2,true,emptyMap()) }.isFailure)
+        var sent = false
+        val done = CompletableDeferred<Unit>()
+        api.request = { path,_ ->
+            assertEquals("/sync",path)
+            delay(150)
+            sent = true
+            obj("results" to JSONArray().put(obj("id" to row.id,"status" to 409)))
+        }
+        work.sendDecision(this,5) { done.complete(Unit) }
+        assertFalse(sent)
+        val decision = work.currentDecision(route,job)
+        assertEquals("Fan motor",acceptedCause(decision.visit))
+        assertFalse(decision.visit.has("action"))
+        withTimeout(2000) { done.await() }
+        assertTrue(sent)
+        assertEquals(409,work.queue.first().int("status"))
+        assertNull(acceptedCause(work.currentDecision(route,job).visit))
+        work.store("/jobs/job",job.adding(obj("assigned_to" to "other")))
+        assertTrue(runCatching { work.currentDecision(route,job) }.isFailure)
     }
 }

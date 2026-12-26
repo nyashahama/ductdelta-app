@@ -405,7 +405,12 @@ final class FieldModel {
         perform { try await self.open(Route(page,id,context,version)) }
     }
 
-    func open(_ next: Route, replace: Bool = false) async throws {
+    func open(_ next: Route, replace: Bool = false,review:RepairStart? = nil) async throws {
+        if let review {
+            guard next == review.target, next.version > 0, review.job.obj("asset").id == next.context,
+                  visitWritable(review.job,review.visit,user.id,workspace.queue),
+                  acceptedProposal(review.visit) != nil else { throw ServiceError("Review the current diagnosis before recording a repair.") }
+        }
         guard flush() else { return }
         if [.library,.find,.history].contains(route.page) { browsing[route] = (fields,results,searchPath) }
         if [.day,.profile,.library].contains(next.page) && next.id.isEmpty { stack = [next] }
@@ -427,7 +432,10 @@ final class FieldModel {
         fields = workspace.drafts[next.draft] as? [String:String] ?? [:]
         if next.page == .identify || next.page == .new { fields = workspace.refreshSiteChoice(fields) }
         if let previous = browsing[next] { (fields,results,searchPath) = previous }
-        try await load()
+        if let review {
+            record = review.job
+            try await prepareReport(acceptedVisit:review.visit)
+        } else { try await load() }
     }
 
     func leaveIssue(discard:Bool) {

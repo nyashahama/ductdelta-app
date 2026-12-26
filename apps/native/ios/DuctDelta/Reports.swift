@@ -18,13 +18,13 @@ extension FieldScreen {
                 if !field("_original").isEmpty { warning("The evidence changed. Review your own work and choose the service result again.") }
                 if m.results.flag("missing") { warning("Visit evidence is unavailable. Only your own findings can be used.") }
                 link("Plan a follow-up","calendar") { m.go(.plan,route.id,route.context,route.version) }
-                if let accepted = acceptedCause(m.results), !m.stopped {
-                    action("Check accepted cause",primary:false) { m.perform {
-                        let draft = try await workspace.request("/sessions/\(session.id)/fix-draft")
-                        let cause = draft.str("root_cause")
-                        guard !cause.isEmpty, accepted == cause else { throw ServiceError("No reviewed cause has been accepted.") }
-                        set("root_cause",cause); set("proposal",cause); set("accepted","yes")
-                    } }
+                if let accepted = acceptedCause(m.results), !m.stopped, !missingStep(m.results),
+                   field("root_cause") != accepted || field("accepted") != "yes" {
+                    Confirm("Use accepted cause","Replace the current cause with the one you accepted in this visit?") {
+                        set("root_cause",accepted)
+                        set("proposal",accepted)
+                        set("accepted","yes")
+                    }
                 }
             }
             input("root_cause","Confirmed cause","What did you find?",lines:2)

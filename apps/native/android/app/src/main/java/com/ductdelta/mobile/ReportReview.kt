@@ -20,14 +20,15 @@ val FieldModel.stopped get() = results.rows("events").any(::safetyStop)
 val FieldModel.evidence get() = repairReading(results,specs)
 val FieldModel.evidenceKey get() = listOf(results.id,if (stopped) "held" else "clear",acceptedIdentity(results),evidence?.identity.orEmpty()).joinToString("\n")
 
-suspend fun FieldModel.prepareReport() {
+suspend fun FieldModel.prepareReport(acceptedVisit:Record? = null) {
     val closing = route.page == Page.REPAIR
     val job = if (closing) route.id else record.str("job_id")
     val summary = record.obj("session")
     val active = summary.str("status") in listOf("active","concluded")
     val id = if (closing) (if (active) summary.id else "") else record.str("session_id")
     results = obj()
-    if (id.isNotBlank()) {
+    if (acceptedVisit != null && closing && acceptedVisit.id == id) results = acceptedVisit
+    else if (id.isNotBlank()) {
         try {
             val visit = workspace.get("/sessions/$id")
             if (visit.id != id || visit.str("job_id") != job) throw ServiceError(0,"The visit does not match this report.")
@@ -38,7 +39,10 @@ suspend fun FieldModel.prepareReport() {
             if (closing) results = workspace.displayVisit(obj("id" to id,"job_id" to job,"missing" to true))
         }
     }
-    if (closing && fields.isNotEmpty()) {
+    val cause = acceptedCause(results)
+    if (closing && fields.isEmpty() && cause != null && !missingStep(results)) {
+        fields = mapOf("_evidence" to evidenceKey,"root_cause" to cause,"proposal" to cause,"accepted" to "yes")
+    } else if (closing && fields.isNotEmpty()) {
         val reviewed = reviewRepair(fields,evidenceKey,stopped || results.flag("missing"))
         if (reviewed != fields) {
             workspace.saveDraft(route.draft,Record(reviewed))

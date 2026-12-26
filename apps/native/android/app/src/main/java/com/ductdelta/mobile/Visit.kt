@@ -175,14 +175,9 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
             Copy(proposal.str("action"),White)
             for (part in proposal.rows("parts")) Copy(joined(part.str("part_number"),part.str("description")),Sky)
         }
-        fun decision(accept: Boolean) {
-            val body = obj("event_id" to uuid7(),"card_seq" to seq,"decision" to if (accept) "accept" else "reject",
-                "reason" to if (accept) null else field("reason"))
-            submit(change(id,"/sessions/$id/conclusion",body))
-        }
-        Confirm("Accept cause","Confirm your finding. Work performed and service checks must be entered separately.") { decision(true) }
+        Confirm("Accept cause","Confirm your finding. Work performed and service checks must be entered separately.") { decide(seq,true) }
         Input("reason","If you disagree, explain why",lines = 2)
-        Action("Reject and continue",false,enabled = field("reason").isNotBlank()) { decision(false) }
+        Action("Reject and continue",false,enabled = field("reason").isNotBlank()) { decide(seq,false) }
     } else {
         if (kind == "test") Action("Enter reading") { go(Page.READING,id,route.context,seq) }
         for (choice in card.strings("choices")) Action(choice,false) {

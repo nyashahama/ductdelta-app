@@ -22,14 +22,16 @@ extension FieldModel {
         [results.id,stopped ? "held" : "clear",acceptedIdentity(results),evidence?.identity ?? ""].joined(separator:"\n")
     }
 
-    func prepareReport() async throws {
+    func prepareReport(acceptedVisit:Record? = nil) async throws {
         let closing = route.page == .repair
         let job = closing ? route.id : record.str("job_id")
         let summary = record.obj("session")
         let active = ["active","concluded"].contains(summary.str("status"))
         let id = closing ? (active ? summary.id : "") : record.str("session_id")
         results = [:]
-        if !id.isEmpty {
+        if let acceptedVisit,closing,acceptedVisit.id == id {
+            results = acceptedVisit
+        } else if !id.isEmpty {
             do {
                 let visit = try await workspace.get("/sessions/" + id)
                 guard visit.id == id, visit.str("job_id") == job else {
@@ -45,7 +47,9 @@ extension FieldModel {
                 }
             }
         }
-        if closing, !fields.isEmpty {
+        if closing, fields.isEmpty,let cause = acceptedCause(results),!missingStep(results) {
+            fields = ["_evidence":evidenceKey,"root_cause":cause,"proposal":cause,"accepted":"yes"]
+        } else if closing, !fields.isEmpty {
             let reviewed = reviewRepair(fields,evidenceKey,stopped || results.flag("missing"))
             if reviewed != fields {
                 try workspace.saveDraft(route.draft,fields:reviewed)

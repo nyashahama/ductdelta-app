@@ -211,10 +211,10 @@ extension FieldScreen {
                 }
             }
             Confirm("Accept cause","Confirm your finding. Work performed and service checks must be entered separately.") {
-                decide(seq,true)
+                m.decide(seq,true)
             }
             input("reason","If you disagree, explain why",lines:2)
-            action("Reject and continue",primary:false,enabled:!field("reason").isEmpty) { decide(seq,false) }
+            action("Reject and continue",primary:false,enabled:!field("reason").isEmpty) { m.decide(seq,false) }
         } else {
             if kind == "test" { action("Enter reading") { m.go(.reading,route.id,route.context,seq) } }
             ForEach(card.strings("choices"),id:\.self) { choice in
@@ -251,12 +251,6 @@ extension FieldScreen {
         if showCauses {
             ForEach(card.rows("hypotheses").indices,id:\.self) { index in copy(card.rows("hypotheses")[index].str("cause")) }
         }
-    }
-
-    func decide(_ seq:Int, _ accept:Bool) {
-        var body:Record = ["event_id":uuid7(),"card_seq":seq,"decision":accept ? "accept" : "reject"]
-        if !accept { body["reason"] = field("reason") }
-        m.submit(change(route.id,route.path + "/conclusion",body))
     }
 
     @ViewBuilder func skip(_ seq:Int) -> some View {

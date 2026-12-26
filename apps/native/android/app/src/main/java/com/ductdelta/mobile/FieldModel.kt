@@ -369,7 +369,10 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         open(Route(page,id,context,version))
     }
 
-    suspend fun open(next: Route, replace: Boolean = false) {
+    suspend fun open(next: Route, replace: Boolean = false,review:RepairStart? = null) {
+        if (review != null && (next != review.target || next.version <= 0 || review.job.obj("asset").id != next.context ||
+            !visitWritable(review.job,review.visit,user.id,workspace.queue) || acceptedProposal(review.visit) == null))
+            throw ServiceError(0,"Review the current diagnosis before recording a repair.")
         if (!flush()) return
         if (route.page in listOf(Page.LIBRARY,Page.FIND,Page.HISTORY)) browsing[route] = Triple(fields,results,searchPath)
         stack = when {
@@ -392,7 +395,10 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         browsing.keys.retainAll(stack.toSet())
         modelOptions = emptyList()
         browsing[next]?.let { (edits,items,path) -> fields = edits; results = items; searchPath = path }
-        load()
+        if (review != null) {
+            record = review.job
+            prepareReport(acceptedVisit = review.visit)
+        } else load()
     }
 
     val canBack get() = stack.size > 1

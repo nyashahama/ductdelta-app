@@ -142,4 +142,52 @@ final class ReportSafetyTests: XCTestCase {
         model.set("removeGas0","")
         XCTAssertThrowsError(try model.reportBody(edit:false))
     }
+
+    @MainActor func testDecisionOpensFromLocalEvidenceWhileTheSendContinues() async throws {
+        let api = ServiceStub(),work = try api.restore()
+        let job:Record = ["id":"job","status":"in_progress","assigned_to":"tech","version":3,
+                          "asset_id":"unit","asset":["id":"unit"],"session":proposal]
+        try work.store("/jobs/job",job)
+        try work.store("/sessions/visit",proposal)
+        let route = Route(.visit,"visit","job")
+        let row = try work.queueDecision(route,job,proposal,2,true,["note":"Keep this note"])
+        XCTAssertEqual(work.drafts.obj(route.draft).str("note"),"Keep this note")
+        XCTAssertThrowsError(try work.queueDecision(route,job,proposal,2,true,[:]))
+        var sent = false
+        let done = AsyncStream<Void>.makeStream()
+        api.request = { path,_ in
+            XCTAssertEqual(path,"/sync")
+            try await Task.sleep(for:.milliseconds(150))
+            sent = true
+            return ["results":[["id":row.id,"status":409] as Record]]
+        }
+        try await work.sendDecision(limitMs:5) { done.continuation.finish() }
+        XCTAssertFalse(sent)
+        let decision = try work.currentDecision(route,job)
+        XCTAssertEqual(acceptedCause(decision.visit),"Fan motor")
+        XCTAssertNil(decision.visit["action"])
+        for await _ in done.stream {}
+        XCTAssertTrue(sent)
+        XCTAssertEqual(work.queue.first?.int("status"),409)
+        XCTAssertNil(acceptedCause(try work.currentDecision(route,job).visit))
+    }
+
+    @MainActor func testAcceptingDoesNotReplaceWorkOrContactTheDraftGenerator() async throws {
+        let api = ServiceStub(), work = try api.restore()
+        let job:Record = ["id":"job","status":"in_progress","assigned_to":"tech","version":3,
+                          "asset_id":"unit","asset":["id":"unit"],"session":proposal]
+        let route = Route(.repair,"job","unit",3)
+        let model = FieldModel(workspace:work,specs:[:])
+        api.request = { _,_ in XCTFail("Opening a reviewed cause must not need another request"); return [:] }
+        try await model.open(route,review:RepairStart(job:job,visit:accepted))
+        XCTAssertEqual(model.field("root_cause"),"Fan motor")
+        for name in ["parts","gas","action","notes","result","restored","after","codes"] { XCTAssertEqual(model.field(name),"") }
+        try work.saveDraft(route.draft,fields:["_evidence":model.evidenceKey,"action":"My own work"])
+        try await model.open(route,review:RepairStart(job:job,visit:accepted))
+        XCTAssertEqual(model.field("action"),"My own work")
+        XCTAssertTrue(model.field("root_cause").isEmpty)
+        try work.store("/jobs/job",job.adding(["assigned_to":"other"]))
+        try work.store("/sessions/visit",proposal)
+        XCTAssertThrowsError(try work.queueDecision(Route(.visit,"visit","job"),job,proposal,2,true,[:]))
+    }
 }
