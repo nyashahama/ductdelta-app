@@ -9,7 +9,7 @@ fun helpVisit(path:String):String? {
 
 fun cacheAllowed(path: String): Boolean {
     val route = path.substringBefore('?')
-    return route != "/help" && !route.startsWith("/help/") && route != "/auth/sessions" && !route.endsWith("/follow-up")
+    return !route.startsWith("/library/") && route != "/help" && !route.startsWith("/help/") && route != "/auth/sessions" && !route.endsWith("/follow-up")
 }
 
 fun helpCopy(data:Record,visit:String,user:String):Record {

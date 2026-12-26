@@ -11,6 +11,15 @@ final class TestStorage: Storage {
     func clear(_ scope: String) { records = records.filter { !$0.key.hasPrefix(scope + "\n") && $0.key != scope } }
 }
 
+private struct Disconnected:Transport {
+    func send(_ path:String,method:String,token:String,body:Record?,key:String,version:Int) async throws -> Record {
+        throw URLError(.notConnectedToInternet)
+    }
+    func download(_ address:String,token:String) async throws -> Data { throw URLError(.notConnectedToInternet) }
+    func upload(_ data:Data,slot:Record) async throws { XCTFail() }
+    func follow(_ id:String,after:Int,token:String,progress:@escaping @MainActor (String)->Void) async throws { XCTFail() }
+}
+
 final class LiveTests: XCTestCase {
     // Only the isolated, loopback field-day harness provides this test inbox.
     @MainActor
@@ -42,10 +51,21 @@ final class LiveTests: XCTestCase {
             try await manualReport(field,asset.id)
             return
         }
-        let manuals = try await field.get("/library/prefetch?asset_ids=" + asset.id)
-        let page = try XCTUnwrap(manuals.rows("pages").first)
-        let image = try await field.image(page.id, address: page.str("image_url"))
+        let unitManual = try XCTUnwrap(ManualUnit(asset))
+        try await field.manuals.fetch(unitManual,field)
+        let saved = field.manuals.state
+        XCTAssertTrue(saved.complete(unitManual.model))
+        XCTAssertEqual(saved.index.matches(unitManual.model,"E7","fault_table").first?.str("code"),"E7")
+        let page = try XCTUnwrap(saved.index.pages(unitManual.model).first)
+        let copy = Workspace(origin:origin,api:Disconnected(),storage:storage)
+        try copy.restore()
+        let detail = try await copy.manuals.page(page.id,copy)
+        XCTAssertEqual(detail.id,page.id)
+        XCTAssertTrue(detail.strings("warnings").first?.contains("Disconnect") == true)
+        let image = try await copy.manuals.image(page.id,"",copy)
         XCTAssertFalse(image.isEmpty)
+        XCTAssertTrue(copy.manuals.state.recent(unitManual.model))
+        XCTAssertFalse(storage.records.contains { String(decoding:$0.value,as:UTF8.self).contains("X-Amz-Signature") })
         let jobID = uuid7()
         try field.saveDraft("new", fields: ["reported_fault": "Synthetic test"])
         try field.enqueue([change(jobID, "/jobs", ["id": jobID, "reported_fault": "Synthetic test"])], draft: "new")

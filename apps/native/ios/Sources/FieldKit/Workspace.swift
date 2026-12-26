@@ -21,6 +21,7 @@ final class Workspace {
     private var retryAt = 0
     private(set) var lastSync = ""
     func retryIn() -> Int { max(0,retryAt - Int(Date().timeIntervalSince1970)) }
+    private(set) var manuals = ManualShelf()
     private var epoch = 0
     private var syncing = false
     private var scope: String { profileScope(origin, profile) ?? "" }
@@ -61,6 +62,8 @@ final class Workspace {
         queue = state.rows("queue")
         holds = Set(state.strings("safety_holds"))
         drafts = state.obj("drafts")
+        manuals.close()
+        manuals = ManualShelf(ManualStore(storage,directory+"\ncache\nlibrary"))
         profile = account
         updateRequired = account.str("retired_version") == appVersion
         offline = false
@@ -69,6 +72,8 @@ final class Workspace {
     private func end(discard: Bool) throws {
         let directory = discard ? scope : cache
         epoch += 1
+        manuals.close()
+        manuals = ManualShelf()
         profile = [:]
         updateRequired = false
         retryAt = 0

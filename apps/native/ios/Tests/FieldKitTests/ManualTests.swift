@@ -11,6 +11,15 @@ final class ManualTests:XCTestCase {
     func bundle(_ model:String, _ pages:[Record]) -> Record {
         ["equipment_model_id":model,"pages":pages,"parts":pages.isEmpty ? [] : [part],"fault_codes":pages.isEmpty ? [] : [code]]
     }
+    func testAssignedUnitUsesTheLatestRevisions() {
+        let asset:Record = ["id":"asset","equipment_model_id":"A","version":1]
+        let job:Record = ["id":"work","status":"open","assigned_to":"tech","asset_id":"asset","version":1,"details":["asset":asset]]
+        let newer = job.adding(["id":"second","status":"closed","details":["asset":asset.adding(["equipment_model_id":"B","version":2])]])
+        XCTAssertEqual(manualAssignments([job,newer],"tech").map(\.model),["B"])
+        let reassigned = job.adding(["version":2,"assigned_to":"someone"])
+        XCTAssertTrue(manualAssignments([reassigned,job],"tech").isEmpty)
+        XCTAssertTrue(manualAssignments([job,job.adding(["status":"cancelled","version":2])],"tech").isEmpty)
+    }
     func testRefreshReplacesOneModelAndPreservesSharedPages() throws {
         let second = page.adding(["id":"p2","number":2])
         let first = try ManualIndex().accept(bundle(model,[page,second]),model:model,title:"Aero AR")

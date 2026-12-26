@@ -8,7 +8,7 @@ func helpVisit(_ path: String) -> String? {
 
 func cacheAllowed(_ path: String) -> Bool {
     let route = String(path.prefix(while: { $0 != "?" }))
-    return route != "/help" && !route.hasPrefix("/help/") && route != "/auth/sessions" && !route.hasSuffix("/follow-up")
+    return !route.hasPrefix("/library/") && route != "/help" && !route.hasPrefix("/help/") && route != "/auth/sessions" && !route.hasSuffix("/follow-up")
 }
 
 func helpCopy(_ data: Record, _ visit: String, _ user: String) -> Record {

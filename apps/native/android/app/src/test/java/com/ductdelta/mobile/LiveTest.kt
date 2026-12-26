@@ -8,6 +8,13 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.net.URL
 
+private class Disconnected:Transport {
+    override suspend fun send(path:String,method:String,token:String,body:Record?,key:String,version:Int):Record = throw java.io.IOException()
+    override suspend fun download(address:String,token:String):ByteArray = throw java.io.IOException()
+    override suspend fun upload(bytes:ByteArray,slot:Record):Unit = error("Offline")
+    override suspend fun follow(id:String,after:Int,token:String,progress:suspend (String)->Unit):Unit = error("Offline")
+}
+
 class LiveTest {
 
     @Test fun fieldDay() {
@@ -36,9 +43,19 @@ class LiveTest {
                 manualReport(field,asset.id)
                 return@runBlocking
             }
-            val manual = field.get("/library/prefetch?asset_ids=${asset.id}")
-            val page = manual.rows("pages").first()
-            assertTrue(field.image(page.id,page.str("image_url")).isNotEmpty())
+            val unitManual = requireNotNull(manualUnit(asset))
+            field.manuals.fetch(unitManual,field)
+            val saved = field.manuals.state
+            assertTrue(saved.complete(unitManual.model))
+            assertEquals("E7",saved.index.matches(unitManual.model,"E7","fault_table").first().str("code"))
+            val page = saved.index.pages(unitManual.model).first()
+            val copy = Workspace(origin,Disconnected(),storage).apply { restore() }
+            val detail = copy.manuals.page(page.id,copy)
+            assertEquals(page.id,detail.id)
+            assertTrue(detail.strings("warnings").first().contains("Disconnect"))
+            assertTrue(copy.manuals.image(page.id,"",copy).isNotEmpty())
+            assertTrue(copy.manuals.state.recent(unitManual.model))
+            assertFalse(storage.records.values.any { it.decodeToString().contains("X-Amz-Signature") })
             val jobID = uuid7()
             field.saveDraft("new",obj("reported_fault" to "Synthetic test"))
             val create = change(jobID,"/jobs",obj("id" to jobID,"reported_fault" to "Synthetic test"))

@@ -14,6 +14,15 @@ class ManualTests {
     private fun bundle(model:String, pages:List<Record>) = obj("equipment_model_id" to model,"pages" to JSONArray(pages),
         "parts" to JSONArray(if (pages.isEmpty()) emptyList() else listOf(part)),
         "fault_codes" to JSONArray(if (pages.isEmpty()) emptyList() else listOf(code)))
+    @Test fun assignedUnitUsesTheLatestRevisions() {
+        val asset = obj("id" to "asset","equipment_model_id" to "A","version" to 1)
+        val job = obj("id" to "work","status" to "open","assigned_to" to "tech","asset_id" to "asset","version" to 1,"details" to obj("asset" to asset))
+        val newer = job.adding(obj("id" to "second","status" to "closed","details" to obj("asset" to asset.adding(obj("equipment_model_id" to "B","version" to 2)))))
+        assertEquals(listOf("B"),manualAssignments(listOf(job,newer),"tech").map { it.model })
+        val reassigned = job.adding(obj("version" to 2,"assigned_to" to "someone"))
+        assertTrue(manualAssignments(listOf(reassigned,job),"tech").isEmpty())
+        assertTrue(manualAssignments(listOf(job,job.adding(obj("status" to "cancelled","version" to 2))),"tech").isEmpty())
+    }
     @Test fun refreshReplacesOneModelAndPreservesSharedPages() {
         val second = page.adding(obj("id" to "p2","number" to 2))
         val first = ManualIndex().accept(bundle(model,listOf(page,second)),model,"Aero AR")

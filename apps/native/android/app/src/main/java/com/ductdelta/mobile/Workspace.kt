@@ -30,6 +30,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     var lastSync by mutableStateOf("")
         private set
     fun retryIn():Int = (retryAt - java.time.Instant.now().epochSecond).coerceIn(0L,Int.MAX_VALUE.toLong()).toInt()
+    var manuals by mutableStateOf(ManualShelf())
+        private set
     private var epoch = 0L
     private val syncLock = Mutex()
     private val scope get() = profileScope(origin, profile)
@@ -64,7 +66,9 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         queue = state.rows("queue")
         holds = state.strings("safety_holds").toSet()
         drafts = state.obj("drafts")
+        manuals.close()
         profile = account
+        manuals = ManualShelf(ManualStore(storage,"$cache\nlibrary"))
         updateRequired = account.str("retired_version") == BuildConfig.VERSION_NAME
         offline = false
     }
@@ -72,6 +76,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     private fun end(discard: Boolean) {
         val directory = if (discard) scope else cache
         epoch++
+        manuals.close()
+        manuals = ManualShelf()
         profile = obj()
         updateRequired = false
         retryAt = 0
