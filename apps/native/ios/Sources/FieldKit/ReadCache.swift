@@ -14,6 +14,8 @@ final class ReadCache: @unchecked Sendable {
     private var clock = 0
     private var barrier = 0
     private var writes = [String:Int]()
+    private var refusedPages = [String:Int]()
+    private var refusedTerms = [String:Set<String>]()
     private var pending:String?
     private var catalog:String { root+"\ndirectory" }
     private var marker:String { root+"\ncleanup" }
@@ -59,6 +61,17 @@ final class ReadCache: @unchecked Sendable {
         try check()
         let filter = ReadFilter(request)
         let path = filter.key
+        if path.hasPrefix("/library/pages/") {
+            refusedPages[String(path.dropFirst("/library/pages/".count))] = begin()
+            return
+        }
+        if filter.directory,!filter.term.isEmpty {
+            // Keep the words in this signed-in session only. Denying one
+            // search must not remove every saved list in the same scope.
+            barrier = begin()
+            refusedTerms[path,default:[]].insert(filter.term.lowercased())
+            return
+        }
         if (writes[path] ?? 0) > ticket { return }
         if path.hasPrefix("/help") { try storage.clear(root+"\nreplies"); return }
         guard filter.directory || helpVisit(path) != nil || Self.record(path) else { return }
@@ -117,12 +130,51 @@ final class ReadCache: @unchecked Sendable {
         guard barrier <= ticket,!directory.blocked.contains(image.parent) else { throw ServiceError(refusal(403,[:]),status:403) }
     }
 
+    private func refused(_ filter:ReadFilter) -> Bool {
+        directory.blocked.contains(filter.key) || refusedTerms[filter.key]?.contains(filter.term.lowercased()) == true
+    }
+
+    // Back retains the original page order and cursor, but the directory is
+    // authoritative for both access and the current contents of each job.
+    func restored(_ request:String,_ previous:Record,ticket:Int? = nil) throws -> Record {
+        lock.lock()
+        defer { lock.unlock() }
+        try check()
+        let filter = ReadFilter(request)
+        if filter.path == "/library/search" {
+            // Manual matches are memory-only. Only a search started after a
+            // refusal can supply a fresh match for the page.
+            let start = ticket ?? previous.int("_search_ticket")
+            var result = previous
+            result["_search_ticket"] = start
+            for key in ["hits","parts","fault_codes"] where previous[key] != nil {
+                result[key] = previous.rows(key).filter { item in
+                    let page = item.str("page_id").fallback(item.id)
+                    return (refusedPages[page] ?? 0) <= start
+                }
+            }
+            return result
+        }
+        guard filter.path == "/jobs",previous["items"] != nil else { return [:] }
+        if refused(filter) { return ["items":[Record]()] }
+        var seen = Set<String>()
+        let rows = previous.rows("items").compactMap { item -> Record? in
+            guard !item.id.isEmpty,seen.insert(item.id).inserted else { return nil }
+            let job = directory.current("/jobs/"+item.id)
+            guard job.id == item.id,filter.allows(job,user),matchesFieldRecord(job,filter.term) else { return nil }
+            return job
+        }
+        var result = previous.adding(["items":rows])
+        result.removeValue(forKey:"ids")
+        return result
+    }
+
     func read(_ request:String) throws -> Record {
         lock.lock()
         defer { lock.unlock() }
         try check()
         let filter = ReadFilter(request),path = filter.path
-        if directory.blocked.contains(filter.key) { return [:] }
+        if refused(filter) { return [:] }
         if filter.directory { return directory.results(filter,user) }
         if directory.items[path] != nil { return directory.current(path) }
         if helpVisit(path) != nil || Self.record(path) {
@@ -147,7 +199,7 @@ final class ReadCache: @unchecked Sendable {
         var next = directory
         var touched = [String]()
         if ticket != nil { next.blocked.remove(filter.key) }
-        if next.blocked.contains(filter.key) { return [:] }
+        else if refused(filter) { return [:] }
         if filter.directory {
             guard let rows = response["items"] as? [Record] else { throw ServiceError("The list could not be read.") }
             var locations = PageLocations()
@@ -171,6 +223,7 @@ final class ReadCache: @unchecked Sendable {
             let normalized = ids.map { next.current(path+"/"+$0) }.filter { !$0.isEmpty }
             next.trimDirectory()
             try commit(next)
+            if ticket != nil { refusedTerms[filter.key]?.remove(filter.term.lowercased()) }
             for key in touched { writes[key] = begin() }
             return response.adding(["items":normalized,"_saved_at":now])
         }

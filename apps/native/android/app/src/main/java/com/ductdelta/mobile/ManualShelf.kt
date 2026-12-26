@@ -79,7 +79,7 @@ class ManualShelf(private val store:ManualStore? = null) {
             return page
         } catch (e:IOException) {
             val status = (e as? ServiceError)?.status ?: 0
-            if (status == 403 || status == 404) update(withContext(Dispatchers.IO) { disk.forget(id) })
+            if (status == 403 || status == 404 || status == 410) update(withContext(Dispatchers.IO) { disk.forget(id) })
             else if (!closed && service.signedIn && !service.updateRequired && (service.offline || status >= 500 || status == 429))
                 state.index.byID[id]?.let { return it.adding(obj("saved" to true)) }
             throw e

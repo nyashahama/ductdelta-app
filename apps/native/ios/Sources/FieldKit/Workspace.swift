@@ -341,6 +341,36 @@ final class Workspace {
 
     // Recheck reassignment and document versions before replacing a rejected
     // request. The outbox and the editable draft must survive or move together.
+    func correction(_ id:String,job expected:String = "") -> CheckCorrection? {
+        guard signedIn,!updateRequired,validSession(origin,profile),
+              let row = queue.first(where:{ $0.id == id }),refusedCheck(row),
+              let target = conflictReview(row) else { return nil }
+        do {
+            let visit = target.session.isEmpty ? [:] : try cached("/sessions/" + target.session)
+            let job = target.job.fallback(visit.str("job_id")).fallback(expected)
+            guard !job.isEmpty,expected.isEmpty || job == expected else { return nil }
+            let assignment = try cached("/jobs/" + job)
+            return checkCorrection(row,queue,profile.obj("user").id,assignment,visit)
+        } catch { return nil }
+    }
+
+    func corrections(for job:String = "") -> [CheckCorrection] {
+        queue.compactMap { $0.int("status") == 422 ? correction($0.id,job:job) : nil }
+    }
+
+    /// No suspension between checking the refusal and updating this account's journal.
+    func correct(_ review:CheckCorrection,_ generation:Int,_ result:String,_ check:String) throws {
+        guard !syncing,generation == epoch,correction(review.id,job:review.job) == review else {
+            throw ServiceError("The unsent report changed. Review it again in Sync.")
+        }
+        let job = try cached("/jobs/" + review.job)
+        let visit = review.session.isEmpty ? [:] : try cached("/sessions/" + review.session)
+        guard let row = correctedCheck(review,queue,profile.obj("user").id,job,visit,result,check) else {
+            throw ServiceError("Choose a result and enter a new service check or reason.")
+        }
+        try persist(queue.map { $0.id == review.id ? row : $0 },drafts)
+    }
+
     func recoverChange(_ row:Record,generation:Int) async throws -> Route {
         let changed = ServiceError("The work changed or already has a draft. Review the latest details before editing.")
         func check() throws {
@@ -387,6 +417,7 @@ final class Workspace {
     }
 
     func cached(_ path:String) throws -> Record { try reads?.read(path) ?? [:] }
+    func restored(_ path:String,_ previous:Record) throws -> Record { try reads?.restored(path,previous) ?? [:] }
     func store(_ path:String,_ data:Record) throws {
         guard let reads else { throw CancellationError() }
         try reads.write(path,data)
@@ -419,6 +450,7 @@ final class Workspace {
             }
             throw error
         }
+        if filter.path == "/library/search" { return try cache.restored(path,result,ticket:start) }
         guard keep else { return result }
         let visit = helpVisit(path)
         let copy = visit.map { helpCopy(result,$0,profile.obj("user").id) } ?? result

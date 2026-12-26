@@ -441,7 +441,12 @@ final class FieldModel {
         focusRequest = ""
         fields = workspace.drafts[next.draft] as? [String:String] ?? [:]
         if next.page == .identify || next.page == .new { fields = workspace.refreshSiteChoice(fields) }
-        if let previous = browsing[next] { (fields,results,searchPath) = previous }
+        if let previous = browsing[next] {
+            fields = previous.0
+            searchPath = previous.2
+            if deniedSearch.contains(searchPath) { results = deniedResults }
+            else { results = try workspace.restored(searchPath,previous.1) }
+        }
         if let review {
             record = review.job
             try await prepareReport(acceptedVisit:review.visit)
@@ -566,8 +571,13 @@ final class FieldModel {
         }
     }
 
+    private var deniedResults: Record {
+        route.page == .library ? [:] : ["items":[Record]()]
+    }
+
     func search(_ path: String, append: Bool = false) {
         perform { [self] in
+            let base = append ? searchPath : path
             let request = append ? searchPath + "&" + query("",[("cursor",results.str("next_cursor"))]).dropFirst() : path
             let data:Record
             do {
@@ -575,13 +585,17 @@ final class FieldModel {
                 if route.page == .library && data.str("equipment_model_id") != libraryModel {
                     throw ServiceError("These results don't match the selected model. Try again.")
                 }
-                deniedSearch.remove(path)
+                deniedSearch.remove(base)
             } catch {
-                results = [:]
-                if let e = error as? ServiceError,[403,404,410].contains(e.status) { deniedSearch.insert(path) }
+                if let e = error as? ServiceError,[403,404,410].contains(e.status) { deniedSearch.insert(base) }
+                searchPath = base
+                results = deniedSearch.contains(base) ? deniedResults : [:]
                 throw error
             }
-            if append { results = data.adding(["items":results.rows("items") + data.rows("items")]) }
+            if append {
+                let previous = try workspace.restored(base,results)
+                results = data.adding(["items":previous.rows("items") + data.rows("items")])
+            }
             else { results = data; searchPath = path }
         }
     }

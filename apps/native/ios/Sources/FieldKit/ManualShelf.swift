@@ -89,7 +89,7 @@ final class ManualShelf {
             return page
         } catch {
             let status = (error as? ServiceError)?.status ?? 0
-            if [403,404].contains(status) {
+            if [403,404,410].contains(status) {
                 try update(await Task.detached(priority:.utility) { try store.forget(id) }.value)
             } else if !closed,service.signedIn,!service.updateRequired, (service.offline || status >= 500 || status == 429),
                       let page = state.index.byID[id] { return page.adding(["saved":true]) }

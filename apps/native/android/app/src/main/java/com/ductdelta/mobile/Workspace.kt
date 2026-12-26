@@ -414,6 +414,35 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     }
 
     // Move only a reviewed refusal into a draft, in a single journal write.
+    fun correction(id:String,expected:String = ""):CheckCorrection? {
+        if (!signedIn || updateRequired || !validSession(origin,profile)) return null
+        val row = queue.firstOrNull { it.id == id && refusedCheck(it) } ?: return null
+        val target = conflictReview(row) ?: return null
+        return runCatching {
+            val visit = if (target.session.isEmpty()) obj() else cached("/sessions/" + target.session)
+            val job = target.job.ifEmpty { visit.str("job_id") }.ifEmpty { expected }
+            if (job.isEmpty() || expected.isNotEmpty() && job != expected) return null
+            checkCorrection(row,queue,profile.obj("user").id,cached("/jobs/" + job),visit)
+        }.getOrNull()
+    }
+
+    fun corrections(job:String = "") = queue.mapNotNull { if (it.int("status") == 422) correction(it.id,job) else null }
+
+    fun correct(review:CheckCorrection,generation:Long,result:String,check:String) {
+        fun changed():Nothing = throw ServiceError(0,"The unsent report changed. Review it again in Sync.")
+        if (!syncLock.tryLock()) changed()
+        try {
+            if (generation != epoch || correction(review.id,review.job) != review) changed()
+            val job = cached("/jobs/" + review.job)
+            val visit = if (review.session.isEmpty()) obj() else cached("/sessions/" + review.session)
+            val row = correctedCheck(review,queue,profile.obj("user").id,job,visit,result,check)
+                ?: throw ServiceError(0,"Choose a result and enter a new service check or reason.")
+            persist(queue.map { if (it.id == review.id) row else it },drafts)
+        } finally {
+            syncLock.unlock()
+        }
+    }
+
     suspend fun recoverChange(row:Record,generation:Long):Route {
         fun changed():Nothing = throw ServiceError(0,"The work changed or already has a draft. Review the latest details before editing.")
         fun checkCurrent() {
@@ -458,6 +487,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     }
 
     fun cached(path:String):Record = reads?.read(path) ?: obj()
+    fun restored(path:String,previous:Record):Record = reads?.restored(path,previous) ?: obj()
     fun store(path:String,data:Record) {
         val cache = reads ?: throw CancellationException()
         cache.write(path,data)
@@ -487,6 +517,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
             }
             throw error
         }
+        if (filter.path == "/library/search") return cache.restored(path,result,start)
         if (!keep) return result
         val visit = helpVisit(path)
         val copy = if (visit == null) result else helpCopy(result,visit,profile.obj("user").id)

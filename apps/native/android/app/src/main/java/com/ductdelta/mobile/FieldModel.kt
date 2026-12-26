@@ -404,7 +404,11 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (next.page == Page.IDENTIFY || next.page == Page.NEW) fields = workspace.refreshSiteChoice(fields)
         browsing.keys.retainAll(stack.toSet())
         modelOptions = emptyList()
-        browsing[next]?.let { (edits,items,path) -> fields = edits; results = items; searchPath = path }
+        browsing[next]?.let { (edits,items,path) ->
+            fields = edits
+            searchPath = path
+            results = if (path in deniedSearch) deniedResults else workspace.restored(path,items)
+        }
         if (review != null) {
             record = review.job
             prepareReport(acceptedVisit = review.visit)
@@ -533,20 +537,27 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val deniedResults get() = if (route.page == Page.LIBRARY) obj() else obj("items" to JSONArray())
+
     fun search(path: String, append: Boolean = false) = perform {
+        val base = if (append) searchPath else path
         val request = if (append) searchPath + "&cursor=" + java.net.URLEncoder.encode(results.str("next_cursor"), "UTF-8") else path
         val data = try {
             val answer = workspace.get(request)
             if (route.page == Page.LIBRARY && answer.str("equipment_model_id") != libraryModel)
                 throw ServiceError(0,"These results don't match the selected model. Try again.")
-            deniedSearch.remove(path)
+            deniedSearch.remove(base)
             answer
         } catch (e:IOException) {
-            results = obj()
-            if (e is ServiceError && e.status in listOf(403,404,410) && path !in deniedSearch) deniedSearch.add(path)
+            if (e is ServiceError && e.status in listOf(403,404,410) && base !in deniedSearch) deniedSearch.add(base)
+            searchPath = base
+            results = if (base in deniedSearch) deniedResults else obj()
             throw e
         }
-        if (append) results = data.put("items", JSONArray(results.rows("items") + data.rows("items")))
+        if (append) {
+            val previous = workspace.restored(base,results)
+            results = data.put("items", JSONArray(previous.rows("items") + data.rows("items")))
+        }
         else { results = data; searchPath = path }
     }
 

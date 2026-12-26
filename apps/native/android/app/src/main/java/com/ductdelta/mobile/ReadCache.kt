@@ -13,6 +13,8 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
     private var clock = 0L
     private var barrier = 0L
     private val writes = mutableMapOf<String,Long>()
+    private val refusedPages = mutableMapOf<String,Long>()
+    private val refusedTerms = mutableMapOf<String,MutableSet<String>>()
     private var pending:String? = null
     private val catalog = "$root\ndirectory"
     private val marker = "$root\ncleanup"
@@ -41,6 +43,17 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
         check()
         val filter = ReadFilter(request)
         val path = filter.key
+        if (path.startsWith("/library/pages/")) {
+            refusedPages[path.removePrefix("/library/pages/")] = begin()
+            return
+        }
+        if (filter.directory && filter.term.isNotEmpty()) {
+            // Keep refused searches in this signed-in session only, separate
+            // from saved lists for the same assignment scope.
+            barrier = begin()
+            refusedTerms.getOrPut(path) { mutableSetOf() }.add(filter.term.lowercase())
+            return
+        }
         if ((writes[path] ?: 0L) > ticket) return
         if (path.startsWith("/help")) { storage.clear("$root\nreplies"); return }
         if (!filter.directory && helpVisit(path) == null && !isRecord(path)) return
@@ -92,11 +105,41 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
         if (ticket < barrier || image.parent in directory.blocked) throw ServiceError(403,refusal(403,obj()))
     }
 
+    private fun refused(filter:ReadFilter) = filter.key in directory.blocked ||
+        refusedTerms[filter.key]?.contains(filter.term.lowercase()) == true
+
+    // Back keeps the visible IDs in page order, with current contents and access.
+    @Synchronized fun restored(request:String,previous:Record,ticket:Long? = null):Record {
+        check()
+        val filter = ReadFilter(request)
+        if (filter.path == "/library/search") {
+            // Only a search started after a refusal can supply a fresh match.
+            val start = ticket ?: previous.optLong("_search_ticket")
+            val result = previous.adding(obj("_search_ticket" to start))
+            for (key in listOf("hits","parts","fault_codes")) if (previous.has(key)) {
+                result.put(key,JSONArray(previous.rows(key).filter { item ->
+                    val page = item.str("page_id").ifEmpty { item.id }
+                    (refusedPages[page] ?: 0L) <= start
+                }))
+            }
+            return result
+        }
+        if (filter.path != "/jobs" || !previous.has("items")) return obj()
+        if (refused(filter)) return obj("items" to JSONArray())
+        val seen = mutableSetOf<String>()
+        val rows = previous.rows("items").mapNotNull { item ->
+            if (item.id.isEmpty() || !seen.add(item.id)) return@mapNotNull null
+            val job = directory.current("/jobs/"+item.id)
+            job.takeIf { it.id == item.id && filter.allows(it,user) && matchesFieldRecord(it,filter.term) }
+        }
+        return previous.adding(obj("items" to JSONArray(rows))).also { it.remove("ids") }
+    }
+
     @Synchronized fun read(request:String):Record {
         check()
         val filter = ReadFilter(request)
         val path = filter.path
-        if (filter.key in directory.blocked) return obj()
+        if (refused(filter)) return obj()
         if (filter.directory) return directory.results(filter,user)
         if (directory.items.containsKey(path)) return directory.current(path)
         if (helpVisit(path) != null || isRecord(path)) {
@@ -118,7 +161,7 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
         val next = FieldDirectory(directory.snapshot)
         val touched = mutableListOf<String>()
         if (ticket != null) next.blocked.remove(filter.key)
-        if (filter.key in next.blocked) return obj()
+        else if (refused(filter)) return obj()
         if (filter.directory) {
             val rows = response.rows("items")
             if (response.optJSONArray("items")?.length() != rows.size) throw ServiceError(0,"The list could not be read.")
@@ -141,6 +184,7 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
             val normalized = ids.map { next.current("$path/$it") }.filter { it.length() > 0 }
             next.trimDirectory()
             commit(next)
+            if (ticket != null) refusedTerms[filter.key]?.remove(filter.term.lowercase())
             for (key in touched) writes[key] = begin()
             return response.adding(obj("items" to JSONArray(normalized),"_saved_at" to now))
         }
