@@ -96,13 +96,11 @@ extension FieldScreen {
             if !check.notes.isEmpty { copy(check.notes) }
             if !data.str("team_note").isEmpty { copy(data.str("team_note")) }
             if !data.strings("fault_codes").isEmpty { copy(data.strings("fault_codes").joined(separator:", ")) }
-            ForEach(data.rows("parts_used").indices,id:\.self) { index in
-                let part = data.rows("parts_used")[index]
+            ForEach(Array(data.rows("parts_used").enumerated()),id:\.offset) { _,part in
                 let quantity = (part["quantity"] as? NSNumber)?.stringValue ?? ""
                 copy([part.str("part_number"),part.str("description"),"× " + quantity].joinedNonEmpty())
             }
-            ForEach(data.rows("refrigerant").indices,id:\.self) { index in
-                let gas = data.rows("refrigerant")[index]
+            ForEach(Array(data.rows("refrigerant").enumerated()),id:\.offset) { _,gas in
                 let charged = (gas["charged_lb"] as? NSNumber)?.stringValue ?? ""
                 let recovered = (gas["recovered_lb"] as? NSNumber)?.stringValue ?? ""
                 copy("\(gas.str("refrigerant")) · recovered \(recovered) lb · charged \(charged) lb")

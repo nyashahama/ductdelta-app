@@ -108,6 +108,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["After · 54 °F"].waitForExistence(timeout:30))
         capture("10-report")
         tap("Edit report")
+        XCTAssertEqual(app.state, .runningForeground, "The editor must keep the report screen alive during navigation.")
         XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"root_cause").firstMatch.waitForExistence(timeout:30))
         capture("11-edit")
         tap("Back")

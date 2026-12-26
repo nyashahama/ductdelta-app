@@ -97,6 +97,11 @@ jobs:
         timeout-minutes: 5
         run: |
           mkdir -p build/screens
+          # The app runs with synthetic data on a disposable simulator.
+          # Preserve only our process's diagnostics if it exits during a tap.
+          for report in "$HOME"/Library/Logs/DiagnosticReports/DuctDelta*.ips; do
+            if [ -f "$report" ]; then cp "$report" build/screens/; fi
+          done
           tail -n 80 "$RUNNER_TEMP/ios.log" | cut -c 1-500 >build/screens/latest.log || true
           grep -Ei 'error:|warning:|failure|test case|test suite|driver exited|destination|Xcode [0-9]' "$RUNNER_TEMP/ios.log" \
             | cut -c 1-500 >build/screens/diagnostics.log || true
