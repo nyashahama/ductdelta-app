@@ -220,6 +220,39 @@ class LiveTest {
             assertEquals(offlineUnit, linked.str("asset_id"))
             assertEquals("closed", linked.str("status"))
             assertEquals(listOf(localFix.id), linked.strings("fix_record_ids"))
+            val searchCopy = Workspace(origin, Disconnected(), storage).apply { restore() }
+            for (client in listOf(restored, searchCopy)) {
+                val sites =
+                    client.directoryPage(
+                        query("/sites", "q" to "200 Sample Rd", "limit" to "50"),
+                        obj(),
+                    )
+                assertEquals(listOf(offlineSite), sites.rows("items").map { it.id })
+                val units =
+                    client.directoryPage(
+                        query("/assets", "q" to "Test EX-10", "limit" to "50"),
+                        obj(),
+                    )
+                assertEquals(listOf(offlineUnit), units.rows("items").map { it.id })
+                for (term in
+                    listOf(
+                        "EX123",
+                        "test EX-10",
+                        "200 sample rd",
+                        "test gym",
+                        "Dripping water",
+                        "EX404",
+                    )) {
+                    val key = client.jobLookup(term, "me", 0)
+                    val page = client.lookupJobs(key, pause = 0) {}
+                    assertEquals(client === searchCopy, page.flag("saved"))
+                    assertEquals(
+                        term,
+                        if (term == "EX404") emptyList() else listOf(offlineJob),
+                        client.lookupRows(key, page).map { it.id },
+                    )
+                }
+            }
             val diagnosis = uuid7()
             val visit = uuid7()
             val symptom = "Outdoor fan will not start. No cooling."

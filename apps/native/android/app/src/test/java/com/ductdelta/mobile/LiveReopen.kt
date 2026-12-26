@@ -99,7 +99,8 @@ internal suspend fun reopenJob(tech: Workspace, asset: String) {
     tech.sync()
     assertTrue(tech.queue.isEmpty())
     assertEquals("in_progress", tech.cached(path).str("status"))
-    assertFalse(tech.get(historyPath).rows("items").any { it.id == job })
+    val filter = tech.jobLookup("", "me", 0, history = true)
+    assertFalse(tech.lookupJobs(filter) {}.rows("items").any { it.id == job })
     val previous = tech.get(report)
     assertEquals(false, previous.opt("current_for_job"))
     assertEquals("callback", previous.str("outcome"))
@@ -128,10 +129,12 @@ internal suspend fun reopenJob(tech: Workspace, asset: String) {
         tech.queue.firstOrNull()?.str("error") ?: "Missing return visit receipt",
         tech.queue.isEmpty(),
     )
-    val history = tech.get(historyPath).rows("items").single { it.id == job }
+    val history = tech.lookupJobs(filter) {}.rows("items").single { it.id == job }
     assertEquals(second, history.str("fix_record_id"))
     assertEquals(listOf(second, first), history.strings("fix_record_ids"))
+    assertEquals(Route(Page.REPORT, second, job), tech.historyTarget(history, saved = false))
     val latest = tech.get("/fix-records/$second")
+    assertEquals(Route(Page.REPORT, second, job), tech.historyTarget(history, saved = true))
     assertTrue(latest.flag("current_for_job"))
     assertEquals(job, latest.str("job_id"))
     val earlier = tech.get(report)

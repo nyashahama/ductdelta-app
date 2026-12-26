@@ -166,6 +166,22 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(linked.str("asset_id"), offlineUnit)
         XCTAssertEqual(linked.str("status"), "closed")
         XCTAssertEqual(linked.strings("fix_record_ids"), [localFix.id])
+        let searchCopy = Workspace(origin: origin, api: Disconnected(), storage: storage)
+        try searchCopy.restore()
+        for client in [restored, searchCopy] {
+            let sites = try await client.directoryPage(
+                query("/sites", [("q", "200 Sample Rd"), ("limit", "50")]), previous: [:])
+            XCTAssertEqual(sites.rows("items").map(\.id), [offlineSite])
+            let units = try await client.directoryPage(
+                query("/assets", [("q", "Test EX-10"), ("limit", "50")]), previous: [:])
+            XCTAssertEqual(units.rows("items").map(\.id), [offlineUnit])
+            for term in ["EX123", "test EX-10", "200 sample rd", "test gym", "Dripping water", "EX404"] {
+                let key = client.jobLookup(term, "me", 0)
+                let page = try await client.lookupJobs(key, pause: 0) { _ in }
+                XCTAssertEqual(page.flag("saved"), client === searchCopy)
+                XCTAssertEqual(client.lookupRows(key, page).map(\.id), term == "EX404" ? [] : [offlineJob], term)
+            }
+        }
         let diagnosis = uuid7()
         let visitID = uuid7()
         let symptom = "Outdoor fan will not start. No cooling."

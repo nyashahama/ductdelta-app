@@ -37,7 +37,7 @@ def client(origin):
     platform = os.environ["FIELD_CLIENT"]
     swift = ["swift-test"] if shutil.which("swift-test") else ["swift", "test"]
     command = (swift + ["--filter", "LiveTests"] if platform == "ios" else
-               ["./gradlew", "testDebugUnitTest", "--tests", "*LiveTest*", "--rerun-tasks"])
+               ["./gradlew", "testDebugUnitTest", "--tests", "*LiveTest*", "--rerun"])
     subprocess.run(command, cwd=native / platform, check=True, env=dict(os.environ, FIELD_FIXTURE=origin, FIELD_PHOTO=PHOTO))
 
 

@@ -84,7 +84,8 @@ extension LiveTests {
         try await tech.sync()
         XCTAssertTrue(tech.queue.isEmpty)
         XCTAssertEqual(try tech.cached(path).str("status"), "in_progress")
-        let past = try await tech.get(historyPath)
+        let filter = tech.jobLookup("", "me", 0, history: true)
+        let past = try await tech.lookupJobs(filter) { _ in }
         XCTAssertFalse(past.rows("items").contains { $0.id == job })
         let previous = try await tech.get(report)
         XCTAssertEqual(previous.bool("current_for_job"), false)
@@ -111,12 +112,15 @@ extension LiveTests {
         try tech.enqueue([close(unchanged, second, "Sticking damper", "Replaced damper")])
         try await tech.sync()
         XCTAssertTrue(tech.queue.isEmpty, tech.queue.first?.str("error") ?? "Missing return visit receipt")
-        let history = try await tech.get(historyPath)
+        let history = try await tech.lookupJobs(filter) { _ in }
         let visits = history.rows("items").filter { $0.id == job }
         XCTAssertEqual(visits.count, 1)
         XCTAssertEqual(visits.first?.str("fix_record_id"), second)
         XCTAssertEqual(visits.first?.strings("fix_record_ids"), [second, first])
+        let closedRow = try XCTUnwrap(visits.first)
+        XCTAssertEqual(tech.historyTarget(closedRow, saved: false), Route(.report, second, job))
         let latest = try await tech.get("/fix-records/" + second)
+        XCTAssertEqual(tech.historyTarget(closedRow, saved: true), Route(.report, second, job))
         XCTAssertTrue(latest.flag("current_for_job"))
         XCTAssertEqual(latest.str("job_id"), job)
         let earlier = try await tech.get(report)
