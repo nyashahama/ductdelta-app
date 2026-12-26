@@ -52,3 +52,27 @@ fun EarlierWork.mergeDrafts(existing:Record):Record {
     }
     return result
 }
+
+// Older readings and service verdicts are for review until the visit matches.
+class EarlierNote(item:Record) {
+    val title = when (item.str("name").substringBefore(':')) {
+        "new-job" -> "New job"
+        "repair" -> "Repair notes"
+        "site" -> "Site"
+        "lead-question" -> "Question"
+        "lead-reply" -> "Reply"
+        "follow-up" -> "Follow-up"
+        "reading" -> "Reading"
+        else -> "Earlier draft"
+    }
+    private fun values(node:Any?,label:String = ""):List<String> = when (node) {
+        is Record -> node.keys().asSequence().toList().sorted().filter { it !in listOf("key","evidence") }.flatMap { key ->
+            values(node.opt(key),joined(label,key.words()))
+        }
+        is org.json.JSONArray -> (0 until node.length()).flatMap { values(node.opt(it),label+" "+(it+1)) }
+        null,org.json.JSONObject.NULL -> emptyList()
+        else -> node.toString().trim().let { if(it.isEmpty()) emptyList() else listOf("$label · $it") }
+    }
+    private val raw = item.str("original")
+    val text = runCatching { values(json(raw)).joinToString("\n") }.getOrNull().orEmpty().ifEmpty { raw }
+}

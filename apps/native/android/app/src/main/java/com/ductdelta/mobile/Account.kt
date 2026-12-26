@@ -15,6 +15,27 @@ import android.content.ClipboardManager
 import android.os.PersistableBundle
 import org.json.JSONArray
 
+@Composable private fun FieldModel.PreviousWork() {
+    if (workspace.moveProblem.isNotEmpty()) {
+        Alert(workspace.moveProblem)
+        Action("Check earlier work",false) { perform { refresh() } }
+    }
+    val previous = workspace.previous ?: return
+    Panel {
+        Kicker("Earlier version")
+        Heading("Unsent work on this phone",21)
+        Copy(previous.changes.size.toString()+" changes · "+previous.notes.size+" drafts · "+previous.files.size+" attachments")
+        Copy("You can review older notes in Saved drafts. Any newer drafts stay unchanged.")
+        Confirm("Move and sync","Move this account’s work into DuctDelta, remove the earlier copies and send waiting changes when connected?") {
+            perform {
+                workspace.moveEarlier()
+                open(Route(Page.SYNC))
+                refresh()
+            }
+        }
+    }
+}
+
 @Composable fun FieldModel.Profile() {
     val changes = workspace.queue
     val drafts = workspace.drafts.keys().asSequence().toList()
@@ -27,6 +48,7 @@ import org.json.JSONArray
                 Heading(user.str("name"),25,White)
                 Copy(joined(user.str("email"),user.str("role").words()),White)
             }
+            PreviousWork()
             Link("Sync",Icons.Default.Refresh,pending) { go(Page.SYNC) }
             Link("Saved drafts", Icons.Default.Edit) { go(Page.DRAFTS) }
             Link("Job history",Icons.Default.DateRange) { go(Page.HISTORY) }
@@ -45,6 +67,7 @@ import org.json.JSONArray
         Page.SIGNOUT -> {
             Heading("Sign out of DuctDelta?")
             Copy(pending)
+            PreviousWork()
             if (changes.isNotEmpty() || drafts.isNotEmpty()) {
                 Alert("Signing out removes unsent work and drafts from this phone. Sync or finish them first.")
                 Action("Check sync") { go(Page.SYNC) }
@@ -62,8 +85,25 @@ import org.json.JSONArray
             }
         }
         Page.DRAFTS -> {
+            PreviousWork()
             if (drafts.isEmpty()) Copy("No unfinished drafts on this phone.")
             for (key in drafts) {
+                if (key.startsWith("earlier:")) {
+                    val note = EarlierNote(workspace.drafts.obj(key))
+                    var expanded by remember(key) { mutableStateOf(false) }
+                    Panel {
+                        Kicker("Earlier draft")
+                        Link(note.title,Icons.Default.Edit) { expanded = !expanded }
+                        if (expanded) {
+                            SelectionContainer { Copy(note.text,Ink) }
+                            ClipboardAction("Copy draft",note.text)
+                            Confirm("Discard earlier draft","Remove this copy from this phone?",true) {
+                                perform { workspace.saveDraft(key,null) }
+                            }
+                        }
+                    }
+                    continue
+                }
                 val next = Route.fromDraft(key) ?: continue
                 Panel {
                     val draft = workspace.drafts.obj(key)
@@ -76,7 +116,8 @@ import org.json.JSONArray
             }
         }
         Page.SYNC -> {
-            Heading(if (workspace.waitingOnSpeech) "Saved recordings" else if (changes.isEmpty()) "All changes sent" else "${changes.size} waiting")
+            PreviousWork()
+            Heading(if (workspace.previous != null) "Sync" else if (workspace.waitingOnSpeech) "Saved recordings" else if (changes.isEmpty()) "All changes sent" else "${changes.size} waiting")
             Copy(if (workspace.offline) "Offline · Changes are saved on this phone." else "Connected to ${company.str("name")}")
             if (workspace.lastSync.isNotEmpty()) Copy("Last sent " + format(workspace.lastSync),Muted,15)
             if (retrySeconds > 0) Alert("The server asked us to wait. Retrying in $retrySeconds s.")

@@ -51,3 +51,32 @@ extension EarlierWork {
         return result
     }
 }
+
+/// Keep unconverted or conflicting entries readable without applying their
+/// measurements, recipients or service verdict to a different visit.
+struct EarlierNote {
+    let title:String
+    let text:String
+    init(_ item:Record) {
+        let name = item.str("name")
+        let category = name.components(separatedBy:":").first ?? ""
+        title = ["new-job":"New job","repair":"Repair notes","site":"Site","lead-question":"Question",
+                 "lead-reply":"Reply","follow-up":"Follow-up","reading":"Reading"][category] ?? "Earlier draft"
+        let raw = item.str("original")
+        guard let data = try? JSONSerialization.jsonObject(with:Data(raw.utf8)) as? Record else { text = raw; return }
+        func values(_ node:Any,_ label:String = "") -> [String] {
+            if let record = node as? Record {
+                return record.keys.sorted().filter { !["key","evidence"].contains($0) }.flatMap { key in
+                    values(record[key] ?? NSNull(),[label,key.words].joinedNonEmpty())
+                }
+            }
+            if let rows = node as? [Any] {
+                return rows.enumerated().flatMap { values($0.element,label+" "+String($0.offset+1)) }
+            }
+            if node is NSNull { return [] }
+            let value = String(describing:node).trimmed
+            return value.isEmpty ? [] : [label + " · " + value]
+        }
+        text = values(data).joinedNonEmpty("\n").fallback(raw)
+    }
+}

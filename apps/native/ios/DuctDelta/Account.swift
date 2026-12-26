@@ -12,6 +12,7 @@ extension FieldScreen {
                 heading(m.user.str("name"),25,.white)
                 copy([m.user.str("email"),m.user.str("role").words].joinedNonEmpty(),.white)
             }
+            previousWork
             link("Sync","arrow.triangle.2.circlepath",pending) { m.go(.sync) }
             link("Saved drafts","pencil") { m.go(.drafts) }
             link("Job history","calendar") { m.go(.history) }
@@ -28,6 +29,7 @@ extension FieldScreen {
         case .signOut:
             heading("Sign out of DuctDelta?")
             copy(pending)
+            previousWork
             if !workspace.queue.isEmpty || !workspace.drafts.isEmpty {
                 warning("Signing out removes unsent work and drafts from this phone. Sync or finish them first.")
                 action("Check sync") { m.go(.sync) }
@@ -50,9 +52,22 @@ extension FieldScreen {
                 }
             }
         case .drafts:
+            previousWork
             if workspace.drafts.isEmpty { copy("No unfinished drafts on this phone.") }
             ForEach(workspace.drafts.keys.sorted(),id:\.self) { key in
-                if let target = Route(draft:key) {
+                if key.hasPrefix("earlier:") {
+                    let note = EarlierNote(workspace.drafts.obj(key))
+                    panel {
+                        kicker("Earlier draft")
+                        DisclosureGroup(note.title) {
+                            copy(note.text,.ink).textSelection(.enabled)
+                            CopyButton("Copy draft",note.text)
+                            Confirm("Discard earlier draft","Remove this copy from this phone?",danger:true) {
+                                m.perform { try workspace.saveDraft(key,fields:nil) }
+                            }
+                        }
+                    }
+                } else if let target = Route(draft:key) {
                     let draft = workspace.drafts.obj(key)
                     let text = [Page.help,.reply].contains(target.page) ? "Unsent · " + String(target.id.suffix(8)) :
                         ["fault","symptom","root_cause","summary","note","site","reading"]
@@ -70,9 +85,32 @@ extension FieldScreen {
         }
     }
 
+    @ViewBuilder var previousWork:some View {
+        if !workspace.moveProblem.isEmpty {
+            warning(workspace.moveProblem)
+            action("Check earlier work",primary:false) { m.perform { try await m.refresh() } }
+        }
+        if let previous = workspace.previous {
+            panel {
+                kicker("Earlier version")
+                heading("Unsent work on this phone",21)
+                copy("\(previous.changes.count) changes · \(previous.notes.count) drafts · \(previous.files.count) attachments")
+                copy("You can review older notes in Saved drafts. Any newer drafts stay unchanged.")
+                Confirm("Move and sync","Move this account’s work into DuctDelta, remove the earlier copies and send waiting changes when connected?") {
+                    m.perform {
+                        try await workspace.moveEarlier()
+                        try await m.open(Route(.sync))
+                        try await m.refresh()
+                    }
+                }
+            }
+        }
+    }
+
     @ViewBuilder var sync: some View {
         let groups = Dictionary(grouping:workspace.queue) { $0.str("resource_id") }
-        heading(workspace.waitingOnSpeech ? "Saved recordings" : workspace.queue.isEmpty ? "All changes sent" : "\(workspace.queue.count) waiting")
+        previousWork
+        heading(workspace.previous != nil ? "Sync" : workspace.waitingOnSpeech ? "Saved recordings" : workspace.queue.isEmpty ? "All changes sent" : "\(workspace.queue.count) waiting")
         copy(workspace.offline ? "Offline · Changes are saved on this phone." : "Connected to " + m.company.str("name"))
         if !workspace.lastSync.isEmpty { copy("Last sent " + m.format(workspace.lastSync),.muted,15) }
         if m.retrySeconds > 0 { warning("The server asked us to wait. Retrying in \(m.retrySeconds) s.") }
