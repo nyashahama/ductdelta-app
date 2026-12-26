@@ -495,9 +495,9 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         cache.write(path,data)
     }
 
-    suspend fun get(path:String,save:Boolean = true):Record = loadRecord(path,save,true)
+    suspend fun get(path:String,save:Boolean = true,validating:((Record) -> Boolean)? = null):Record = loadRecord(path,save,true,validating)
 
-    private suspend fun loadRecord(path:String,save:Boolean,recheck:Boolean):Record {
+    private suspend fun loadRecord(path:String,save:Boolean,recheck:Boolean,validating:((Record) -> Boolean)?):Record {
         val keep = save && cacheAllowed(path)
         val cache = reads ?: throw ServiceError(401,refusal(401,obj()))
         val generation = epoch
@@ -519,6 +519,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
             }
             throw error
         }
+        // Never install a mismatched response in the shared offline directory.
+        if (validating?.invoke(result) == false) throw ServiceError(0,"This record does not match the request.")
         if (filter.path == "/library/search") return cache.restored(path,result,start)
         if (!keep) return result
         val visit = helpVisit(path)
@@ -526,7 +528,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val saved = withContext(Dispatchers.IO) { cache.write(path,copy,start) }
         if (generation != epoch) throw CancellationException()
         if (recheck && visit == null && path.startsWith("/sessions/") && missingStep(saved))
-            return loadRecord(path,save,false)
+            return loadRecord(path,save,false,validating)
         return if (visit == null) saved else result
     }
 

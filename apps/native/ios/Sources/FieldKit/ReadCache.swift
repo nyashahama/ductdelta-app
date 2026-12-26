@@ -177,7 +177,7 @@ final class ReadCache: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         try check()
-        guard let job = directory.items["/jobs/" + jobID] else { return nil }
+        let job = directory.items["/jobs/" + jobID] ?? [:]
         return (job,directory.blocked)
     }
 

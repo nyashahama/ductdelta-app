@@ -427,11 +427,11 @@ final class Workspace {
         try reads.write(path,data)
     }
 
-    func get(_ path:String,save:Bool = true) async throws -> Record {
-        try await loadRecord(path,save:save,recheck:true)
+    func get(_ path:String,save:Bool = true,validating:((Record) -> Bool)? = nil) async throws -> Record {
+        try await loadRecord(path,save:save,recheck:true,validating:validating)
     }
 
-    private func loadRecord(_ path:String,save:Bool,recheck:Bool) async throws -> Record {
+    private func loadRecord(_ path:String,save:Bool,recheck:Bool,validating:((Record) -> Bool)?) async throws -> Record {
         let keep = save && cacheAllowed(path)
         guard let cache = reads else { throw ServiceError(refusal(401,[:]),status:401) }
         let generation = epoch
@@ -454,6 +454,8 @@ final class Workspace {
             }
             throw error
         }
+        // Never install a mismatched response in the shared offline directory.
+        guard validating?(result) != false else { throw ServiceError("This record does not match the request.") }
         if filter.path == "/library/search" { return try cache.restored(path,result,ticket:start) }
         guard keep else { return result }
         let visit = helpVisit(path)
@@ -462,7 +464,7 @@ final class Workspace {
         try Task.checkCancellation()
         guard generation == epoch else { throw CancellationError() }
         if recheck, visit == nil, path.hasPrefix("/sessions/"), missingStep(saved) {
-            return try await loadRecord(path,save:save,recheck:false)
+            return try await loadRecord(path,save:save,recheck:false,validating:validating)
         }
         return visit == nil ? saved : result
     }

@@ -139,7 +139,7 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
 
     @Synchronized fun reportContext(jobID:String):Pair<Record,Set<String>>? {
         check()
-        val job = directory.items["/jobs/" + jobID] ?: return null
+        val job = directory.items["/jobs/" + jobID] ?: obj()
         return job to directory.blocked.toSet()
     }
 
