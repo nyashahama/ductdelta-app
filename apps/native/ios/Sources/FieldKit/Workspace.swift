@@ -14,6 +14,7 @@ final class Workspace {
     private let storage: Storage
     private(set) var profile: Record = [:]
     private(set) var queue: [Record] = []
+    private var holds = Set<String>()
     private(set) var drafts: Record = [:]
     private(set) var offline = false
     private(set) var updateRequired = false
@@ -58,6 +59,7 @@ final class Workspace {
         retryAt = state.int("retry_at")
         lastSync = state.str("last_sync")
         queue = state.rows("queue")
+        holds = Set(state.strings("safety_holds"))
         drafts = state.obj("drafts")
         profile = account
         updateRequired = account.str("retired_version") == appVersion
@@ -72,6 +74,7 @@ final class Workspace {
         retryAt = 0
         lastSync = ""
         queue = []
+        holds = []
         drafts = [:]
         offline = false
         try storage.save("credentials", ["cleanup": directory])
@@ -181,7 +184,7 @@ final class Workspace {
         while signedIn && !updateRequired && session == epoch {
             try Task.checkCancellation()
             if let snapshot {
-                let view = sessionView(snapshot,queue)
+                let view = displayVisit(snapshot)
                 guard view.id == id, view.str("job_id") == job else { return }
                 update(snapshot)
                 guard awaitingCheck(view), !offline, let cursor = snapshot.rows("events").last?.int("seq") else { return }
@@ -224,9 +227,24 @@ final class Workspace {
 
     private func persist(_ changes: [Record], _ edits: Record) throws {
         guard signedIn else { throw ServiceError("Sign in again.") }
-        try storage.save(work, ["queue": changes, "drafts": edits, "retry_at":retryAt,"last_sync":lastSync])
+        let stops = changes.filter { safetyStop($0.obj("body")) }.map { $0.str("resource_id") }
+        let next = holds.union(stops)
+        try storage.save(work, ["queue": changes, "drafts": edits, "retry_at":retryAt,"last_sync":lastSync,"safety_holds":Array(next)])
+        holds = next
         drafts = edits
         queue = changes
+    }
+
+    // Removing an unsent mutation cannot make the disputed instruction safe again.
+    func displayVisit(_ record:Record) -> Record {
+        let view = sessionView(record,queue)
+        var log = view.rows("events")
+        if holds.contains(record.id), !log.contains(where:safetyStop) {
+            log.append(["kind":"local_safety_stop","seq":(log.last?.int("seq") ?? 0) + 1,
+                        "payload":["validation":["technician_stopped":true]]])
+            return view.adding(["events":log])
+        }
+        return view
     }
 
     func saveDraft(_ name: String, fields: Record?) throws {

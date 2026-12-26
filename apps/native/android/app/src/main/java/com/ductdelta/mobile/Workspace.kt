@@ -17,6 +17,7 @@ import org.json.JSONArray
 class Workspace(val origin: String, private val api: Transport, private val storage: Storage) {
     var profile by mutableStateOf(obj())
         private set
+    private var holds by mutableStateOf(emptySet<String>())
     var queue by mutableStateOf(emptyList<Record>())
         private set
     var drafts by mutableStateOf(obj())
@@ -61,6 +62,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         retryAt = state.optLong("retry_at",0)
         lastSync = state.str("last_sync")
         queue = state.rows("queue")
+        holds = state.strings("safety_holds").toSet()
         drafts = state.obj("drafts")
         profile = account
         updateRequired = account.str("retired_version") == BuildConfig.VERSION_NAME
@@ -75,6 +77,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         retryAt = 0
         lastSync = ""
         queue = emptyList()
+        holds = emptySet()
         drafts = obj()
         offline = false
         storage.save("credentials", obj("cleanup" to directory))
@@ -177,7 +180,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         while (signedIn && !updateRequired && session == epoch) {
             currentCoroutineContext().ensureActive()
             if (snapshot != null) {
-                val view = sessionView(snapshot, queue)
+                val view = displayVisit(snapshot)
                 if (view.id != id || view.str("job_id") != job) return
                 update(snapshot)
                 if (!awaitingCheck(view) || offline) return
@@ -223,9 +226,24 @@ class Workspace(val origin: String, private val api: Transport, private val stor
 
     private fun persist(changes: List<Record>, edits: Record) {
         check(signedIn)
-        storage.save(work, obj("queue" to JSONArray(changes), "drafts" to edits,"retry_at" to retryAt,"last_sync" to lastSync))
+        val next = holds + changes.filter { safetyStop(it.obj("body")) }.map { it.str("resource_id") }
+        storage.save(work, obj("queue" to JSONArray(changes), "drafts" to edits,"retry_at" to retryAt,"last_sync" to lastSync,
+            "safety_holds" to JSONArray(next)))
+        holds = next
         drafts = edits
         queue = changes
+    }
+
+    // Removing an unsent mutation cannot make the disputed instruction safe again.
+    fun displayVisit(record:Record): Record {
+        val view = sessionView(record,queue)
+        val events = view.rows("events")
+        if (record.id in holds && events.none(::safetyStop)) {
+            val hold = obj("kind" to "local_safety_stop","seq" to ((events.lastOrNull()?.int("seq") ?: 0) + 1),
+                "payload" to obj("validation" to obj("technician_stopped" to true)))
+            return view.adding(obj("events" to JSONArray(events).put(hold)))
+        }
+        return view
     }
 
     fun saveDraft(name: String, fields: Record?) {

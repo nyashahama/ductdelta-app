@@ -29,6 +29,21 @@ final class WorkspaceTests:XCTestCase {
     let symptom: Record = ["kind":"symptom","id":"symptom","seq":1,"payload":["text":"Noise"]]
     var visit:Record { ["id":"v","job_id":"job","status":"active","events":[symptom]] }
 
+    @MainActor func testLocalSafetyHoldSurvivesDiscardAndStaleServerRead() async throws {
+        let service = ServiceStub()
+        let work = try service.restore()
+        try work.store("/sessions/v",visit)
+        try work.enqueue([event("v","feedback",["for_card_seq":2,"reason":"unsafe_suggestion","request_alternative":false])])
+        try work.discard("v")
+        let again = try service.restore()
+        service.request = { [self] _,_ in visit }
+        let stale = try await again.get("/sessions/v")
+        XCTAssertTrue(again.displayVisit(stale).rows("events").contains(where:safetyStop))
+        XCTAssertFalse(again.displayVisit(stale.adding(["id":"different"])).rows("events").contains(where:safetyStop))
+        let other = try service.restore("other")
+        XCTAssertFalse(other.displayVisit(stale).rows("events").contains(where:safetyStop))
+    }
+
     @MainActor func testHelpRetainsOnlyMyConfirmedAnswersUntilRefusal() async throws {
         let service = ServiceStub()
         let w = try service.restore()

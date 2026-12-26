@@ -21,7 +21,7 @@ private fun FieldModel.observation(kind: String, payload: Record) =
 
 @Composable fun FieldModel.Visit() {
     val readOnly = route.page == Page.EVIDENCE
-    val view = if (readOnly) record else sessionView(record,workspace.queue)
+    val view = if (readOnly) record else workspace.displayVisit(record)
     val card = currentCard(view)
     val events = view.rows("events")
     val status = view.str("status")
@@ -56,6 +56,10 @@ private fun FieldModel.observation(kind: String, payload: Record) =
     } else Kicker(status.words())
     if (active) {
         Link("Ask a lead",Icons.Default.Email) { go(Page.HELP,id) }
+        Link("Plan a follow-up",Icons.Default.DateRange) { perform {
+            val job = workspace.get("/jobs/" + route.context)
+            open(Route(Page.PLAN,job.id,job.str("asset_id"),job.int("version")))
+        } }
         Link("Record repair",Icons.Default.Build) { perform {
             val job = workspace.get("/jobs/${route.context}")
             open(Route(Page.REPAIR,job.id,job.str("asset_id"),job.int("version")))
@@ -71,7 +75,7 @@ private fun FieldModel.observation(kind: String, payload: Record) =
             workspace.attach(id,bytes,"audio",obj("duration_ms" to duration))
             finishSave(listOf(workspace.queue.last()),route)
         } }
-        if (!stopped) Correction(events)
+        Correction(events)
     }
     var photoID by remember { mutableStateOf("") }
     Heading("Visit log",21)
@@ -161,8 +165,9 @@ private fun FieldModel.observation(kind: String, payload: Record) =
             }
             Options(listOf("wrong_unit_type","already_checked","unsafe_suggestion","inaccurate_citation","other").map { it to it.words() },
                 field("feedback")) { set("feedback",it) }
-            Action("Request another check",false,enabled = field("feedback").isNotBlank()) {
-                observation("feedback",obj("for_card_seq" to seq,"reason" to field("feedback"),"request_alternative" to true,
+            val unsafe = field("feedback") == "unsafe_suggestion"
+            Action(if (unsafe) "Stop and report safety concern" else "Request another check",false,enabled = field("feedback").isNotBlank()) {
+                observation("feedback",obj("for_card_seq" to seq,"reason" to field("feedback"),"request_alternative" to !unsafe,
                     "note" to field("why").ifBlank { null }))
             }
         }

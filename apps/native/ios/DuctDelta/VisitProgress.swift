@@ -17,7 +17,7 @@ struct VisitProgress: View {
         let key = [id,String(cursor),String(model.refreshNumber)].joined(separator:"/")
         VStack(alignment:.leading,spacing:10) {
             if day {
-                let visit = sessionView(snapshot,model.workspace.queue)
+                let visit = model.workspace.displayVisit(snapshot)
                 copy(visitPreview(visit,stage),.accentMint,16,true)
             } else if failed || model.workspace.offline {
                 copy("Waiting for a connection to check the latest evidence.")

@@ -8,7 +8,7 @@ extension FieldScreen {
 
     @ViewBuilder var visit: some View {
         let readOnly = route.page == .evidence
-        let session = readOnly ? data : sessionView(data,workspace.queue)
+        let session = readOnly ? data : workspace.displayVisit(data)
         let card = currentCard(session)
         let events = session.rows("events")
         let status = session.str("status")
@@ -41,7 +41,7 @@ extension FieldScreen {
             } else { kicker(status.words) }
             if active {
                 tools
-                if !stopped { correction(events) }
+                correction(events)
             }
             heading("Visit log",21)
             ForEach(events.indices.reversed().map { $0 },id:\.self) { index in logRow(events[index],stopped:stopped) }
@@ -66,6 +66,12 @@ extension FieldScreen {
 
     @ViewBuilder var tools: some View {
         link("Ask a lead","envelope") { m.go(.help,route.id) }
+        link("Plan a follow-up","calendar") {
+            m.perform {
+                let job = try await workspace.get("/jobs/" + route.context)
+                try await m.open(Route(.plan,job.id,job.str("asset_id"),job.int("version")))
+            }
+        }
         link("Record repair","wrench") {
             m.perform {
                 let job = try await workspace.get("/jobs/" + route.context)
@@ -177,8 +183,9 @@ extension FieldScreen {
         options(["wrong_unit_type","already_checked","unsafe_suggestion","inaccurate_citation","other"].map { ($0,$0.words) },field("feedback")) {
             set("feedback",$0)
         }
-        action("Request another check",primary:false,enabled:!field("feedback").isEmpty) {
-            var payload: Record = ["for_card_seq":seq,"reason":field("feedback"),"request_alternative":true]
+        let unsafe = field("feedback") == "unsafe_suggestion"
+        action(unsafe ? "Stop and report safety concern" : "Request another check",primary:false,enabled:!field("feedback").isEmpty) {
+            var payload: Record = ["for_card_seq":seq,"reason":field("feedback"),"request_alternative":!unsafe]
             if !field("why").isEmpty { payload["note"] = field("why") }
             observe("feedback",payload)
         }

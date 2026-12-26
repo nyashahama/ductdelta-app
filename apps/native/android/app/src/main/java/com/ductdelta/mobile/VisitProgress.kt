@@ -39,7 +39,7 @@ fun FieldModel.VisitProgress(id: String, job: String, day: Boolean = false) {
         }
     }
     if (day) {
-        val visit = sessionView(snapshot,workspace.queue)
+        val visit = workspace.displayVisit(snapshot)
         val status = visitPreview(visit,stage)
         if (status.isNotBlank()) Copy(status,Mint,16,true)
         return

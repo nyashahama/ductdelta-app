@@ -40,6 +40,21 @@ internal class ServiceStub : Transport {
 class WorkspaceTest {
     private val symptom = obj("kind" to "symptom","id" to "symptom","seq" to 1,"payload" to obj("text" to "Noise"))
     private val visit = obj("id" to "v","job_id" to "job","status" to "active","events" to JSONArray().put(symptom))
+    @Test fun localSafetyHoldSurvivesDiscardAndStaleServerRead() = runBlocking {
+        val service = ServiceStub()
+        val work = service.restore()
+        work.store("/sessions/v",visit)
+        work.enqueue(listOf(event("v","feedback",obj("for_card_seq" to 2,"reason" to "unsafe_suggestion","request_alternative" to false))))
+        work.discard("v")
+        val again = service.restore()
+        service.request = { _,_ -> visit }
+        val stale = again.get("/sessions/v")
+        assertTrue(again.displayVisit(stale).rows("events").any(::safetyStop))
+        assertFalse(again.displayVisit(stale.adding(obj("id" to "different"))).rows("events").any(::safetyStop))
+        val other = service.restore("other")
+        assertFalse(other.displayVisit(stale).rows("events").any(::safetyStop))
+    }
+
     @Test fun helpRetainsOnlyMyConfirmedAnswersUntilRefusal() = runBlocking {
         val service = ServiceStub()
         val w = service.restore()
