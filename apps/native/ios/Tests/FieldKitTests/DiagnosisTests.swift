@@ -56,7 +56,7 @@ final class DiagnosisTests:XCTestCase {
                 let fresh = job.adding(["version":2,"session":session])
                 api.request = { path,_ in
                     if recover && path == "/sessions" { throw URLError(.networkConnectionLost) }
-                    try await work.store("/jobs/job",latest)
+                    try work.store("/jobs/job",latest)
                     return recover ? fresh : ["session":fresh.obj("session")]
                 }
                 try await refused(work)

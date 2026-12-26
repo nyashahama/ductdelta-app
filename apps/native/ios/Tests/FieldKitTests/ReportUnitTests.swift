@@ -67,7 +67,7 @@ final class ReportUnitTests:XCTestCase {
         let api = ServiceStub(), work = try api.restore()
         try work.store("/fix-records/fix",report)
         api.request = { [unit] _,_ in
-            try await work.store("/assets/first",unit.adding(["serial":"Later receipt"]))
+            try work.store("/assets/first",unit.adding(["serial":"Later receipt"]))
             return unit
         }
         let found = try await work.reportUnit(report)
@@ -86,7 +86,7 @@ final class ReportUnitTests:XCTestCase {
         }
         api.request = { _,_ in throw CancellationError() }
         do { _ = try await work.reportUnit(report); XCTFail("Cancelled read") } catch is CancellationError {}
-        api.request = { [unit] _,_ in try await work.restore(); return unit }
+        api.request = { [unit] _,_ in try work.restore(); return unit }
         do { _ = try await work.reportUnit(report); XCTFail("Expired read") } catch is CancellationError {}
         XCTAssertTrue(try work.cached("/assets/first").isEmpty)
         api.request = { _,_ in throw ServiceError("Removed",status:404) }
