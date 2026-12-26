@@ -74,24 +74,31 @@ import org.json.JSONArray
             }
         }
         Page.SYNC -> {
-            Heading(if (changes.isEmpty()) "All changes sent" else "${changes.size} waiting")
+            Heading(if (workspace.waitingOnSpeech) "Saved recordings" else if (changes.isEmpty()) "All changes sent" else "${changes.size} waiting")
             Copy(if (workspace.offline) "Offline · Changes are saved on this phone." else "Connected to ${company.str("name")}")
             if (workspace.lastSync.isNotEmpty()) Copy("Last sent " + format(workspace.lastSync),Muted,15)
             if (retrySeconds > 0) Alert("The server asked us to wait. Retrying in $retrySeconds s.")
-            Action("Sync now",icon = Icons.Default.Refresh,enabled = retrySeconds == 0) { perform { refresh() } }
+            Action("Sync now",icon = Icons.Default.Refresh,enabled = retrySeconds == 0) { perform { workspace.retrySpeech(); refresh() } }
             for ((resource,group) in changes.groupBy { it.str("resource_id") }) {
                 Panel {
                     for (row in group) {
                         val body = row.obj("body")
                         val contents = body.adding(body.obj("payload")).adding(body.obj("fix_record"))
                         Kicker(if (row.has("error")) "Needs attention" else "Waiting to send",if (row.has("error")) Red else Blue)
-                        Copy(body.str("kind").ifBlank { row.str("path").substringAfterLast('/').takeUnless { it == resource } ?: "Job change" }.words(),Ink,18,true)
+                        val label = if (body.str("kind") == "audio") voiceTitle(contents) else body.str("kind").ifBlank {
+                            row.str("path").substringAfterLast('/').takeUnless { it == resource } ?: "Job change" }.words()
+                        Copy(label,Ink,18,true)
+                        if (row.has("speech_after")) Copy("Saved. Waiting for a transcript. You can type instead.")
                         SelectionContainer { Copy(listOf("name","manufacturer_text","model_text","reported_fault","text","reason","choice","symptom","root_cause","action","notes")
                             .map { contents.str(it) }.filter { it.isNotBlank() }.joinToString("\n")) }
                         if (contents.has("quantity")) Copy("${contents.obj("quantity").optDouble("value")} ${contents.obj("quantity").str("unit")}")
                         if (row.has("error")) {
                             Alert(row.str("error"),true)
-                            Action("Retry this change",false) { perform { workspace.retry(row.id); refresh() } }
+                            if (row.int("status") !in listOf(409,412)) Action("Retry this change",false) { perform { workspace.retry(row.id); refresh() } }
+                            else if (row.str("path").startsWith("/v1/fix-records/"))
+                                Link("Review latest report") { go(Page.REPORT,resource) }
+                            else if (row.str("path").startsWith("/v1/jobs/"))
+                                Link("Review latest job") { go(Page.JOB,resource) }
                         }
                     }
                     Confirm("Discard unsent changes","Remove all ${group.size} listed changes for this record? This cannot be undone.",true) {

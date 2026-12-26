@@ -420,7 +420,7 @@ final class FieldModel {
             try await open(Route(.sync))
             return
         }
-        notice = waiting.isEmpty ? "Saved" : "Saved on this phone. Waiting to sync."
+        notice = waiting.isEmpty ? "Saved" : waiting.allSatisfy({ $0["speech_after"] != nil }) ? "Recording saved. Waiting for a transcript." : "Saved on this phone. Waiting to sync."
         try await open(!waiting.isEmpty && destination.page == .report ? Route(.sync) : destination, replace: true)
     }
 

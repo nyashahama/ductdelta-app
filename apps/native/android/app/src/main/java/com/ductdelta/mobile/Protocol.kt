@@ -60,8 +60,12 @@ fun reconcile(queue: List<Record>, results: List<Record>): List<Record> {
         val result = receipts[row.id]?.singleOrNull() ?: return@mapNotNull row
         when (val status = result.int("status")) {
             in 200..299 -> if (validReceipt(row,result.obj("body"))) null else row
+            503 -> if (row.obj("body").str("kind") == "audio" && row.str("method") == "POST" &&
+                row.str("path") == "/v1/sessions/" + row.str("resource_id") + "/events" && result.obj("problem").str("code") == "degraded" &&
+                "typed_input" in result.obj("problem").strings("degraded_features"))
+                row.adding(obj("speech_after" to Instant.now().epochSecond + 30)) else row
             401, 408, 424, 426, 429 -> row
-            in 400..499 -> row.adding(obj("error" to refusal(status, result.obj("problem"))))
+            in 400..499 -> row.adding(obj("error" to refusal(status, result.obj("problem")),"status" to status))
             else -> row
         }
     }
@@ -69,10 +73,11 @@ fun reconcile(queue: List<Record>, results: List<Record>): List<Record> {
 
 fun sendable(queue: List<Record>): List<Record> {
     val blocked = mutableSetOf<String>()
+    val now = Instant.now().epochSecond
     return queue.filter {
         val key = it.str("resource_id")
         if (it.has("error")) blocked.add(key)
-        key !in blocked
+        key !in blocked && it.int("speech_after") <= now
     }.take(100)
 }
 

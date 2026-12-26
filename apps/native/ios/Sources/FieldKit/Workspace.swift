@@ -270,9 +270,10 @@ final class Workspace {
     }
 
     func retry(_ id: String) throws {
+        guard let current = queue.first(where:{ $0.id == id }), ![409,412].contains(current.int("status")) else { return }
         try persist(queue.map { item in
             var row = item
-            if row.id == id { row.removeValue(forKey: "error") }
+            if row.id == id { row.removeValue(forKey:"error"); row.removeValue(forKey:"status"); row.removeValue(forKey:"speech_after") }
             return row
         }, drafts)
     }
@@ -338,6 +339,16 @@ final class Workspace {
         try enqueue([row])
     }
 
+    var waitingOnSpeech:Bool { !queue.isEmpty && queue.allSatisfy { $0["speech_after"] != nil && $0["error"] == nil } }
+    func retrySpeech() throws {
+        guard queue.contains(where:{ $0["speech_after"] != nil }) else { return }
+        try persist(queue.map { item in
+            var row = item
+            row.removeValue(forKey:"speech_after")
+            return row
+        },drafts)
+    }
+
     func sync() async throws {
         guard signedIn, !updateRequired, retryIn() == 0, !syncing else { return }
         syncing = true
@@ -348,7 +359,7 @@ final class Workspace {
                 let batch = sendable(queue)
                 if batch.isEmpty { break }
                 try await syncBatch(batch)
-                if queue.contains(where:{ row in batch.contains { $0.id == row.id } }) { break }
+                if queue.contains(where:{ row in row.int("speech_after") <= Int(Date().timeIntervalSince1970) && row["error"] == nil && batch.contains { $0.id == row.id } }) { break }
             }
         } catch let issue as ServiceError {
             if session == epoch && signedIn && issue.retryAfter > 0 {
@@ -364,6 +375,8 @@ final class Workspace {
         for row in batch {
             var copy = row
             copy.removeValue(forKey: "blob")
+            copy.removeValue(forKey:"speech_after")
+            copy.removeValue(forKey:"status")
             copy.removeValue(forKey: "unit_preview")
             let body = row.obj("body"), payload = body.obj("payload")
             if row["blob"] != nil && payload["key"] == nil {

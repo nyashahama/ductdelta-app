@@ -388,7 +388,8 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             open(Route(Page.SYNC))
             return
         }
-        notice = if (waiting.isNotEmpty()) "Saved on this phone. Waiting to sync." else "Saved"
+        notice = if (waiting.isEmpty()) "Saved" else if (waiting.all { it.has("speech_after") })
+            "Recording saved. Waiting for a transcript." else "Saved on this phone. Waiting to sync."
         open(if (waiting.isNotEmpty() && destination.page == Page.REPORT) Route(Page.SYNC) else destination, replace = true)
     }
 

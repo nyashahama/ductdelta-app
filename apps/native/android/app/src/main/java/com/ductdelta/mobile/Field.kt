@@ -108,7 +108,7 @@ fun currentCard(session: Record): Record? {
         when (event.str("kind")) {
             "step_card" -> current = reviewedCard(event)?.takeIf { p.int("for_seq") == trigger }
             "note" -> Unit
-            "audio" -> if (p.int("for_card_seq") > 0) current = null
+            "audio" -> Unit
             "photo","transcript","feedback" -> if (triggersCheck(event,events)) {
                 current = null
                 trigger = seq

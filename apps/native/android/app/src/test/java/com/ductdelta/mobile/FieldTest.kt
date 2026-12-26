@@ -31,6 +31,22 @@ class FieldTest {
         invalid { it.obj("validation").put("escalation",true) }
         invalid { it.obj("validation").put("technician_stopped",true) }
         invalid { it.put("for_seq",4) }
+        val spoken = example()
+        spoken.getJSONArray("events").put(obj("id" to "a","kind" to "audio","seq" to 3,"payload" to obj("for_card_seq" to 2,"duration_ms" to 2100)))
+        assertNotNull(currentCard(spoken))
+        assertTrue(waitingForSpeech(spoken,2))
+        val typed = obj("id" to "answer","kind" to "answer","seq" to 4,"payload" to obj("for_card_seq" to 2,"text" to "Off"))
+        val later = example().rows("events")[1].put("seq",5)
+        later.obj("payload").put("for_seq",4).put("step_number",2)
+        val late = obj("id" to "spoken","kind" to "transcript","seq" to 6,"payload" to obj("audio_seq" to 3,"text" to "Off"))
+        val next = json(spoken.toString())
+        next.getJSONArray("events").put(typed).put(later).put(late)
+        assertEquals(5,currentCard(next)?.int("seq"))
+        assertFalse(waitingForSpeech(next,5))
+        assertFalse(awaitingCheck(next))
+        spoken.getJSONArray("events").put(late.adding(obj("seq" to 4)))
+        assertNull(currentCard(spoken))
+        assertTrue(awaitingCheck(spoken))
         val outbox = listOf(event("visit", "skip", obj("reason" to "unsafe", "for_card_seq" to 2)))
         val unsafe = sessionView(session,outbox)
         assertNull(currentCard(unsafe))

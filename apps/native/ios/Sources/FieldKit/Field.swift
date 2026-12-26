@@ -102,7 +102,7 @@ func currentCard(_ session: Record) -> Record? {
         switch event.str("kind") {
         case "step_card": current = payload.int("for_seq") == trigger ? reviewedCard(event) : nil
         case "note": continue
-        case "audio": if payload.int("for_card_seq") > 0 { current = nil }
+        case "audio": continue
         case "photo","transcript","feedback":
             if triggersCheck(event,events) { current = nil; trigger = seq }
         default:

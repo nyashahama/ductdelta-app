@@ -44,6 +44,34 @@ final class WorkspaceTests:XCTestCase {
         XCTAssertFalse(other.displayVisit(stale).rows("events").contains(where:safetyStop))
     }
 
+    @MainActor func testDeferredSpeechCannotStarveAnotherChange() async throws {
+        let service = ServiceStub(), rows = (0..<101).map { _ in event("v","audio",["key":"test","duration_ms":1000]) }
+        let w = try service.restore()
+        let note = event("v","note",["text":"Typed follow-up"])
+        try w.enqueue(rows + [note])
+        var batches = 0
+        service.request = { [self] path,body in
+            batches += 1
+            XCTAssertLessThan(batches,4)
+            let sent = body?.rows("mutations") ?? []
+            XCTAssertFalse(sent.contains { $0["speech_after"] != nil })
+            let results:[Record] = sent.map { item in
+                if item.id == note.id {
+                    return ["id":note.id,"status":201,"body":["session":visit,"event":note.obj("body").adding(["seq":103])]]
+                }
+                return ["id":item.id,"status":503,"problem":["code":"degraded","degraded_features":["typed_input"]] as Record]
+            }
+            return ["results":results]
+        }
+        try await w.sync()
+        XCTAssertEqual(batches,2)
+        XCTAssertEqual(w.queue.count,101)
+        XCTAssertTrue(w.queue.allSatisfy { $0.int("speech_after") > 0 })
+        XCTAssertTrue(sendable(w.queue).isEmpty)
+        let more = event("v","answer",["text":"No"])
+        XCTAssertEqual(sendable(w.queue + [more]).first?.id,more.id)
+    }
+
     @MainActor func testHelpRetainsOnlyMyConfirmedAnswersUntilRefusal() async throws {
         let service = ServiceStub()
         let w = try service.restore()

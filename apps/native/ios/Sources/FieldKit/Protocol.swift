@@ -70,8 +70,12 @@ func reconcile(_ queue: [Record], _ results: [Record]) -> [Record] {
         let status = receipt.int("status")
         switch status {
         case 200...299: return validReceipt(row,receipt.obj("body")) ? nil : row
+        case 503 where row.obj("body").str("kind") == "audio" && row.str("method") == "POST" &&
+            row.str("path") == "/v1/sessions/" + row.str("resource_id") + "/events" &&
+            receipt.obj("problem").str("code") == "degraded" && receipt.obj("problem").strings("degraded_features").contains("typed_input"):
+            return row.adding(["speech_after":Int(Date().timeIntervalSince1970) + 30])
         case 401, 408, 424, 426, 429: return row
-        case 400...499: return row.adding(["error": refusal(status, receipt.obj("problem"))])
+        case 400...499: return row.adding(["error": refusal(status, receipt.obj("problem")),"status":status])
         default: return row
         }
     }
@@ -79,10 +83,11 @@ func reconcile(_ queue: [Record], _ results: [Record]) -> [Record] {
 
 func sendable(_ queue: [Record]) -> [Record] {
     var blocked = Set<String>()
+    let now = Int(Date().timeIntervalSince1970)
     return Array(queue.filter { row in
         let key = row.str("resource_id")
         if row["error"] != nil { blocked.insert(key) }
-        return !blocked.contains(key)
+        return !blocked.contains(key) && row.int("speech_after") <= now
     }.prefix(100))
 }
 

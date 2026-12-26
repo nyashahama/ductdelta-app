@@ -72,11 +72,14 @@ extension FieldScreen {
 
     @ViewBuilder var sync: some View {
         let groups = Dictionary(grouping:workspace.queue) { $0.str("resource_id") }
-        heading(workspace.queue.isEmpty ? "All changes sent" : "\(workspace.queue.count) waiting")
+        heading(workspace.waitingOnSpeech ? "Saved recordings" : workspace.queue.isEmpty ? "All changes sent" : "\(workspace.queue.count) waiting")
         copy(workspace.offline ? "Offline · Changes are saved on this phone." : "Connected to " + m.company.str("name"))
         if !workspace.lastSync.isEmpty { copy("Last sent " + m.format(workspace.lastSync),.muted,15) }
         if m.retrySeconds > 0 { warning("The server asked us to wait. Retrying in \(m.retrySeconds) s.") }
-        action("Sync now",symbol:"arrow.clockwise",enabled:m.retrySeconds == 0,m.resume)
+        action("Sync now",symbol:"arrow.clockwise",enabled:m.retrySeconds == 0) { m.perform {
+            try workspace.retrySpeech()
+            try await m.refresh()
+        } }
         ForEach(groups.keys.sorted(),id:\.self) { key in
             let group = groups[key] ?? []
             panel {
@@ -94,13 +97,21 @@ extension FieldScreen {
         let last = change.str("path").components(separatedBy:"/").last ?? ""
         let failed = change["error"] != nil
         kicker(failed ? "Needs attention" : "Waiting to send",failed ? .danger : .cobalt)
-        copy(body.str("kind").fallback(last == resource ? "Job change" : last).words,.ink,18,true)
+        let label = body.str("kind") == "audio" ? voiceTitle(contents) : body.str("kind").fallback(last == resource ? "Job change" : last).words
+        copy(label,.ink,18,true)
+        if change["speech_after"] != nil { copy("Saved. Waiting for a transcript. You can type instead.") }
         copy(["name","manufacturer_text","model_text","reported_fault","text","reason","choice","symptom","root_cause","action","notes"]
             .map { contents.str($0) }.joinedNonEmpty("\n")).textSelection(.enabled)
         if let value = contents.obj("quantity")["value"] as? NSNumber { copy(value.stringValue + " " + contents.obj("quantity").str("unit")) }
         if failed {
             warning(change.str("error"),danger:true)
-            action("Retry this change",primary:false) { m.perform { try workspace.retry(change.id); try await m.refresh() } }
+            if ![409,412].contains(change.int("status")) {
+                action("Retry this change",primary:false) { m.perform { try workspace.retry(change.id); try await m.refresh() } }
+            } else if change.str("path").hasPrefix("/v1/fix-records/") {
+                link("Review latest report","doc.text") { m.go(.report,resource) }
+            } else if change.str("path").hasPrefix("/v1/jobs/") {
+                link("Review latest job","briefcase") { m.go(.job,resource) }
+            }
         }
     }
 

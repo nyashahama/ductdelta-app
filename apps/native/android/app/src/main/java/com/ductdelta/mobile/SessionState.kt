@@ -7,7 +7,21 @@ fun triggersCheck(row:Record, events:List<Record>):Boolean {
     val payload = row.obj("payload")
     return when (row.str("kind")) {
         "photo" -> payload.int("for_card_seq") > 0
-        "transcript" -> events.any { it.int("seq") == payload.int("audio_seq") && it.obj("payload").int("for_card_seq") > 0 }
+        "transcript" -> {
+            val audio = events.firstOrNull { it.str("kind") == "audio" && it.int("seq") == payload.int("audio_seq") } ?: return false
+            val card = audio.obj("payload").int("for_card_seq")
+            if (card <= 0 || card >= audio.int("seq") || audio.int("seq") >= row.int("seq")) return false
+            // A late transcript cannot replace a typed answer or another step.
+            events.none {
+                if (it.int("seq") <= card || it.int("seq") >= row.int("seq")) return@none false
+                when (it.str("kind")) {
+                    "photo" -> it.obj("payload").int("for_card_seq") == card
+                    "transcript" -> it.obj("payload").int("audio_seq") == audio.int("seq")
+                    "note","audio","feedback" -> false
+                    else -> true
+                }
+            }
+        }
         "feedback" -> payload.flag("request_alternative")
         else -> row.str("kind") in triggers
     }
@@ -56,4 +70,19 @@ fun visitPreview(visit:Record,stage:String):String {
         events.isNotEmpty() -> "Open visit to review"
         else -> ""
     }
+}
+
+fun waitingForSpeech(visit:Record,card:Int):Boolean {
+    val events = visit.rows("events")
+    if (currentCard(visit)?.int("seq") != card) return false
+    return events.any { row ->
+        row.str("kind") == "audio" && row.obj("payload").int("for_card_seq") == card &&
+            events.none { it.str("kind") == "transcript" && it.obj("payload").int("audio_seq") == row.int("seq") }
+    }
+}
+
+fun voiceTitle(payload:Record):String {
+    val seconds = (payload.int("duration_ms")/1000).coerceAtLeast(0)
+    return (if (payload.int("for_card_seq") > 0) "Voice answer" else "Voice note") + " · " +
+        seconds/60 + ":" + (seconds%60).toString().padStart(2,'0')
 }

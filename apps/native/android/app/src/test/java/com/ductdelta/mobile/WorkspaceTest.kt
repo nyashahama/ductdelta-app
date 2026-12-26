@@ -55,6 +55,33 @@ class WorkspaceTest {
         assertFalse(other.displayVisit(stale).rows("events").any(::safetyStop))
     }
 
+    @Test fun deferredSpeechCannotStarveAnotherChange() = runBlocking {
+        val service = ServiceStub()
+        val rows = List(101) { event("v","audio",obj("key" to "test","duration_ms" to 1000)) }
+        val w = service.restore()
+        val note = event("v","note",obj("text" to "Typed follow-up"))
+        w.enqueue(rows + note)
+        var batches = 0
+        service.request = { _,body ->
+            assertTrue(++batches < 4)
+            val sent = body?.rows("mutations").orEmpty()
+            assertFalse(sent.any { it.has("speech_after") })
+            val results = sent.map {
+                if (it.id == note.id) obj("id" to note.id,"status" to 201,"body" to obj("session" to visit,
+                    "event" to note.obj("body").adding(obj("seq" to 103))))
+                else obj("id" to it.id,"status" to 503,"problem" to obj("code" to "degraded","degraded_features" to JSONArray().put("typed_input")))
+            }
+            obj("results" to JSONArray(results))
+        }
+        w.sync()
+        assertEquals(2,batches)
+        assertEquals(101,w.queue.size)
+        assertTrue(w.queue.all { it.int("speech_after") > 0 })
+        assertTrue(sendable(w.queue).isEmpty())
+        val more = event("v","answer",obj("text" to "No"))
+        assertEquals(more.id,sendable(w.queue + more).first().id)
+    }
+
     @Test fun helpRetainsOnlyMyConfirmedAnswersUntilRefusal() = runBlocking {
         val service = ServiceStub()
         val w = service.restore()

@@ -25,6 +25,21 @@ final class FieldTests: XCTestCase {
             XCTAssertNil(currentCard(example(["validation":validation.adding(edit)])))
         }
         XCTAssertNil(currentCard(example(["for_seq":4])))
+        let clip:Record = ["id":"a","kind":"audio","seq":3,"payload":["for_card_seq":2,"duration_ms":2100]]
+        let spoken = example().adding(["events":example().rows("events") + [clip]])
+        XCTAssertNotNil(currentCard(spoken))
+        XCTAssertTrue(waitingForSpeech(spoken,2))
+        let typed:Record = ["id":"answer","kind":"answer","seq":4,"payload":["for_card_seq":2,"text":"Off"] as Record]
+        let second = example().rows("events")[1]
+        let later = second.adding(["seq":5,"payload":second.obj("payload").adding(["for_seq":4,"step_number":2])])
+        let late:Record = ["id":"spoken","kind":"transcript","seq":6,"payload":["audio_seq":3,"text":"Off"] as Record]
+        let next = spoken.adding(["events":spoken.rows("events") + [typed,later,late]])
+        XCTAssertEqual(currentCard(next)?.int("seq"),5)
+        XCTAssertFalse(waitingForSpeech(next,5))
+        XCTAssertFalse(awaitingCheck(next))
+        let spokenAnswer = spoken.adding(["events":spoken.rows("events") + [late.adding(["seq":4])]])
+        XCTAssertNil(currentCard(spokenAnswer))
+        XCTAssertTrue(awaitingCheck(spokenAnswer))
         let unsafe = sessionView(example(),[event("visit","skip",["reason":"unsafe","for_card_seq":2])])
         XCTAssertNil(currentCard(unsafe))
         XCTAssertFalse(awaitingCheck(unsafe))

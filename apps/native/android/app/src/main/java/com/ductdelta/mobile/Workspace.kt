@@ -267,7 +267,9 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     }
 
     fun retry(id: String) {
-        persist(queue.map { if (it.id == id) json(it.toString()).apply { remove("error") } else it }, drafts)
+        val current = queue.firstOrNull { it.id == id } ?: return
+        if (current.int("status") in listOf(409,412)) return
+        persist(queue.map { if (it.id == id) json(it.toString()).apply { remove("error"); remove("status"); remove("speech_after") } else it }, drafts)
     }
 
     private fun cacheKey(path: String) = if (helpVisit(path) == null) "$cache\n$path" else "$cache\nreplies\n$path"
@@ -321,6 +323,12 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         enqueue(listOf(row))
     }
 
+    val waitingOnSpeech get() = queue.isNotEmpty() && queue.all { it.has("speech_after") && !it.has("error") }
+    fun retrySpeech() {
+        if (queue.none { it.has("speech_after") }) return
+        persist(queue.map { json(it.toString()).apply { remove("speech_after") } },drafts)
+    }
+
     suspend fun sync() = syncLock.withLock {
         if (!signedIn || updateRequired || retryIn() > 0) return@withLock
         val session = epoch
@@ -329,7 +337,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
                 val batch = sendable(queue)
                 if (batch.isEmpty()) break
                 syncBatch(batch)
-                if (queue.any { row -> batch.any { it.id == row.id } }) break
+                if (queue.any { row -> row.int("speech_after") <= java.time.Instant.now().epochSecond && !row.has("error") && batch.any { it.id == row.id } }) break
             }
         } catch (issue:ServiceError) {
             if (session == epoch && signedIn && issue.retryAfter > 0) {
@@ -344,6 +352,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val wire = batch.map { row ->
             val copy = json(row.toString())
             copy.remove("blob")
+            copy.remove("speech_after")
+            copy.remove("status")
             copy.remove("unit_preview")
             if (row.has("blob") && !row.obj("body").obj("payload").has("key")) {
                 val bytes = storage.read("$scope\nfiles\n${row.id}") ?: throw IOException("Attachment unavailable")

@@ -5,7 +5,16 @@ func triggersCheck(_ row:Record, _ events:[Record]) -> Bool {
     switch row.str("kind") {
     case "photo": return payload.int("for_card_seq") > 0
     case "transcript":
-        return events.contains { $0.int("seq") == payload.int("audio_seq") && $0.obj("payload").int("for_card_seq") > 0 }
+        guard let audio = events.first(where:{ $0.str("kind") == "audio" && $0.int("seq") == payload.int("audio_seq") }) else { return false }
+        let card = audio.obj("payload").int("for_card_seq")
+        guard card > 0,card < audio.int("seq"),audio.int("seq") < row.int("seq") else { return false }
+        // A later answer or a new card already moved the visit forward.
+        return !events.contains { event in
+            guard event.int("seq") > card && event.int("seq") < row.int("seq") else { return false }
+            if event.str("kind") == "photo" { return event.obj("payload").int("for_card_seq") == card }
+            if event.str("kind") == "transcript" { return event.obj("payload").int("audio_seq") == audio.int("seq") }
+            return !["note","audio","feedback"].contains(event.str("kind"))
+        }
     case "feedback": return payload.flag("request_alternative")
     default: return ["symptom","reading","answer","skip","correction","resumed","conclusion_rejected"].contains(row.str("kind"))
     }
@@ -53,4 +62,18 @@ func visitPreview(_ visit:Record,_ stage:String) -> String {
     if awaitingCheck(visit) { return progressLabel(stage) }
     if events.contains(where:{ $0.flag("pending") || $0.str("kind") == "pending" }) { return "Waiting to sync" }
     return events.isEmpty ? "" : "Open visit to review"
+}
+
+func waitingForSpeech(_ visit:Record,_ card:Int) -> Bool {
+    let events = visit.rows("events")
+    guard currentCard(visit)?.int("seq") == card else { return false }
+    return events.contains { row in
+        row.str("kind") == "audio" && row.obj("payload").int("for_card_seq") == card &&
+            !events.contains { $0.str("kind") == "transcript" && $0.obj("payload").int("audio_seq") == row.int("seq") }
+    }
+}
+
+func voiceTitle(_ payload:Record) -> String {
+    let seconds = max(0,payload.int("duration_ms")/1000)
+    return (payload.int("for_card_seq") > 0 ? "Voice answer" : "Voice note") + String(format:" · %d:%02d",seconds/60,seconds%60)
 }
