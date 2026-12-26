@@ -86,6 +86,7 @@ extension FieldScreen {
                 warning("Guidance paused. There’s no verified next check. Consult your lead or record your own findings.")
                 if events.last?.str("kind") == "error" { action("Try guidance again",primary:false) { observe("resumed",[:]) } }
             } else { kicker(status.words) }
+            if active && !correcting, let target = proposalFeedback(session) { flagProposal(target) }
             if !readOnly && !correcting { unsentAnswers(card?.int("seq"),active) }
             if active && !correcting { tools }
             if active && (!correcting || stopped) { correction(events) }
@@ -173,6 +174,7 @@ extension FieldScreen {
             } else if kind == "symptom" && !text.isEmpty {
                 VisitSymptom(text:text,inLog:true)
             } else if !text.isEmpty { copy(text,.ink).textSelection(.enabled) }
+            if kind == "feedback", !p.str("note").isEmpty { copy(p.str("note"),.ink).textSelection(.enabled) }
             evidenceImages(row,events)
         }
     }
@@ -250,6 +252,19 @@ extension FieldScreen {
         if !card.rows("hypotheses").isEmpty { link("Possible causes","list.bullet") { showCauses.toggle() } }
         if showCauses {
             ForEach(card.rows("hypotheses").indices,id:\.self) { index in copy(card.rows("hypotheses")[index].str("cause")) }
+        }
+    }
+
+    @ViewBuilder private func flagProposal(_ target:ProposalFeedback) -> some View {
+        link("Report a problem or safety risk","exclamationmark.shield") { showSkip.toggle() }
+        if showSkip {
+            copy("Choose a reason. An unsafe suggestion stops guided checks for this visit.")
+            let reason = field(target.reason)
+            options(ProposalFeedback.reasons.map { ($0,$0.words) },reason) { set(target.reason,$0) }
+            input(target.note,"Details (optional)","Up to 1,000 characters",lines:2)
+            let unsafe = reason == "unsafe_suggestion"
+            action(unsafe ? "Stop and report safety concern" : "Send feedback",primary:false,danger:unsafe,
+                   enabled:ProposalFeedback.reasons.contains(reason)) { m.sendProposalFeedback(target) }
         }
     }
 

@@ -95,6 +95,7 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
         Alert("Guidance paused. There’s no verified next check. Consult your lead or record your own findings.")
         if (events.lastOrNull()?.str("kind") == "error") Action("Try guidance again",false) { observation("resumed",obj()) }
     } else Kicker(status.words())
+    if (active && !correcting) proposalFeedback(view)?.let { FlagProposal(it) }
     if (!readOnly && !correcting) UnsentAnswers(card?.int("seq"),active)
     if (active && !correcting) {
         Link("Ask a lead",Icons.Default.Email) { go(Page.HELP,id) }
@@ -139,6 +140,7 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
                 Copy(if (stopped || missing || trusted == null) "Guidance withheld" else trusted.str("title"),Ink,16,true)
             } else if (kind == "symptom" && text.isNotBlank()) VisitSymptom(text,true)
             else if (text.isNotBlank()) SelectionContainer { Copy(text,Ink) }
+            if (kind == "feedback" && p.str("note").isNotBlank()) SelectionContainer { Copy(p.str("note"),Ink) }
             for (number in 1..photoCount(row)) {
                 val group = photoGallery(id,events,row,number,workspace.queue) ?: continue
                 Link("View " + group.label.lowercase(),Icons.Default.Search) { gallery = group }
@@ -152,6 +154,20 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
         if (field("end").isNotEmpty()) Confirm("End diagnosis","The job stays open. This ends guided checks for this visit.",true) {
             submit(change(id,"/sessions/$id/abandon",obj("event_id" to uuid7(),"reason" to field("end"))),Route(Page.JOB,route.context))
         }
+    }
+}
+
+@Composable private fun FieldModel.FlagProposal(target:ProposalFeedback) {
+    var expanded by remember(target) { mutableStateOf(false) }
+    Link("Report a problem or safety risk",Icons.Default.Warning) { expanded = !expanded }
+    if (expanded) {
+        Copy("Choose a reason. An unsafe suggestion stops guided checks for this visit.")
+        val reason = field(target.reason)
+        Options(ProposalFeedback.reasons.map { it to it.words() },reason) { set(target.reason,it) }
+        Input(target.note,"Details (optional)","Up to 1,000 characters",lines = 2)
+        val unsafe = reason == "unsafe_suggestion"
+        Action(if (unsafe) "Stop and report safety concern" else "Send feedback",false,danger = unsafe,
+            enabled = reason in ProposalFeedback.reasons) { sendProposalFeedback(target) }
     }
 }
 
