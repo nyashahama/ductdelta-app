@@ -143,7 +143,10 @@ class MainActivity : ComponentActivity() {
                 scroll.scrollTo(0)
             }
         }
-        LaunchedEffect(error,notice) { if ((error.isNotEmpty() || notice.isNotEmpty()) && focusRequest.isEmpty()) scroll.scrollTo(0) }
+        LaunchedEffect(error,notice,editFailure) {
+            if (editFailure.isNotEmpty()) focusOwner.clearFocus()
+            if (editFailure.isNotEmpty() || (error.isNotEmpty() || notice.isNotEmpty()) && focusRequest.isEmpty()) scroll.scrollTo(0)
+        }
         Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth().verticalScroll(scroll)
             .padding(horizontal = if (compact) 14.dp else 20.dp)
             .padding(top = if (typing || page == Page.READING) 4.dp else 12.dp, bottom = 24.dp),

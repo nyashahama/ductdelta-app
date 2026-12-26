@@ -122,7 +122,7 @@ fun FieldModel.prefill(report: Record) {
                 SelectionContainer { Copy(note,Ink) }
             }
         }
-        if (workspace.editAccess(record,route).allowed) Link("Edit report",Icons.Default.Edit) {
+        if (workspace.editLinkIssue(record,route) == null) Link("Edit report",Icons.Default.Edit) {
             go(Page.EDIT,id,record.str("asset_id"),record.int("version"))
         }
         ReportActions()
@@ -136,6 +136,22 @@ fun FieldModel.prefill(report: Record) {
             }
         }
         HistoryLinks()
+        return
+    }
+    if (edit && editProblem.isNotEmpty()) {
+        val changed = competingEdit.id.isNotEmpty() || record.int("version") != route.version
+        Heading(if (changed) "Report changed" else "Review your edits")
+        Alert(editProblem)
+        if (fields.isNotEmpty()) {
+            val unsaved = editSummary(fields,evidence)
+            SelectionContainer { Copy(unsaved,Ink) }
+            ClipboardAction("Copy edits",unsaved)
+        }
+        if (competingEdit.id.isNotEmpty()) {
+            Panel(Mist) { SelectionContainer { Copy(savedReportSummary(competingEdit,evidence),Ink) } }
+        }
+        Action("View latest report") { perform { open(reportDestination,replace = true) } }
+        if (fields.isNotEmpty()) Action("Discard edits",primary = false,danger = true) { showDiscard = true }
         return
     }
     if (record.int("version") != route.version || route.context != record.str("asset_id") || route.context.isBlank()) {
@@ -180,6 +196,10 @@ fun FieldModel.prefill(report: Record) {
     Input("notes","Private service notes",lines = 3)
     Copy("Visible to your team. Excluded from the customer update.",size = 15)
     if (edit && !editChanged) { Action("Done") { leaveEditor() }; return }
+    if (edit && actionWait > 0) {
+        Action("Save again in " + actionWait + "s",enabled = false) {}
+        return
+    }
     Confirm(if (edit) "Save edits" else "Confirm and close", "Check the equipment, work and service result before submitting.") {
         perform {
             if (edit) {

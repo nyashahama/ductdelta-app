@@ -19,6 +19,7 @@ extension FieldScreen {
         let edit = route.page == .edit
         let session = data.obj("session")
         if route.page == .report { report }
+        else if edit && !m.editProblem.isEmpty { reviewEdits }
         else if data.int("version") != route.version || route.context != data.str("asset_id") || route.context.isEmpty {
             warning("The record changed. Review the new version before saving.")
             copy([field("root_cause"),field("action"),field("notes")].joinedNonEmpty())
@@ -59,11 +60,30 @@ extension FieldScreen {
             input("notes","Private service notes",lines:3)
             copy("Visible to your team. Excluded from the customer update.",.muted,15)
             if edit && !m.editChanged { action("Done") { m.leaveEditor() } }
+            else if edit && m.actionWait > 0 { action("Save again in " + String(m.actionWait) + "s",enabled:false) {} }
             else {
                 Confirm(edit ? "Save edits" : "Confirm and close","Check the equipment, work and service result before submitting.") {
                     m.perform { try await m.closeOut() }
                 }
             }
+        }
+    }
+
+    @ViewBuilder private var reviewEdits: some View {
+        let changed = !m.competingEdit.id.isEmpty || data.int("version") != route.version
+        heading(changed ? "Report changed" : "Review your edits")
+        warning(m.editProblem)
+        if !m.fields.isEmpty {
+            let unsaved = editSummary(m.fields,m.evidence)
+            copy(unsaved,.ink).textSelection(.enabled)
+            CopyButton("Copy edits",unsaved)
+        }
+        if !m.competingEdit.id.isEmpty {
+            panel(.mist) { copy(savedReportSummary(m.competingEdit,m.evidence),.ink).textSelection(.enabled) }
+        }
+        action("View latest report") { m.perform { try await m.open(m.reportDestination,replace:true) } }
+        if !m.fields.isEmpty {
+            action("Discard edits",primary:false,danger:true) { m.showDiscard = true }
         }
     }
 
@@ -174,7 +194,7 @@ extension FieldScreen {
                 copy(note,.ink).textSelection(.enabled)
             }
         }
-        if workspace.editAccess(data,route).allowed {
+        if workspace.editLinkIssue(data,route) == nil {
             link("Edit report","pencil") { m.go(.edit,route.id,data.str("asset_id"),data.int("version")) }
         }
         reportActions

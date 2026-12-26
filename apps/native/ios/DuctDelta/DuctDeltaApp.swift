@@ -95,6 +95,12 @@ struct FieldScreen: View {
                             if !value.isEmpty && m.focusRequest.isEmpty { proxy.scrollTo("start",anchor:.top) }
                         }
                         .onChange(of:m.notice) { _,value in if !value.isEmpty { proxy.scrollTo("start",anchor:.top) } }
+                        .onChange(of:m.editFailure) { _,value in
+                            if !value.isEmpty {
+                                focus = nil
+                                proxy.scrollTo("start",anchor:.top)
+                            }
+                        }
                         .onChange(of:visibleCheck) { _,check in
                             guard check > 0 else { return }
                             focus = nil

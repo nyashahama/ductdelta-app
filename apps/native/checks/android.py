@@ -23,9 +23,9 @@ def screen():
     return ET.fromstring(adb("exec-out","cat","/sdcard/field.xml"))
 
 
-def find(text, scroll=False, action=False):
+def find(text, scroll=False, action=False, *, contains=False):
     nodes = []
-    for attempt in range(12):
+    for attempt in range(18 if scroll else 12):
         try:
             nodes = list(screen().iter("node"))
         except (ET.ParseError,subprocess.CalledProcessError):
@@ -47,7 +47,10 @@ def find(text, scroll=False, action=False):
                 continue
         parents = {child: parent for parent in nodes for child in parent}
         for node in nodes:
-            if text not in (node.get("content-desc"),node.get("text"),node.get("class")):
+            if contains:
+                if text not in node.get("text",""):
+                    continue
+            elif text not in (node.get("content-desc"),node.get("text"),node.get("class")):
                 continue
             if action:
                 # The title and primary action may share a label. A Compose
@@ -58,7 +61,8 @@ def find(text, scroll=False, action=False):
                 if target is None or target.get("enabled") != "true":
                     continue
             return node
-        if scroll and attempt in (1,3,5,7):
+        # The repair editor extends past several screens of readings and parts.
+        if scroll and attempt in (1,3,5,7,9,11,13):
             shell("input swipe 400 1400 400 580 380")
         time.sleep(0.5)
     shot("failed")
@@ -83,12 +87,23 @@ def shot(name):
     (out/(name+".png")).write_bytes(data)
 
 
-def type_field(value):
+def type_field(value, *, append=False):
     tap("android.widget.EditText")
+    if append:
+        shell("input keyevent KEYCODE_MOVE_END")
     shell("input text",value)
     time.sleep(0.6)
     if "mInputShown=true" in shell("dumpsys input_method"):
         shell("input keyevent 4")
+
+
+def save_report_edit(suffix):
+    tap("Edit report",True)
+    find("Confirmed cause",True)
+    type_field("%s" + suffix.replace(" ","%s"),append=True)
+    tap("Save edits",True)
+    find("Save edits?")
+    tap("Save edits")
 
 
 adb("reverse","tcp:8787","tcp:8787")
@@ -165,6 +180,19 @@ find("Confirmed cause",True)
 shot("11-edit")
 shell("input keyevent 4")
 find("Restricted airflow")
+save_report_edit("at filter")
+find("Service report")
+find("Restricted airflow at filter")
+shot("29-report-saved")
+save_report_edit("Conflict")
+find("Report changed")
+find("Copy edits",True,action=True)
+shot("30-report-conflict")
+latest_action = "Office checked the replacement filter."
+find(latest_action,True,contains=True)
+tap("View latest report",True)
+find("Service report")
+find(latest_action,True)
 shell("input keyevent 4")
 find("View report",True)
 shell("input keyevent 4")

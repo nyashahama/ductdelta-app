@@ -21,36 +21,40 @@ final class FieldUITests: XCTestCase {
     // A LazyVStack only publishes nearby rows to the accessibility tree.
     // Start from the visible screen and reveal them like a technician would.
     private func reveal(_ label:String) -> XCUIElement {
-        let button = app.buttons[label].firstMatch
-        if !button.waitForExistence(timeout:3) {
+        reveal(app.buttons[label].firstMatch)
+    }
+
+    private func reveal(_ element:XCUIElement) -> XCUIElement {
+        if !element.waitForExistence(timeout:3) {
             for _ in 0..<6 {
                 app.swipeUp(velocity:.slow)
-                if button.waitForExistence(timeout:1) { break }
+                if element.waitForExistence(timeout:1) { break }
             }
         }
-        return button
+        return element
     }
 
     private func tap(_ label:String) {
         let lazyRow = label.hasPrefix("View issue photo") || label.hasPrefix("reference-") ||
-            ["Edit report","Start diagnosis","View nameplate","View report"].contains(label)
+            ["Edit report","Save edits","Start diagnosis","View latest report","View nameplate","View report"].contains(label)
         let button = lazyRow ? reveal(label) : app.buttons[label].firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout:30), "Missing " + label)
+        ready(button,label)
+        button.tap()
+    }
+
+    private func ready(_ element:XCUIElement, _ label:String) {
+        XCTAssertTrue(element.waitForExistence(timeout:30), "Missing " + label)
         for _ in 0..<6 {
-            if button.isHittable { break }
-            if button.frame.midY < app.frame.midY { app.swipeDown(velocity:.slow) }
+            if element.isHittable { break }
+            if element.frame.midY < app.frame.midY { app.swipeDown(velocity:.slow) }
             else { app.swipeUp(velocity:.slow) }
         }
-        if button.isHittable && button.isEnabled {
-            button.tap()
-            return
-        }
+        if element.isHittable && element.isEnabled { return }
         let usable = XCTNSPredicateExpectation(predicate:NSPredicate { object,_ in
             guard let element = object as? XCUIElement else { return false }
             return element.exists && element.isEnabled && element.isHittable
-        }, object: button)
+        }, object: element)
         XCTAssertEqual(XCTWaiter.wait(for:[usable], timeout:30), .completed, "Unavailable " + label)
-        button.tap()
     }
 
     private func type(_ field:String, _ text:String) {
@@ -59,6 +63,20 @@ final class FieldUITests: XCTestCase {
         input.tap()
         input.typeText(text)
         if app.buttons["Done"].firstMatch.exists && app.buttons["Done"].firstMatch.isHittable { app.buttons["Done"].firstMatch.tap() }
+    }
+
+    private func saveReportEdit(_ suffix:String) {
+        tap("Edit report")
+        let cause = app.descendants(matching:.any).matching(identifier:"root_cause").firstMatch
+        ready(cause,"Confirmed cause")
+        // The middle of the prefilled field can put the caret inside a word.
+        cause.coordinate(withNormalizedOffset:.init(dx:0.95,dy:0.75)).tap()
+        cause.typeText(" " + suffix)
+        tap("Done")
+        tap("Save edits")
+        let alert = app.alerts["Save edits?"]
+        XCTAssertTrue(alert.waitForExistence(timeout:30))
+        alert.buttons["Save edits"].tap()
     }
 
     func testFieldScreens() {
@@ -121,15 +139,34 @@ final class FieldUITests: XCTestCase {
         tap("Reset")
         tap("Done")
         tap("View report")
-        XCTAssertTrue(app.staticTexts["After · 54 °F"].waitForExistence(timeout:30))
+        XCTAssertTrue(reveal(app.staticTexts["After · 54 °F"].firstMatch).waitForExistence(timeout:30))
         capture("10-report")
         tap("Edit report")
         XCTAssertEqual(app.state, .runningForeground, "The editor must keep the report screen alive during navigation.")
         XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"root_cause").firstMatch.waitForExistence(timeout:30))
         capture("11-edit")
         tap("Back")
+        XCTAssertTrue(app.staticTexts["Restricted airflow"].waitForExistence(timeout:30))
+        saveReportEdit("at filter")
+        XCTAssertTrue(app.staticTexts["Service report"].waitForExistence(timeout:30))
+        let savedCause = "Restricted airflow at filter"
+        XCTAssertTrue(app.staticTexts[savedCause].waitForExistence(timeout:30))
+        capture("29-report-saved")
+        saveReportEdit("Conflict")
+        XCTAssertTrue(app.staticTexts["Report changed"].waitForExistence(timeout:30))
+        ready(reveal("Copy edits"),"Copy edits")
+        capture("30-report-conflict")
+        let latestAction = "Office checked the replacement filter."
+        let comparison = app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@",latestAction)).firstMatch
+        XCTAssertTrue(reveal(comparison).waitForExistence(timeout:30))
+        tap("View latest report")
+        XCTAssertTrue(app.staticTexts["Service report"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts[savedCause].waitForExistence(timeout:30))
+        XCTAssertTrue(reveal(app.staticTexts[latestAction].firstMatch).waitForExistence(timeout:30))
         tap("Back")
+        XCTAssertTrue(reveal("View report").waitForExistence(timeout:30))
         tap("Back")
+        XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout:30))
         tap("Back")
         tap("New job")
         XCTAssertTrue(app.buttons["Create job"].waitForExistence(timeout:30))
