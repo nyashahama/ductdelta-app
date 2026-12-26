@@ -304,10 +304,45 @@ def lost_note_receipt():
 def save_report_edit(suffix):
     tap("Edit report",True)
     find("Confirmed cause",True)
-    type_field("%s" + suffix.replace(" ","%s"),append=True)
-    tap("Save edits",True)
-    find("Save edits?")
-    tap("Save edits")
+    previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
+    compact = suffix == "at filter" and int(shell("getprop ro.build.version.sdk").strip()) == 35
+    try:
+        shell("settings put secure show_ime_with_hard_keyboard 1")
+        if compact:
+            shell("wm size 640x1136")
+            shell("wm density 320")
+            shell("settings put system font_scale 1.5")
+            time.sleep(2)
+        tap("android.widget.EditText",True)
+        wait_keyboard(True)
+        shell("input keyevent KEYCODE_MOVE_END")
+        shell("input text","%s" + suffix.replace(" ","%s"))
+        find("Save edits",action=True)
+        if suffix == "at filter":
+            shot("45-typing-report")
+            shell("input keyevent KEYCODE_BACK")
+            wait_keyboard(False)
+            tap("Cancel")
+            find("Discard report edits?")
+            tap("Keep editing")
+            find("Save edits",action=True)
+            shot("46-report-actions")
+        # Also submit the second edit directly from the open IME.
+        tap("Save edits")
+        find("Save edits?")
+        tap("Save edits")
+        if compact:
+            find("Service report")
+    finally:
+        if previous == "null":
+            shell("settings delete secure show_ime_with_hard_keyboard")
+        else:
+            shell("settings put secure show_ime_with_hard_keyboard",previous)
+        if compact:
+            shell("wm size reset")
+            shell("wm density reset")
+            shell("settings put system font_scale 1.0")
+            time.sleep(2)
 
 
 adb("reverse","tcp:8787","tcp:8787")

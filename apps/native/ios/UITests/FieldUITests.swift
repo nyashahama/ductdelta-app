@@ -131,7 +131,20 @@ final class FieldUITests: XCTestCase {
         // The middle of the prefilled field can put the caret inside a word.
         focus(cause,"Confirmed cause",at:true)
         cause.typeText(" " + suffix)
-        tap("dismiss-keyboard")
+        let save = app.buttons["Save edits"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout:10))
+        XCTAssertTrue(save.isHittable)
+        if suffix == "at filter" {
+            capture("45-typing-report")
+            tap("dismiss-keyboard")
+            tap("Cancel")
+            let discard = app.alerts["Discard report edits?"]
+            XCTAssertTrue(discard.waitForExistence(timeout:10))
+            discard.buttons["Keep editing"].tap()
+            XCTAssertTrue(save.isHittable)
+            capture("46-report-actions")
+        }
+        // The second edit opens the confirmation while the field is focused.
         tap("Save edits")
         let alert = app.alerts["Save edits?"]
         XCTAssertTrue(alert.waitForExistence(timeout:30))
