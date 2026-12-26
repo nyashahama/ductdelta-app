@@ -89,6 +89,12 @@ struct EarlierWork {
                 let code = Int(item.str("last_status_code")) ?? 0
                 row["status"] = code
                 row["error"] = refusal(code, [:])
+                if code == 409, let value = item["server_current"] as? String,
+                    let current = try? JSONSerialization.jsonObject(with: Data(value.utf8)) as? Record,
+                    let confirmed = repairConflict(row, current)
+                {
+                    row["confirmed_repair"] = confirmed.summary
+                }
             }
             changes.append(row)
         }

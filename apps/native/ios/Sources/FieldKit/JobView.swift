@@ -26,7 +26,7 @@ func jobView(_ original: Record, _ queue: [Record]) -> Record {
     let id = original.id
     let session = original.obj("session").id
     let rows = queue.filter { row in
-        row.str("resource_id") == id
+        (row.str("resource_id") == id && !previousClose(row, original))
             || (!session.isEmpty && row.str("resource_id") == session
                 && (row.str("path").hasSuffix("/close") || row.str("path").hasSuffix("/abandon")))
     }
@@ -103,7 +103,8 @@ func visitWritable(_ job: Record, _ session: Record, _ user: String, _ changes: 
     let pending = changes.filter { change in
         let target = change.str("resource_id")
         let path = change.str("path")
-        return target == job.id || target == session.id && (path.hasSuffix("/abandon") || path.hasSuffix("/close"))
+        return (target == job.id && !previousClose(change, job))
+            || target == session.id && (path.hasSuffix("/abandon") || path.hasSuffix("/close"))
     }
     return pending.isEmpty || canContinueJob(job, pending)
 }

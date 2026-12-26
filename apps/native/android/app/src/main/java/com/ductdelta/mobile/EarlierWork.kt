@@ -85,6 +85,15 @@ class EarlierWork(val rows: List<Record>, val notes: List<Record>, val owner: St
                 if (item.str("status") == "needs_attention") {
                     val code = item.str("last_status_code").toIntOrNull() ?: 0
                     row.put("status", code).put("error", refusal(code, obj()))
+                    if (code == 409 && item.has("server_current")) {
+                        runCatching { json(item.str("server_current")) }
+                            .getOrNull()
+                            ?.let { current ->
+                                repairConflict(row, current)?.let {
+                                    row.put("confirmed_repair", it.summary)
+                                }
+                            }
+                    }
                 }
                 row
             }

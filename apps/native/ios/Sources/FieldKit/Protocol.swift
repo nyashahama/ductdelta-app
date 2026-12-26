@@ -85,7 +85,16 @@ func reconcile(_ queue: [Record], _ results: [Record]) -> [Record] {
             && receipt.obj("problem").strings("degraded_features").contains("typed_input"):
             return row.adding(["speech_after": Int(Date().timeIntervalSince1970) + 30])
         case 401, 408, 424, 426, 429: return row
-        case 400...499: return row.adding(["error": refusal(status, receipt.obj("problem")), "status": status])
+        case 400...499:
+            let problem = receipt.obj("problem")
+            var failed = row.adding(["error": refusal(status, problem), "status": status])
+            failed.removeValue(forKey: "confirmed_repair")
+            if problem.str("code") == "conflict", problem.int("status") == 409,
+                let matched = repairConflict(failed, problem.obj("current"))
+            {
+                failed["confirmed_repair"] = matched.summary
+            }
+            return failed
         default: return row
         }
     }
@@ -94,9 +103,15 @@ func reconcile(_ queue: [Record], _ results: [Record]) -> [Record] {
 func sendable(_ queue: [Record]) -> [Record] {
     var blocked = Set<String>()
     var cancelRefusals = Set<String>()
+    var refusedReports = [String: [RepairConflict]]()
     let now = Int(Date().timeIntervalSince1970)
     let ready = queue.filter { row in
         let key = row.str("resource_id")
+        if let old = repairConflict(row) {
+            refusedReports[key, default: []].append(old)
+            return false
+        }
+        if refusedReports[key]?.allSatisfy({ $0.permits(row) }) == false { blocked.insert(key) }
         if separateCancellation(row, key) {
             cancelRefusals.insert(key)
             return false

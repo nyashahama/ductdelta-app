@@ -106,10 +106,17 @@ fun reconcile(queue: List<Record>, results: List<Record>): List<Record> {
             424,
             426,
             429 -> row
-            in 400..499 ->
-                row.adding(
-                    obj("error" to refusal(status, result.obj("problem")), "status" to status)
-                )
+            in 400..499 -> {
+                val problem = result.obj("problem")
+                val failed =
+                    row.adding(obj("error" to refusal(status, problem), "status" to status))
+                failed.remove("confirmed_repair")
+                if (problem.str("code") == "conflict" && problem.int("status") == 409)
+                    repairConflict(failed, problem.obj("current"))?.let {
+                        failed.put("confirmed_repair", it.summary)
+                    }
+                failed
+            }
             else -> row
         }
     }
@@ -118,10 +125,17 @@ fun reconcile(queue: List<Record>, results: List<Record>): List<Record> {
 fun sendable(queue: List<Record>): List<Record> {
     val blocked = mutableSetOf<String>()
     val cancelRefusals = mutableSetOf<String>()
+    val refusedReports = mutableMapOf<String, MutableList<RepairConflict>>()
     val now = Instant.now().epochSecond
     val ready =
         queue.filter {
             val key = it.str("resource_id")
+            val old = repairConflict(it)
+            if (old != null) {
+                refusedReports.getOrPut(key) { mutableListOf() }.add(old)
+                return@filter false
+            }
+            if (refusedReports[key]?.all { prior -> prior.permits(it) } == false) blocked.add(key)
             if (separateCancellation(it, key)) {
                 cancelRefusals.add(key)
                 return@filter false

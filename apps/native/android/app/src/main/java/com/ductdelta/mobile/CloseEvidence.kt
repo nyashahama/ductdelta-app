@@ -33,7 +33,11 @@ fun Workspace.closeEvidence(route: Route, displayed: Record): CloseEvidence {
             (summary.str("status") in active) != (previous.str("status") in active) ||
             job.strings("fix_record_ids") != displayed.strings("fix_record_ids") ||
             job.str("fix_record_id") != displayed.str("fix_record_id") ||
-            queue.any { it.str("resource_id") == route.id && !separateCancellation(it, route.id) }
+            queue.any {
+                it.str("resource_id") == route.id &&
+                    !separateCancellation(it, route.id) &&
+                    !previousClose(it, job)
+            }
     )
         changed()
     if (summary.str("status") !in active) return CloseEvidence(obj(), false)

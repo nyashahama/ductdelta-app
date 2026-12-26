@@ -1555,7 +1555,12 @@ If an intervening close returns a confirmed report summary, distinguish a
 closed job from a reopened job on the receipt and in Needs attention.
 Match the job and unit to the pending request before showing that summary
 or offering View job. Show both reports, the confirmation time and a way
-to copy the unsent details. Do not resend the stale report.
+to copy the unsent details. Keep only the matching job, unit, status,
+time, cause and work from the server comparison. Check access again when
+displaying this summary, including for a report brought over from an
+earlier installation. Do not resend the stale report. Let a newly confirmed
+repair count on the same unit separate the rejected report from a return
+visit. Discard only the selected report, keeping newer work intact.
 
 Record the same count on an unfinished job report, including a symptom
 carried over from diagnosis. A lead may reopen the job on the same unit.

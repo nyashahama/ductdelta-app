@@ -536,6 +536,14 @@ final class Workspace {
         return plan.route
     }
 
+    func discardReport(_ id: String, epoch generation: Int) throws {
+        try expireIfNeeded()
+        guard generation == epoch, signedIn, !updateRequired, !syncing,
+            let row = queue.first(where: { $0.id == id }), repairConflict(row) != nil
+        else { throw ServiceError("The saved changes have moved. Review Sync again.") }
+        try persist(queue.filter { $0.id != id }, drafts)
+    }
+
     func dismissCancellation(_ id: String, _ jobID: String) throws {
         try expireIfNeeded()
         guard !syncing, signedIn, !updateRequired,

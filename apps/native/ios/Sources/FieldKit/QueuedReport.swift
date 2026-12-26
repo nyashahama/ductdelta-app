@@ -36,6 +36,7 @@ extension Workspace {
         // Never overlay a replacement on a different confirmed unit.
         let others = queue.filter {
             $0.id != id && [resource, jobID].contains($0.str("resource_id")) && !separateCancellation($0, jobID)
+                && !previousClose($0, saved)
         }
         guard
             !others.contains(where: {

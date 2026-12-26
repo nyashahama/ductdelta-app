@@ -783,6 +783,19 @@ class Workspace(
         return plan.route
     }
 
+    fun discardReport(id: String, generation: Long) {
+        expireIfNeeded()
+        if (
+            generation != epoch ||
+                !signedIn ||
+                updateRequired ||
+                syncLock.isLocked ||
+                queue.none { it.id == id && repairConflict(it) != null }
+        )
+            throw ServiceError(0, "The saved changes have moved. Review Sync again.")
+        persist(queue.filterNot { it.id == id }, drafts)
+    }
+
     fun dismissCancellation(id: String, jobID: String) {
         expireIfNeeded()
         if (

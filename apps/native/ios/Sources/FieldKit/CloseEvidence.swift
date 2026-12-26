@@ -28,7 +28,9 @@ extension Workspace {
             active.contains(summary.str("status")) == active.contains(previous.str("status")),
             job.strings("fix_record_ids") == displayed.strings("fix_record_ids"),
             job.str("fix_record_id") == displayed.str("fix_record_id"),
-            !queue.contains(where: { $0.str("resource_id") == route.id && !separateCancellation($0, route.id) })
+            !queue.contains(where: {
+                $0.str("resource_id") == route.id && !separateCancellation($0, route.id) && !previousClose($0, job)
+            })
         else { throw changed }
         guard active.contains(summary.str("status")) else { return CloseEvidence(visit: [:], refused: false) }
         guard validReportSession(summary.id), summary.str("job_id") == route.id else { throw changed }

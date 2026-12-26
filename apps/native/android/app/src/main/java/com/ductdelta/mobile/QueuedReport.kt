@@ -48,7 +48,8 @@ fun Workspace.queuedReport(id: String, specs: Map<String, UnitSpec> = emptyMap()
         queue.filter {
             it.id != id &&
                 it.str("resource_id") in listOf(resource, jobID) &&
-                !separateCancellation(it, jobID)
+                !separateCancellation(it, jobID) &&
+                !previousClose(it, saved)
         }
     if (
         others.any {

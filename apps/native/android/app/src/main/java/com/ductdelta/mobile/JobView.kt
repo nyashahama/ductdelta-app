@@ -33,7 +33,7 @@ fun jobView(original: Record, queue: List<Record>): Record {
     val session = original.obj("session").id
     val rows =
         queue.filter {
-            it.str("resource_id") == id ||
+            it.str("resource_id") == id && !previousClose(it, original) ||
                 session.isNotBlank() &&
                     it.str("resource_id") == session &&
                     (it.str("path").endsWith("/close") || it.str("path").endsWith("/abandon"))
@@ -135,7 +135,7 @@ fun visitWritable(job: Record, session: Record, user: String, changes: List<Reco
         changes.filter { change ->
             val target = change.str("resource_id")
             val path = change.str("path")
-            target == job.id ||
+            target == job.id && !previousClose(change, job) ||
                 target == session.id && (path.endsWith("/abandon") || path.endsWith("/close"))
         }
     return pending.isEmpty() || canContinueJob(job, pending)

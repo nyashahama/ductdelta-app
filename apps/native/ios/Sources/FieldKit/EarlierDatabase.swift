@@ -184,11 +184,14 @@ private final class EarlierConnection {
 
     func read(_ owner: String) throws -> EarlierWork {
         let schema = try supportedSchema()
+        let current =
+            try run("PRAGMA table_info(outbox_mutations)").contains { $0.str("name") == "server_current" }
+            ? "m.server_current" : "NULL AS server_current"
         let preview = schema >= 4 ? "m.unit_preview_json" : "NULL AS unit_preview_json"
         let rows = try run(
             """
             SELECT m.seq,m.id,m.resource_id,m.method,m.path,m.if_match,m.idempotency_key,m.body_json,
-                   m.status,m.last_status_code,\(preview),a.local_uri,a.local_ref,a.kind,a.content_type,a.bytes,a.uploaded_key
+                   m.status,m.last_status_code,\(current),\(preview),a.local_uri,a.local_ref,a.kind,a.content_type,a.bytes,a.uploaded_key
             FROM outbox_mutations m LEFT JOIN local_attachments a ON a.mutation_id=m.id
             WHERE m.user_id=? ORDER BY m.seq
             """, [owner])
