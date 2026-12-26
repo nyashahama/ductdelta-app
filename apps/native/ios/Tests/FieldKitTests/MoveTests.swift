@@ -9,6 +9,7 @@ private final class OldPhone:EarlierSource {
     var fail = true
     var removed = false
     var unscoped = false
+    var events = [Record]()
     var failProbe = false
     var probes = 0
     func hasUnscopedWork(_ userID:String) throws -> Bool {
@@ -22,7 +23,7 @@ private final class OldPhone:EarlierSource {
         guard owner == self.owner && !removed else { return try EarlierWork([],[],owner:owner) }
         let row:Record = ["id":job,"resource_id":job,"method":"POST","path":"/v1/jobs","status":"syncing",
             "body_json":#"{"id":"\#(job)","reported_fault":"Noise"}"#]
-        return try EarlierWork([row],[["key":"new-job","value":#"{"fault":"Older work"}"#]],owner:owner)
+        return try EarlierWork([row]+events,[["key":"new-job","value":#"{"fault":"Older work"}"#]],owner:owner)
     }
     func bytes(_ file:EarlierFile) throws -> Data? { nil }
     func finish(_ owner:String,_ work:EarlierWork) throws {
@@ -35,6 +36,40 @@ private final class OldPhone:EarlierSource {
 }
 
 final class MoveTests:XCTestCase {
+    @MainActor func testEarlierSafetyStopsApplyBeforeMoveAndSurviveOfflineStartup() async throws {
+        for failProbe in [false,true] {
+            let source = OldPhone(), service = ServiceStub(), account = try service.restore().profile
+            let visit = uuid7(), other = uuid7(), unaffected = uuid7()
+            func pending(_ id:String,_ kind:String,_ reason:String,_ state:String) throws -> Record {
+                let body = event(id,kind,["for_card_seq":2,"reason":reason]).obj("body")
+                let data = try JSONSerialization.data(withJSONObject:body)
+                return ["id":uuid7(),"resource_id":id,"method":"POST","path":"/v1/sessions/"+id+"/events",
+                        "status":state,"body_json":String(decoding:data,as:UTF8.self)]
+            }
+            source.events = try [pending(visit,"skip","unsafe","pending"),
+                                 pending(other,"feedback","unsafe_suggestion","needs_attention"),
+                                 pending(unaffected,"skip","no_tool","syncing")]
+            source.failProbe = failProbe
+            service.request = { path,_ in XCTAssertEqual(path,"/me"); return account }
+            let work = Workspace(origin:service.origin,api:service,storage:service.storage,earlier:source)
+            try work.restore()
+            XCTAssertTrue(work.displayVisit(["id":visit]).rows("events").isEmpty)
+            try await work.refreshAccount()
+            XCTAssertEqual(work.previous == nil,failProbe)
+            XCTAssertEqual(source.removals,0)
+            for phone in [work,try service.restore()] {
+                XCTAssertTrue(phone.queue.isEmpty)
+                XCTAssertTrue(phone.drafts.isEmpty)
+                for id in [visit,other] {
+                    XCTAssertTrue(phone.displayVisit(["id":id]).rows("events").contains(where:safetyStop))
+                }
+                XCTAssertTrue(phone.displayVisit(["id":unaffected]).rows("events").isEmpty)
+            }
+            let different = try service.restore("other")
+            XCTAssertTrue(different.displayVisit(["id":visit]).rows("events").isEmpty)
+        }
+    }
+
     @MainActor func testEarlierWarningCannotInspectBeforeVerificationOrSyncOnRetry() async throws {
         let service = ServiceStub(), source = OldPhone()
         let account = try service.restore().profile

@@ -826,12 +826,25 @@ extension Workspace {
                 catch { retiring = receipt; throw error }
             }
             let userID = profile.obj("user").id
-            let (work,older) = try await Task.detached {
-                (try earlier.read(account),try earlier.hasUnscopedWork(userID))
-            }.value
-            try Task.checkCancellation()
+            let work = try await Task.detached { try earlier.read(account) }.value
             guard session == epoch else { throw CancellationError() }
             guard work.owner == account else { throw earlierFailure }
+            // An unsent warning still applies while its owner reviews the move.
+            // Remember only the visit IDs. Leave all old mutations untouched.
+            let stopped = work.changes.compactMap { row -> String? in
+                let visit = row.str("resource_id"), body = row.obj("body")
+                guard row.str("path") == "/v1/sessions/"+visit+"/events",
+                      ["skip","feedback"].contains(body.str("kind")),safetyStop(body) else { return nil }
+                return visit
+            }
+            if !stopped.isEmpty {
+                holds.formUnion(stopped)
+                try persist(queue,drafts)
+            }
+            try Task.checkCancellation()
+            let older = try await Task.detached { try earlier.hasUnscopedWork(userID) }.value
+            try Task.checkCancellation()
+            guard session == epoch else { throw CancellationError() }
             unscopedEarlier = older
             previous = work.isEmpty ? nil : work
             checkedEarlier = true

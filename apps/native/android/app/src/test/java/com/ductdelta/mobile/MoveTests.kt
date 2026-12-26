@@ -13,6 +13,7 @@ private class OldPhone:EarlierSource {
     var fail = true
     var removed = false
     var unscoped = false
+    var events = emptyList<Record>()
     var failProbe = false
     var probes = 0
     override fun hasUnscopedWork(userID:String):Boolean {
@@ -26,7 +27,7 @@ private class OldPhone:EarlierSource {
         if (owner != this.owner || removed) return EarlierWork(emptyList(),emptyList(),owner)
         val row = obj("id" to job,"resource_id" to job,"method" to "POST","path" to "/v1/jobs","status" to "syncing",
             "body_json" to obj("id" to job,"reported_fault" to "Noise").toString())
-        return EarlierWork(listOf(row),listOf(obj("key" to "new-job","value" to obj("fault" to "Older work").toString())),owner)
+        return EarlierWork(listOf(row)+events,listOf(obj("key" to "new-job","value" to obj("fault" to "Older work").toString())),owner)
     }
     override fun bytes(file:EarlierFile):ByteArray? = null
     override fun finish(owner:String,work:EarlierWork) {
@@ -39,6 +40,43 @@ private class OldPhone:EarlierSource {
 }
 
 class MoveTests {
+    @Test fun earlierSafetyStopsApplyBeforeMoveAndSurviveOfflineStartup() = runBlocking {
+        for (failProbe in listOf(false,true)) {
+            val source = OldPhone()
+            val service = ServiceStub()
+            val account = service.restore().profile
+            val visit = uuid7()
+            val other = uuid7()
+            val unaffected = uuid7()
+            fun pending(id:String,kind:String,reason:String,state:String):Record {
+                val body = event(id,kind,obj("for_card_seq" to 2,"reason" to reason)).obj("body")
+                return obj("id" to uuid7(),"resource_id" to id,"method" to "POST","path" to "/v1/sessions/$id/events",
+                    "status" to state,"body_json" to body.toString())
+            }
+            source.events = listOf(pending(visit,"skip","unsafe","pending"),
+                pending(other,"feedback","unsafe_suggestion","needs_attention"),
+                pending(unaffected,"skip","no_tool","syncing"))
+            source.failProbe = failProbe
+            service.request = { path,_ -> assertEquals("/me",path); account }
+            val work = Workspace(service.origin,service,service.storage,source)
+            work.restore()
+            assertTrue(work.displayVisit(obj("id" to visit)).rows("events").isEmpty())
+            work.refreshAccount()
+            assertEquals(failProbe,work.previous == null)
+            assertEquals(0,source.removals)
+            for (phone in listOf(work,service.restore())) {
+                assertTrue(phone.queue.isEmpty())
+                assertEquals(0,phone.drafts.length())
+                for (id in listOf(visit,other)) {
+                    assertTrue(phone.displayVisit(obj("id" to id)).rows("events").any(::safetyStop))
+                }
+                assertTrue(phone.displayVisit(obj("id" to unaffected)).rows("events").isEmpty())
+            }
+            val different = service.restore("other")
+            assertTrue(different.displayVisit(obj("id" to visit)).rows("events").isEmpty())
+        }
+    }
+
     @Test fun earlierWarningCannotInspectBeforeVerificationOrSyncOnRetry() = runBlocking {
         val service = ServiceStub()
         val source = OldPhone()

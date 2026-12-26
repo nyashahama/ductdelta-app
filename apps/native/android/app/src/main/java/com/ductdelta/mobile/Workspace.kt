@@ -385,9 +385,22 @@ class Workspace(val origin: String, private val api: Transport, private val stor
                 catch (e:Exception) { retiring = receipt; throw e }
             }
             val userID = profile.obj("user").id
-            val (work,older) = withContext(Dispatchers.IO) { earlier.read(account) to earlier.hasUnscopedWork(userID) }
+            val work = withContext(Dispatchers.IO) { earlier.read(account) }
             if (session != epoch) throw CancellationException()
             check(work.owner == account)
+            // Keep the stop active during review, without moving or sending any mutation.
+            val stopped = work.changes.mapNotNull { row ->
+                val visit = row.str("resource_id")
+                val body = row.obj("body")
+                visit.takeIf { row.str("path") == "/v1/sessions/$visit/events" &&
+                    body.str("kind") in listOf("skip","feedback") && safetyStop(body) }
+            }
+            if (stopped.isNotEmpty()) {
+                holds = holds + stopped
+                persist(queue,drafts)
+            }
+            val older = withContext(Dispatchers.IO) { earlier.hasUnscopedWork(userID) }
+            if (session != epoch) throw CancellationException()
             unscopedEarlier = older
             previous = work.takeUnless { it.isEmpty }
             checkedEarlier = true
