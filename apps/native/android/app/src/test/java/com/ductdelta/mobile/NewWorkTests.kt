@@ -6,6 +6,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NewWorkTests {
+    @Test fun keepDraftRetryAndSiteSearchSeparateFromJobCreation() {
+        assertEquals(NewWorkAction.RETRY,newWorkAction(offline = true,choosing = true,saveFailed = true))
+        assertEquals(NewWorkAction.RETRY,newWorkAction(offline = false,choosing = false,saveFailed = true))
+        assertEquals(NewWorkAction.SEARCH,newWorkAction(offline = false,choosing = true,saveFailed = false))
+        assertEquals(NewWorkAction.OFFLINE,newWorkAction(offline = true,choosing = false,saveFailed = false))
+        assertEquals(NewWorkAction.CREATE,newWorkAction(offline = false,choosing = false,saveFailed = false))
+    }
+
     private val form = Route(Page.NEW).draft
     private val site = uuid7()
     private val job = uuid7()

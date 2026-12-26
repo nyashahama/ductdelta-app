@@ -1,5 +1,14 @@
 package com.ductdelta.mobile
 
+enum class NewWorkAction { CREATE, OFFLINE, SEARCH, RETRY }
+
+fun newWorkAction(offline:Boolean,choosing:Boolean,saveFailed:Boolean) = when {
+    saveFailed -> NewWorkAction.RETRY
+    choosing -> NewWorkAction.SEARCH
+    offline -> NewWorkAction.OFFLINE
+    else -> NewWorkAction.CREATE
+}
+
 private val jobForm = Route(Page.NEW).draft
 private val siteKeys = setOf("site","address","siteId","selectedSite","siteVersion")
 private fun siteDraft(id:String) = Route(Page.IDENTIFY,id,"",1).draft

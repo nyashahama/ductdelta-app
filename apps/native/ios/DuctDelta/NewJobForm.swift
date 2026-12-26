@@ -6,10 +6,8 @@ extension FieldScreen {
         let saving = newWorkFields(m.fields) != saved
         heading("What’s the issue?",30)
         input("fault","Reported issue","What did the customer notice?",lines:3)
-        if saving && !m.error.isEmpty {
-            link("Retry saving draft","arrow.clockwise","Keep this form open until it saves.") {
-                if m.flush() { m.error = "" }
-            }
+        if m.draftWriteFailed {
+            copy("Draft not saved. Keep this form open until it saves.",.danger,15,true)
             Confirm("Leave without saving","The last saved draft will stay on this phone. Your latest edits will be lost.",danger:true) {
                 m.clearForm()
                 m.back()
@@ -37,9 +35,22 @@ extension FieldScreen {
             jobSiteSearch
         } else {
             jobSiteChoice
-            action(workspace.offline ? "Create job offline" : "Create job") { m.createNewWork() }
             if !saved.isEmpty { RestartNewJob(model:m) }
         }
+    }
+
+    @ViewBuilder var newJobFooter:some View {
+        let choice = newWorkAction(offline:workspace.offline,choosing:field("siteMode") == "find",saveFailed:m.draftWriteFailed)
+        Divider()
+        HStack(spacing:8) {
+            switch choice {
+            case .retry: action("Retry saving draft") { m.flush() }
+            case .search: action("Search sites",symbol:"magnifyingglass") { m.findJobSites() }
+            case .create,.offline:
+                action(choice == .offline ? "Create job offline" : "Create job") { m.createNewWork() }
+            }
+            formKeyboardButton
+        }.padding(.horizontal,12).padding(.vertical,6)
     }
 
     @ViewBuilder private var jobSiteChoice:some View {
@@ -63,7 +74,6 @@ extension FieldScreen {
 
     @ViewBuilder private var jobSiteSearch:some View {
         input("siteQuery","Find a site","Site name or address",done:{ m.findJobSites() })
-        action("Search sites",symbol:"magnifyingglass") { m.findJobSites() }
         link("New site","plus") { m.pickJobSite(new:true) }
         link("Cancel search") {
             m.fields["siteMode"] = nil

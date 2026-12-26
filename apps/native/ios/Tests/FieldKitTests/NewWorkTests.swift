@@ -103,6 +103,36 @@ private final class NewWorkStorage:Storage {
 }
 
 extension NewWorkTests {
+    func testKeepDraftRetryAndSiteSearchSeparateFromJobCreation() {
+        XCTAssertEqual(newWorkAction(offline:true,choosing:true,saveFailed:true),.retry)
+        XCTAssertEqual(newWorkAction(offline:false,choosing:false,saveFailed:true),.retry)
+        XCTAssertEqual(newWorkAction(offline:false,choosing:true,saveFailed:false),.search)
+        XCTAssertEqual(newWorkAction(offline:true,choosing:false,saveFailed:false),.offline)
+        XCTAssertEqual(newWorkAction(offline:false,choosing:false,saveFailed:false),.create)
+    }
+
+    @MainActor func testJobDraftRecoversWhenLocalStorageIsAvailableAgain() async throws {
+        let api = ServiceStub(), initial = try api.restore()
+        try initial.saveDraft(form,fields:["fault":"Leaking"])
+        let storage = NewWorkStorage(api.storage)
+        let work = Workspace(origin:api.origin,api:api,storage:storage)
+        try work.restore()
+        let model = FieldModel(workspace:work,specs:[:])
+        model.signedIn = work.signedIn
+        try await model.open(Route(.new))
+        model.set("fault","Leaking drain")
+        XCTAssertFalse(model.flush())
+        XCTAssertTrue(model.draftWriteFailed)
+        XCTAssertEqual(work.savedNewWork["fault"],"Leaking")
+        XCTAssertEqual(model.field("fault"),"Leaking drain")
+        storage.full = false
+        XCTAssertTrue(model.flush())
+        XCTAssertFalse(model.draftWriteFailed)
+        XCTAssertTrue(model.error.isEmpty)
+        XCTAssertEqual(work.savedNewWork["fault"],"Leaking drain")
+        XCTAssertTrue(work.queue.isEmpty)
+    }
+
     @MainActor func testWriteFailureLeavesDraftAndQueueTogetherForRetry() async throws {
         let api = ServiceStub(), initial = try api.restore()
         try initial.saveDraft(form,fields:fields)

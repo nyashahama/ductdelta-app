@@ -192,6 +192,8 @@ final class FieldModel {
     var libraryRequest:String { query("/library/search",[("q",field("q")),("equipment_model_id",libraryModel),("kind",field("kind"))]) }
 
     private var dirty = false
+    private(set) var draftWriteFailed = false
+    private let draftFailureMessage = "Couldn't save this draft. Free some space and try again."
     private var pendingSave: Task<Void,Never>?
 
     init(workspace: Workspace, specs: [String:UnitSpec]) {
@@ -286,6 +288,7 @@ final class FieldModel {
         route = Route(.day)
         pendingSave?.cancel()
         dirty = false
+        draftWriteFailed = false
         record = [:]
         currentWork = [:]
         results = [:]
@@ -333,9 +336,12 @@ final class FieldModel {
                 fields.values.allSatisfy { $0.trimmed.isEmpty }
             try workspace.saveDraft(route.draft,fields:clear ? nil : fields)
             dirty = false
+            draftWriteFailed = false
+            if error == draftFailureMessage { error = "" }
             return true
         } catch {
-            self.error = "Couldn't save this draft. Free some space and try again."
+            draftWriteFailed = true
+            self.error = draftFailureMessage
             return false
         }
     }
@@ -343,6 +349,7 @@ final class FieldModel {
     func clearForm() {
         pendingSave?.cancel()
         dirty = false
+        draftWriteFailed = false
         fields = [:]
         supplyWarnings = []
         focusRequest = ""

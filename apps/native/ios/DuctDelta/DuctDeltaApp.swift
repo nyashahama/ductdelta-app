@@ -93,6 +93,7 @@ struct FieldScreen: View {
                     }.scrollDismissesKeyboard(.interactively)
                         .onChange(of:m.devices.review) { _,_ in proxy.scrollTo("start",anchor:.top) }
                         .onChange(of:m.error) { _,value in
+                            if route.page == .new && m.draftWriteFailed && focus != nil { return }
                             if !value.isEmpty && m.focusRequest.isEmpty { proxy.scrollTo("start",anchor:.top) }
                         }
                         .onChange(of:m.notice) { _,value in if !value.isEmpty { proxy.scrollTo("start",anchor:.top) } }
@@ -136,6 +137,8 @@ struct FieldScreen: View {
                 if m.signedIn && !nested && !workspace.updateRequired { DayDock(model:m,hidden:focus != nil) }
                 if m.signedIn && !workspace.updateRequired && !m.locked && (route.page == .repair || route.page == .edit) {
                     reportFooter
+                } else if m.signedIn && !workspace.updateRequired && !m.locked && route.page == .new {
+                    newJobFooter
                 } else if focus != nil {
                     HStack {
                         Spacer()
@@ -188,6 +191,14 @@ struct FieldScreen: View {
                     if phase == .active { m.tick(seconds) }
                 }
             }
+    }
+
+    @ViewBuilder var formKeyboardButton:some View {
+        if focus != nil {
+            Button { focus = nil } label: {
+                Image(systemName:"keyboard.chevron.compact.down").frame(width:48,height:48)
+            }.accessibilityLabel("Hide keyboard").accessibilityIdentifier("dismiss-keyboard")
+        }
     }
 
     var logo: some View {

@@ -93,11 +93,7 @@ extension FieldScreen {
                         m.perform { try await m.closeOut() }
                     }
                 }
-                if focus != nil {
-                    Button { focus = nil } label: {
-                        Image(systemName:"keyboard.chevron.compact.down").frame(width:48,height:48)
-                    }.accessibilityLabel("Hide keyboard").accessibilityIdentifier("dismiss-keyboard")
-                }
+                formKeyboardButton
             }.padding(.horizontal,12).padding(.vertical,6)
         }
     }

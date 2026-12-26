@@ -161,6 +161,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(error,notice,editFailure) {
+            if (page == Page.NEW && draftWriteFailed && typing) return@LaunchedEffect
             if (editFailure.isNotEmpty()) focusOwner.clearFocus()
             if (editFailure.isNotEmpty() || (error.isNotEmpty() || notice.isNotEmpty()) && focusRequest.isEmpty()) scroll.scrollTo(0)
         }
@@ -188,8 +189,9 @@ class MainActivity : ComponentActivity() {
                 else -> Content(page, revision)
             }
         }
-        if (signedIn && !workspace.updateRequired && !locked && page in listOf(Page.EDIT,Page.REPAIR)) {
-            ReportFooter(typing)
+        if (signedIn && !workspace.updateRequired && !locked) {
+            if (page == Page.EDIT || page == Page.REPAIR) ReportFooter(typing)
+            if (page == Page.NEW) NewJobFooter()
         }
         if (tabs) DayDock(typing)
         if (tabs && !typing) {

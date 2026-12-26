@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,10 +22,8 @@ import androidx.compose.ui.unit.dp
     val saving = newWorkFields(fields) != saved
     Heading("What’s the issue?",30)
     Input("fault","Reported issue","What did the customer notice?",3)
-    if (saving && error.isNotEmpty()) {
-        Link("Retry saving draft",Icons.Default.Refresh,"Keep this form open until it saves.") {
-            if (flush()) error = ""
-        }
+    if (draftWriteFailed) {
+        Copy("Draft not saved. Keep this form open until it saves.",Red,15,true)
         Confirm("Leave without saving","The last saved draft will stay on this phone. Your latest edits will be lost.",true) {
             clearForm()
             back()
@@ -53,8 +52,20 @@ import androidx.compose.ui.unit.dp
         JobSiteSearch()
     } else {
         JobSiteChoice()
-        Action(if (workspace.offline) "Create job offline" else "Create job",enabled = !busy) { createNewWork() }
         if (saved.isNotEmpty()) RestartNewJob()
+    }
+}
+
+@Composable fun FieldModel.NewJobFooter() {
+    val action = newWorkAction(workspace.offline,field("siteMode") == "find",draftWriteFailed)
+    HorizontalDivider(color = Border)
+    Box(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 12.dp,vertical = 6.dp)) {
+        when (action) {
+            NewWorkAction.RETRY -> Action("Retry saving draft",enabled = !busy) { flush() }
+            NewWorkAction.SEARCH -> Action("Search sites",icon = Icons.Default.Search,enabled = !busy) { findJobSites() }
+            NewWorkAction.CREATE,NewWorkAction.OFFLINE ->
+                Action(if (action == NewWorkAction.OFFLINE) "Create job offline" else "Create job",enabled = !busy) { createNewWork() }
+        }
     }
 }
 
@@ -79,7 +90,6 @@ import androidx.compose.ui.unit.dp
 
 @Composable private fun FieldModel.JobSiteSearch() {
     Input("siteQuery","Find a site","Site name or address",onSearch = { findJobSites() })
-    Action("Search sites",icon = Icons.Default.Search,enabled = !busy) { findJobSites() }
     Link("New site",Icons.Default.Add) { pickJobSite(new = true) }
     Link("Cancel search") {
         fields = fields - "siteMode" - "siteQuery"

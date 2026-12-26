@@ -194,6 +194,9 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
 
     private var pendingSave: Job? = null
     private var dirty = false
+    var draftWriteFailed by mutableStateOf(false)
+        private set
+    private val draftFailureMessage = "Couldn't save this draft. Free some space and try again."
     val user get() = workspace.profile.obj("user")
     val company get() = workspace.profile.obj("tenant")
     val lead get() = user.str("role") in listOf("lead","admin")
@@ -278,6 +281,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         route = stack.last()
         pendingSave?.cancel()
         dirty = false
+        draftWriteFailed = false
         record = obj()
         currentWork = obj()
         results = obj()
@@ -314,9 +318,12 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 else fields.values.all { it.isBlank() }
             workspace.saveDraft(route.draft, if (clear) null else Record(fields))
             dirty = false
+            draftWriteFailed = false
+            if (error == draftFailureMessage) error = ""
             true
         } catch (_: Exception) {
-            error = "Couldn't save this draft. Free some space and try again."
+            draftWriteFailed = true
+            error = draftFailureMessage
             false
         }
     }
@@ -325,6 +332,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         reviewDraft = false
         pendingSave?.cancel()
         dirty = false
+        draftWriteFailed = false
         fields = emptyMap()
         supplyWarnings = emptyList()
         focusRequest = ""

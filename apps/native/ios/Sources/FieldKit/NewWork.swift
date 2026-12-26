@@ -1,5 +1,13 @@
 import Foundation
 
+enum NewWorkAction { case create, offline, search, retry }
+
+func newWorkAction(offline:Bool,choosing:Bool,saveFailed:Bool) -> NewWorkAction {
+    if saveFailed { return .retry }
+    if choosing { return .search }
+    return offline ? .offline : .create
+}
+
 private let jobForm = Route(.new).draft
 private let siteKeys: Set<String> = ["site","address","siteId","selectedSite","siteVersion"]
 private func siteDraft(_ id:String) -> String { Route(.identify,id,"",1).draft }
