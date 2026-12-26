@@ -36,4 +36,32 @@ final class DayResumeTests:XCTestCase {
         XCTAssertTrue(held.stopped)
         XCTAssertTrue(held.warnings.isEmpty)
     }
+
+    @MainActor func testOneDayObserverSharesTheSelectedVisitBetweenTabsAndLosesItOnReassignment() async throws {
+        let api = ServiceStub(), work = try api.restore()
+        let model = FieldModel(workspace:work,specs:[:])
+        let job = self.job.adding(["opened_at":"2026-12-01T11:00:00Z"])
+        var jobs = [job]
+        var reads:[String] = []
+        api.request = { path,_ in
+            reads.append(path)
+            if path == dayPath { return ["items":jobs] }
+            if path == "/sessions/v" { return self.visit.adding(["events":[Record]()]) }
+            throw ServiceError("Unexpected request "+path)
+        }
+        try await model.open(Route(.day))
+        XCTAssertEqual(model.dayOrder.id,"j")
+        try await model.watchDay()
+        XCTAssertEqual(model.dayAction?.action.title,"Continue visit")
+        try await model.open(Route(.profile))
+        XCTAssertEqual(model.dayAction?.title,"WO-5 · Grove")
+        try await model.open(Route(.library))
+        XCTAssertEqual(model.dayAction?.title,"WO-5 · Grove")
+        XCTAssertEqual(reads.filter { $0 == "/sessions/v" }.count,1)
+        jobs = [job.adding(["version":3,"assigned_to":"other"])]
+        try await model.open(Route(.day))
+        XCTAssertTrue(model.dayOrder.isEmpty)
+        XCTAssertNil(model.dayAction)
+        XCTAssertFalse(reads.contains { $0.hasPrefix("/jobs/") })
+    }
 }

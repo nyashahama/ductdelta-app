@@ -101,6 +101,12 @@ final class FieldModel {
     var photo = PhotoReview()
     var editingResult: VisitCorrection?
     var reportLinks:ReportOptions?
+    var dayOrder:Record = [:]
+    var dayVisit:Record = [:]
+    var preferredDayJob = ""
+    var dayStage = ""
+    var dayFailed = false
+    var dayGeneration = 0
     var originalEdit:[String:String] = [:]
     var showDiscard = false
     var reviewDraft = false
@@ -222,6 +228,9 @@ final class FieldModel {
 
     private func reset() {
         photo = PhotoReview()
+        preferredDayJob = ""
+        selectDay([:])
+        reportLinks = nil
         pendingLink = nil
         showLeaveIssue = false
         actionWait = 0
@@ -335,6 +344,7 @@ final class FieldModel {
         do { try await workspace.refreshAccount(); try await workspace.sync() }
         catch { if !workspace.offline { throw error } }
         try await load()
+        dayGeneration += 1
     }
 
     func pause() {
@@ -450,6 +460,7 @@ final class FieldModel {
             stack.append(next)
         }
         if next != route { editingResult = nil }
+        if !next.id.isEmpty || ![Page.day,.library,.profile].contains(next.page) { selectDay([:]) }
         route = next
         correction = next.page == .correct ? workspace.correction(next.id,job:next.context) : nil
         correctionEpoch = workspace.epoch
@@ -524,6 +535,9 @@ final class FieldModel {
     func load() async throws {
         let path = route.path
         if path.isEmpty {
+            if route.id.isEmpty && [Page.library,.profile].contains(route.page) {
+                selectDay((try? workspace.cached(dayPath)) ?? [:])
+            }
             if route.page == .library {
                 let shelf = workspace.manuals
                 try await shelf.load()
@@ -583,6 +597,7 @@ final class FieldModel {
                 reportLinks = nil
                 photo = PhotoReview()
             }
+            if route.page == .day { selectDay([:]) }
             guard workspace.offline, route.page == .day, workspace.queue.contains(where:{ $0.str("path") == "/v1/jobs" }) else { throw error }
             fromServer = ["items":[Record]()]
         }
@@ -613,7 +628,13 @@ final class FieldModel {
             }
         }
         record = data
-        if route.page == .day { prepare(data) }
+        if route.page == .day {
+            prepare(data)
+            selectDay(results["items"] != nil ? results : data)
+        }
+        if route.page == .visit && visitWritable(currentWork,data,user.id,workspace.queue) {
+            preferredDayJob = route.context
+        }
         if route.page == .help || route.page == .reply { try reconcileMessages(data) }
         if route.page == .visit && visitWritable(currentWork,data,user.id,workspace.queue) && !workspace.offline {
             do { _ = try await workspace.get(path + "/help") }
@@ -659,6 +680,7 @@ final class FieldModel {
                 if let e = error as? ServiceError,[403,404,410].contains(e.status) { deniedSearch.insert(base) }
                 searchPath = base
                 results = deniedSearch.contains(base) ? deniedResults : [:]
+                if route.page == .day { selectDay([:]) }
                 throw error
             }
             if append {
@@ -666,6 +688,7 @@ final class FieldModel {
                 results = data.adding(["items":previous.rows("items") + data.rows("items")])
             }
             else { results = data; searchPath = path }
+            if route.page == .day { selectDay(results) }
         }
     }
 
@@ -674,7 +697,7 @@ final class FieldModel {
             let path = route.path + "&" + query("",[("cursor",record.str("next_cursor"))]).dropFirst()
             let data = try await workspace.get(path)
             record = data.adding(["items":record.rows("items") + data.rows("items")])
-            if route.page == .day { prepare(record) }
+            if route.page == .day { prepare(record); selectDay(record) }
         }
     }
 

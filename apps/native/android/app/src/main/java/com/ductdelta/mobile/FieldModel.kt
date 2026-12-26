@@ -86,6 +86,12 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var photo by mutableStateOf(PhotoReview())
     var editingResult by mutableStateOf<VisitCorrection?>(null)
     var reportLinks by mutableStateOf<ReportOptions?>(null)
+    var dayOrder by mutableStateOf(obj())
+    var dayVisit by mutableStateOf(obj())
+    var preferredDayJob = ""
+    var dayStage by mutableStateOf("")
+    var dayFailed by mutableStateOf(false)
+    var dayGeneration by mutableIntStateOf(0)
     var originalEdit by mutableStateOf<Map<String,String>>(emptyMap())
     var showDiscard by mutableStateOf(false)
     var reviewDraft by mutableStateOf(false)
@@ -202,6 +208,9 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
 
     private fun reset() {
         photo = PhotoReview()
+        preferredDayJob = ""
+        selectDay(obj())
+        reportLinks = null
         correction = null
         editingResult = null
         pendingLink = null
@@ -303,6 +312,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             if (!workspace.offline) throw e
         }
         load()
+        dayGeneration++
     }
 
     fun pause() {
@@ -414,6 +424,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             else -> stack + next
         }
         if (next != route) editingResult = null
+        if (next.id.isNotEmpty() || next.page !in listOf(Page.DAY, Page.LIBRARY, Page.PROFILE)) selectDay(obj())
         route = next
         correction = if (next.page == Page.CORRECT) workspace.correction(next.id,next.context) else null
         correctionEpoch = workspace.epoch
@@ -488,6 +499,9 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     suspend fun load() {
         val path = route.path
         if (path.isEmpty()) {
+            if (route.id.isEmpty() && route.page in listOf(Page.LIBRARY, Page.PROFILE)) {
+                selectDay(runCatching { workspace.cached(dayPath) }.getOrDefault(obj()))
+            }
             record = when (route.page) {
                 Page.LIBRARY -> {
                     val shelf = workspace.manuals
@@ -551,6 +565,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 reportLinks = null
                 photo = PhotoReview()
             }
+            if (route.page == Page.DAY) selectDay(obj())
             if (workspace.offline && route.page == Page.DAY && workspace.queue.any { it.str("path") == "/v1/jobs" })
                 obj("items" to JSONArray())
             else throw e
@@ -583,7 +598,13 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             throw ServiceError(0,"This assignment or unit changed. Return to the work order to review it.")
         }
         record = data
-        if (route.page == Page.DAY) prepare(data)
+        if (route.page == Page.DAY) {
+            prepare(data)
+            selectDay(if (results.has("items")) results else data)
+        }
+        if (route.page == Page.VISIT && visitWritable(currentWork,data,user.id,workspace.queue)) {
+            preferredDayJob = route.context
+        }
         if (route.page == Page.HELP || route.page == Page.REPLY) reconcileMessages(data)
         if (route.page == Page.VISIT && visitWritable(currentWork,data,user.id,workspace.queue) && !workspace.offline) {
             try { workspace.get("$path/help") } catch (e:IOException) {
@@ -626,6 +647,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             if (e is ServiceError && e.status in listOf(403,404,410) && base !in deniedSearch) deniedSearch.add(base)
             searchPath = base
             results = if (base in deniedSearch) deniedResults else obj()
+            if (route.page == Page.DAY) selectDay(obj())
             throw e
         }
         if (append) {
@@ -633,13 +655,14 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             results = data.put("items", JSONArray(previous.rows("items") + data.rows("items")))
         }
         else { results = data; searchPath = path }
+        if (route.page == Page.DAY) selectDay(results)
     }
 
     fun more() = perform {
         val cursor = record.str("next_cursor")
         val data = workspace.get(route.path + "&cursor=" + java.net.URLEncoder.encode(cursor, "UTF-8"))
         record = data.put("items", JSONArray(record.rows("items") + data.rows("items")))
-        if (route.page == Page.DAY) prepare(record)
+        if (route.page == Page.DAY) { prepare(record); selectDay(record) }
     }
 
     suspend fun save(rows: List<Record>, destination: Route) {
