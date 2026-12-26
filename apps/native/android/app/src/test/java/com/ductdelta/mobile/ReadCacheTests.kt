@@ -91,4 +91,21 @@ class ReadCacheTests {
         }
         assertEquals(listOf("sym","note"),w.get("/sessions/visit").rows("events").map { it.id })
     }
+
+    @Test fun readOnlyLogCannotOfferLiveTools() {
+        val active = job.adding(details)
+        val visitor = session.adding(obj("equipment_at_start" to asset))
+        assertTrue(visitWritable(active,visitor,"tech",emptyList()))
+        assertFalse(visitWritable(active,visitor,"lead",emptyList()))
+        assertFalse(visitWritable(active,visitor.adding(obj("id" to "earlier")),"tech",emptyList()))
+        assertFalse(visitWritable(active,visitor.adding(obj("equipment_at_start" to obj("id" to "replacement"))),"tech",emptyList()))
+        assertFalse(visitWritable(active.adding(obj("status" to "closed")),visitor,"tech",emptyList()))
+        assertFalse(visitWritable(active,visitor,"tech",listOf(change("visit","/sessions/visit/abandon",obj()))))
+        assertFalse(visitWritable(active,visitor,"tech",listOf(change("visit","/sessions/visit/close",obj()))))
+        assertFalse(visitWritable(active,visitor,"tech",listOf(change("work","/jobs/work",obj(),"PATCH"))))
+        assertTrue(visitWritable(active,visitor,"tech",listOf(event("visit","note",obj("text" to "Draft")))))
+        val otherLog = obj("id" to "old","job_id" to "work","safety_reported" to true)
+        assertEquals("old",safetyLog(active.adding(obj("ended_diagnoses" to JSONArray().put(otherLog))))?.id)
+        assertNull(safetyLog(active.adding(obj("ended_diagnoses" to JSONArray().put(otherLog.adding(obj("job_id" to "other")))))))
+    }
 }

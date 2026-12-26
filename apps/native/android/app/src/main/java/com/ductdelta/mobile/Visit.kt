@@ -40,13 +40,13 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
 }
 
 @Composable fun FieldModel.Visit() {
-    val readOnly = route.page == Page.EVIDENCE
+    val readOnly = route.page in listOf(Page.EVIDENCE,Page.LOG)
     val view = if (readOnly) record else workspace.displayVisit(record)
     val card = currentCard(view)
     val events = view.rows("events")
     val status = view.str("status")
     val id = route.id
-    val active = !readOnly && status in listOf("active","concluded") && view.str("job_id") == route.context
+    val active = !readOnly && visitWritable(currentWork,view,user.id,workspace.queue)
     val stopped = events.any(::safetyStop)
     val confirmed = acceptedCause(view)
     if (view.id != id || view.str("job_id") != route.context) {
@@ -54,13 +54,20 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
         return
     }
     if (route.page == Page.READING) {
-        if (card == null || card.int("seq") != route.version) Alert("The check changed. Return to the visit.")
+        if (!active || stopped || card == null || card.int("seq") != route.version) Alert("The check changed. Return to the visit.")
         else Reading(card)
         return
     }
     val symptom = events.firstOrNull { it.str("kind") == "symptom" }?.obj("payload")?.str("text").orEmpty()
     if (symptom.isNotBlank()) Copy(symptom,Muted,16,true)
-    if (readOnly) Kicker("Latest synced evidence · Read only")
+    if (!active) {
+        Kicker(if (route.page == Page.EVIDENCE) "Latest synced evidence · Read only" else "Visit log · Read only")
+        val unit = view.obj("equipment_at_start")
+        Copy(if (unit.equipment.isEmpty()) "Original equipment details unavailable." else "At diagnosis · " + unit.equipment)
+        if (unit.id.isNotEmpty() && currentWork.length() > 0 && currentWork.str("asset_id") != unit.id) {
+            Alert("The equipment on this job has changed since diagnosis.")
+        }
+    }
     if (stopped) Alert("Safety concern reported. Do not perform this check. Consult your lead.",true)
     else if (active && card != null) Step(card)
     else if (active && confirmed != null) Panel(Sky) {
@@ -74,7 +81,7 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
         Alert("Guidance paused. There’s no verified next check. Consult your lead or record your own findings.")
         if (events.lastOrNull()?.str("kind") == "error") Action("Try guidance again",false) { observation("resumed",obj()) }
     } else Kicker(status.words())
-    UnsentAnswers(card?.int("seq"),active)
+    if (!readOnly) UnsentAnswers(card?.int("seq"),active)
     if (active) {
         Link("Ask a lead",Icons.Default.Email) { go(Page.HELP,id) }
         Link("Plan a follow-up",Icons.Default.DateRange) { perform {

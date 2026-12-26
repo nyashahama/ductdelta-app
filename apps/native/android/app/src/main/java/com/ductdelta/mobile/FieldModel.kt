@@ -18,7 +18,7 @@ enum class Page(val title: String) {
     START("Start diagnosis"), VISIT("Diagnosis"), REPAIR("Repair report"), PLAN("Follow-up"),
     REPORT("Service report"), DOCUMENT("Manual page"), SYNC("Sync"), DEVICES("Signed-in devices"),
     DRAFTS("Saved drafts"), HELP("Ask a lead"), INBOX("Lead inbox"), REPLY("Visit question"), EVIDENCE("Visit evidence"),
-    ACCOUNT("App details"), SIGNOUT("Sign out"), READING("Meter reading"), EDIT("Edit report")
+    LOG("Visit log"), ACCOUNT("App details"), SIGNOUT("Sign out"), READING("Meter reading"), EDIT("Edit report")
 }
 
 data class Route(val page: Page, val id: String = "", val context: String = "", val version: Int = 0) {
@@ -27,7 +27,7 @@ data class Route(val page: Page, val id: String = "", val context: String = "", 
         Page.HISTORY -> historyPath
         Page.JOB, Page.START, Page.REPAIR, Page.IDENTIFY -> "/jobs/$id"
         Page.UNIT -> "/assets/$id"
-        Page.VISIT, Page.READING, Page.EVIDENCE -> "/sessions/$id"
+        Page.VISIT, Page.READING, Page.EVIDENCE, Page.LOG -> "/sessions/$id"
         Page.PLAN -> "/jobs/$id/follow-up"
         Page.REPORT, Page.EDIT -> "/fix-records/$id"
         Page.DOCUMENT -> "/library/pages/$id"
@@ -58,6 +58,8 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var route by mutableStateOf(stack.last())
         private set
     var record by mutableStateOf(obj())
+    var currentWork by mutableStateOf(obj())
+        private set
     var results by mutableStateOf(obj())
     var busy by mutableStateOf(false)
     var notice by mutableStateOf("")
@@ -149,6 +151,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         pendingSave?.cancel()
         dirty = false
         record = obj()
+        currentWork = obj()
         results = obj()
         fields = emptyMap()
         searchPath = ""
@@ -272,7 +275,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             signedIn = false
             reset()
             error = refusal(401,obj())
-        } else if (route.page == Page.VISIT && issue is ServiceError && issue.status in listOf(403,404)) {
+        } else if (route.page == Page.VISIT && issue is ServiceError && issue.status in listOf(403,404,410)) {
             record = obj()
             error = issue.message.orEmpty()
         }
@@ -296,6 +299,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         editingPlan = false
         copyResult = ""
         record = obj()
+        currentWork = obj()
         results = obj()
         searchPath = ""
         val draft = workspace.drafts.obj(next.draft)
@@ -361,10 +365,16 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         val isJob = route.page in listOf(Page.JOB,Page.START,Page.REPAIR,Page.IDENTIFY)
         val pendingJob = isJob && workspace.queue.any { it.str("path") == "/v1/jobs" && it.obj("body").id == route.id }
         val fromServer = try {
+            if (route.page in listOf(Page.VISIT,Page.READING)) {
+                currentWork = obj()
+                val job = workspace.get("/jobs/"+route.context)
+                if (job.id != route.context) throw ServiceError(0,"Return to the current work order.")
+                currentWork = job
+            }
             if (pendingJob) obj("id" to route.id)
             else workspace.get(path, save = cacheable)
         } catch (e:IOException) {
-            if (e is ServiceError && e.status in listOf(403,404)) { record = obj(); results = obj() }
+            if (e is ServiceError && e.status in listOf(403,404,410)) { record = obj(); results = obj() }
             if (workspace.offline && route.page == Page.DAY && workspace.queue.any { it.str("path") == "/v1/jobs" })
                 obj("items" to JSONArray())
             else throw e
@@ -372,10 +382,17 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (fromServer.id.isNotBlank() && route.id.isNotBlank() && fromServer.id != route.id)
             throw ServiceError(0,"This record does not match the visit.")
         val data = if (isJob) jobView(fromServer,workspace.queue) else fromServer
+        if (route.page in listOf(Page.START,Page.IDENTIFY,Page.REPAIR) &&
+            !(pendingJob && route.page == Page.IDENTIFY && data.flag("can_identify")) &&
+            (!assignedWork(data,user.id) || data.int("version") != route.version ||
+                route.page != Page.IDENTIFY && (data.str("asset_id") != route.context || data.obj("asset").id != route.context))) {
+            record = obj(); results = obj()
+            throw ServiceError(0,"This assignment or unit changed. Return to the work order to review it.")
+        }
         record = data
         if (route.page == Page.DAY) prepare(data)
         if (route.page == Page.HELP || route.page == Page.REPLY) reconcileMessages(data)
-        if (route.page == Page.VISIT && data.str("job_id") == route.context && !workspace.offline) {
+        if (route.page == Page.VISIT && visitWritable(currentWork,data,user.id,workspace.queue) && !workspace.offline) {
             try { workspace.get("$path/help") } catch (e:IOException) {
                 if (!workspace.signedIn || workspace.updateRequired) throw e
             }
@@ -393,7 +410,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             val session = data.obj("session")
             if (session.str("status") in listOf("active","concluded")) loadComparison(session.id)
         }
-        if (route.page == Page.JOB && !data.flag("pending") && data.str("asset_id").isNotEmpty()) {
+        if (route.page == Page.JOB && !data.flag("pending") && assignedWork(data,user.id) && data.str("asset_id").isNotEmpty()) {
             checkingPlan = true
             try { results = loadPlan(route.id,data) } catch (e: IOException) {
                 if (!workspace.signedIn || workspace.updateRequired) throw e
@@ -411,7 +428,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             answer
         } catch (e:IOException) {
             results = obj()
-            if (e is ServiceError && e.status in listOf(403,404) && path !in deniedSearch) deniedSearch.add(path)
+            if (e is ServiceError && e.status in listOf(403,404,410) && path !in deniedSearch) deniedSearch.add(path)
             throw e
         }
         if (append) results = data.put("items", JSONArray(results.rows("items") + data.rows("items")))

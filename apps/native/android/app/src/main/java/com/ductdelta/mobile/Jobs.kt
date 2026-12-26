@@ -77,9 +77,15 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         Copy(asset.equipment, if (active) Sky else Muted, 15)
         Copy(joined(if (job.str("assigned_to") == user.id) "" else job.obj("assignee").str("name"),
             format(job.str("closed_at").ifBlank { job.str("opened_at") })), if (active) Sky else Muted,14)
-        if (active && job.obj("session").id.isNotEmpty()) VisitProgress(job.obj("session").id,job.id,true)
-        if (active) Action("Continue visit") { go(Page.JOB,job.id) }
+        if (active && assignedWork(job,user.id) && job.obj("session").id.isNotEmpty()) VisitProgress(job.obj("session").id,job.id,true)
+        if (active && assignedWork(job,user.id)) Action("Continue visit") { go(Page.JOB,job.id) }
     }
+}
+
+@Composable fun FieldModel.EarlierSafety() {
+    val log = safetyLog(record) ?: return
+    Alert("A safety concern was reported during an earlier diagnosis. Check the original equipment and consult your lead.",true)
+    Link("Review safety concern",Icons.Default.Warning,format(log.str("ended_at"))) { go(Page.LOG,log.id,record.id) }
 }
 
 @Composable fun FieldModel.WorkOrder() {
@@ -104,6 +110,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
             }
         }
         Page.JOB -> {
+            val mine = assignedWork(job,user.id)
             Kicker(joined(job.str("external_ref"), job.str("status").words()))
             Heading(asset.title(), 29)
             Copy(asset.str("site_address"))
@@ -123,9 +130,11 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
                     Action("Check sync",false) { go(Page.SYNC) }
                 }
             }
+            EarlierSafety()
             if (results.obj("pending").has("result")) PlanSummary(results)
-            if (job.str("status") in listOf("open","in_progress") && !job.flag("pending")) {
-                if (asset.id.isEmpty()) Action("Identify unit") { go(Page.IDENTIFY,id,version = version) }
+            if (mine && !job.flag("pending")) {
+                if (job.str("asset_id").isNotEmpty() && asset.id.isEmpty()) Alert("Unit details unavailable. Refresh before continuing.")
+                else if (asset.id.isEmpty()) Action("Identify unit") { go(Page.IDENTIFY,id,version = version) }
                 else {
                     if (active) Action(if (session.str("status") == "concluded") "Review diagnosis" else "Continue diagnosis") {
                         go(Page.VISIT,session.id,id)
@@ -142,11 +151,12 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
             reports.forEachIndexed { index, report ->
                 Link(if (index == 0) "Service report" else "Earlier report",Icons.Default.CheckCircle) { go(Page.REPORT,report) }
             }
-            if (!active && session.id.isNotEmpty()) Link("Diagnosis log",Icons.Default.List) { go(Page.VISIT,session.id,id) }
+            if ((!active || !mine) && session.id.isNotEmpty()) Link("Diagnosis log",Icons.Default.List) { go(Page.LOG,session.id,id) }
+            if (!mine && asset.id.isNotEmpty()) Link("Unit manuals",Icons.Default.List) { go(Page.LIBRARY,asset.id,asset.str("equipment_model_id")) }
             job.rows("ended_diagnoses").filter { it.id != session.id }.forEach {
-                Link("Earlier diagnosis", Icons.Default.List, joined(it.str("reason").words(),format(it.str("ended_at")))) { go(Page.VISIT,it.id,id) }
+                Link("Earlier diagnosis", Icons.Default.List, joined(it.str("reason").words(),format(it.str("ended_at")))) { go(Page.LOG,it.id,id) }
             }
-            if (job.str("status") == "open" && !active && !job.flag("pending"))
+            if (mine && job.str("status") == "open" && !active && !job.flag("pending"))
                 Confirm("Cancel job","This removes the job from active work.",true) {
                     submit(change(id,"/jobs/$id/cancel",obj(),version = version),Route(Page.DAY))
                 }
@@ -182,6 +192,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         Alert("The unit or job changed. Review the work order.")
         return
     }
+    EarlierSafety()
     Heading(asset.title())
     Copy(asset.equipment)
     if (!asset.flag("has_manuals")) Alert("No matching manual is available. Check the model and use verified references only.")

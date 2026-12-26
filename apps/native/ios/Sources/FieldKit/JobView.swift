@@ -32,3 +32,28 @@ func jobView(_ original:Record,_ queue:[Record]) -> Record {
     job["asset"] = asset.id == unit ? asset : ["id":unit]
     return job
 }
+
+// A lead can view the team's jobs. The API reserves field mutations for
+// the assignee. A deep link, stale step or saved draft must not bypass this.
+func assignedWork(_ job:Record,_ user:String) -> Bool {
+    !user.isEmpty && job.str("assigned_to") == user && ["open","in_progress"].contains(job.str("status"))
+}
+
+func visitWritable(_ job:Record,_ session:Record,_ user:String,_ changes:[Record]) -> Bool {
+    let link = job.obj("session"), asset = session.obj("equipment_at_start").id
+    guard assignedWork(job,user), !session.id.isEmpty,link.id == session.id,
+          link.str("job_id") == job.id,session.str("job_id") == job.id,
+          ["active","concluded"].contains(link.str("status")),
+          ["active","concluded"].contains(session.str("status")),
+          !job.str("asset_id").isEmpty,asset.isEmpty || asset == job.str("asset_id")
+    else { return false }
+    return !changes.contains { change in
+        let target = change.str("resource_id"),path = change.str("path")
+        return target == job.id || target == session.id && (path.hasSuffix("/abandon") || path.hasSuffix("/close"))
+    }
+}
+
+func safetyLog(_ job:Record) -> Record? {
+    job.rows("ended_diagnoses").filter { !$0.id.isEmpty && $0.str("job_id") == job.id && $0.flag("safety_reported") }
+        .max { $0.str("ended_at") < $1.str("ended_at") }
+}

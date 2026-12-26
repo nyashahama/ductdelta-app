@@ -79,7 +79,7 @@ extension FieldScreen {
                     if !unit.equipment.isEmpty { copy(unit.equipment,active ? .sky : .muted,15) }
                     copy([job.str("assigned_to") == m.user.id ? "" : job.obj("assignee").str("name"),
                           m.format(job.str("closed_at").fallback(job.str("opened_at")))].joinedNonEmpty(),active ? .sky : .muted,14)
-                    if active {
+                    if active && assignedWork(job,m.user.id) {
                         if !job.obj("session").id.isEmpty {
                             VisitProgress(model:m,id:job.obj("session").id,job:job.id,day:true)
                         }
@@ -113,10 +113,20 @@ extension FieldScreen {
         }
     }
 
+    @ViewBuilder var earlierSafety:some View {
+        if let log = safetyLog(data) {
+            warning("A safety concern was reported during an earlier diagnosis. Check the original equipment and consult your lead.",danger:true)
+            link("Review safety concern","exclamationmark.triangle",m.format(log.str("ended_at"))) {
+                m.go(.log,log.id,data.id)
+            }
+        }
+    }
+
     @ViewBuilder var jobDetail: some View {
         let unit = data.obj("asset"), session = data.obj("session")
         let version = data.int("version"), id = route.id
         let active = ["active","concluded"].contains(session.str("status"))
+        let mine = assignedWork(data,m.user.id)
         kicker([data.str("external_ref"),data.str("status").words].joinedNonEmpty())
         heading(unit.site,29)
         if !unit.str("site_address").isEmpty { copy(unit.str("site_address")) }
@@ -136,9 +146,11 @@ extension FieldScreen {
                 action("Check sync",primary:false) { m.go(.sync) }
             }
         }
+        earlierSafety
         if m.results.obj("pending")["result"] != nil { planSummary(m.results) }
-        if ["open","in_progress"].contains(data.str("status")) && !data.flag("pending") {
-            if unit.id.isEmpty { action("Identify unit") { m.go(.identify,id,"",version) } }
+        if mine && !data.flag("pending") {
+            if !data.str("asset_id").isEmpty && unit.id.isEmpty { warning("Unit details unavailable. Refresh before continuing.") }
+            else if unit.id.isEmpty { action("Identify unit") { m.go(.identify,id,"",version) } }
             else {
                 if active {
                     action(session.str("status") == "concluded" ? "Review diagnosis" : "Continue diagnosis") {
@@ -157,13 +169,14 @@ extension FieldScreen {
         ForEach(reports,id:\.self) { report in
             link(report == reports.first ? "Service report" : "Earlier report","checkmark.circle") { m.go(.report,report) }
         }
-        if !active && !session.id.isEmpty { link("Diagnosis log","list.bullet") { m.go(.visit,session.id,id) } }
+        if (!active || !mine) && !session.id.isEmpty { link("Diagnosis log","list.bullet") { m.go(.log,session.id,id) } }
+        if !mine && !unit.id.isEmpty { link("Unit manuals","book") { m.go(.library,unit.id,unit.str("equipment_model_id")) } }
         ForEach(data.rows("ended_diagnoses").filter { $0.id != session.id },id:\.id) { ended in
             link("Earlier diagnosis","list.bullet",[ended.str("reason").words,m.format(ended.str("ended_at"))].joinedNonEmpty()) {
-                m.go(.visit,ended.id,id)
+                m.go(.log,ended.id,id)
             }
         }
-        if data.str("status") == "open" && !active && !data.flag("pending") {
+        if mine && data.str("status") == "open" && !active && !data.flag("pending") {
             Confirm("Cancel job","This removes the job from active work.",danger:true) {
                 m.submit(change(id,"/jobs/\(id)/cancel",[:],version:version),Route(.day))
             }
@@ -193,6 +206,7 @@ extension FieldScreen {
     }
 
     @ViewBuilder var startCheck: some View {
+        earlierSafety
         let unit = data.obj("asset"), existing = data.obj("session")
         let comparing = ["active","concluded"].contains(existing.str("status"))
         if route.context != unit.id || !["open","in_progress"].contains(data.str("status")) {

@@ -232,7 +232,7 @@ struct FieldScreen: View {
             case .profile,.sync,.account,.drafts,.devices,.signOut: profile
             case .library,.document: library
             case .help,.inbox,.reply,.plan: handoff
-            case .visit,.reading,.evidence: visit
+            case .visit,.reading,.evidence,.log: visit
             case .repair,.report,.edit: repair
             }
         }

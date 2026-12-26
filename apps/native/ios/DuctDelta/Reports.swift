@@ -10,6 +10,7 @@ extension FieldScreen {
             copy([field("root_cause"),field("action"),field("notes")].joinedNonEmpty())
         } else {
             if !edit {
+                earlierSafety
                 heading(data.obj("asset").equipment)
                 copy(data.str("reported_fault"))
                 if !["active","concluded"].contains(session.str("status")) { input("symptom","Symptom",data.str("reported_fault")) }
@@ -111,6 +112,6 @@ extension FieldScreen {
         let editable = data.str("confirmed_by") == m.user.id && data.str("reviewed_at").isEmpty &&
             (timestamp(data.str("editable_until")) ?? .distantPast) > Date()
         if m.lead || editable { link("Edit report","pencil") { m.go(.edit,route.id,data.str("asset_id"),data.int("version")) } }
-        if !data.str("session_id").isEmpty { link("Visit log","list.bullet") { m.go(.visit,data.str("session_id"),data.str("job_id")) } }
+        if !data.str("session_id").isEmpty { link("Visit log","list.bullet") { m.go(.log,data.str("session_id"),data.str("job_id")) } }
     }
 }

@@ -9,6 +9,7 @@ enum Page: String {
     case start = "Start diagnosis", visit = "Diagnosis", repair = "Repair report", plan = "Follow-up"
     case report = "Service report", document = "Manual page", sync = "Sync", devices = "Signed-in devices"
     case drafts = "Saved drafts", help = "Ask a lead", inbox = "Lead inbox", reply = "Visit question", evidence = "Visit evidence"
+    case log = "Visit log"
     case account = "App details", signOut = "Sign out", reading = "Meter reading", edit = "Edit report"
 }
 
@@ -31,7 +32,7 @@ struct Route: Hashable {
         case .history: return historyPath
         case .job, .start, .repair, .identify: return "/jobs/" + id
         case .unit: return "/assets/" + id
-        case .visit, .reading, .evidence: return "/sessions/" + id
+        case .visit, .reading, .evidence, .log: return "/sessions/" + id
         case .plan: return "/jobs/\(id)/follow-up"
         case .report, .edit: return "/fix-records/" + id
         case .document: return "/library/pages/" + id
@@ -71,6 +72,7 @@ final class FieldModel {
     private var stack = [Route(.day)]
     private(set) var route = Route(.day)
     var record: Record = [:]
+    private(set) var currentWork:Record = [:]
     var results: Record = [:]
     var fields: [String:String] = [:]
     var busy = false
@@ -170,6 +172,7 @@ final class FieldModel {
         pendingSave?.cancel()
         dirty = false
         record = [:]
+        currentWork = [:]
         results = [:]
         fields = [:]
         searchPath = ""
@@ -305,7 +308,7 @@ final class FieldModel {
             signedIn = false
             reset()
             error = refusal(401,[:])
-        } else if route.page == .visit, let failure = issue as? ServiceError, [403,404].contains(failure.status) {
+        } else if route.page == .visit, let failure = issue as? ServiceError, [403,404,410].contains(failure.status) {
             record = [:]
             error = failure.message
         }
@@ -329,6 +332,7 @@ final class FieldModel {
         editingPlan = false
         copyResult = ""
         record = [:]
+        currentWork = [:]
         results = [:]
         searchPath = ""
         browsing = browsing.filter { stack.contains($0.key) }
@@ -390,10 +394,16 @@ final class FieldModel {
         let pending = isJob && workspace.queue.contains { $0.str("path") == "/v1/jobs" && $0.obj("body").id == route.id }
         let fromServer:Record
         do {
+            if [.visit,.reading].contains(route.page) {
+                currentWork = [:]
+                let job = try await workspace.get("/jobs/"+route.context)
+                guard job.id == route.context else { throw ServiceError("Return to the current work order.") }
+                currentWork = job
+            }
             if pending { fromServer = ["id":route.id] }
             else { fromServer = try await workspace.get(path,save:cacheable) }
         } catch {
-            if let failure = error as? ServiceError, [403,404].contains(failure.status) { record = [:]; results = [:] }
+            if let failure = error as? ServiceError, [403,404,410].contains(failure.status) { record = [:]; results = [:] }
             guard workspace.offline, route.page == .day, workspace.queue.contains(where:{ $0.str("path") == "/v1/jobs" }) else { throw error }
             fromServer = ["items":[Record]()]
         }
@@ -401,10 +411,17 @@ final class FieldModel {
             throw ServiceError("This record does not match the visit.")
         }
         let data = isJob ? jobView(fromServer,workspace.queue) : fromServer
+        if [.start,.identify,.repair].contains(route.page) && !(pending && route.page == .identify && data.flag("can_identify")) {
+            guard assignedWork(data,user.id) && data.int("version") == route.version &&
+                (route.page == .identify || data.str("asset_id") == route.context && data.obj("asset").id == route.context) else {
+                record = [:]; results = [:]
+                throw ServiceError("This assignment or unit changed. Return to the work order to review it.")
+            }
+        }
         record = data
         if route.page == .day { prepare(data) }
         if route.page == .help || route.page == .reply { try reconcileMessages(data) }
-        if route.page == .visit && data.str("job_id") == route.context && !workspace.offline {
+        if route.page == .visit && visitWritable(currentWork,data,user.id,workspace.queue) && !workspace.offline {
             do { _ = try await workspace.get(path + "/help") }
             catch { if !workspace.signedIn || workspace.updateRequired { throw error } }
         }
@@ -421,7 +438,7 @@ final class FieldModel {
             let session = data.obj("session")
             if ["active","concluded"].contains(session.str("status")) { try await loadComparison(session.id) }
         }
-        if route.page == .job && !data.flag("pending") && !data.str("asset_id").isEmpty {
+        if route.page == .job && !data.flag("pending") && assignedWork(data,user.id) && !data.str("asset_id").isEmpty {
             checkingPlan = true
             defer { checkingPlan = false }
             do { results = try await loadPlan(route.id,local:data) }
@@ -441,7 +458,7 @@ final class FieldModel {
                 deniedSearch.remove(path)
             } catch {
                 results = [:]
-                if let e = error as? ServiceError,[403,404].contains(e.status) { deniedSearch.insert(path) }
+                if let e = error as? ServiceError,[403,404,410].contains(e.status) { deniedSearch.insert(path) }
                 throw error
             }
             if append { results = data.adding(["items":results.rows("items") + data.rows("items")]) }

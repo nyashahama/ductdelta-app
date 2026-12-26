@@ -7,22 +7,29 @@ extension FieldScreen {
     }
 
     @ViewBuilder var visit: some View {
-        let readOnly = route.page == .evidence
+        let readOnly = [.evidence,.log].contains(route.page)
         let session = readOnly ? data : workspace.displayVisit(data)
         let card = currentCard(session)
         let events = session.rows("events")
         let status = session.str("status")
-        let active = !readOnly && ["active","concluded"].contains(status) && session.str("job_id") == route.context
+        let active = !readOnly && visitWritable(m.currentWork,session,m.user.id,workspace.queue)
         let stopped = events.contains(where:safetyStop)
         if session.id != route.id || session.str("job_id") != route.context {
             warning("This visit doesn’t match the job. Return to the work order.",danger:true)
         } else if route.page == .reading {
-            if let card, card.int("seq") == route.version { ReadingInstrument(m:m,card:card) }
+            if active, !stopped, let card, card.int("seq") == route.version { ReadingInstrument(m:m,card:card) }
             else { warning("The check changed. Return to the visit.") }
         } else {
             let symptom = events.first { $0.str("kind") == "symptom" }?.obj("payload").str("text") ?? ""
             if !symptom.isEmpty { copy(symptom,.muted,16,true) }
-            if readOnly { kicker("Latest synced evidence · Read only") }
+            if !active {
+                kicker(route.page == .evidence ? "Latest synced evidence · Read only" : "Visit log · Read only")
+                let unit = session.obj("equipment_at_start")
+                copy(unit.equipment.isEmpty ? "Original equipment details unavailable." : "At diagnosis · " + unit.equipment)
+                if !unit.id.isEmpty && !route.context.isEmpty && !m.currentWork.isEmpty && m.currentWork.str("asset_id") != unit.id {
+                    warning("The equipment on this job has changed since diagnosis.")
+                }
+            }
             if stopped { warning("Safety concern reported. Do not perform this check. Consult your lead.",danger:true) }
             else if active, let card { step(card) }
             else if active, let cause = acceptedCause(session) {
@@ -39,7 +46,7 @@ extension FieldScreen {
                 warning("Guidance paused. There’s no verified next check. Consult your lead or record your own findings.")
                 if events.last?.str("kind") == "error" { action("Try guidance again",primary:false) { observe("resumed",[:]) } }
             } else { kicker(status.words) }
-            unsentAnswers(card?.int("seq"),active)
+            if !readOnly { unsentAnswers(card?.int("seq"),active) }
             if active {
                 tools
                 correction(events)

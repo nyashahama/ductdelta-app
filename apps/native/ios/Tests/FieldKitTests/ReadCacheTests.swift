@@ -91,4 +91,21 @@ final class ReadCacheTests:XCTestCase {
         let saved = try await w.get("/sessions/visit")
         XCTAssertEqual(saved.rows("events").map(\.id),["sym","note"])
     }
+
+    @MainActor func testReadOnlyLogCannotOfferLiveTools() async throws {
+        let active = job.adding(details)
+        let visitor = session.adding(["equipment_at_start":asset])
+        XCTAssertTrue(visitWritable(active,visitor,"tech",[]))
+        XCTAssertFalse(visitWritable(active,visitor,"lead",[]))
+        XCTAssertFalse(visitWritable(active,visitor.adding(["id":"earlier"]),"tech",[]))
+        XCTAssertFalse(visitWritable(active,visitor.adding(["equipment_at_start":["id":"replacement"]]),"tech",[]))
+        XCTAssertFalse(visitWritable(active.adding(["status":"closed"]),visitor,"tech",[]))
+        XCTAssertFalse(visitWritable(active,visitor,"tech",[change("visit","/sessions/visit/abandon",[:])]))
+        XCTAssertFalse(visitWritable(active,visitor,"tech",[change("visit","/sessions/visit/close",[:])]))
+        XCTAssertFalse(visitWritable(active,visitor,"tech",[change("work","/jobs/work",[:],method:"PATCH")]))
+        XCTAssertTrue(visitWritable(active,visitor,"tech",[event("visit","note",["text":"Draft"])]))
+        let otherLog:Record = ["id":"old","job_id":"work","safety_reported":true]
+        XCTAssertEqual(safetyLog(active.adding(["ended_diagnoses":[otherLog]]))?.id,"old")
+        XCTAssertNil(safetyLog(active.adding(["ended_diagnoses":[otherLog.adding(["job_id":"other"])]])))
+    }
 }

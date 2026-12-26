@@ -31,3 +31,25 @@ fun jobView(original:Record, queue:List<Record>):Record {
     job.put("asset",if (display.id == unit) display else obj("id" to unit))
     return job
 }
+
+// Leads can read the team's jobs. Only the assignee may use field tools.
+fun assignedWork(job:Record,user:String):Boolean =
+    user.isNotEmpty() && job.str("assigned_to") == user && job.str("status") in listOf("open","in_progress")
+
+fun visitWritable(job:Record,session:Record,user:String,changes:List<Record>):Boolean {
+    val link = job.obj("session")
+    val asset = session.obj("equipment_at_start").id
+    if (!assignedWork(job,user) || session.id.isEmpty() || link.id != session.id ||
+        link.str("job_id") != job.id || session.str("job_id") != job.id ||
+        link.str("status") !in listOf("active","concluded") || session.str("status") !in listOf("active","concluded") ||
+        job.str("asset_id").isEmpty() || asset.isNotEmpty() && asset != job.str("asset_id")) return false
+    return changes.none { change ->
+        val target = change.str("resource_id")
+        val path = change.str("path")
+        target == job.id || target == session.id && (path.endsWith("/abandon") || path.endsWith("/close"))
+    }
+}
+
+fun safetyLog(job:Record):Record? = job.rows("ended_diagnoses").filter {
+    it.id.isNotEmpty() && it.str("job_id") == job.id && it.flag("safety_reported")
+}.maxByOrNull { it.str("ended_at") }

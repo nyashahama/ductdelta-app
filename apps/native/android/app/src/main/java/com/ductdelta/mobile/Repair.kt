@@ -113,7 +113,7 @@ fun FieldModel.prefill(report: Record) {
         val canEdit = lead || (record.str("confirmed_by") == user.id && record.str("reviewed_at").isEmpty() &&
             runCatching { Instant.parse(record.str("editable_until")).isAfter(Instant.now()) }.getOrDefault(false))
         if (canEdit) Link("Edit report",Icons.Default.Edit) { go(Page.EDIT,id,record.str("asset_id"),record.int("version")) }
-        if (record.str("session_id").isNotEmpty()) Link("Visit log", Icons.Default.List) { go(Page.VISIT,record.str("session_id"),record.str("job_id")) }
+        if (record.str("session_id").isNotEmpty()) Link("Visit log", Icons.Default.List) { go(Page.LOG,record.str("session_id"),record.str("job_id")) }
         return
     }
     if (record.int("version") != route.version || route.context != record.str("asset_id") || route.context.isBlank()) {
@@ -122,6 +122,7 @@ fun FieldModel.prefill(report: Record) {
         return
     }
     if (!edit) {
+        EarlierSafety()
         Heading(record.obj("asset").equipment)
         Copy(record.str("reported_fault"))
         if (!active) Input("symptom","Symptom",record.str("reported_fault"))
