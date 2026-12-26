@@ -1,0 +1,17 @@
+package com.ductdelta.mobile
+
+data class DayResume(val action:DayShortcut,val title:String,val preview:String,val warnings:List<String>,val stopped:Boolean,val visit:Record)
+
+// The dock and the card share the same visit, including queued answers,
+// local safety stops and any newer step count from the work order.
+fun Workspace.dayResume(order:Record,snapshot:Record,stage:String):DayResume? {
+    val user = profile.obj("user").id
+    if (!signedIn || updateRequired || snapshot.length() == 0) return null
+    val job = chooseDayJob(listOf(order),user,queue) ?: return null
+    val visit = displayVisit(keepingSteps(snapshot,job.obj("session")))
+    val action = dayShortcut(job,visit,user,drafts,queue) ?: return null
+    val title = joined(job.str("external_ref"),visitUnit(job.obj("asset")).title)
+    val stopped = visit.rows("events").any(::safetyStop)
+    val warnings = if (stopped || missingStep(visit)) emptyList() else currentCard(visit)?.strings("safety").orEmpty()
+    return DayResume(action,title,visitPreview(visit,stage),warnings,stopped,visit)
+}
