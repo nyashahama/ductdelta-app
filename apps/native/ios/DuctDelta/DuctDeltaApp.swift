@@ -194,6 +194,7 @@ struct FieldScreen: View {
             if nested {
                 Button { m.back() } label: { Image(systemName:"chevron.left").frame(width:48,height:48) }.accessibilityLabel("Back")
                 copy(route.page.rawValue,.ink,18,true)
+                if route.page == .job && !data.id.isEmpty && data.id == route.id { JobMenu(m:m) }
             } else {
                 logo.padding(.leading,10)
                 Spacer()

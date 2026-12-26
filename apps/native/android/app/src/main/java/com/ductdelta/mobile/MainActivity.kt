@@ -116,6 +116,7 @@ class MainActivity : ComponentActivity() {
                 if (nested) {
                     IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack,"Back") }
                     Copy(page.title, Ink, 18, true, Modifier.weight(1f))
+                    if (page == Page.JOB && record.id.isNotEmpty() && record.id == route.id) JobMenu()
                 } else {
                     Spacer(Modifier.width(8.dp))
                     Logo()

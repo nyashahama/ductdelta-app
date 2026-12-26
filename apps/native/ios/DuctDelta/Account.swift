@@ -218,6 +218,11 @@ extension FieldScreen {
 
     @ViewBuilder var sync: some View {
         let groups = Dictionary(grouping:workspace.queue) { $0.str("resource_id") }
+        let selected = workspace.queue.first { $0.id == route.id }?.str("resource_id")
+        let keys = groups.keys.sorted { lhs,rhs in
+            if lhs == selected || rhs == selected { return lhs == selected && rhs != selected }
+            return lhs < rhs
+        }
         previousWork
         let failed = workspace.queue.filter { $0["error"] != nil }.count
         if workspace.earlierClear || !workspace.queue.isEmpty {
@@ -231,12 +236,15 @@ extension FieldScreen {
             try workspace.retrySpeech()
             try await m.refresh()
         } }
-        ForEach(groups.keys.sorted(),id:\.self) { key in
-            let group = groups[key] ?? []
+        ForEach(keys,id:\.self) { key in
+            let rows = groups[key] ?? []
+            let group = rows.filter { $0.id == route.id } + rows.filter { $0.id != route.id }
             panel {
                 ForEach(group,id:\.id) { change in syncRow(change,key) }
-                Confirm("Discard unsent changes","Remove all \(group.count) listed changes for this record? This cannot be undone.",danger:true) {
-                    m.perform { try workspace.discard(key) }
+                if !group.contains(where:{ refusedCancellation($0,key) }) {
+                    Confirm("Discard unsent changes","Remove all \(group.count) listed changes for this record? This cannot be undone.",danger:true) {
+                        m.perform { try workspace.discard(key) }
+                    }
                 }
             }
         }
@@ -252,6 +260,11 @@ extension FieldScreen {
         let names = ["/v1/jobs":"New job","/v1/sites":"New site","/v1/assets":"New unit"]
         let review = conflictReview(change)
         copy(review?.title ?? names[change.str("path")] ?? label,.ink,18,true)
+        if refusedCancellation(change,resource) {
+            Confirm("Dismiss cancellation","Remove this refused cancellation? The job and all other changes stay.",danger:true) {
+                m.perform { try workspace.dismissCancellation(change.id,resource) }
+            }
+        }
         if change.str("blob") == "photo" { MediaImage(workspace:workspace,id:change.id,address:"",queued:change) }
         if change["speech_after"] != nil { copy("Saved. Waiting for a transcript. You can type instead.") }
         if let review {
@@ -279,7 +292,7 @@ extension FieldScreen {
             }
             if !review.report.isEmpty { link("Review latest report","doc.text") { m.go(.report,review.report) } }
             if !review.job.isEmpty { link("Review latest job","briefcase") { m.go(.job,review.job) } }
-            if !refused && ![409,412].contains(change.int("status")) {
+            if !refused && !refusedCancellation(change,resource) && ![409,412].contains(change.int("status")) {
                 action("Retry this change",primary:false) { m.perform { try workspace.retry(change.id); try await m.refresh() } }
             }
         } else {

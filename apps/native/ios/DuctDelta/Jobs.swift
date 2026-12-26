@@ -17,6 +17,7 @@ extension FieldScreen {
     }
 
     private func dayHeader(_ orders:[Record],_ more:Bool) -> some View {
+        let labels = workLabels(orders.map { workspace.withJobSite($0) },m.zone)
         let count = more ? "All jobs" : orders.count == 1 ? "1 job" : "\(orders.count) jobs"
         return VStack(alignment:.leading,spacing:0) {
             HStack(spacing:8) {
@@ -30,8 +31,8 @@ extension FieldScreen {
                 if !orders.isEmpty {
                     Menu {
                         ForEach(orders,id:\.id) { job in
-                            let site = workspace.withJobSite(job).obj("asset").site
-                            Button([job.str("external_ref"),site].joinedNonEmpty()) {
+                            let title = labels[job.id]?.picker ?? ""
+                            Button(title.fallback(job.str("reported_fault")).fallback("Work order")) {
                                 m.go(.job,job.id)
                             }
                         }
@@ -109,6 +110,7 @@ extension FieldScreen {
     }
 
     @ViewBuilder func jobGroup(_ label: String, _ jobs: [Record]) -> some View {
+        let labels = workLabels(jobs.map { workspace.withJobSite($0) },m.zone)
         if !jobs.isEmpty && !label.isEmpty { kicker("\(label)   /   \(jobs.count)",.muted) }
         ForEach(jobs,id:\.id) { job in
             let unit = workspace.withJobSite(job).obj("asset")
@@ -116,15 +118,16 @@ extension FieldScreen {
                 Button { m.go(.job,job.id) } label: {
                     VStack(alignment:.leading,spacing:9) {
                         HStack {
-                            kicker([job.str("external_ref"),job.flag("pending") ? "Waiting to sync" : job.str("status").words].joinedNonEmpty(),.cobalt)
+                            kicker([job.str("external_ref"),jobStatus(job,offline:workspace.offline)].joinedNonEmpty(),.cobalt)
                             Image(systemName:"chevron.right").foregroundStyle(Color.ink)
                         }
                         heading(unit.site,21,.ink)
                         copy(unit.str("site_address"),.muted,15)
                         copy(String(job.str("reported_fault").prefix(140)),.ink,17)
                         copy(unit.equipment,.muted,15)
-                        copy([assignedToLabel(job,m.user.id),
-                              m.format(job.str("closed_at").fallback(job.str("opened_at")))].joinedNonEmpty(),.muted,14)
+                        let distinct = labels[job.id]?.detail ?? ""
+                        let time = distinct.fallback(m.format(job.str("closed_at").fallback(job.str("opened_at"))))
+                        copy([assignedToLabel(job,m.user.id),time].joinedNonEmpty(),.muted,14)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("job-" + job.id)
                 if let item = workspace.corrections(for:job.id).first {
@@ -159,7 +162,8 @@ extension FieldScreen {
         let version = data.int("version"), id = route.id
         let active = ["active","concluded"].contains(session.str("status"))
         let mine = assignedWork(data,m.user.id)
-        kicker([data.str("external_ref"),data.str("status").words].joinedNonEmpty())
+        let menu = workspace.jobActions(data)
+        kicker([data.str("external_ref"),menu.status].joinedNonEmpty())
         heading(unit.site,29)
         if !unit.str("site_address").isEmpty { copy(unit.str("site_address")) }
         panel {
@@ -168,6 +172,9 @@ extension FieldScreen {
             copy([assignedToLabel(data,m.user.id),m.format(data.str("opened_at"))].joinedNonEmpty(),.muted,15)
             if !unit.id.isEmpty && data.flag("pending") { copy(unit.equipment,.ink,16,true) }
             else if !unit.id.isEmpty { link(unit.equipment,"wrench","Unit details and history") { m.go(.unit,unit.id) } }
+        }
+        if !menu.refusalID.isEmpty {
+            link(menu.reviewLabel,"exclamationmark.circle") { m.go(.sync,menu.refusalID) }
         }
         if let item = workspace.corrections(for:id).first {
             action("Open unsent report") { m.go(.correct,item.id,item.job) }
@@ -197,7 +204,8 @@ extension FieldScreen {
                 let title = workspace.drafts[planDraft] != nil ? "Continue follow-up draft" : m.results.obj("pending").isEmpty ? "Leave a follow-up" : "Review follow-up"
                 link(title,"calendar") { m.go(.plan,id,unit.id,version) }
                 link("Unit manuals","book") { m.go(.library,unit.id,unit.str("equipment_model_id")) }
-                if !active { link("Change unit","pencil") { m.go(.identify,id,"",version) } }
+                if !active && data.strings("fix_record_ids").isEmpty && data.str("fix_record_id").isEmpty {
+                    link("Change unit","pencil") { m.go(.identify,id,"",version) } }
             }
         }
         historyLinks
@@ -206,11 +214,6 @@ extension FieldScreen {
         ForEach(data.rows("ended_diagnoses").filter { $0.id != session.id },id:\.id) { ended in
             link("Earlier diagnosis","list.bullet",[ended.str("reason").words,m.format(ended.str("ended_at"))].joinedNonEmpty()) {
                 m.go(.log,ended.id,id)
-            }
-        }
-        if mine && data.str("status") == "open" && !active && !data.flag("pending") {
-            Confirm("Cancel job","This removes the job from active work.",danger:true) {
-                m.submit(change(id,"/jobs/\(id)/cancel",[:],version:version),Route(.day))
             }
         }
     }

@@ -22,7 +22,7 @@ fun Record.title() = str("site_name").ifBlank { str("manufacturer_text").ifBlank
 fun String.words() = replace("_", " ").replaceFirstChar { it.uppercase() }
 fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw ServiceError(0, "Enter $label.") }
 
-@Composable private fun FieldModel.DayHeader(jobs:List<Record>,hasMore:Boolean) {
+@Composable private fun FieldModel.DayHeader(jobs:List<Record>,labels:Map<String,WorkLabel>,hasMore:Boolean) {
     val count = if (hasMore) "All jobs" else if (jobs.size == 1) "1 job" else jobs.size.toString()+" jobs"
     var expanded by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
@@ -42,7 +42,8 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
                 }
                 DropdownMenu(expanded,{ expanded = false },containerColor = White) {
                     for (job in jobs) DropdownMenuItem(text = {
-                        Copy(joined(job.str("external_ref"),workspace.withJobSite(job).obj("asset").title()),Ink)
+                        val title = labels[job.id]?.picker.orEmpty().ifBlank { job.str("reported_fault") }
+                        Copy(title.ifBlank { "Work order" },Ink)
                     }, onClick = { expanded = false; go(Page.JOB,job.id) })
                     if (hasMore) DropdownMenuItem(text = { Copy("Show more",Blue,16,true) },onClick = {
                         expanded = false
@@ -66,8 +67,9 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         "view" to if (today) "day" else if (find) "" else "history")) }
     val source = if (results.has("items")) results else record
     val jobs = listJobs(source.rows("items"),workspace.queue,route.page,filter,results.has("items"))
+    val labels = if (route.page == Page.HISTORY) emptyMap() else workLabels(jobs.map { workspace.withJobSite(it) },zone)
     if (today) {
-        DayHeader(jobs,source.str("next_cursor").isNotBlank())
+        DayHeader(jobs,labels,source.str("next_cursor").isNotBlank())
         if (!workspace.earlierClear)
             Link("Review earlier work",Icons.Default.Refresh,"Earlier version of DuctDelta") { go(Page.SYNC) }
         if (lead) Link("Lead inbox", Icons.Default.Email) { go(Page.INBOX) }
@@ -97,34 +99,35 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         val waiting = jobs.filter { it.str("status") !in listOf("closed","cancelled","in_progress") }
         val recent = jobs.filter { it.str("status") in listOf("closed","cancelled") }
         if (active.isNotEmpty()) Kicker("In progress   /   ${active.size}", Muted)
-        active.forEach { JobTile(it) }
+        active.forEach { JobTile(it,labels[it.id]?.detail.orEmpty()) }
         if (waiting.isNotEmpty()) Kicker("Open jobs   /   ${waiting.size}", Muted)
-        waiting.forEach { JobTile(it) }
+        waiting.forEach { JobTile(it,labels[it.id]?.detail.orEmpty()) }
         if (recent.isNotEmpty()) Kicker("Recently finished", Muted)
-        recent.forEach { JobTile(it) }
+        recent.forEach { JobTile(it,labels[it.id]?.detail.orEmpty()) }
     } else if (route.page == Page.HISTORY) {
         for ((date,rows) in jobs.groupBy { format(it.str("closed_at"),"EEEE, d MMMM yyyy").ifEmpty { "Earlier" } }) {
             Kicker(date + "   /   " + rows.size,Muted)
-            rows.forEach { JobTile(it) }
+            val dated = workLabels(rows.map { workspace.withJobSite(it) },zone)
+            rows.forEach { JobTile(it,dated[it.id]?.detail.orEmpty()) }
         }
-    } else jobs.forEach { JobTile(it) }
+    } else jobs.forEach { JobTile(it,labels[it.id]?.detail.orEmpty()) }
     if (source.str("next_cursor").isNotBlank())
         Action("Show more", false) { if (results.has("items")) search("",true) else more() }
 }
 
-@Composable fun FieldModel.JobTile(job: Record) {
+@Composable fun FieldModel.JobTile(job: Record,distinct:String) {
     val asset = workspace.withJobSite(job).obj("asset")
     Panel(Mist, { go(Page.JOB,job.id) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { Kicker(joined(job.str("external_ref"), if (job.flag("pending")) "Waiting to sync" else job.str("status").words()), Blue) }
+            Box(Modifier.weight(1f)) { Kicker(joined(job.str("external_ref"), jobStatus(job,workspace.offline)), Blue) }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null,tint = Ink)
         }
         Heading(asset.title(), 21, Ink)
         Copy(asset.str("site_address"), Muted,15)
         Copy(job.str("reported_fault").take(140), Ink, 17)
         Copy(asset.equipment, Muted, 15)
-        Copy(joined(assignedToLabel(job,user.id),
-            format(job.str("closed_at").ifBlank { job.str("opened_at") })), Muted,14)
+        val time = distinct.ifBlank { format(job.str("closed_at").ifBlank { job.str("opened_at") }) }
+        Copy(joined(assignedToLabel(job,user.id),time), Muted,14)
         val item = workspace.corrections(job.id).firstOrNull()
         if (item != null) Action("Open unsent report") { go(Page.CORRECT,item.id,item.job) }
     }
@@ -147,7 +150,8 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         Page.NEW -> NewJobForm()
         Page.JOB -> {
             val mine = assignedWork(job,user.id)
-            Kicker(joined(job.str("external_ref"), job.str("status").words()))
+            val menu = workspace.jobActions(job)
+            Kicker(joined(job.str("external_ref"),menu.status))
             Heading(asset.title(), 29)
             Copy(asset.str("site_address"))
             Panel {
@@ -156,6 +160,9 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
                 Copy(joined(assignedToLabel(job,user.id),format(job.str("opened_at"))), size = 15)
                 if (asset.id.isNotBlank() && job.flag("pending")) Copy(asset.equipment,Ink,16,true)
                 else if (asset.id.isNotBlank()) Link(asset.equipment, Icons.Default.Build,"Unit details and history") { go(Page.UNIT,asset.id) }
+            }
+            if (menu.refusalID.isNotEmpty()) Link(menu.reviewLabel,Icons.Default.Warning) {
+                go(Page.SYNC,menu.refusalID)
             }
             val item = workspace.corrections(id).firstOrNull()
             if (item != null) {
@@ -184,7 +191,8 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
                     val title = if (workspace.drafts.has(planDraft)) "Continue follow-up draft" else if (results.obj("pending").has("result")) "Review follow-up" else "Leave a follow-up"
                     Link(title,Icons.Default.DateRange) { go(Page.PLAN,id,asset.id,version) }
                     Link("Unit manuals",Icons.AutoMirrored.Filled.List) { go(Page.LIBRARY,asset.id,asset.str("equipment_model_id")) }
-                    if (!active) Link("Change unit", Icons.Default.Edit) { go(Page.IDENTIFY,id,version = version) }
+                    if (!active && job.strings("fix_record_ids").isEmpty() && job.str("fix_record_id").isEmpty())
+                        Link("Change unit", Icons.Default.Edit) { go(Page.IDENTIFY,id,version = version) }
                 }
             }
             HistoryLinks()
@@ -193,10 +201,6 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
             job.rows("ended_diagnoses").filter { it.id != session.id }.forEach {
                 Link("Earlier diagnosis", Icons.AutoMirrored.Filled.List, joined(it.str("reason").words(),format(it.str("ended_at")))) { go(Page.LOG,it.id,id) }
             }
-            if (mine && job.str("status") == "open" && !active && !job.flag("pending"))
-                Confirm("Cancel job","This removes the job from active work.",true) {
-                    submit(change(id,"/jobs/$id/cancel",obj(),version = version),Route(Page.DAY))
-                }
         }
         Page.UNIT -> {
             Kicker(job.title())

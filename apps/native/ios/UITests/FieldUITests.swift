@@ -11,7 +11,7 @@ final class FieldUITests: XCTestCase {
     }
 
     override func tearDown() {
-        if testRun?.hasSucceeded == false {
+        if (testRun?.failureCount ?? 0) > 0 {
             capture("failed")
             print("Final screen", app.debugDescription)
         }
@@ -139,6 +139,10 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["WO-1050 · Grove Bakery"].firstMatch.waitForExistence(timeout:10))
         capture("27-job-picker")
         tap("WO-1050 · Grove Bakery")
+        tap("Manage job")
+        XCTAssertTrue(app.buttons["Cancel job"].firstMatch.waitForExistence(timeout:10))
+        capture("28-job-actions")
+        tap("Keep working")
         tap("Start diagnosis")
         XCTAssertTrue(app.staticTexts["Confirm the symptom"].waitForExistence(timeout:30))
         capture("21-issue")

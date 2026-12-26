@@ -136,7 +136,8 @@ private val CheckCorrection.assignmentLabel: String
 }
 
 @Composable fun FieldModel.Profile() {
-    val changes = workspace.queue
+    val changes = if (route.page == Page.SYNC && route.id.isNotEmpty())
+        workspace.queue.sortedByDescending { it.id == route.id } else workspace.queue
     val drafts = workspace.drafts.keys().asSequence().toList()
     val pending = workspace.counts.summary
     when (route.page) {
@@ -250,6 +251,11 @@ private val CheckCorrection.assignmentLabel: String
                         val names = mapOf("/v1/jobs" to "New job","/v1/sites" to "New site","/v1/assets" to "New unit")
                         val review = conflictReview(row)
                         Copy(review?.title ?: names[row.str("path")] ?: label,Ink,18,true)
+                        if (refusedCancellation(row,resource)) {
+                            Confirm("Dismiss cancellation","Remove this refused cancellation? The job and all other changes stay.",true) {
+                                perform { workspace.dismissCancellation(row.id,resource) }
+                            }
+                        }
                         if (row.str("blob") == "photo") MediaImage(row.id,"",queued = row)
                         if (row.has("speech_after")) Copy("Saved. Waiting for a transcript. You can type instead.")
                         if (review != null) key(row.id,review.text,workspace.epoch) {
@@ -272,14 +278,14 @@ private val CheckCorrection.assignmentLabel: String
                             }
                             if (review.report.isNotEmpty()) Link("Review latest report") { go(Page.REPORT,review.report) }
                             if (review.job.isNotEmpty()) Link("Review latest job") { go(Page.JOB,review.job) }
-                            if (!refused && row.int("status") !in listOf(409,412)) Action("Retry this change",false) { perform { workspace.retry(row.id); refresh() } }
+                            if (!refused && !refusedCancellation(row,resource) && row.int("status") !in listOf(409,412)) Action("Retry this change",false) { perform { workspace.retry(row.id); refresh() } }
                         } else {
                             SelectionContainer { Copy(listOf("name","manufacturer_text","model_text","reported_fault","text","reason","choice","symptom","root_cause","action","notes")
                                 .map { contents.str(it) }.filter { it.isNotBlank() }.joinToString("\n")) }
                             if (contents.has("quantity")) Copy(contents.obj("quantity").optDouble("value").toString() + " " + contents.obj("quantity").str("unit"))
                         }
                     }
-                    Confirm("Discard unsent changes","Remove all ${group.size} listed changes for this record? This cannot be undone.",true) {
+                    if (group.none { refusedCancellation(it,resource) }) Confirm("Discard unsent changes","Remove all ${group.size} listed changes for this record? This cannot be undone.",true) {
                         perform { workspace.discard(resource) }
                     }
                 }
