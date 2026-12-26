@@ -463,7 +463,27 @@ fun FieldModel.Profile() {
                                 val refused = refusedCheck(row)
                                 val item = if (refused) workspace.correction(row.id) else null
                                 if (item != null) Copy(item.assignmentLabel, Ink, 17, true)
-                                Alert(row.str("error"), true)
+                                val comparison = workspace.repairComparison(row)
+                                val refusedClose = closing && row.int("status") == 409
+                                if (comparison != null) {
+                                    Alert(comparison.message, true)
+                                    Panel(Sky) {
+                                        Kicker("Confirmed report")
+                                        Copy(
+                                            format(comparison.confirmed, "d MMM yyyy · HH:mm:ss"),
+                                            Ink,
+                                            15,
+                                        )
+                                        Copy(comparison.cause, Ink, 17, true)
+                                        Copy(comparison.action, Ink)
+                                    }
+                                    Kicker("Your unsent report")
+                                } else if (refusedClose) {
+                                    Alert(
+                                        "This repair wasn’t sent. Check the work order in Day before starting another report.",
+                                        true,
+                                    )
+                                } else Alert(row.str("error"), true)
                                 if (item != null) {
                                     Action("Correct service check", icon = Icons.Default.Edit) {
                                         go(Page.CORRECT, item.id, item.job)
@@ -475,7 +495,10 @@ fun FieldModel.Profile() {
                                 }
                                 if (review.text != review.title) {
                                     SelectionContainer { Copy(review.text, Ink) }
-                                    ClipboardAction("Copy details", review.text)
+                                    ClipboardAction(
+                                        if (refusedClose) "Copy unsent report" else "Copy details",
+                                        review.text,
+                                    )
                                 }
                                 if (!refused && review.canRecover)
                                     Confirm(
@@ -491,8 +514,18 @@ fun FieldModel.Profile() {
                                     }
                                 if (review.report.isNotEmpty())
                                     Link("Review latest report") { go(Page.REPORT, review.report) }
-                                if (review.job.isNotEmpty())
+                                if (comparison != null) {
+                                    Link("View job") { go(Page.JOB, comparison.job) }
+                                } else if (review.job.isNotEmpty() && !refusedClose)
                                     Link("Review latest job") { go(Page.JOB, review.job) }
+                                if (repairConflict(row) != null)
+                                    Confirm(
+                                        "Discard unsent report",
+                                        "Remove only this unsent report? The confirmed repair and any newer work stay.",
+                                        true,
+                                    ) {
+                                        perform { workspace.discardReport(row.id, generation) }
+                                    }
                                 if (
                                     !refused &&
                                         !refusedCancellation(row, resource) &&
@@ -587,7 +620,12 @@ fun FieldModel.Profile() {
                                 )
                         }
                     }
-                    if (discard == null && group.none { refusedCancellation(it, resource) })
+                    if (
+                        discard == null &&
+                            group.none {
+                                refusedCancellation(it, resource) || repairConflict(it) != null
+                            }
+                    )
                         Confirm(
                             "Discard unsent changes",
                             "Remove all ${group.size} listed changes for this record? This cannot be undone.",

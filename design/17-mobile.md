@@ -1553,6 +1553,8 @@ before removing the queued close.
 
 If an intervening close returns a confirmed report summary, distinguish a
 closed job from a reopened job on the receipt and in Needs attention.
+After a correction or a failed send, open the exact waiting change,
+including when the phone is offline.
 Match the job and unit to the pending request before showing that summary
 or offering View job. Show both reports, the confirmation time and a way
 to copy the unsent details. Keep only the matching job, unit, status,

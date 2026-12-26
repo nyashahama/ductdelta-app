@@ -150,6 +150,11 @@ extension FieldScreen {
         if !menu.refusalID.isEmpty {
             link(menu.reviewLabel, "exclamationmark.circle") { m.go(.sync, menu.refusalID) }
         }
+        if let row = workspace.queue.first(where: {
+            $0.str("resource_id") == id && workspace.repairComparison($0) != nil
+        }) {
+            link("Review unsent report", "doc.text") { m.go(.sync, row.id) }
+        }
         if let item = workspace.corrections(for: id).first {
             action("Open unsent report") { m.go(.correct, item.id, item.job) }
             if !item.session.isEmpty { link("Visit log", "list.bullet") { m.go(.log, item.session, item.job) } }

@@ -222,6 +222,13 @@ fun FieldModel.WorkOrder() {
             }
             if (menu.refusalID.isNotEmpty())
                 Link(menu.reviewLabel, Icons.Default.Warning) { go(Page.SYNC, menu.refusalID) }
+            workspace.queue
+                .firstOrNull {
+                    it.str("resource_id") == id && workspace.repairComparison(it) != null
+                }
+                ?.let { row ->
+                    Link("Review unsent report", Icons.Default.Warning) { go(Page.SYNC, row.id) }
+                }
             val item = workspace.corrections(id).firstOrNull()
             if (item != null) {
                 Action("Open unsent report") { go(Page.CORRECT, item.id, item.job) }

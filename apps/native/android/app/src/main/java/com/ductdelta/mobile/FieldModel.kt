@@ -836,7 +836,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         clearForm()
         if (workspace.offline) {
             notice = "Saved on this phone. Waiting to sync."
-            open(Route(Page.SYNC), replace = true)
+            open(Route(Page.SYNC, row.id), replace = true)
         } else {
             finishSave(listOf(row), Route(Page.REPORT, row.obj("body").obj("fix_record").id))
         }
@@ -1355,17 +1355,20 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             if (!workspace.signedIn || workspace.updateRequired) throw e
         }
         val waiting = workspace.queue.filter { item -> rows.any { it.id == item.id } }
-        if (waiting.any { it.has("error") }) {
-            open(Route(Page.SYNC))
-            return
-        }
+        waiting
+            .firstOrNull { it.has("error") }
+            ?.let { refused ->
+                open(Route(Page.SYNC, refused.id), replace = destination.page == Page.REPORT)
+                return
+            }
         notice =
             if (waiting.isEmpty()) "Saved"
             else if (waiting.all { it.has("speech_after") })
                 "Recording saved. Waiting for a transcript."
             else "Saved on this phone. Waiting to sync."
         open(
-            if (waiting.isNotEmpty() && destination.page == Page.REPORT) Route(Page.SYNC)
+            if (waiting.isNotEmpty() && destination.page == Page.REPORT)
+                Route(Page.SYNC, waiting.first().id)
             else destination,
             replace = true,
         )

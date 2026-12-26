@@ -356,7 +356,9 @@ extension FieldScreen {
             let discard = rows.first(where: { $0["error"] != nil }).flatMap { workspace.refusedEvent($0) }
             panel {
                 ForEach(group, id: \.id) { change in syncRow(change, key, discard) }
-                if discard == nil && !group.contains(where: { refusedCancellation($0, key) }) {
+                if discard == nil
+                    && !group.contains(where: { refusedCancellation($0, key) || repairConflict($0) != nil })
+                {
                     Confirm(
                         "Discard unsent changes",
                         "Remove all \(group.count) listed changes for this record? This cannot be undone.",
@@ -399,7 +401,24 @@ extension FieldScreen {
             let refused = refusedCheck(change)
             let item = refused ? workspace.correction(change.id) : nil
             if let item { copy(item.assignmentLabel, .ink, 17, true) }
-            warning(change.str("error"), danger: true)
+            let comparison = workspace.repairComparison(change)
+            let refusedClose = closing && change.int("status") == 409
+            if let comparison {
+                warning(comparison.message, danger: true)
+                panel(.sky) {
+                    kicker("Confirmed report")
+                    copy(m.format(comparison.confirmed, "d MMM yyyy · HH:mm:ss"), .ink, 15)
+                    copy(comparison.cause, .ink, 17, true)
+                    copy(comparison.action, .ink)
+                }
+                kicker("Your unsent report")
+            } else if refusedClose {
+                warning(
+                    "This repair wasn’t sent. Check the work order in Day before starting another report.",
+                    danger: true)
+            } else {
+                warning(change.str("error"), danger: true)
+            }
             if let item {
                 action("Correct service check", symbol: "pencil") { m.go(.correct, item.id, item.job) }
             } else if refused {
@@ -407,7 +426,7 @@ extension FieldScreen {
             }
             if review.text != review.title {
                 copy(review.text, .ink).textSelection(.enabled)
-                CopyButton("Copy details", review.text)
+                CopyButton(refusedClose ? "Copy unsent report" : "Copy details", review.text)
             }
             if !refused && review.canRecover {
                 Confirm(
@@ -421,7 +440,19 @@ extension FieldScreen {
                 }
             }
             if !review.report.isEmpty { link("Review latest report", "doc.text") { m.go(.report, review.report) } }
-            if !review.job.isEmpty { link("Review latest job", "briefcase") { m.go(.job, review.job) } }
+            if let comparison {
+                link("View job", "briefcase") { m.go(.job, comparison.job) }
+            } else if !review.job.isEmpty && !refusedClose {
+                link("Review latest job", "briefcase") { m.go(.job, review.job) }
+            }
+            if repairConflict(change) != nil {
+                Confirm(
+                    "Discard unsent report",
+                    "Remove only this unsent report? The confirmed repair and any newer work stay.", danger: true
+                ) {
+                    m.perform { try workspace.discardReport(change.id, epoch: generation) }
+                }.id(change.id)
+            }
             if !refused && !refusedCancellation(change, resource) && ![409, 412].contains(change.int("status")) {
                 action("Retry this change", primary: false) {
                     m.perform {

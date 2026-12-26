@@ -684,7 +684,7 @@ final class FieldModel {
         clearForm()
         if workspace.offline {
             notice = "Saved on this phone. Waiting to sync."
-            try await open(Route(.sync), replace: true)
+            try await open(Route(.sync, row.id), replace: true)
         } else {
             try await finishSave([row], Route(.report, row.obj("body").obj("fix_record").id))
         }
@@ -1128,8 +1128,8 @@ final class FieldModel {
         }
         let ids = Set(rows.map(\.id))
         let waiting = workspace.queue.filter { ids.contains($0.id) }
-        if waiting.contains(where: { $0["error"] != nil }) {
-            try await open(Route(.sync))
+        if let refused = waiting.first(where: { $0["error"] != nil }) {
+            try await open(Route(.sync, refused.id), replace: destination.page == .report)
             return
         }
         notice =
@@ -1137,7 +1137,8 @@ final class FieldModel {
             ? "Saved"
             : waiting.allSatisfy({ $0["speech_after"] != nil })
                 ? "Recording saved. Waiting for a transcript." : "Saved on this phone. Waiting to sync."
-        try await open(!waiting.isEmpty && destination.page == .report ? Route(.sync) : destination, replace: true)
+        let receipt = destination.page == .report ? waiting.first.map { Route(.sync, $0.id) } : nil
+        try await open(receipt ?? destination, replace: true)
     }
 
     func submit(_ row: Record, _ destination: Route? = nil) {
