@@ -284,7 +284,7 @@ struct FieldScreen: View {
             switch route.page {
             case .day,.find,.history: jobs
             case .new,.job,.start,.unit,.identify: workOrder
-            case .profile,.sync,.account,.drafts,.devices,.signOut: profile
+            case .profile,.sync,.correct,.account,.drafts,.devices,.signOut: profile
             case .library,.document: library
             case .help,.inbox,.reply,.plan: handoff
             case .visit,.reading,.evidence,.log: visit

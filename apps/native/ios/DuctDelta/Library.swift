@@ -12,7 +12,7 @@ extension FieldScreen {
     @ViewBuilder var library:some View {
         if route.page == .document { manualPage }
         else {
-            if route.id.isEmpty { heading("Library",34) }
+            if route.id.isEmpty { heading("Library",34); unsentReports }
             else if modelID.isEmpty { warning("No model linked. Searching the company library.") }
             if route.context.isEmpty { modelPicker }
             else { heading(modelTitle.fallback("Unit references"),24) }

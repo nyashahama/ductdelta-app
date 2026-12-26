@@ -88,7 +88,9 @@ extension FieldScreen {
                               m.format(job.str("closed_at").fallback(job.str("opened_at")))].joinedNonEmpty(),active ? .sky : .muted,14)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("job-" + job.id)
-                if active && assignedWork(job,m.user.id) && !job.obj("session").id.isEmpty {
+                if let item = workspace.corrections(for:job.id).first {
+                    action("Open unsent report") { m.go(.correct,item.id,item.job) }
+                } else if active && assignedWork(job,m.user.id) && !job.obj("session").id.isEmpty {
                     VisitProgress(model:m,id:job.obj("session").id,job:job.id,order:job)
                 }
             }
@@ -130,7 +132,10 @@ extension FieldScreen {
             if !unit.id.isEmpty && data.flag("pending") { copy(unit.equipment,.ink,16,true) }
             else if !unit.id.isEmpty { link(unit.equipment,"wrench","Unit details and history") { m.go(.unit,unit.id) } }
         }
-        if data.flag("pending") {
+        if let item = workspace.corrections(for:id).first {
+            action("Open unsent report") { m.go(.correct,item.id,item.job) }
+            if !item.session.isEmpty { link("Visit log","list.bullet") { m.go(.log,item.session,item.job) } }
+        } else if data.flag("pending") {
             if data.flag("can_identify") {
                 copy("Saved on this phone. Identify the equipment now or after sync.")
                 action("Identify unit") { m.go(.identify,id,"",version) }

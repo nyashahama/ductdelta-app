@@ -359,7 +359,7 @@ final class Workspace {
     }
 
     /// No suspension between checking the refusal and updating this account's journal.
-    func correct(_ review:CheckCorrection,_ generation:Int,_ result:String,_ check:String) throws {
+    @discardableResult func correct(_ review:CheckCorrection,_ generation:Int,_ result:String,_ check:String) throws -> Record {
         guard !syncing,generation == epoch,correction(review.id,job:review.job) == review else {
             throw ServiceError("The unsent report changed. Review it again in Sync.")
         }
@@ -369,6 +369,7 @@ final class Workspace {
             throw ServiceError("Choose a result and enter a new service check or reason.")
         }
         try persist(queue.map { $0.id == review.id ? row : $0 },drafts)
+        return row
     }
 
     func recoverChange(_ row:Record,generation:Int) async throws -> Route {

@@ -236,7 +236,7 @@ class MainActivity : ComponentActivity() {
     when (page) {
         Page.DAY, Page.FIND, Page.HISTORY -> Jobs()
         Page.NEW, Page.JOB, Page.START, Page.UNIT, Page.IDENTIFY -> WorkOrder()
-        Page.PROFILE, Page.SYNC, Page.ACCOUNT, Page.DRAFTS, Page.DEVICES, Page.SIGNOUT -> Profile()
+        Page.PROFILE, Page.SYNC, Page.CORRECT, Page.ACCOUNT, Page.DRAFTS, Page.DEVICES, Page.SIGNOUT -> Profile()
         Page.LIBRARY, Page.DOCUMENT -> Library()
         Page.HELP, Page.INBOX, Page.REPLY, Page.PLAN -> Handoff()
         Page.VISIT, Page.READING, Page.EVIDENCE, Page.LOG -> Visit()

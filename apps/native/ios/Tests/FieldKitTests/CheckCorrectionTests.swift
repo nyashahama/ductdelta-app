@@ -43,6 +43,35 @@ final class CheckCorrectionTests:XCTestCase {
         XCTAssertTrue(again.corrections().isEmpty)
     }
 
+    @MainActor func testOpeningCloseShowsMatchingRefusalWithoutReplacingItUntilSave() async throws {
+        let api = ServiceStub(), work = try api.restore(), row = refused()
+        try work.store("/jobs/job",job)
+        try work.enqueue([row])
+        let model = FieldModel(workspace:work,specs:[:])
+        model.signedIn = true
+        try await model.open(Route(.sync))
+        try await model.open(Route(.repair,"job","unit",3))
+        XCTAssertEqual(model.route,Route(.correct,row.id,"job"))
+        XCTAssertTrue(model.field("result").isEmpty)
+        model.set("result","restored")
+        model.set("restored","Checked airflow")
+        model.back()
+        while model.busy { await Task.yield() }
+        XCTAssertEqual(model.route,Route(.sync))
+        XCTAssertEqual(work.queue.first?.id,row.id)
+        try await model.open(Route(.correct,row.id,"job"))
+        XCTAssertTrue(model.field("result").isEmpty)
+        XCTAssertTrue(model.field("restored").isEmpty)
+        model.set("result","unverified")
+        model.set("unverified","Access ended")
+        try await model.saveCorrection()
+        XCTAssertEqual(model.route,Route(.sync))
+        XCTAssertEqual(work.queue.count,1)
+        XCTAssertEqual(work.queue.first?.obj("body").obj("fix_record").str("service_result"),"unverified")
+        XCTAssertTrue(work.drafts.isEmpty)
+        XCTAssertNil(model.correction)
+    }
+
     @MainActor func testGuidedCorrectionFindsOnlyTheActiveVisit() async throws {
         let work = try ServiceStub().restore(), row = refused(true)
         try work.store("/jobs/job",job.adding(["status":"in_progress","session":visit]))

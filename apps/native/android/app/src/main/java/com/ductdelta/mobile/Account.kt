@@ -15,6 +15,54 @@ import android.content.ClipboardManager
 import android.os.PersistableBundle
 import org.json.JSONArray
 
+private val CheckCorrection.assignmentLabel: String
+    get() = joined(site,if (serial.isEmpty()) "" else "S/N $serial")
+        .ifEmpty { if (session.isEmpty()) "Job report" else "Diagnosis report" }
+
+@Composable fun FieldModel.UnsentReports() {
+    for (item in workspace.corrections()) {
+        Link("Open unsent report",Icons.Default.Edit,item.assignmentLabel) { go(Page.CORRECT,item.id,item.job) }
+    }
+}
+
+@Composable private fun FieldModel.CorrectServiceCheck() {
+    val item = correction
+    if (item != null && item.id == route.id && item.job == route.context) {
+        Heading("Correct service check")
+        Panel {
+            Kicker("Original report")
+            Copy(item.assignmentLabel,Ink,18,true)
+            SelectionContainer { Copy(item.text,Ink) }
+            ClipboardAction("Copy report",item.text)
+            if (item.session.isNotEmpty()) Link("Visit log",Icons.AutoMirrored.Filled.List) { go(Page.LOG,item.session,item.job) }
+        }
+        val result = field("result")
+        val check = singleLine(field(result))
+        val tooLong = check.codePointCount(0,check.length) > 500
+        val valid = !tooLong && '\u0000' !in check && verificationAllowed(result,check)
+        val save = if (workspace.offline) "Save report offline" else "Close & save report"
+        Heading("Service at visit",21)
+        Copy("Choose the result again. Enter a new test or reason, even if the report includes a reading.")
+        Options(serviceResults,result) { set("result",it) }
+        if (result == "restored") Input("restored","How did you verify service?","Test performed and result",2)
+        if (result == "unverified") Input("unverified","Why couldn’t you verify service?",lines = 2)
+        if (tooLong) {
+            Alert("Shorten the check to 500 characters or fewer.")
+        } else if (check.isNotEmpty() && !valid) {
+            Alert(if (result == "restored") "Describe the successful test or choose Unable to verify." else "Explain why service could not be checked.")
+        }
+        if (!busy && valid) {
+            Confirm(save,"Replace the service check and close the job when this report syncs? Your work, readings, parts and team notes stay the same.") {
+                perform { saveCorrection() }
+            }
+        } else Action(save,enabled = false) {}
+    } else {
+        Alert("This report is no longer available to correct. Review the saved changes in Sync.")
+        Link("Check sync",Icons.Default.Refresh) { go(Page.SYNC) }
+    }
+    Action("Cancel",false) { back() }
+}
+
 @Composable private fun FieldModel.PreviousWork() {
     if (workspace.moveProblem.isNotEmpty()) {
         Alert(workspace.moveProblem)
@@ -52,6 +100,7 @@ import org.json.JSONArray
                 Copy(joined(user.str("email"),user.str("role").words()),White)
             }
             PreviousWork()
+            UnsentReports()
             Link("Sync",Icons.Default.Refresh,pending) { go(Page.SYNC) }
             Link("Saved drafts", Icons.Default.Edit) { go(Page.DRAFTS) }
             Link("Job history",Icons.Default.DateRange) { go(Page.HISTORY) }
@@ -125,6 +174,7 @@ import org.json.JSONArray
                 }
             }
         }
+        Page.CORRECT -> CorrectServiceCheck()
         Page.SYNC -> {
             PreviousWork()
             val failed = changes.count { it.has("error") }
@@ -150,17 +200,25 @@ import org.json.JSONArray
                         if (row.has("speech_after")) Copy("Saved. Waiting for a transcript. You can type instead.")
                         if (review != null) key(row.id,review.text,workspace.epoch) {
                             val generation = workspace.epoch
+                            val refused = refusedCheck(row)
+                            val item = if (refused) workspace.correction(row.id) else null
+                            if (item != null) Copy(item.assignmentLabel,Ink,17,true)
                             Alert(row.str("error"),true)
+                            if (item != null) {
+                                Action("Correct service check",icon = Icons.Default.Edit) { go(Page.CORRECT,item.id,item.job) }
+                            } else if (refused) {
+                                Copy("We couldn’t confirm this report matches a saved assignment. Check the latest visit.")
+                            }
                             if (review.text != review.title) {
                                 SelectionContainer { Copy(review.text,Ink) }
                                 ClipboardAction("Copy details",review.text)
                             }
-                            if (review.canRecover) Confirm("Move to draft","Move this rejected work into an editable draft? Any linked unit selection moves with it. Nothing is sent.") {
+                            if (!refused && review.canRecover) Confirm("Move to draft","Move this rejected work into an editable draft? Any linked unit selection moves with it. Nothing is sent.") {
                                 perform { open(workspace.recoverChange(row,generation),replace = true) }
                             }
                             if (review.report.isNotEmpty()) Link("Review latest report") { go(Page.REPORT,review.report) }
                             if (review.job.isNotEmpty()) Link("Review latest job") { go(Page.JOB,review.job) }
-                            if (row.int("status") !in listOf(409,412)) Action("Retry this change",false) { perform { workspace.retry(row.id); refresh() } }
+                            if (!refused && row.int("status") !in listOf(409,412)) Action("Retry this change",false) { perform { workspace.retry(row.id); refresh() } }
                         } else {
                             SelectionContainer { Copy(listOf("name","manufacturer_text","model_text","reported_fault","text","reason","choice","symptom","root_cause","action","notes")
                                 .map { contents.str(it) }.filter { it.isNotBlank() }.joinToString("\n")) }

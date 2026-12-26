@@ -34,7 +34,7 @@ import kotlinx.coroutines.withContext
         return
     }
     val model = libraryModel
-    if (route.id.isEmpty()) Heading("Library",34)
+    if (route.id.isEmpty()) { Heading("Library",34); UnsentReports() }
     else if (model.isEmpty()) Alert("No model linked. Searching the company library.")
     val title = field("filterName").ifEmpty { shelf.assigned.firstOrNull { it.model == model }?.name ?: state.index.model(model).str("title") }
     if (route.context.isEmpty()) ModelPicker(title)

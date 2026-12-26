@@ -18,7 +18,7 @@ enum class Page(val title: String) {
     START("Start diagnosis"), VISIT("Diagnosis"), REPAIR("Repair report"), PLAN("Follow-up"),
     REPORT("Service report"), DOCUMENT("Manual page"), SYNC("Sync"), DEVICES("Signed-in devices"),
     DRAFTS("Saved drafts"), HELP("Ask a lead"), INBOX("Lead inbox"), REPLY("Visit question"), EVIDENCE("Visit evidence"),
-    LOG("Visit log"), ACCOUNT("App details"), SIGNOUT("Sign out"), READING("Meter reading"), EDIT("Edit report")
+    LOG("Visit log"), CORRECT("Unsent report"), ACCOUNT("App details"), SIGNOUT("Sign out"), READING("Meter reading"), EDIT("Edit report")
 }
 
 data class Route(val page: Page, val id: String = "", val context: String = "", val version: Int = 0) {
@@ -125,6 +125,9 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var refreshNumber by mutableIntStateOf(0)
     var revision by mutableIntStateOf(0)
     var fields by mutableStateOf<Map<String,String>>(emptyMap())
+    var correction by mutableStateOf<CheckCorrection?>(null)
+        private set
+    private var correctionEpoch = 0L
     var supplyWarnings by mutableStateOf<List<SupplyWarning>>(emptyList())
     var focusRequest by mutableStateOf("")
     private var searchPath = ""
@@ -194,6 +197,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun reset() {
+        correction = null
         pendingLink = null
         showLeaveIssue = false
         focusIssue = false
@@ -378,6 +382,16 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun open(next: Route, replace: Boolean = false,review:RepairStart? = null) {
+        if (next.page == Page.REPAIR) {
+            val item = workspace.corrections(next.id).firstOrNull()
+            if (item != null) {
+                val job = workspace.cached("/jobs/" + next.id)
+                if (job.str("asset_id") == next.context && job.int("version") == next.version) {
+                    open(Route(Page.CORRECT,item.id,item.job),replace)
+                    return
+                }
+            }
+        }
         if (review != null && (next != review.target || next.version <= 0 || review.job.obj("asset").id != next.context ||
             !visitWritable(review.job,review.visit,user.id,workspace.queue) || acceptedProposal(review.visit) == null))
             throw ServiceError(0,"Review the current diagnosis before recording a repair.")
@@ -390,6 +404,8 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             else -> stack + next
         }
         route = next
+        correction = if (next.page == Page.CORRECT) workspace.correction(next.id,next.context) else null
+        correctionEpoch = workspace.epoch
         originalEdit = emptyMap()
         editingPlan = false
         copyResult = ""
@@ -416,6 +432,22 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     val canBack get() = stack.size > 1
+    suspend fun saveCorrection() {
+        val item = correction
+        if (item == null || route != Route(Page.CORRECT,item.id,item.job))
+            throw ServiceError(0,"Review the unsent report in Sync.")
+        val result = field("result")
+        val row = workspace.correct(item,correctionEpoch,result,field(result))
+        correction = null
+        clearForm()
+        if (workspace.offline) {
+            notice = "Saved on this phone. Waiting to sync."
+            open(Route(Page.SYNC),replace = true)
+        } else {
+            finishSave(listOf(row),Route(Page.REPORT,row.obj("body").obj("fix_record").id))
+        }
+    }
+
     fun leaveIssue(discard:Boolean) {
         showLeaveIssue = false
         perform {

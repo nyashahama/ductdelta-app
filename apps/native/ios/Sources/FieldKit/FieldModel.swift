@@ -9,7 +9,7 @@ enum Page: String {
     case start = "Start diagnosis", visit = "Diagnosis", repair = "Repair report", plan = "Follow-up"
     case report = "Service report", document = "Manual page", sync = "Sync", devices = "Signed-in devices"
     case drafts = "Saved drafts", help = "Ask a lead", inbox = "Lead inbox", reply = "Visit question", evidence = "Visit evidence"
-    case log = "Visit log"
+    case log = "Visit log", correct = "Unsent report"
     case account = "App details", signOut = "Sign out", reading = "Meter reading", edit = "Edit report"
 }
 
@@ -75,6 +75,8 @@ final class FieldModel {
     private(set) var currentWork:Record = [:]
     var results: Record = [:]
     var fields: [String:String] = [:]
+    private(set) var correction: CheckCorrection?
+    private var correctionEpoch = 0
     var supplyWarnings: [SupplyWarning] = []
     var focusRequest = ""
     var transferProgress = ""
@@ -225,6 +227,7 @@ final class FieldModel {
         deniedSearch = []
         modelOptions = []
         stack = [Route(.day)]
+        correction = nil
         route = Route(.day)
         pendingSave?.cancel()
         dirty = false
@@ -414,6 +417,12 @@ final class FieldModel {
     }
 
     func open(_ next: Route, replace: Bool = false,review:RepairStart? = nil) async throws {
+        if next.page == .repair, let item = workspace.corrections(for:next.id).first,
+           let job = try? workspace.cached("/jobs/" + next.id),
+           job.str("asset_id") == next.context, job.int("version") == next.version {
+            try await open(Route(.correct,item.id,item.job),replace:replace)
+            return
+        }
         if let review {
             guard next == review.target, next.version > 0, review.job.obj("asset").id == next.context,
                   visitWritable(review.job,review.visit,user.id,workspace.queue),
@@ -428,6 +437,8 @@ final class FieldModel {
             stack.append(next)
         }
         route = next
+        correction = next.page == .correct ? workspace.correction(next.id,job:next.context) : nil
+        correctionEpoch = workspace.epoch
         originalEdit = [:]
         editingPlan = false
         copyResult = ""
@@ -451,6 +462,22 @@ final class FieldModel {
             record = review.job
             try await prepareReport(acceptedVisit:review.visit)
         } else { try await load() }
+    }
+
+    func saveCorrection() async throws {
+        guard let item = correction, route == Route(.correct,item.id,item.job) else {
+            throw ServiceError("Review the unsent report in Sync.")
+        }
+        let result = field("result")
+        let row = try workspace.correct(item,correctionEpoch,result,field(result))
+        correction = nil
+        clearForm()
+        if workspace.offline {
+            notice = "Saved on this phone. Waiting to sync."
+            try await open(Route(.sync),replace:true)
+        } else {
+            try await finishSave([row],Route(.report,row.obj("body").obj("fix_record").id))
+        }
     }
 
     func leaveIssue(discard:Bool) {

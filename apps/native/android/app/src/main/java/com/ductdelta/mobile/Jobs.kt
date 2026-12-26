@@ -85,7 +85,9 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         Copy(asset.equipment, if (active) Sky else Muted, 15)
         Copy(joined(if (job.str("assigned_to") == user.id) "" else job.obj("assignee").str("name"),
             format(job.str("closed_at").ifBlank { job.str("opened_at") })), if (active) Sky else Muted,14)
-        if (active && assignedWork(job,user.id) && job.obj("session").id.isNotEmpty()) VisitProgress(job.obj("session").id,job.id,job)
+        val item = workspace.corrections(job.id).firstOrNull()
+        if (item != null) Action("Open unsent report") { go(Page.CORRECT,item.id,item.job) }
+        else if (active && assignedWork(job,user.id) && job.obj("session").id.isNotEmpty()) VisitProgress(job.obj("session").id,job.id,job)
     }
 }
 
@@ -116,7 +118,11 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
                 if (asset.id.isNotBlank() && job.flag("pending")) Copy(asset.equipment,Ink,16,true)
                 else if (asset.id.isNotBlank()) Link(asset.equipment, Icons.Default.Build,"Unit details and history") { go(Page.UNIT,asset.id) }
             }
-            if (job.flag("pending")) {
+            val item = workspace.corrections(id).firstOrNull()
+            if (item != null) {
+                Action("Open unsent report") { go(Page.CORRECT,item.id,item.job) }
+                if (item.session.isNotEmpty()) Link("Visit log") { go(Page.LOG,item.session,item.job) }
+            } else if (job.flag("pending")) {
                 if (job.flag("can_identify")) {
                     Copy("Saved on this phone. Identify the equipment now or after sync.")
                     Action("Identify unit") { go(Page.IDENTIFY,id,version = version) }

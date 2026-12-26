@@ -1,5 +1,12 @@
 import SwiftUI
 
+private extension CheckCorrection {
+    var assignmentLabel: String {
+        [site,serial.isEmpty ? "" : "S/N " + serial].joinedNonEmpty()
+            .fallback(session.isEmpty ? "Job report" : "Diagnosis report")
+    }
+}
+
 extension FieldScreen {
     @ViewBuilder var profile: some View {
         let draftCount = workspace.drafts.count == 1 ? "1 draft" : "\(workspace.drafts.count) drafts"
@@ -13,6 +20,7 @@ extension FieldScreen {
                 copy([m.user.str("email"),m.user.str("role").words].joinedNonEmpty(),.white)
             }
             previousWork
+            unsentReports
             link("Sync","arrow.triangle.2.circlepath",pending) { m.go(.sync) }
             link("Saved drafts","pencil") { m.go(.drafts) }
             link("Job history","calendar") { m.go(.history) }
@@ -89,8 +97,52 @@ extension FieldScreen {
                 }
             }
         case .sync: sync
+        case .correct: correctServiceCheck
         default: EmptyView()
         }
+    }
+
+    @ViewBuilder var unsentReports: some View {
+        ForEach(workspace.corrections(),id:\.id) { item in
+            link("Open unsent report","doc.text",item.assignmentLabel) { m.go(.correct,item.id,item.job) }
+        }
+    }
+
+    @ViewBuilder private var correctServiceCheck: some View {
+        if let item = m.correction, item.id == route.id, item.job == route.context {
+            heading("Correct service check")
+            panel {
+                kicker("Original report")
+                copy(item.assignmentLabel,.ink,18,true)
+                copy(item.text,.ink).textSelection(.enabled)
+                CopyButton("Copy report",item.text)
+                if !item.session.isEmpty { link("Visit log","list.bullet") { m.go(.log,item.session,item.job) } }
+            }
+            let result = field("result")
+            let check = singleLine(field(result))
+            let tooLong = check.unicodeScalars.count > 500
+            let valid = !tooLong && !check.utf8.contains(0) && verificationAllowed(result,check)
+            let save = workspace.offline ? "Save report offline" : "Close & save report"
+            heading("Service at visit",21)
+            copy("Choose the result again. Enter a new test or reason, even if the report includes a reading.")
+            options(serviceResults,result) { set("result",$0) }
+            if result == "restored" { input("restored","How did you verify service?","Test performed and result",lines:2) }
+            if result == "unverified" { input("unverified","Why couldn’t you verify service?",lines:2) }
+            if tooLong {
+                warning("Shorten the check to 500 characters or fewer.")
+            } else if !check.isEmpty && !valid {
+                warning(result == "restored" ? "Describe the successful test or choose Unable to verify." : "Explain why service could not be checked.")
+            }
+            if valid {
+                Confirm(save,"Replace the service check and close the job when this report syncs? Your work, readings, parts and team notes stay the same.") {
+                    m.perform { try await m.saveCorrection() }
+                }
+            } else { action(save,enabled:false) {} }
+        } else {
+            warning("This report is no longer available to correct. Review the saved changes in Sync.")
+            link("Check sync","arrow.triangle.2.circlepath") { m.go(.sync) }
+        }
+        action("Cancel",primary:false) { m.back() }
     }
 
     @ViewBuilder var previousWork:some View {
@@ -158,12 +210,20 @@ extension FieldScreen {
         if change["speech_after"] != nil { copy("Saved. Waiting for a transcript. You can type instead.") }
         if let review {
             let generation = workspace.epoch
+            let refused = refusedCheck(change)
+            let item = refused ? workspace.correction(change.id) : nil
+            if let item { copy(item.assignmentLabel,.ink,17,true) }
             warning(change.str("error"),danger:true)
+            if let item {
+                action("Correct service check",symbol:"pencil") { m.go(.correct,item.id,item.job) }
+            } else if refused {
+                copy("We couldn’t confirm this report matches a saved assignment. Check the latest visit.")
+            }
             if review.text != review.title {
                 copy(review.text,.ink).textSelection(.enabled)
                 CopyButton("Copy details",review.text)
             }
-            if review.canRecover {
+            if !refused && review.canRecover {
                 Confirm("Move to draft","Move this rejected work into an editable draft? Any linked unit selection moves with it. Nothing is sent.") {
                     m.perform {
                         let target = try await workspace.recoverChange(change,generation:generation)
@@ -173,7 +233,7 @@ extension FieldScreen {
             }
             if !review.report.isEmpty { link("Review latest report","doc.text") { m.go(.report,review.report) } }
             if !review.job.isEmpty { link("Review latest job","briefcase") { m.go(.job,review.job) } }
-            if ![409,412].contains(change.int("status")) {
+            if !refused && ![409,412].contains(change.int("status")) {
                 action("Retry this change",primary:false) { m.perform { try workspace.retry(change.id); try await m.refresh() } }
             }
         } else {

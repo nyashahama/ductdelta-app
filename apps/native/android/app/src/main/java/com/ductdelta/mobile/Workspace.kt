@@ -428,7 +428,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
 
     fun corrections(job:String = "") = queue.mapNotNull { if (it.int("status") == 422) correction(it.id,job) else null }
 
-    fun correct(review:CheckCorrection,generation:Long,result:String,check:String) {
+    fun correct(review:CheckCorrection,generation:Long,result:String,check:String):Record {
         fun changed():Nothing = throw ServiceError(0,"The unsent report changed. Review it again in Sync.")
         if (!syncLock.tryLock()) changed()
         try {
@@ -438,6 +438,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
             val row = correctedCheck(review,queue,profile.obj("user").id,job,visit,result,check)
                 ?: throw ServiceError(0,"Choose a result and enter a new service check or reason.")
             persist(queue.map { if (it.id == review.id) row else it },drafts)
+            return row
         } finally {
             syncLock.unlock()
         }
