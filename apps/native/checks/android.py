@@ -655,9 +655,13 @@ type_field("Fan%sstopped")
 find("Fan stopped")
 tap("Confirm and close")
 find("Enter the confirmed cause.")
-assert any(node.get("class") == "android.widget.EditText" and node.get("focused") == "true"
-           and node.get("content-desc") == "Confirmed cause" for node in screen().iter("node"))
 shot("71-repair-errors")
+# Compose can place the accessible name on a parent of the editor.
+# Type without tapping anything, then verify which warning disappeared.
+shell("input text","Loose%swire")
+entered = find("Loose wire")
+assert entered.get("class") == "android.widget.EditText" and entered.get("focused") == "true"
+assert not any(node.get("text") == "Enter the confirmed cause." for node in screen().iter("node"))
 if keyboard_shown():
     shell("input keyevent KEYCODE_BACK")
     wait_keyboard(False)
@@ -688,6 +692,7 @@ shot("22-started")
 tap("More actions")
 tap("Earlier repair draft",True)
 find("Fan stopped",True,contains=True)
+find("Loose wire",True,contains=True)
 find("Use earlier draft",True,action=True)
 assert not any(node.get("text")=="Confirm and close" for node in screen().iter("node"))
 shot("65-earlier-repair")

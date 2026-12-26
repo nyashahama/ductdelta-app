@@ -451,6 +451,9 @@ final class FieldUITests: XCTestCase {
         ready(cause, "Confirmed cause")
         XCTAssertTrue(correction.isHittable)
         capture("71-repair-errors")
+        cause.typeText("Loose wire")
+        XCTAssertEqual(cause.value as? String, "Loose wire")
+        XCTAssertFalse(correction.exists)
         tap("dismiss-keyboard")
         tap("Back")
         XCTAssertTrue(reveal("Resume repair draft").waitForExistence(timeout: 15))
@@ -469,6 +472,7 @@ final class FieldUITests: XCTestCase {
         tap("Earlier repair draft")
         let summary = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Fan stopped")).firstMatch
         XCTAssertTrue(summary.waitForExistence(timeout: 15))
+        XCTAssertTrue(summary.label.contains("Loose wire"))
         XCTAssertFalse(app.buttons["Confirm and close"].firstMatch.exists)
         ready(reveal("Use earlier draft"), "Use earlier draft")
         capture("65-earlier-repair")
