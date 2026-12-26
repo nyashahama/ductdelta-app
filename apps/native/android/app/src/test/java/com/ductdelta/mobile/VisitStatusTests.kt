@@ -51,10 +51,13 @@ class VisitStatusTests {
     @Test fun earlierActiveReadAndLateReceiptCannotUndoAnEnd() {
         val earlier = header.adding(obj("events" to JSONArray(events.take(3)),"step_count" to 1))
         assertEquals("concluded",mergeVisit(concluded,earlier).str("status"))
+        // A replayed start can confirm the second step before the log arrives.
+        val summary = header.adding(obj("status" to "concluded"))
+        assertEquals("concluded",mergeVisit(summary,earlier).str("status"))
         for (status in listOf("closed","abandoned")) {
             val ended = concluded.adding(obj("status" to status))
             assertEquals(status,mergeVisit(ended,earlier).str("status"))
-            assertEquals(status,mergeVisit(concluded,ended).str("status"))
+            assertEquals(status,mergeVisit(concluded,summary.adding(obj("status" to status))).str("status"))
         }
     }
 }

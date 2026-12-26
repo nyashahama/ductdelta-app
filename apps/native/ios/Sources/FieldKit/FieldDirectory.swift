@@ -94,12 +94,15 @@ func mergeVisit(_ old:Record,_ response:Record) throws -> Record {
     }
     var next = keepingSteps(response,old)
     next["events"] = events.keys.sorted().compactMap { events[$0] }
-    // A rejection, correction or alternative can reopen a conclusion without
-    // a new step. Compare server sequences, including sparse receipt logs.
+    // A receipt may know a step before the log arrives. Within the same
+    // step a rejection, correction or alternative advances only the sequence.
     let prior = old.str("status"), ended = ["closed","abandoned"]
+    let cachedSteps = old.int("step_count"), incomingSteps = response.int("step_count")
+    let compareSteps = old["step_count"] != nil && response["step_count"] != nil && cachedSteps != incomingSteps
     let cachedSeq = cached.lazy.map { $0.int("seq") }.max() ?? 0
     let incomingSeq = incoming.lazy.map { $0.int("seq") }.max() ?? 0
-    if ended.contains(prior) || !ended.contains(response.str("status")) && cachedSeq > incomingSeq {
+    let ahead = compareSteps ? cachedSteps > incomingSteps : cachedSeq > incomingSeq
+    if ended.contains(prior) || !ended.contains(response.str("status")) && ahead {
         next["status"] = prior
     }
     return next

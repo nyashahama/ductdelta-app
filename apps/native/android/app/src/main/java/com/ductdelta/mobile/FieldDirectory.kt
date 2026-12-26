@@ -83,13 +83,17 @@ fun mergeVisit(old:Record,response:Record):Record {
         events[seq] = event
     }
     val next = keepingSteps(response,old).adding(obj("events" to JSONArray(events.values)))
-    // A rejection, correction or alternative can reopen a conclusion without
-    // a new step. Compare server sequences, including sparse receipt logs.
+    // A receipt may know a step before the log arrives. Within the same
+    // step a rejection, correction or alternative advances only the sequence.
     val prior = old.str("status")
     val ended = listOf("closed","abandoned")
+    val cachedSteps = old.int("step_count")
+    val incomingSteps = response.int("step_count")
+    val compareSteps = old.has("step_count") && response.has("step_count") && cachedSteps != incomingSteps
     val cachedSeq = cached.maxOfOrNull { it.int("seq") } ?: 0
     val incomingSeq = incoming.maxOfOrNull { it.int("seq") } ?: 0
-    if (prior in ended || response.str("status") !in ended && cachedSeq > incomingSeq)
+    val ahead = if (compareSteps) cachedSteps > incomingSteps else cachedSeq > incomingSeq
+    if (prior in ended || response.str("status") !in ended && ahead)
         next.put("status",prior)
     return next
 }

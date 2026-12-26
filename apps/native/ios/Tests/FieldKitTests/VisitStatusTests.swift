@@ -46,10 +46,13 @@ final class VisitStatusTests:XCTestCase {
     func testEarlierActiveReadAndLateReceiptCannotUndoAnEnd() throws {
         let earlier = header.adding(["events":Array(events.prefix(3)),"step_count":1])
         XCTAssertEqual(try mergeVisit(concluded,earlier).str("status"),"concluded")
+        // A replayed start can confirm the second step before the log arrives.
+        let summary = header.adding(["status":"concluded"])
+        XCTAssertEqual(try mergeVisit(summary,earlier).str("status"),"concluded")
         for status in ["closed","abandoned"] {
             let ended = concluded.adding(["status":status])
             XCTAssertEqual(try mergeVisit(ended,earlier).str("status"),status)
-            XCTAssertEqual(try mergeVisit(concluded,ended).str("status"),status)
+            XCTAssertEqual(try mergeVisit(concluded,summary.adding(["status":status])).str("status"),status)
         }
     }
 }
