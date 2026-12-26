@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CodeLayoutTests {
+    @Test fun retryMessageRespectsSingularAndKeepsUnthrottledDetails() {
+        assertEquals("Try again in 1 second.",ServiceError(429,"reason",retryAfter=1).message)
+        assertEquals("Try again in 2 seconds.",ServiceError(429,"reason",retryAfter=2).message)
+        assertEquals("reason",ServiceError(429,"reason").message)
+    }
+
     @Test fun allowWelcomeWithSpaceAboveTheKeyboard() {
         assertTrue(CodeLayout(typing = false,compact = true,digits = 0,wait = 0).showWelcome)
         assertTrue(CodeLayout(typing = true,compact = false,digits = 0,wait = 0).showWelcome)

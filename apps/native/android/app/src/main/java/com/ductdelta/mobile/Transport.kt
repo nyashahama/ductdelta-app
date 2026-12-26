@@ -23,7 +23,11 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 class ServiceError(val status: Int, message: String, val retryAfter:Int = 0,val code:String = "",val current:Record = obj()) : IOException(
-    if (retryAfter > 0) "Try again in $retryAfter seconds." else message
+    when {
+        retryAfter == 1 -> "Try again in 1 second."
+        retryAfter > 1 -> "Try again in $retryAfter seconds."
+        else -> message
+    }
 )
 
 private fun serverDelay(raw:String?):Int {

@@ -2,6 +2,12 @@ import XCTest
 @testable import FieldKit
 
 final class CodeLayoutTests:XCTestCase {
+    func testRetryMessageRespectsSingularAndKeepsUnthrottledDetails() {
+        XCTAssertEqual(ServiceError("reason",status:429,retryAfter:1).message,"Try again in 1 second.")
+        XCTAssertEqual(ServiceError("reason",status:429,retryAfter:2).message,"Try again in 2 seconds.")
+        XCTAssertEqual(ServiceError("reason",status:429).message,"reason")
+    }
+
     func testAllowWelcomeWithSpaceAboveTheKeyboard() {
         XCTAssertTrue(CodeLayout(typing:false,compact:true,digits:0,wait:0).showWelcome)
         XCTAssertTrue(CodeLayout(typing:true,compact:false,digits:0,wait:0).showWelcome)

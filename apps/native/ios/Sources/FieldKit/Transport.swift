@@ -19,7 +19,11 @@ struct ServiceError: LocalizedError {
     init(_ message: String, status: Int = 0, retryAfter:Int = 0,code:String = "",current:Record = [:]) {
         self.conflict = status == 412 && JSONSerialization.isValidJSONObject(current)
             ? try? JSONSerialization.data(withJSONObject:current) : nil
-        self.message = retryAfter > 0 ? "Try again in \(retryAfter) seconds." : message
+        switch retryAfter {
+        case 1: self.message = "Try again in 1 second."
+        case 2...: self.message = "Try again in \(retryAfter) seconds."
+        default: self.message = message
+        }
         self.status = status
         self.code = code
         self.retryAfter = retryAfter
