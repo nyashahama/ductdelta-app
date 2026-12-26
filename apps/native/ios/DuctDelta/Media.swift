@@ -157,7 +157,7 @@ struct MediaImage: View {
                     guard let data = try workspace.capture(queued) else { failure = true; return }
                     bytes = data
                 } else if manual { bytes = try await workspace.manuals.image(id,address,workspace) }
-                else { bytes = try await workspace.image(id,address:address,save:save) }
+                else { bytes = try await workspace.image(address) }
                 try Task.checkCancellation()
                 let edge = manual ? 3072 : photoEdge
                 let decoded = await Task.detached(priority:.userInitiated) {

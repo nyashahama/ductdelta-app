@@ -133,7 +133,7 @@ private fun encode(context:Context,uri:Uri):ByteArray {
                 local -> checkNotNull(workspace.stagedMedia(id))
                 queued != null -> checkNotNull(workspace.capture(queued))
                 manual -> workspace.manuals.image(id,address,workspace)
-                else -> workspace.image(id,address,save = route.page != Page.EVIDENCE)
+                else -> workspace.image(address)
             }
             bitmap = withContext(Dispatchers.Default) { decoded { options -> BitmapFactory.decodeByteArray(bytes,0,bytes.size,options) }.asImageBitmap() }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { failed = true }

@@ -356,36 +356,42 @@ final class Workspace {
         return visit == nil ? saved : result
     }
 
-    func image(_ id: String, address: String, save: Bool = true) async throws -> Data {
+    // Private evidence has no disk cache. Manual scans are managed separately
+    // by the manual shelf, which validates the document and enforces its quota.
+    func image(_ address:String) async throws -> Data {
         try expireIfNeeded()
-        guard signedIn, !updateRequired, let cache = reads else { throw CancellationError() }
-        let start = cache.begin(), session = epoch
+        guard signedIn,!updateRequired,let cache = reads else { throw CancellationError() }
+        let start = cache.begin(),session = epoch
         let authorized = address.hasPrefix("/v1/")
-        let image = save ? EvidenceImage(address) : nil
-        if let image {
-            let copy = try await Task.detached { try cache.photo(image,ticket:start) }.value
-            guard epoch == session else { throw CancellationError() }
-            if let copy { return copy }
+        let image = EvidenceImage(address)
+        if authorized && image == nil && !address.hasPrefix("/v1/library/pages/") {
+            throw ServiceError("Invalid media address.")
         }
-        do {
-            let data = try await api.download(address,token:authorized ? token : "")
-            guard epoch == session, !updateRequired else { throw CancellationError() }
+        var attempt = 0
+        while true {
             try Task.checkCancellation()
-            if let image {
-                _ = try await Task.detached { try cache.photo(image,ticket:start,store:data) }.value
+            try expireIfNeeded()
+            guard session == epoch,!updateRequired else { throw CancellationError() }
+            if let image { try cache.checkPreview(image,ticket:start) }
+            do {
+                let data = try await api.download(address,token:authorized ? token : "")
+                try Task.checkCancellation()
+                guard session == epoch,!updateRequired else { throw CancellationError() }
+                if let image { try cache.checkPreview(image,ticket:start) }
+                return data
+            } catch let issue as ServiceError {
                 guard epoch == session else { throw CancellationError() }
-            }
-            return data
-        } catch let issue as ServiceError {
-            guard epoch == session else { throw CancellationError() }
-            if authorized {
-                if issue.status == 401 { try end(discard:false) }
-                if issue.status == 426 { try requireUpdate() }
-                if let image,[403,410].contains(issue.status) {
-                    try await Task.detached { try cache.invalidate(image.parent,start) }.value
+                if authorized {
+                    if issue.status == 401 { try end(discard:false) }
+                    if issue.status == 426 { try requireUpdate() }
+                    if let image,[403,410].contains(issue.status) {
+                        try await Task.detached { try cache.invalidate(image.parent,start) }.value
+                    }
                 }
+                guard issue.status == 429,issue.retryAfter == 1,attempt < 2 else { throw issue }
+                attempt += 1
+                try await Task.sleep(for:.seconds(attempt))
             }
-            throw issue
         }
     }
 

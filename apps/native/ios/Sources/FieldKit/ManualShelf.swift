@@ -103,7 +103,7 @@ final class ManualShelf {
         try await load()
         if let cached { return cached }
         guard !address.isEmpty else { throw ServiceError("This scan needs a connection.") }
-        let bytes = try await service.image(id,address:address,save:false)
+        let bytes = try await service.image(address)
         try Task.checkCancellation()
         let protect = protected
         try update(await Task.detached(priority:.utility) { try store.install(id,bytes,protected:protect) }.value)

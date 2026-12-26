@@ -36,6 +36,9 @@ final class ReadCache: @unchecked Sendable {
     private func check() throws {
         guard !closed else { throw CancellationError() }
         if !opened {
+            // Retire previews saved by earlier development builds only.
+            try storage.clear(root+"\nphotos")
+            try storage.clear(root+"\nimages")
             directory = FieldDirectory(try storage.record(catalog))
             let value = try storage.record(marker).str("path")
             pending = value.isEmpty ? nil : value
@@ -107,16 +110,11 @@ final class ReadCache: @unchecked Sendable {
         return parts.count == 2 && ["jobs","assets","sites","sessions","fix-records"].contains(String(parts[0]))
     }
 
-    func photo(_ image:EvidenceImage,ticket:Int,store:Data? = nil) throws -> Data? {
+    func checkPreview(_ image:EvidenceImage,ticket:Int) throws {
         lock.lock()
         defer { lock.unlock() }
         try check()
-        guard barrier <= ticket, !directory.blocked.contains(image.parent) else { throw ServiceError(refusal(403,[:]),status:403) }
-        if let store {
-            if store.count <= 8_000_000 { try storage.write(root+image.file,store) }
-            return nil
-        }
-        return try storage.read(root+image.file)
+        guard barrier <= ticket,!directory.blocked.contains(image.parent) else { throw ServiceError(refusal(403,[:]),status:403) }
     }
 
     func read(_ request:String) throws -> Record {

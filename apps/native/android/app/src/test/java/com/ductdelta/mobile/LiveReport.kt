@@ -52,9 +52,9 @@ internal suspend fun manualReport(field:Workspace,asset:String) {
     val events = field.get("/sessions/$visit")
     assertEquals("Synthetic display",events.rows("events").first { it.id == eventID }.obj("payload").str("caption"))
     // The API strips metadata and re-encodes each referenced photo.
-    val image = field.image(eventID,"/v1/sessions/$visit/events/$eventID/photos/1")
+    val image = field.image("/v1/sessions/$visit/events/$eventID/photos/1")
     assertEquals(listOf(-1,-40),image.take(2).map { it.toInt() })
     assertTrue(image.map { it.toInt() }.windowed(9).contains(listOf(-1,-64,0,17,8,0,64,0,80)))
     assertEquals(listOf(-1,-39),image.takeLast(2).map { it.toInt() })
-    assertArrayEquals(image,field.image(eventID,"/v1/sessions/$visit/events/$eventID/photos/1"))
+    assertArrayEquals(image,field.image("/v1/sessions/$visit/events/$eventID/photos/1"))
 }

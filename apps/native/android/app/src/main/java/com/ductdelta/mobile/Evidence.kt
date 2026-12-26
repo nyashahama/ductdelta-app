@@ -8,19 +8,18 @@ fun photoCount(event:Record):Int {
     return list.length()
 }
 
-// An event alone is insufficient. Include its visit and photo index in the
-// storage address so a refused visit can be purged completely.
-data class EvidenceImage(val parent:String,val file:String) {
+// Bind each in-flight preview to the record that controls access to it.
+data class EvidenceImage(val parent:String) {
     companion object {
         private val name = Regex("[A-Za-z0-9_-]{1,100}")
         fun parse(address:String):EvidenceImage? {
             val p = address.split('/')
             if (p.first().isNotEmpty() || p.size < 3 || p[1] != "v1" || p.drop(1).any { !name.matches(it) }) return null
             if (p.size == 5 && p[2] == "assets" && p[4] == "nameplate")
-                return EvidenceImage("/assets/"+p[3],"\nimages\nplate-"+p[3])
+                return EvidenceImage("/assets/"+p[3])
             if (p.size == 8 && p[2] == "sessions" && p[4] == "events" && p[6] == "photos" &&
                 p[7].toIntOrNull() in 1..10 && p[7].toInt().toString() == p[7])
-                return EvidenceImage("/sessions/"+p[3],"\nphotos\n"+p[3]+"\n"+p[5]+"\n"+p[7])
+                return EvidenceImage("/sessions/"+p[3])
             return null
         }
     }

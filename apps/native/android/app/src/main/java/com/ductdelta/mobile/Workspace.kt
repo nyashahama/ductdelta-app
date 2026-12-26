@@ -417,34 +417,40 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         return if (visit == null) saved else result
     }
 
-    suspend fun image(id: String, address: String, save: Boolean = true): ByteArray {
+    // Private previews are memory-only. ManualShelf controls saved scans.
+    suspend fun image(address:String):ByteArray {
         expireIfNeeded()
         val cache = reads ?: throw CancellationException()
         if (!signedIn || updateRequired) throw CancellationException()
         val session = epoch
         val start = cache.begin()
         val authorized = address.startsWith("/v1/")
-        val image = if (save) EvidenceImage.parse(address) else null
-        if (image != null) {
-            val copy = withContext(Dispatchers.IO) { cache.photo(image,start) }
-            if (epoch != session) throw CancellationException()
-            if (copy != null) return copy
-        }
-        try {
-            val data = api.download(address, if (authorized) token else "")
+        val image = EvidenceImage.parse(address)
+        if (authorized && image == null && !address.startsWith("/v1/library/pages/"))
+            throw ServiceError(0,"Invalid media address.")
+        var attempt = 0
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            expireIfNeeded()
             if (epoch != session || updateRequired) throw CancellationException()
-            if (image != null) withContext(Dispatchers.IO) { cache.photo(image,start,data) }
-            if (epoch != session) throw CancellationException()
-            return data
-        } catch (issue:ServiceError) {
-            if (epoch != session) throw CancellationException()
-            if (authorized) {
-                if (issue.status == 401) end(false)
-                if (issue.status == 426) requireUpdate()
-                if (image != null && issue.status in listOf(403,410))
-                    withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { cache.invalidate(image.parent,start) }
+            if (image != null) cache.checkPreview(image,start)
+            try {
+                val data = api.download(address,if (authorized) token else "")
+                currentCoroutineContext().ensureActive()
+                if (epoch != session || updateRequired) throw CancellationException()
+                if (image != null) cache.checkPreview(image,start)
+                return data
+            } catch (issue:ServiceError) {
+                if (epoch != session) throw CancellationException()
+                if (authorized) {
+                    if (issue.status == 401) end(false)
+                    if (issue.status == 426) requireUpdate()
+                    if (image != null && issue.status in listOf(403,410))
+                        withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { cache.invalidate(image.parent,start) }
+                }
+                if (issue.status != 429 || issue.retryAfter != 1 || attempt >= 2) throw issue
+                delay(++attempt * 1000L)
             }
-            throw issue
         }
     }
 

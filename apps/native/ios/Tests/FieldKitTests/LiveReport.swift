@@ -47,12 +47,12 @@ extension LiveTests {
         XCTAssertTrue(field.queue.isEmpty,field.queue.first?.str("error") ?? "Missing photo response")
         let events = try await field.get("/sessions/" + visit)
         XCTAssertEqual(events.rows("events").first { $0.id == eventID }?.obj("payload").str("caption"),"Synthetic display")
-        let image = try await field.image(eventID,address:"/v1/sessions/\(visit)/events/\(eventID)/photos/1")
+        let image = try await field.image("/v1/sessions/\(visit)/events/\(eventID)/photos/1")
         // The API strips metadata and re-encodes each referenced photo.
         XCTAssertTrue(image.starts(with:[0xff,0xd8]))
         XCTAssertNotNil(image.range(of:Data([0xff,0xc0,0,17,8,0,64,0,80])))
         XCTAssertEqual(Array(image.suffix(2)),[0xff,0xd9])
-        let saved = try await field.image(eventID,address:"/v1/sessions/\(visit)/events/\(eventID)/photos/1")
-        XCTAssertEqual(saved,image)
+        let refreshed = try await field.image("/v1/sessions/\(visit)/events/\(eventID)/photos/1")
+        XCTAssertEqual(refreshed,image)
     }
 }

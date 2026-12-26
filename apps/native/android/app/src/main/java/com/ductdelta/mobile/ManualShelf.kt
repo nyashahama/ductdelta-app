@@ -92,7 +92,7 @@ class ManualShelf(private val store:ManualStore? = null) {
         load()
         if (cached != null) return cached
         if (address.isEmpty()) throw ServiceError(0,"This scan needs a connection.")
-        val bytes = service.image(id,address,save = false)
+        val bytes = service.image(address)
         val protect = protected
         update(withContext(Dispatchers.IO) { disk.install(id,bytes,protect) })
         return bytes
