@@ -1,78 +1,121 @@
 package com.ductdelta.mobile
 
-import java.io.IOException
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.delay
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
-/** Only the foreground controller mutates the workspace. A response must still
- * belong to the current login before it can affect the UI or durable state. */
-class Workspace(val origin: String, private val api: Transport, private val storage: Storage,private val earlier:EarlierSource? = null) {
+/**
+ * Only the foreground controller mutates the workspace. A response must still belong to the current
+ * login before it can affect the UI or durable state.
+ */
+class Workspace(
+    val origin: String,
+    private val api: Transport,
+    private val storage: Storage,
+    private val earlier: EarlierSource? = null,
+) {
     private var retiring = obj()
     private var checkedEarlier by mutableStateOf(false)
     var unscopedEarlier by mutableStateOf(false)
         private set
-    val earlierClear get() = earlier == null || checkedEarlier && previous == null && moveProblem.isEmpty() && !unscopedEarlier
+
+    val earlierClear
+        get() =
+            earlier == null ||
+                checkedEarlier && previous == null && moveProblem.isEmpty() && !unscopedEarlier
+
     var previous by mutableStateOf<EarlierWork?>(null)
         private set
+
     var moveProblem by mutableStateOf("")
         private set
+
     var profile by mutableStateOf(obj())
         private set
+
     private var holds by mutableStateOf(emptySet<String>())
     var queue by mutableStateOf(emptyList<Record>())
         private set
+
     var drafts by mutableStateOf(obj())
         private set
+
     var offline by mutableStateOf(false)
         private set
+
     var updateRequired by mutableStateOf(false)
         private set
+
     private var replay = ReplaySchedule()
     var lastSync by mutableStateOf("")
         private set
-    fun retryIn():Int = replay.retryIn(System.currentTimeMillis())
-    val replayDue get() = !syncLock.isLocked && signedIn && !updateRequired && replay.isDue(System.currentTimeMillis()) && sendable(queue).isNotEmpty()
-    val canPoll get() = !syncLock.isLocked && !updateRequired && replay.mayStart(System.currentTimeMillis())
-    private var reads:ReadCache? = null
+
+    fun retryIn(): Int = replay.retryIn(System.currentTimeMillis())
+
+    val replayDue
+        get() =
+            !syncLock.isLocked &&
+                signedIn &&
+                !updateRequired &&
+                replay.isDue(System.currentTimeMillis()) &&
+                sendable(queue).isNotEmpty()
+
+    val canPoll
+        get() = !syncLock.isLocked && !updateRequired && replay.mayStart(System.currentTimeMillis())
+
+    private var reads: ReadCache? = null
     var manuals by mutableStateOf(ManualShelf())
         private set
+
     var epoch = 0L
         private set
-    private val syncLock = Mutex()
-    private val scope get() = profileScope(origin, profile)
-    private val work get() = "$scope\nwork"
-    private val cache get() = "$scope\ncache"
-    private val token get() = profile.str("token")
-    val signedIn get() = token.isNotEmpty()
 
-    var beforeExpiry:(() -> Unit)? = null
+    private val syncLock = Mutex()
+    private val scope
+        get() = profileScope(origin, profile)
+
+    private val work
+        get() = "$scope\nwork"
+
+    private val cache
+        get() = "$scope\ncache"
+
+    private val token
+        get() = profile.str("token")
+
+    val signedIn
+        get() = token.isNotEmpty()
+
+    var beforeExpiry: (() -> Unit)? = null
     private var pendingCleanup = ""
-    val cleanupRequired get() = pendingCleanup.isNotEmpty()
+    val cleanupRequired
+        get() = pendingCleanup.isNotEmpty()
+
     var serverChanged by mutableStateOf(false)
         private set
 
     // Storage hashes path components. Keep only random installation-local
     // labels in the index so a signed-out launch never needs to open a journal
     // or retrieve an earlier account or server address.
-    private fun recoveryLabel(key:String):String {
+    private fun recoveryLabel(key: String): String {
         val saved = storage.record(key).id
         if (saved.isNotEmpty()) return saved
         val label = java.util.UUID.randomUUID().toString()
-        storage.save(key,obj("id" to label))
+        storage.save(key, obj("id" to label))
         return label
     }
 
-    private fun otherServerWork():Boolean {
+    private fun otherServerWork(): Boolean {
         val index = storage.record("pendingServers")
         if (index.length() > 0) {
             val here = storage.record("serverLabel\n$origin").id
@@ -83,7 +126,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
 
     // The cleanup marker already names the original scope. Rebuild its
     // entry before clearing anything, including when retrying after a crash.
-    private fun updateRecovery(directory:String):Boolean {
+    private fun updateRecovery(directory: String): Boolean {
         val owner = directory.substringBefore('\n')
         val issuer = owner.substringBefore('|')
         val retaining = directory == "$owner\ncache"
@@ -91,37 +134,41 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val key = "$owner\nrecoveryLabel"
         val index = storage.record("pendingServers")
         if (state.rows("queue").isNotEmpty() || state.obj("drafts").length() != 0) {
-            index.put(recoveryLabel(key),recoveryLabel("serverLabel\n$issuer"))
-            storage.save("pendingServers",index)
+            index.put(recoveryLabel(key), recoveryLabel("serverLabel\n$issuer"))
+            storage.save("pendingServers", index)
         } else if (index.length() != 0) {
             val label = storage.record(key).id
-            if (index.remove(label) != null) storage.save("pendingServers",index)
+            if (index.remove(label) != null) storage.save("pendingServers", index)
         }
-        if (issuer != origin) storage.write("proof",null)
+        if (issuer != origin) storage.write("proof", null)
         return retaining && issuer.isNotEmpty() && issuer != origin
     }
 
-    private fun clearAccount(directory:String) {
+    private fun clearAccount(directory: String) {
         if (directory.isEmpty()) return
         pendingCleanup = directory
         val marker = obj("cleanup" to directory)
-        try { storage.save("credentials",marker) }
-        catch (_:Exception) {
-            try { storage.save("credentials",marker) }
-            catch (_:Exception) {
-                try { storage.save("removal",marker) }
-                catch (failure:Exception) {
-                    runCatching { storage.write("credentials",null) }
+        try {
+            storage.save("credentials", marker)
+        } catch (_: Exception) {
+            try {
+                storage.save("credentials", marker)
+            } catch (_: Exception) {
+                try {
+                    storage.save("removal", marker)
+                } catch (failure: Exception) {
+                    runCatching { storage.write("credentials", null) }
                     throw failure
                 }
             }
         }
         val changed = updateRecovery(directory)
         storage.clear(directory)
-        storage.write("credentials",null)
-        storage.write("removal",null)
+        storage.write("credentials", null)
+        storage.write("removal", null)
         pendingCleanup = ""
-        serverChanged = changed || runCatching { earlier?.hasOtherServerWork(origin) }.getOrNull() == true
+        serverChanged =
+            changed || runCatching { earlier?.hasOtherServerWork(origin) }.getOrNull() == true
     }
 
     fun restore() {
@@ -145,8 +192,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
             if (old != null) {
                 clearAccount("$old\ncache")
             } else {
-                if (issuer != origin) storage.write("proof",null)
-                storage.write("credentials",null)
+                if (issuer != origin) storage.write("proof", null)
+                storage.write("credentials", null)
                 serverChanged = issuer != origin
             }
             return
@@ -159,7 +206,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         storage.save("credentials", account)
         serverChanged = false
         epoch++
-        replay = ReplaySchedule(state.optLong("retry_at_ms",0),state.optLong("retry_at",0))
+        replay = ReplaySchedule(state.optLong("retry_at_ms", 0), state.optLong("retry_at", 0))
         lastSync = state.str("last_sync")
         queue = state.rows("queue")
         holds = state.strings("safety_holds").toSet()
@@ -172,8 +219,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         manuals.close()
         profile = account
         reads?.close()
-        reads = ReadCache(storage,cache,account.obj("user").id)
-        manuals = ManualShelf(ManualStore(storage,"$cache\nlibrary"))
+        reads = ReadCache(storage, cache, account.obj("user").id)
+        manuals = ManualShelf(ManualStore(storage, "$cache\nlibrary"))
         updateRequired = account.str("retired_version") == BuildConfig.VERSION_NAME
         offline = false
     }
@@ -209,40 +256,58 @@ class Workspace(val origin: String, private val api: Transport, private val stor
 
     suspend fun signOut(): Boolean {
         val previous = token
-        try { end(true) }
-        catch (failure:Exception) {
-            runCatching { sendWithRetry(epoch,"/auth/sign-out","POST",previous,null,"",0) }
+        try {
+            end(true)
+        } catch (failure: Exception) {
+            runCatching { sendWithRetry(epoch, "/auth/sign-out", "POST", previous, null, "", 0) }
             throw failure
         }
         return try {
-            sendWithRetry(epoch,"/auth/sign-out","POST",previous,null,"",0)
+            sendWithRetry(epoch, "/auth/sign-out", "POST", previous, null, "", 0)
             true
-        } catch (issue:ServiceError) { issue.status == 401 }
-          catch (_:IOException) { false }
+        } catch (issue: ServiceError) {
+            issue.status == 401
+        } catch (_: IOException) {
+            false
+        }
     }
 
     suspend fun authenticate(email: String, code: String = "") {
-        if (cleanupRequired) throw ServiceError(0,"Finish removing the previous account first.")
+        if (cleanupRequired) throw ServiceError(0, "Finish removing the previous account first.")
         val proof = storage.record("proof")
         val body = obj("email" to email)
-        if (proof.str("origin") == origin && proof.str("email") == email && proof.str("device_proof").isNotBlank())
+        if (
+            proof.str("origin") == origin &&
+                proof.str("email") == email &&
+                proof.str("device_proof").isNotBlank()
+        )
             body.put("device_proof", proof.str("device_proof"))
         if (code.isEmpty()) {
             request("/auth/email/start", "POST", body, anonymous = true)
             return
         }
-        body.put("client","mobile").put("code",code)
-        val account = request("/auth/email/verify","POST",body, anonymous = true).put("origin",origin)
+        body.put("client", "mobile").put("code", code)
+        val account =
+            request("/auth/email/verify", "POST", body, anonymous = true).put("origin", origin)
         if (!validSession(origin, account) || !account.obj("user").str("email").equals(email, true))
             throw ServiceError(401, "Couldn't confirm this account.")
-        storage.save("proof", obj("origin" to origin, "email" to email, "device_proof" to account.str("device_proof")))
+        storage.save(
+            "proof",
+            obj("origin" to origin, "email" to email, "device_proof" to account.str("device_proof")),
+        )
         account.remove("device_proof")
         activate(account)
     }
 
-    suspend fun request(path: String, method: String = "GET", body: Record? = null, key: String = "",
-                        version: Int = 0, anonymous: Boolean = false): Record {
-        if (updateRequired && path != "/me") throw ServiceError(426,refusal(426,obj()))
+    suspend fun request(
+        path: String,
+        method: String = "GET",
+        body: Record? = null,
+        key: String = "",
+        version: Int = 0,
+        anonymous: Boolean = false,
+    ): Record {
+        if (updateRequired && path != "/me") throw ServiceError(426, refusal(426, obj()))
         if (!anonymous) {
             expireIfNeeded()
             if (!signedIn) throw ServiceError(401, refusal(401, obj()))
@@ -250,7 +315,16 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val session = epoch
         val started = reads?.begin() ?: 0L
         try {
-            val data = sendWithRetry(session,path,method,if (anonymous) "" else token,body,key,version)
+            val data =
+                sendWithRetry(
+                    session,
+                    path,
+                    method,
+                    if (anonymous) "" else token,
+                    body,
+                    key,
+                    version,
+                )
             if (epoch != session) throw CancellationException()
             offline = false
             return data
@@ -259,9 +333,11 @@ class Workspace(val origin: String, private val api: Transport, private val stor
             offline = false
             if (error.status == 401 && !anonymous) end(false)
             if (error.status == 426) requireUpdate()
-            if (error.status in listOf(403,404,410) && signedIn && method == "GET") {
+            if (error.status in listOf(403, 404, 410) && signedIn && method == "GET") {
                 val access = reads
-                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { access?.invalidate(path,started) }
+                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+                    access?.invalidate(path, started)
+                }
             }
             throw error
         } catch (error: IOException) {
@@ -276,20 +352,34 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         updateRequired = true
         if (signedIn) {
             profile = profile.adding(obj("retired_version" to BuildConfig.VERSION_NAME))
-            storage.save("credentials",profile)
+            storage.save("credentials", profile)
         }
     }
 
-    private suspend fun sendWithRetry(session:Long, path:String, method:String, bearer:String, body:Record?, key:String, version:Int):Record {
-        val replayable = method == "GET" || path == "/auth/sign-out" || path == "/sessions" || (path == "/uploads" && !syncLock.isLocked) || (method == "PATCH" && key.isNotEmpty())
+    private suspend fun sendWithRetry(
+        session: Long,
+        path: String,
+        method: String,
+        bearer: String,
+        body: Record?,
+        key: String,
+        version: Int,
+    ): Record {
+        val replayable =
+            method == "GET" ||
+                path == "/auth/sign-out" ||
+                path == "/sessions" ||
+                (path == "/uploads" && !syncLock.isLocked) ||
+                (method == "PATCH" && key.isNotEmpty())
         var attempt = 0
         while (true) {
             currentCoroutineContext().ensureActive()
             if (session != epoch) throw CancellationException()
             try {
-                return api.send(path,method,bearer,body,key,version)
-            } catch (error:ServiceError) {
-                if (!replayable || attempt >= 2 || error.status != 429 || error.retryAfter != 1) throw error
+                return api.send(path, method, bearer, body, key, version)
+            } catch (error: ServiceError) {
+                if (!replayable || attempt >= 2 || error.status != 429 || error.retryAfter != 1)
+                    throw error
                 delay(1000L * ++attempt)
                 expireIfNeeded()
             }
@@ -298,7 +388,13 @@ class Workspace(val origin: String, private val api: Transport, private val stor
 
     // A visible screen owns the subscription. A stream message never supplies a
     // check directly. Auth, ordering and safety are re-evaluated on every GET.
-    suspend fun observeVisit(id:String, job:String, initial:Record?, progress:(String) -> Unit, update:(Record) -> Unit) {
+    suspend fun observeVisit(
+        id: String,
+        job: String,
+        initial: Record?,
+        progress: (String) -> Unit,
+        update: (Record) -> Unit,
+    ) {
         val session = epoch
         var delayMs = 1000L
         var snapshot = initial
@@ -312,20 +408,30 @@ class Workspace(val origin: String, private val api: Transport, private val stor
                 val cursor = snapshot.rows("events").maxOfOrNull { it.int("seq") } ?: return
                 val ticket = reads?.begin() ?: 0L
                 try {
-                    api.follow(id,cursor,token) { stage -> if (session == epoch) progress(stage) }
-                } catch (e:ServiceError) {
+                    api.follow(id, cursor, token) { stage -> if (session == epoch) progress(stage) }
+                } catch (e: ServiceError) {
                     if (session != epoch) throw CancellationException()
                     when (e.status) {
-                        401 -> { end(false); throw e }
-                        426 -> { requireUpdate(); throw e }
-                        403,404,410 -> {
+                        401 -> {
+                            end(false)
+                            throw e
+                        }
+                        426 -> {
+                            requireUpdate()
+                            throw e
+                        }
+                        403,
+                        404,
+                        410 -> {
                             val access = reads
-                            withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { access?.invalidate("/sessions/$id",ticket) }
+                            withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+                                access?.invalidate("/sessions/$id", ticket)
+                            }
                             throw e
                         }
                         else -> delay(delayMs)
                     }
-                } catch (_:IOException) {
+                } catch (_: IOException) {
                     delay(delayMs)
                 }
                 currentCoroutineContext().ensureActive()
@@ -334,18 +440,23 @@ class Workspace(val origin: String, private val api: Transport, private val stor
             val previous = snapshot
             snapshot = get("/sessions/$id")
             currentCoroutineContext().ensureActive()
-            if (previous != null && snapshot.rows("events").lastOrNull()?.int("seq") ==
-                previous.rows("events").lastOrNull()?.int("seq")) {
+            if (
+                previous != null &&
+                    snapshot.rows("events").lastOrNull()?.int("seq") ==
+                        previous.rows("events").lastOrNull()?.int("seq")
+            ) {
                 delay(delayMs)
-                delayMs = minOf(15000L,delayMs*2)
+                delayMs = minOf(15000L, delayMs * 2)
             } else delayMs = 1000L
         }
     }
 
     suspend fun refreshAccount() {
         val latest = request("/me")
-        if (runCatching { profileScope(origin, latest) }.getOrNull() != scope ||
-            latest.obj("user").str("role") != profile.obj("user").str("role")) {
+        if (
+            runCatching { profileScope(origin, latest) }.getOrNull() != scope ||
+                latest.obj("user").str("role") != profile.obj("user").str("role")
+        ) {
             end(false)
             throw ServiceError(401, refusal(401, obj()))
         }
@@ -361,11 +472,12 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         checkEarlier()
     }
 
-    private val owner get() = earlierOwner(origin,profile.obj("user").id)
+    private val owner
+        get() = earlierOwner(origin, profile.obj("user").id)
 
     // A retry checks the old database without sending native changes.
     suspend fun retryEarlier() {
-        if (!signedIn || updateRequired) throw ServiceError(0,earlierFailure)
+        if (!signedIn || updateRequired) throw ServiceError(0, earlierFailure)
         checkedEarlier = false
         refreshAccount()
     }
@@ -378,28 +490,36 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         try {
             if (retiring.length() != 0) {
                 check(retiring.str("owner") == account)
-                val work = EarlierWork(retiring.rows("rows"),retiring.rows("notes"),account)
-                withContext(Dispatchers.IO) { earlier.finish(account,work) }
+                val work = EarlierWork(retiring.rows("rows"), retiring.rows("notes"), account)
+                withContext(Dispatchers.IO) { earlier.finish(account, work) }
                 if (session != epoch) throw CancellationException()
                 val receipt = retiring
                 retiring = obj()
-                try { persist(queue,drafts) }
-                catch (e:Exception) { retiring = receipt; throw e }
+                try {
+                    persist(queue, drafts)
+                } catch (e: Exception) {
+                    retiring = receipt
+                    throw e
+                }
             }
             val userID = profile.obj("user").id
             val work = withContext(Dispatchers.IO) { earlier.read(account) }
             if (session != epoch) throw CancellationException()
             check(work.owner == account)
             // Keep the stop active during review, without moving or sending any mutation.
-            val stopped = work.changes.mapNotNull { row ->
-                val visit = row.str("resource_id")
-                val body = row.obj("body")
-                visit.takeIf { row.str("path") == "/v1/sessions/$visit/events" &&
-                    body.str("kind") in listOf("skip","feedback") && safetyStop(body) }
-            }
+            val stopped =
+                work.changes.mapNotNull { row ->
+                    val visit = row.str("resource_id")
+                    val body = row.obj("body")
+                    visit.takeIf {
+                        row.str("path") == "/v1/sessions/$visit/events" &&
+                            body.str("kind") in listOf("skip", "feedback") &&
+                            safetyStop(body)
+                    }
+                }
             if (stopped.isNotEmpty()) {
                 holds = holds + stopped
-                persist(queue,drafts)
+                persist(queue, drafts)
             }
             val older = withContext(Dispatchers.IO) { earlier.hasUnscopedWork(userID) }
             if (session != epoch) throw CancellationException()
@@ -407,43 +527,67 @@ class Workspace(val origin: String, private val api: Transport, private val stor
             previous = work.takeUnless { it.isEmpty }
             checkedEarlier = true
             moveProblem = ""
-        } catch (e:CancellationException) { throw e }
-        catch (_:Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
             if (session != epoch) throw CancellationException()
             previous = null
-            moveProblem = if (retiring.length() == 0) earlierFailure else "Work moved. Reconnect to finish clearing the earlier copy."
+            moveProblem =
+                if (retiring.length() == 0) earlierFailure
+                else "Work moved. Reconnect to finish clearing the earlier copy."
         }
     }
 
     suspend fun moveEarlier() {
         expireIfNeeded()
-        val old = previous ?: throw ServiceError(0,earlierFailure)
-        check(earlier != null && signedIn && !updateRequired && old.owner == owner && !syncLock.isLocked)
+        val old = previous ?: throw ServiceError(0, earlierFailure)
+        check(
+            earlier != null &&
+                signedIn &&
+                !updateRequired &&
+                old.owner == owner &&
+                !syncLock.isLocked
+        )
         val session = epoch
         val directory = scope
         val saved = mutableListOf<String>()
         val changes = old.changes.toMutableList()
         check(changes.none { row -> queue.any { it.id == row.id } })
         try {
-            for ((index,row) in changes.withIndex()) {
+            for ((index, row) in changes.withIndex()) {
                 val file = old.files[row.id] ?: continue
                 val data = withContext(Dispatchers.IO) { earlier.bytes(file) }
                 if (session != epoch) throw CancellationException()
                 if (data != null) {
                     val path = "$directory\nfiles\n" + row.id
-                    storage.write(path,data)
+                    storage.write(path, data)
                     saved.add(path)
                 } else if (captureKey(row).isEmpty()) {
-                    changes[index] = row.adding(obj("error" to "The earlier attachment is unavailable. Review this change."))
+                    changes[index] =
+                        row.adding(
+                            obj(
+                                "error" to
+                                    "The earlier attachment is unavailable. Review this change."
+                            )
+                        )
                 }
             }
             expireIfNeeded()
-            check(session == epoch && !syncLock.isLocked && changes.none { row -> queue.any { it.id == row.id } })
-            retiring = obj("owner" to old.owner,"rows" to JSONArray(old.rows),"notes" to JSONArray(old.notes))
-            persist(changes + queue,old.mergeDrafts(drafts))
-        } catch (e:Exception) {
+            check(
+                session == epoch &&
+                    !syncLock.isLocked &&
+                    changes.none { row -> queue.any { it.id == row.id } }
+            )
+            retiring =
+                obj(
+                    "owner" to old.owner,
+                    "rows" to JSONArray(old.rows),
+                    "notes" to JSONArray(old.notes),
+                )
+            persist(changes + queue, old.mergeDrafts(drafts))
+        } catch (e: Exception) {
             if (session == epoch) retiring = obj()
-            for (path in saved) runCatching { storage.write(path,null) }
+            for (path in saved) runCatching { storage.write(path, null) }
             throw e
         }
         previous = null
@@ -453,102 +597,136 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     }
 
     private fun persist(changes: List<Record>, proposed: Record) {
-        val edits = newWorkDrafts(queue,changes,proposed)
+        val edits = newWorkDrafts(queue, changes, proposed)
         check(signedIn)
-        val next = holds + changes.filter { safetyStop(it.obj("body")) }.map { it.str("resource_id") }
-        storage.save(work, obj("queue" to JSONArray(changes), "drafts" to edits,"retry_at_ms" to replay.serverUntilMs,"last_sync" to lastSync,
-            "safety_holds" to JSONArray(next),"retiring" to retiring))
+        val next =
+            holds + changes.filter { safetyStop(it.obj("body")) }.map { it.str("resource_id") }
+        storage.save(
+            work,
+            obj(
+                "queue" to JSONArray(changes),
+                "drafts" to edits,
+                "retry_at_ms" to replay.serverUntilMs,
+                "last_sync" to lastSync,
+                "safety_holds" to JSONArray(next),
+                "retiring" to retiring,
+            ),
+        )
         val removed = draftFiles(drafts) - draftFiles(edits)
         holds = next
         drafts = edits
-        for (file in removed) runCatching { storage.write("$scope\nstaged\n$file",null) }
+        for (file in removed) runCatching { storage.write("$scope\nstaged\n$file", null) }
         queue = changes
     }
 
     // A verified receipt can report another phone's stop without its event.
     // Keep the hold in memory even if the journal fails, and retry the write
     // before publishing the receipt or removing the original mutation.
-    internal fun rememberSafetyHold(session:String,card:Record) {
+    internal fun rememberSafetyHold(session: String, card: Record) {
         if (session.isEmpty() || !card.flag("technician_stopped")) return
         holds = holds + session
-        persist(queue,drafts)
+        persist(queue, drafts)
     }
 
     // Removing an unsent mutation cannot make the disputed instruction safe again.
-    fun displayVisit(record:Record,readOnly:Boolean = false): Record {
-        val view = if (readOnly) record else sessionView(record,queue)
+    fun displayVisit(record: Record, readOnly: Boolean = false): Record {
+        val view = if (readOnly) record else sessionView(record, queue)
         val events = view.rows("events")
         if (record.id in holds && events.none(::safetyStop)) {
-            val hold = obj("kind" to "local_safety_stop","seq" to ((events.lastOrNull()?.int("seq") ?: 0) + 1),
-                "payload" to obj("validation" to obj("technician_stopped" to true)))
+            val hold =
+                obj(
+                    "kind" to "local_safety_stop",
+                    "seq" to ((events.lastOrNull()?.int("seq") ?: 0) + 1),
+                    "payload" to obj("validation" to obj("technician_stopped" to true)),
+                )
             return view.adding(obj("events" to JSONArray(events).put(hold)))
         }
         return view
     }
 
-    internal fun movePlanRepair(source:String,target:String,fields:Record) {
+    internal fun movePlanRepair(source: String, target: String, fields: Record) {
         check(drafts.has(source) && !drafts.has(target))
         val edits = json(drafts.toString())
         edits.remove(source)
-        edits.put(target,fields)
-        persist(queue,edits)
+        edits.put(target, fields)
+        persist(queue, edits)
     }
 
     fun saveDraft(name: String, fields: Record?) {
         val edits = json(drafts.toString())
-        val saved = draftForSave(name,fields,drafts)
-        if (saved == null) edits.remove(name) else edits.put(name,saved)
-        persist(latestReadingDrafts(queue,editing = name),edits)
+        val saved = draftForSave(name, fields, drafts)
+        if (saved == null) edits.remove(name) else edits.put(name, saved)
+        persist(latestReadingDrafts(queue, editing = name), edits)
     }
 
-    fun enqueue(changes: List<Record>, draft: String = "", retaining:Record? = null) {
-        require(signedIn && (queue + changes).map { it.id }.toSet().size == queue.size + changes.size)
+    fun enqueue(changes: List<Record>, draft: String = "", retaining: Record? = null) {
+        require(
+            signedIn && (queue + changes).map { it.id }.toSet().size == queue.size + changes.size
+        )
         val file = drafts.obj(draft).str("_plate")
         val asset = changes.firstOrNull { it.str("path") == "/v1/assets" && !it.has("blob") }
         if (file.isNotEmpty() && asset != null) {
-            val bytes = stagedMedia(file) ?: throw ServiceError(0,"Nameplate unavailable. Remove it or take a new photo.")
-            return enqueueWithCapture(changes,asset.id,bytes,"photo",draft,retaining)
+            val bytes =
+                stagedMedia(file)
+                    ?: throw ServiceError(
+                        0,
+                        "Nameplate unavailable. Remove it or take a new photo.",
+                    )
+            return enqueueWithCapture(changes, asset.id, bytes, "photo", draft, retaining)
         }
         val edits = json(drafts.toString())
         val source = Route.fromDraft(draft)
-        if (source?.page != Page.READING) edits.put(draft,retaining)
-        val pending = changes.map { queueReadingDraft(it,source,retaining,edits) }
-        persist(latestReadingDrafts(queue + pending),edits)
+        if (source?.page != Page.READING) edits.put(draft, retaining)
+        val pending = changes.map { queueReadingDraft(it, source, retaining, edits) }
+        persist(latestReadingDrafts(queue + pending), edits)
     }
 
     // Move only a reviewed refusal into a draft, in a single journal write.
-    fun correction(id:String,expected:String = ""):CheckCorrection? {
-        if (!signedIn || updateRequired || !validSession(origin,profile)) return null
+    fun correction(id: String, expected: String = ""): CheckCorrection? {
+        if (!signedIn || updateRequired || !validSession(origin, profile)) return null
         val row = queue.firstOrNull { it.id == id && refusedCheck(it) } ?: return null
         val target = conflictReview(row) ?: return null
         return runCatching {
-            val visit = if (target.session.isEmpty()) obj() else cached("/sessions/" + target.session)
-            val job = target.job.ifEmpty { visit.str("job_id") }.ifEmpty { expected }
-            if (job.isEmpty() || expected.isNotEmpty() && job != expected) return null
-            checkCorrection(row,queue,profile.obj("user").id,cached("/jobs/" + job),visit)
-        }.getOrNull()
+                val visit =
+                    if (target.session.isEmpty()) obj() else cached("/sessions/" + target.session)
+                val job = target.job.ifEmpty { visit.str("job_id") }.ifEmpty { expected }
+                if (job.isEmpty() || expected.isNotEmpty() && job != expected) return null
+                checkCorrection(row, queue, profile.obj("user").id, cached("/jobs/" + job), visit)
+            }
+            .getOrNull()
     }
 
-    fun corrections(job:String = "") = queue.mapNotNull { if (it.int("status") == 422) correction(it.id,job) else null }
+    fun corrections(job: String = "") =
+        queue.mapNotNull { if (it.int("status") == 422) correction(it.id, job) else null }
 
-    fun correct(review:CheckCorrection,generation:Long,result:String,check:String):Record {
-        fun changed():Nothing = throw ServiceError(0,"The unsent report changed. Review it again in Sync.")
+    fun correct(review: CheckCorrection, generation: Long, result: String, check: String): Record {
+        fun changed(): Nothing =
+            throw ServiceError(0, "The unsent report changed. Review it again in Sync.")
         if (!syncLock.tryLock()) changed()
         try {
-            if (generation != epoch || correction(review.id,review.job) != review) changed()
+            if (generation != epoch || correction(review.id, review.job) != review) changed()
             val job = cached("/jobs/" + review.job)
-            val visit = if (review.session.isEmpty()) obj() else cached("/sessions/" + review.session)
-            val row = correctedCheck(review,queue,profile.obj("user").id,job,visit,result,check)
-                ?: throw ServiceError(0,"Choose a result and enter a new service check or reason.")
-            persist(queue.map { if (it.id == review.id) row else it },drafts)
+            val visit =
+                if (review.session.isEmpty()) obj() else cached("/sessions/" + review.session)
+            val row =
+                correctedCheck(review, queue, profile.obj("user").id, job, visit, result, check)
+                    ?: throw ServiceError(
+                        0,
+                        "Choose a result and enter a new service check or reason.",
+                    )
+            persist(queue.map { if (it.id == review.id) row else it }, drafts)
             return row
         } finally {
             syncLock.unlock()
         }
     }
 
-    suspend fun recoverChange(row:Record,generation:Long):Route {
-        fun changed():Nothing = throw ServiceError(0,"The work changed or already has a draft. Review the latest details before editing.")
+    suspend fun recoverChange(row: Record, generation: Long): Route {
+        fun changed(): Nothing =
+            throw ServiceError(
+                0,
+                "The work changed or already has a draft. Review the latest details before editing.",
+            )
         fun checkCurrent() {
             expireIfNeeded()
             if (!signedIn || updateRequired || syncLock.isLocked || epoch != generation) changed()
@@ -559,66 +737,92 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         // A session read must remain valid while its job is loading.
         val access = reads ?: changed()
         val ticket = access.begin()
-        suspend fun current(base:String,id:String):Record {
+        suspend fun current(base: String, id: String): Record {
             if (id.isEmpty()) return obj()
             checkCurrent()
             if (!id.matches(Regex("[A-Za-z0-9_-]{1,100}"))) changed()
-            val record = get(base + id,false)
+            val record = get(base + id, false)
             access.withCurrentAccess(ticket) {
-                if (record.id != id || record.flag("saved") || access.read(base + id).int("version") > record.int("version")) changed()
+                if (
+                    record.id != id ||
+                        record.flag("saved") ||
+                        access.read(base + id).int("version") > record.int("version")
+                )
+                    changed()
             }
             return record
         }
-        val visit = current("/sessions/",review.session)
-        val report = current("/fix-records/",review.report)
+        val visit = current("/sessions/", review.session)
+        val report = current("/fix-records/", review.report)
         val jobID = review.job.ifEmpty { visit.str("job_id") }
-        val job = current("/jobs/",jobID)
+        val job = current("/jobs/", jobID)
         checkCurrent()
-        val plan = conflictDraft(row,queue,drafts,profile.obj("user").id,job,visit,report) { item,target -> editAccess(item,target) } ?: changed()
+        val plan =
+            conflictDraft(row, queue, drafts, profile.obj("user").id, job, visit, report) {
+                item,
+                target ->
+                editAccess(item, target)
+            } ?: changed()
         val edits = json(drafts.toString())
         if (plan.removeDraft.isNotEmpty()) edits.remove(plan.removeDraft)
-        edits.put(plan.route.draft,Record(plan.fields))
+        edits.put(plan.route.draft, Record(plan.fields))
         access.withCurrentAccess(ticket) {
-            persist(queue.filterNot { it.id in plan.removeIDs },edits)
+            persist(queue.filterNot { it.id in plan.removeIDs }, edits)
         }
         return plan.route
     }
 
-    fun dismissCancellation(id:String,jobID:String) {
+    fun dismissCancellation(id: String, jobID: String) {
         expireIfNeeded()
-        if (syncLock.isLocked || !signedIn || updateRequired ||
-            queue.none { it.id == id && refusedCancellation(it,jobID) })
-            throw ServiceError(0,"The saved changes have moved. Review Sync again.")
-        persist(queue.filterNot { it.id == id },drafts)
+        if (
+            syncLock.isLocked ||
+                !signedIn ||
+                updateRequired ||
+                queue.none { it.id == id && refusedCancellation(it, jobID) }
+        )
+            throw ServiceError(0, "The saved changes have moved. Review Sync again.")
+        persist(queue.filterNot { it.id == id }, drafts)
     }
 
-    fun discardRefusedEvent(review:RefusedEvent) {
+    fun discardRefusedEvent(review: RefusedEvent) {
         expireIfNeeded()
         val row = queue.singleOrNull { it.id == review.id }
         if (syncLock.isLocked || row == null || refusedEvent(row) != review)
-            throw ServiceError(0,"The saved changes have moved. Review Sync again.")
-        persist(review.remaining(queue),restoringReadings(listOf(row),json(drafts.toString())))
-        if (row.has("blob")) storage.write("$scope\nfiles\n${row.id}",null)
+            throw ServiceError(0, "The saved changes have moved. Review Sync again.")
+        persist(review.remaining(queue), restoringReadings(listOf(row), json(drafts.toString())))
+        if (row.has("blob")) storage.write("$scope\nfiles\n${row.id}", null)
     }
 
     fun discard(resource: String) {
         check(!syncLock.isLocked)
         val removed = queue.filter { it.str("resource_id") == resource }
-        val edits = restoringReadings(removed,discardingJobSite(removed,drafts))
-        persist(queue - removed.toSet(),edits)
+        val edits = restoringReadings(removed, discardingJobSite(removed, drafts))
+        persist(queue - removed.toSet(), edits)
         removed.filter { it.has("blob") }.forEach { storage.write("$scope\nfiles\n${it.id}", null) }
     }
 
     fun retry(id: String) {
         val current = queue.firstOrNull { it.id == id } ?: return
-        if (current.int("status") in listOf(409,412)) return
-        persist(queue.map { if (it.id == id) json(it.toString()).apply { remove("error"); remove("status"); remove("speech_after") } else it }, drafts)
+        if (current.int("status") in listOf(409, 412)) return
+        persist(
+            queue.map {
+                if (it.id == id)
+                    json(it.toString()).apply {
+                        remove("error")
+                        remove("status")
+                        remove("speech_after")
+                    }
+                else it
+            },
+            drafts,
+        )
     }
 
-    suspend fun savedDirectoryPage(path:String):Record {
+    suspend fun savedDirectoryPage(path: String): Record {
         val generation = epoch
         val cache = reads ?: throw CancellationException()
-        if (!signedIn || updateRequired || !ReadFilter(path).directory) throw CancellationException()
+        if (!signedIn || updateRequired || !ReadFilter(path).directory)
+            throw CancellationException()
         val ticket = cache.begin()
         val page = withContext(Dispatchers.IO) { cache.read(path) }
         expireIfNeeded()
@@ -627,55 +831,74 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         return page
     }
 
-    fun cached(path:String):Record = reads?.read(path) ?: obj()
-    fun pageRefusal(id:String):Long = reads?.pageRefusal(id) ?: 0L
+    fun cached(path: String): Record = reads?.read(path) ?: obj()
 
-    fun reportContext(jobID:String) = runCatching { reads?.reportContext(jobID) }.getOrNull()
-    fun restored(path:String,previous:Record):Record = reads?.restored(path,previous) ?: obj()
-    fun store(path:String,data:Record) {
+    fun pageRefusal(id: String): Long = reads?.pageRefusal(id) ?: 0L
+
+    fun reportContext(jobID: String) = runCatching { reads?.reportContext(jobID) }.getOrNull()
+
+    fun restored(path: String, previous: Record): Record = reads?.restored(path, previous) ?: obj()
+
+    fun store(path: String, data: Record) {
         val cache = reads ?: throw CancellationException()
-        cache.write(path,data)
+        cache.write(path, data)
     }
 
-    suspend fun get(path:String,save:Boolean = true,validating:((Record) -> Boolean)? = null):Record = loadRecord(path,save,true,validating)
+    suspend fun get(
+        path: String,
+        save: Boolean = true,
+        validating: ((Record) -> Boolean)? = null,
+    ): Record = loadRecord(path, save, true, validating)
 
-    private suspend fun loadRecord(path:String,save:Boolean,recheck:Boolean,validating:((Record) -> Boolean)?):Record {
+    private suspend fun loadRecord(
+        path: String,
+        save: Boolean,
+        recheck: Boolean,
+        validating: ((Record) -> Boolean)?,
+    ): Record {
         val keep = save && cacheAllowed(path)
-        val cache = reads ?: throw ServiceError(401,refusal(401,obj()))
+        val cache = reads ?: throw ServiceError(401, refusal(401, obj()))
         val generation = epoch
         val start = cache.begin()
         val filter = ReadFilter(path)
-        val result = try {
-            if (keep && filter.savedCursor) {
-                val copy = withContext(Dispatchers.IO) { cache.read(path) }
-                if (generation != epoch) throw CancellationException()
-                return copy
+        val result =
+            try {
+                if (keep && filter.savedCursor) {
+                    val copy = withContext(Dispatchers.IO) { cache.read(path) }
+                    if (generation != epoch) throw CancellationException()
+                    return copy
+                }
+                request(path)
+            } catch (error: IOException) {
+                val status = (error as? ServiceError)?.status ?: 0
+                if (
+                    keep &&
+                        signedIn &&
+                        !updateRequired &&
+                        (offline || status >= 500 || status == 429)
+                ) {
+                    val copy = withContext(Dispatchers.IO) { cache.read(path) }
+                    if (generation != epoch) throw CancellationException()
+                    if (copy.length() > 0) return copy.adding(obj("saved" to true))
+                }
+                throw error
             }
-            request(path)
-        } catch (error:IOException) {
-            val status = (error as? ServiceError)?.status ?: 0
-            if (keep && signedIn && !updateRequired && (offline || status >= 500 || status == 429)) {
-                val copy = withContext(Dispatchers.IO) { cache.read(path) }
-                if (generation != epoch) throw CancellationException()
-                if (copy.length() > 0) return copy.adding(obj("saved" to true))
-            }
-            throw error
-        }
         // Never install a mismatched response in the shared offline directory.
-        if (validating?.invoke(result) == false) throw ServiceError(0,"This record does not match the request.")
-        if (filter.path == "/library/search") return cache.restored(path,result,start)
+        if (validating?.invoke(result) == false)
+            throw ServiceError(0, "This record does not match the request.")
+        if (filter.path == "/library/search") return cache.restored(path, result, start)
         if (!keep) return result
         val visit = helpVisit(path)
-        val copy = if (visit == null) result else helpCopy(result,visit,profile.obj("user").id)
-        val saved = withContext(Dispatchers.IO) { cache.write(path,copy,start) }
+        val copy = if (visit == null) result else helpCopy(result, visit, profile.obj("user").id)
+        val saved = withContext(Dispatchers.IO) { cache.write(path, copy, start) }
         if (generation != epoch) throw CancellationException()
         if (recheck && visit == null && path.startsWith("/sessions/") && missingStep(saved))
-            return loadRecord(path,save,false,validating)
+            return loadRecord(path, save, false, validating)
         return if (visit == null) saved else result
     }
 
     // Private previews are memory-only. ManualShelf controls saved scans.
-    suspend fun image(address:String):ByteArray {
+    suspend fun image(address: String): ByteArray {
         expireIfNeeded()
         val cache = reads ?: throw CancellationException()
         if (!signedIn || updateRequired) throw CancellationException()
@@ -684,26 +907,28 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val authorized = address.startsWith("/v1/")
         val image = EvidenceImage.parse(address)
         if (authorized && image == null && !address.startsWith("/v1/library/pages/"))
-            throw ServiceError(0,"Invalid media address.")
+            throw ServiceError(0, "Invalid media address.")
         var attempt = 0
         while (true) {
             currentCoroutineContext().ensureActive()
             expireIfNeeded()
             if (epoch != session || updateRequired) throw CancellationException()
-            if (image != null) cache.checkPreview(image,start)
+            if (image != null) cache.checkPreview(image, start)
             try {
-                val data = api.download(address,if (authorized) token else "")
+                val data = api.download(address, if (authorized) token else "")
                 currentCoroutineContext().ensureActive()
                 if (epoch != session || updateRequired) throw CancellationException()
-                if (image != null) cache.checkPreview(image,start)
+                if (image != null) cache.checkPreview(image, start)
                 return data
-            } catch (issue:ServiceError) {
+            } catch (issue: ServiceError) {
                 if (epoch != session) throw CancellationException()
                 if (authorized) {
                     if (issue.status == 401) end(false)
                     if (issue.status == 426) requireUpdate()
-                    if (image != null && issue.status in listOf(403,410))
-                        withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { cache.invalidate(image.parent,start) }
+                    if (image != null && issue.status in listOf(403, 410))
+                        withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+                            cache.invalidate(image.parent, start)
+                        }
                 }
                 if (issue.status != 429 || issue.retryAfter != 1 || attempt >= 2) throw issue
                 delay(++attempt * 1000L)
@@ -714,7 +939,12 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     suspend fun upload(bytes: ByteArray, kind: String): String {
         val mime = if (kind == "audio") "audio/mp4" else "image/jpeg"
         val start = epoch
-        val slot = request("/uploads", "POST", obj("kind" to kind, "content_type" to mime, "bytes" to bytes.size))
+        val slot =
+            request(
+                "/uploads",
+                "POST",
+                obj("kind" to kind, "content_type" to mime, "bytes" to bytes.size),
+            )
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         api.upload(bytes, slot)
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -722,49 +952,107 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         return slot.getString("key")
     }
 
-    fun attach(session: String, bytes: ByteArray, kind: String, details: Record,draft:String = "",fields:Map<String,String> = emptyMap()) {
+    fun attach(
+        session: String,
+        bytes: ByteArray,
+        kind: String,
+        details: Record,
+        draft: String = "",
+        fields: Map<String, String> = emptyMap(),
+    ) {
         val row = event(session, kind, details)
-        val remaining = remainingVisitFields(fields,row)
-        enqueueWithCapture(listOf(row),row.id,bytes,kind,draft,if (remaining.isEmpty()) null else Record(remaining))
+        val remaining = remainingVisitFields(fields, row)
+        enqueueWithCapture(
+            listOf(row),
+            row.id,
+            bytes,
+            kind,
+            draft,
+            if (remaining.isEmpty()) null else Record(remaining),
+        )
     }
 
-    fun stageNameplate(draft:String,fields:Map<String,String>,bytes:ByteArray):Map<String,String> =
-        stageMedia(draft,fields,bytes,"plate")
+    fun stageNameplate(
+        draft: String,
+        fields: Map<String, String>,
+        bytes: ByteArray,
+    ): Map<String, String> = stageMedia(draft, fields, bytes, "plate")
 
-    fun stageMedia(draft:String,fields:Map<String,String>,bytes:ByteArray,key:String):Map<String,String> {
-        require(signedIn && !updateRequired && draft.isNotEmpty() && bytes.isNotEmpty() && key in mediaFields)
+    fun stageMedia(
+        draft: String,
+        fields: Map<String, String>,
+        bytes: ByteArray,
+        key: String,
+    ): Map<String, String> {
+        require(
+            signedIn &&
+                !updateRequired &&
+                draft.isNotEmpty() &&
+                bytes.isNotEmpty() &&
+                key in mediaFields
+        )
         val id = uuid7()
-        val reset = if (key == "issueAudio") listOf("pendingAudio","transcript") else emptyList()
+        val reset = if (key == "issueAudio") listOf("pendingAudio", "transcript") else emptyList()
         val updated = fields - key - "_time$key" - reset.toSet() + ("_$key" to id)
         val file = "$scope\nstaged\n$id"
-        storage.write(file,bytes)
-        try { saveDraft(draft,Record(updated)) }
-        catch (e:Exception) { runCatching { storage.write(file,null) }; throw e }
+        storage.write(file, bytes)
+        try {
+            saveDraft(draft, Record(updated))
+        } catch (e: Exception) {
+            runCatching { storage.write(file, null) }
+            throw e
+        }
         return updated
     }
 
-    fun stagedMedia(id:String):ByteArray? {
-        if (!signedIn || updateRequired || runCatching { java.util.UUID.fromString(id) }.isFailure || id !in draftFiles(drafts)) return null
+    fun stagedMedia(id: String): ByteArray? {
+        if (
+            !signedIn ||
+                updateRequired ||
+                runCatching { java.util.UUID.fromString(id) }.isFailure ||
+                id !in draftFiles(drafts)
+        )
+            return null
         return storage.read("$scope\nstaged\n$id")
     }
 
-    fun capture(row:Record):ByteArray? {
-        if (!signedIn || updateRequired || queue.none { it.id == row.id && it.has("blob") }) return null
+    fun capture(row: Record): ByteArray? {
+        if (!signedIn || updateRequired || queue.none { it.id == row.id && it.has("blob") })
+            return null
         return storage.read("$scope\nfiles\n" + row.id)
     }
 
-    fun enqueueWithCapture(changes:List<Record>,row:String,bytes:ByteArray,kind:String,draft:String = "",retaining:Record? = null) {
-        require(signedIn && bytes.isNotEmpty() && kind in listOf("photo","audio") &&
-            changes.any { it.id == row } && queue.none { it.id == row })
+    fun enqueueWithCapture(
+        changes: List<Record>,
+        row: String,
+        bytes: ByteArray,
+        kind: String,
+        draft: String = "",
+        retaining: Record? = null,
+    ) {
+        require(
+            signedIn &&
+                bytes.isNotEmpty() &&
+                kind in listOf("photo", "audio") &&
+                changes.any { it.id == row } &&
+                queue.none { it.id == row }
+        )
         val file = "$scope\nfiles\n$row"
-        storage.write(file,bytes)
+        storage.write(file, bytes)
         try {
-            enqueue(changes.map { if (it.id == row) it.adding(obj("blob" to kind)) else it },draft,retaining)
-        } catch (e:Exception) { runCatching { storage.write(file,null) }; throw e }
+            enqueue(
+                changes.map { if (it.id == row) it.adding(obj("blob" to kind)) else it },
+                draft,
+                retaining,
+            )
+        } catch (e: Exception) {
+            runCatching { storage.write(file, null) }
+            throw e
+        }
     }
 
     // Keep originals in their draft until the group and all copies are durable.
-    fun enqueuePhotos(rows:List<Record>,files:Map<String,String>,draft:String) {
+    fun enqueuePhotos(rows: List<Record>, files: Map<String, String>, draft: String) {
         check(signedIn && !updateRequired && draft.isNotEmpty())
         val current = draftFiles(obj(draft to drafts.obj(draft)))
         val written = mutableListOf<String>()
@@ -772,58 +1060,71 @@ class Workspace(val origin: String, private val api: Transport, private val stor
             for (row in rows) {
                 val id = files[row.id] ?: continue
                 val data = stagedMedia(id)
-                if (id !in current || queue.any { it.id == row.id } || data == null || data.isEmpty())
-                    throw ServiceError(0,"Photo unavailable. Review your photos and try again.")
+                if (
+                    id !in current ||
+                        queue.any { it.id == row.id } ||
+                        data == null ||
+                        data.isEmpty()
+                )
+                    throw ServiceError(0, "Photo unavailable. Review your photos and try again.")
                 val file = "$scope\nfiles\n" + row.id
-                storage.write(file,data)
+                storage.write(file, data)
                 written.add(file)
             }
-            enqueue(rows,draft)
-        } catch (e:Exception) {
-            for (file in written) runCatching { storage.write(file,null) }
+            enqueue(rows, draft)
+        } catch (e: Exception) {
+            for (file in written) runCatching { storage.write(file, null) }
             throw e
         }
     }
 
-    val waitingOnSpeech get() = queue.isNotEmpty() && queue.all { it.has("speech_after") && !it.has("error") }
+    val waitingOnSpeech
+        get() = queue.isNotEmpty() && queue.all { it.has("speech_after") && !it.has("error") }
+
     fun retrySpeech() {
         if (queue.none { it.has("speech_after") }) return
-        persist(queue.map { json(it.toString()).apply { remove("speech_after") } },drafts)
+        persist(queue.map { json(it.toString()).apply { remove("speech_after") } }, drafts)
     }
 
-    suspend fun sync(interrupt:Boolean = true) = syncLock.withLock {
-        if (!signedIn || updateRequired || !replay.mayStart(System.currentTimeMillis(),interrupt)) return@withLock
-        val session = epoch
-        try {
-            while (signedIn && session == epoch && !updateRequired) {
-                val batch = sendable(queue)
-                if (batch.isEmpty()) {
+    suspend fun sync(interrupt: Boolean = true) =
+        syncLock.withLock {
+            if (
+                !signedIn ||
+                    updateRequired ||
+                    !replay.mayStart(System.currentTimeMillis(), interrupt)
+            )
+                return@withLock
+            val session = epoch
+            try {
+                while (signedIn && session == epoch && !updateRequired) {
+                    val batch = sendable(queue)
+                    if (batch.isEmpty()) {
+                        replay.reset()
+                        break
+                    }
+                    syncBatch(batch)
+                    if (epoch != session) return@withLock
+                    val ids = batch.map { it.id }.toSet()
+                    // Only unconfirmed, eligible rows count as a transient failure.
+                    if (sendable(queue).any { it.id in ids }) {
+                        replay.recordFailure(System.currentTimeMillis())
+                        break
+                    }
                     replay.reset()
-                    break
                 }
-                syncBatch(batch)
-                if (epoch != session) return@withLock
-                val ids = batch.map { it.id }.toSet()
-                // Only unconfirmed, eligible rows count as a transient failure.
-                if (sendable(queue).any { it.id in ids }) {
-                    replay.recordFailure(System.currentTimeMillis())
-                    break
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (issue: Exception) {
+                if (session == epoch && signedIn && !updateRequired) {
+                    val wait = (issue as? ServiceError)?.retryAfter ?: 0
+                    replay.recordFailure(System.currentTimeMillis(), wait)
+                    if (wait > 0) persist(queue, drafts)
                 }
-                replay.reset()
+                throw issue
             }
-        } catch (cancelled:CancellationException) {
-            throw cancelled
-        } catch (issue:Exception) {
-            if (session == epoch && signedIn && !updateRequired) {
-                val wait = (issue as? ServiceError)?.retryAfter ?: 0
-                replay.recordFailure(System.currentTimeMillis(),wait)
-                if (wait > 0) persist(queue,drafts)
-            }
-            throw issue
         }
-    }
 
-    private suspend fun syncBatch(batch:List<Record>) {
+    private suspend fun syncBatch(batch: List<Record>) {
         val sending = mutableListOf<Record>()
         val blocked = mutableSetOf<String>()
         for (row in batch) {
@@ -833,46 +1134,71 @@ class Workspace(val origin: String, private val api: Transport, private val stor
                 val edit = preparedEdit(row)
                 if (edit == null) {
                     blocked.add(row.str("resource_id"))
-                    val failed = row.adding(obj("error" to "Couldn’t verify the original report. Review the saved report before retrying."))
-                    persist(queue.map { if (it.id == row.id) failed else it },drafts)
+                    val failed =
+                        row.adding(
+                            obj(
+                                "error" to
+                                    "Couldn’t verify the original report. Review the saved report before retrying."
+                            )
+                        )
+                    persist(queue.map { if (it.id == row.id) failed else it }, drafts)
                     continue
                 }
-                if (!row.has("edit_source")) persist(queue.map { if (it.id == row.id) edit else it },drafts)
+                if (!row.has("edit_source"))
+                    persist(queue.map { if (it.id == row.id) edit else it }, drafts)
                 next = edit
             }
             if (row.has("blob") && captureKey(row).isEmpty()) {
                 val bytes = capture(row)
                 if (bytes == null || bytes.isEmpty()) {
                     blocked.add(row.str("resource_id"))
-                    val failed = row.adding(obj("error" to "Attachment unavailable. Check the original or discard this change."))
-                    persist(queue.map { if (it.id == row.id) failed else it },drafts)
+                    val failed =
+                        row.adding(
+                            obj(
+                                "error" to
+                                    "Attachment unavailable. Check the original or discard this change."
+                            )
+                        )
+                    persist(queue.map { if (it.id == row.id) failed else it }, drafts)
                     continue
                 }
-                val key = upload(bytes,row.str("blob"))
-                next = replacingCaptureKey(row,key)
-                persist(queue.map { if (it.id == row.id) next else it },drafts)
+                val key = upload(bytes, row.str("blob"))
+                next = replacingCaptureKey(row, key)
+                persist(queue.map { if (it.id == row.id) next else it }, drafts)
             }
             sending.add(next)
         }
         val wire = sending.map(::wireMutation)
         if (wire.isEmpty()) return
-        val incoming = request("/sync", "POST", obj("mutations" to JSONArray(wire))).rows("results")
-            .filter { receipt -> wire.any { it.id == receipt.id } }
+        val incoming =
+            request("/sync", "POST", obj("mutations" to JSONArray(wire))).rows("results").filter {
+                receipt ->
+                wire.any { it.id == receipt.id }
+            }
         val counts = incoming.groupingBy { it.id }.eachCount()
         val results = incoming.filter { counts[it.id] == 1 }
-        val confirmed = results.filter { receipt ->
-            if (receipt.int("status") !in 200..299) return@filter true
-            val row = sending.single { it.id == receipt.id }
-            validReceipt(row,receipt.obj("body"),profile.obj("user").id) &&
-                confirmsReadingDraft(row,receipt.obj("body")) &&
-                rememberReceipt(row,receipt.obj("body"))
-        }
-        val remaining = reconcile(queue, confirmed).map { row ->
-            val result = results.singleOrNull { it.id == row.id }
-            if (row.has("blob") && result?.int("status") == 404 && result.obj("problem").str("code") == "upload_not_found") {
-                replacingCaptureKey(row,null).apply { remove("error"); remove("status") }
-            } else row
-        }
+        val confirmed =
+            results.filter { receipt ->
+                if (receipt.int("status") !in 200..299) return@filter true
+                val row = sending.single { it.id == receipt.id }
+                validReceipt(row, receipt.obj("body"), profile.obj("user").id) &&
+                    confirmsReadingDraft(row, receipt.obj("body")) &&
+                    rememberReceipt(row, receipt.obj("body"))
+            }
+        val remaining =
+            reconcile(queue, confirmed).map { row ->
+                val result = results.singleOrNull { it.id == row.id }
+                if (
+                    row.has("blob") &&
+                        result?.int("status") == 404 &&
+                        result.obj("problem").str("code") == "upload_not_found"
+                ) {
+                    replacingCaptureKey(row, null).apply {
+                        remove("error")
+                        remove("status")
+                    }
+                } else row
+            }
         if (remaining.size < queue.size) lastSync = java.time.Instant.now().toString()
         persist(remaining, drafts)
         for (row in batch) {

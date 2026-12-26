@@ -15,26 +15,26 @@ fun FieldModel.VisitProgress(id: String, job: String) {
     val owner = LocalLifecycleOwner.current
     val fresh = refreshNumber
     val cursor = record.rows("events").lastOrNull()?.int("seq")
-    var stage by remember(id,fresh,cursor) { mutableStateOf("") }
-    var paused by remember(id,fresh,cursor) { mutableStateOf(false) }
-    var longWait by remember(id,fresh,cursor) { mutableStateOf(false) }
-    var failed by remember(id,fresh,cursor) { mutableStateOf(false) }
-    var deferred by remember(id,job) { mutableStateOf<StreamRefresh?>(null) }
-    LaunchedEffect(owner,id,job,fresh,cursor,paused) {
+    var stage by remember(id, fresh, cursor) { mutableStateOf("") }
+    var paused by remember(id, fresh, cursor) { mutableStateOf(false) }
+    var longWait by remember(id, fresh, cursor) { mutableStateOf(false) }
+    var failed by remember(id, fresh, cursor) { mutableStateOf(false) }
+    var deferred by remember(id, job) { mutableStateOf<StreamRefresh?>(null) }
+    LaunchedEffect(owner, id, job, fresh, cursor, paused) {
         if (paused || id.isEmpty()) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             try {
                 failed = false
-                val stream = StreamRefresh(Route(Page.VISIT,id,job),workspace.epoch)
-                workspace.observeVisit(id,job,record, { stage = it }) { data ->
+                val stream = StreamRefresh(Route(Page.VISIT, id, job), workspace.epoch)
+                workspace.observeVisit(id, job, record, { stage = it }) { data ->
                     if (route == stream.route && data !== record) {
                         if (!busy) record = data
-                        else if (stream.advances(data,record)) deferred = stream
+                        else if (stream.advances(data, record)) deferred = stream
                     }
                 }
-            } catch (e:CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
-            } catch (e:Exception) {
+            } catch (e: Exception) {
                 failed = true
                 streamFailed(e)
             }
@@ -45,30 +45,32 @@ fun FieldModel.VisitProgress(id: String, job: String) {
         if (busy) return@LaunchedEffect
         deferred = null
         try {
-            stream.latest(workspace,route,record,busy)?.let { record = it }
-        } catch (e:CancellationException) {
+            stream.latest(workspace, route, record, busy)?.let { record = it }
+        } catch (e: CancellationException) {
             throw e
-        } catch (_:Exception) {
+        } catch (_: Exception) {
             failed = true
         }
     }
-    LaunchedEffect(id,fresh,cursor) {
+    LaunchedEffect(id, fresh, cursor) {
         delay(10000)
         longWait = true
     }
     when {
         failed || workspace.offline -> {
             Copy("Waiting for a connection to check the latest evidence.")
-            Action("Check connection",false) { perform { refresh() } }
+            Action("Check connection", false) { perform { refresh() } }
         }
         paused -> {
-            Copy("Still working in the background. Refresh to check again, or add a note or photo below.")
-            Action("Refresh visit",false) { perform { refresh() } }
+            Copy(
+                "Still working in the background. Refresh to check again, or add a note or photo below."
+            )
+            Action("Refresh visit", false) { perform { refresh() } }
         }
         else -> {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Copy(progressLabel(stage))
-            if (longWait) Action("Stop waiting",false) { paused = true }
+            if (longWait) Action("Stop waiting", false) { paused = true }
         }
     }
 }

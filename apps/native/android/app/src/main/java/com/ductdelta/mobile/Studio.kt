@@ -1,14 +1,14 @@
 package com.ductdelta.mobile
 
-import androidx.compose.ui.autofill.ContentType
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
@@ -16,20 +16,19 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
@@ -52,61 +51,147 @@ val Red = Color(0xFF961D21)
 val Border = Color(0xFFDDE0E5)
 val StrongBorder = Color(0xFF707A8B)
 val White = Color.White
-val Face = FontFamily(Font(R.font.geist_regular), Font(R.font.geist_medium, FontWeight.Medium),
-    Font(R.font.geist_semibold, FontWeight.SemiBold))
+val Face =
+    FontFamily(
+        Font(R.font.geist_regular),
+        Font(R.font.geist_medium, FontWeight.Medium),
+        Font(R.font.geist_semibold, FontWeight.SemiBold),
+    )
 val Mono = FontFamily(Font(R.font.geistmono_medium))
 val pill = RoundedCornerShape(50)
 val rounded = RoundedCornerShape(16.dp)
 
-@Composable fun Copy(text: String, color: Color = Muted, size: Int = 16, bold: Boolean = false, modifier: Modifier = Modifier) {
-    if (text.isNotBlank()) Text(text, modifier, color = color, fontFamily = Face, fontSize = size.sp,
-        fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, letterSpacing = (-0.25).sp, lineHeight = (size+6).sp)
+@Composable
+fun Copy(
+    text: String,
+    color: Color = Muted,
+    size: Int = 16,
+    bold: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    if (text.isNotBlank())
+        Text(
+            text,
+            modifier,
+            color = color,
+            fontFamily = Face,
+            fontSize = size.sp,
+            fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
+            letterSpacing = (-0.25).sp,
+            lineHeight = (size + 6).sp,
+        )
 }
 
-@Composable fun Heading(title: String, size: Int = 23, color: Color = Ink) {
-    Text(title, Modifier.semantics { heading() }, fontSize = size.sp, fontFamily = Face, fontWeight = FontWeight.SemiBold,
-        lineHeight = (size+5).sp, letterSpacing = (-size*0.04).sp, color = color)
+@Composable
+fun Heading(title: String, size: Int = 23, color: Color = Ink) {
+    Text(
+        title,
+        Modifier.semantics { heading() },
+        fontSize = size.sp,
+        fontFamily = Face,
+        fontWeight = FontWeight.SemiBold,
+        lineHeight = (size + 5).sp,
+        letterSpacing = (-size * 0.04).sp,
+        color = color,
+    )
 }
 
-@Composable fun Kicker(text: String, color: Color = OnSecondary) {
-    if (text.isNotBlank()) Text(text.uppercase(), color = color, fontFamily = Mono,
-        fontSize = 12.sp, lineHeight = 17.sp, letterSpacing = 0.6.sp)
+@Composable
+fun Kicker(text: String, color: Color = OnSecondary) {
+    if (text.isNotBlank())
+        Text(
+            text.uppercase(),
+            color = color,
+            fontFamily = Mono,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            letterSpacing = 0.6.sp,
+        )
 }
 
-@Composable fun Panel(color: Color = Mist, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(color)
-        .then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick))
-        .padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp), content = content)
+@Composable
+fun Panel(
+    color: Color = Mist,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(color)
+            .then(
+                if (onClick == null) Modifier
+                else Modifier.clickable(role = Role.Button, onClick = onClick)
+            )
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+        content = content,
+    )
 }
 
-@Composable fun Action(label: String, primary: Boolean = true, icon: ImageVector? = null,
-                        danger: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+@Composable
+fun Action(
+    label: String,
+    primary: Boolean = true,
+    icon: ImageVector? = null,
+    danger: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    Button({
-        // On Android 8 an input can keep the soft keyboard visible after
-        // a clear and refocus. Leave the results area open on submission.
-        keyboard?.hide()
-        focus.clearFocus()
-        onClick()
-    }, Modifier.fillMaxWidth().heightIn(min = if (primary || danger) 60.dp else 50.dp),
-        shape = rounded, enabled = enabled,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (danger) Red else if (primary) Blue else Sky,
-            contentColor = if (primary || danger) White else OnSecondary,
-            disabledContainerColor = Sunken, disabledContentColor = Muted),
-        contentPadding = PaddingValues(14.dp, 12.dp)) {
-        if (icon != null) { Icon(icon, null); Spacer(Modifier.width(9.dp)) }
+    Button(
+        {
+            // On Android 8 an input can keep the soft keyboard visible after
+            // a clear and refocus. Leave the results area open on submission.
+            keyboard?.hide()
+            focus.clearFocus()
+            onClick()
+        },
+        Modifier.fillMaxWidth().heightIn(min = if (primary || danger) 60.dp else 50.dp),
+        shape = rounded,
+        enabled = enabled,
+        colors =
+            ButtonDefaults.buttonColors(
+                containerColor = if (danger) Red else if (primary) Blue else Sky,
+                contentColor = if (primary || danger) White else OnSecondary,
+                disabledContainerColor = Sunken,
+                disabledContentColor = Muted,
+            ),
+        contentPadding = PaddingValues(14.dp, 12.dp),
+    ) {
+        if (icon != null) {
+            Icon(icon, null)
+            Spacer(Modifier.width(9.dp))
+        }
         Copy(label, LocalContentColor.current, 17, true)
     }
 }
 
-@Composable fun Link(label: String, icon: ImageVector? = null, detail: String = "", danger: Boolean = false, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(rounded).clickable(role = Role.Button, onClick = onClick)
-        .heightIn(min = 52.dp).padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (icon != null) Box(Modifier.size(42.dp).background(if (danger) DangerSurface else Sky, pill),
-            contentAlignment = Alignment.Center) { Icon(icon, null, tint = if (danger) Red else OnSecondary) }
+@Composable
+fun Link(
+    label: String,
+    icon: ImageVector? = null,
+    detail: String = "",
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(rounded)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 52.dp)
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (icon != null)
+            Box(
+                Modifier.size(42.dp).background(if (danger) DangerSurface else Sky, pill),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, null, tint = if (danger) Red else OnSecondary)
+            }
         Column(Modifier.weight(1f)) {
             Copy(label, if (danger) Red else Ink, 17, true)
             Copy(detail, size = 14)
@@ -115,11 +200,17 @@ val rounded = RoundedCornerShape(16.dp)
     }
 }
 
-@Composable fun Alert(text: String, danger: Boolean = false) {
+@Composable
+fun Alert(text: String, danger: Boolean = false) {
     if (text.isBlank()) return
     val color = if (danger) Red else SafetyText
-    Row(Modifier.fillMaxWidth().background(if (danger) DangerSurface else SafetySurface, rounded)
-        .padding(14.dp).semantics { liveRegion = LiveRegionMode.Polite }, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+    Row(
+        Modifier.fillMaxWidth()
+            .background(if (danger) DangerSurface else SafetySurface, rounded)
+            .padding(14.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
         Icon(Icons.Default.Warning, null, tint = color)
         Copy(text, color, 16, true)
     }
@@ -128,17 +219,24 @@ val rounded = RoundedCornerShape(16.dp)
 internal val LocalTypingHeight = compositionLocalOf { 0 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun FieldModel.Input(name: String, label: String, hint: String = "", lines: Int = 1,
-                                 keyboard: KeyboardType = KeyboardType.Text, onSearch: (() -> Unit)? = null,
-                                 onDone: (() -> Unit)? = null) {
+@Composable
+fun FieldModel.Input(
+    name: String,
+    label: String,
+    hint: String = "",
+    lines: Int = 1,
+    keyboard: KeyboardType = KeyboardType.Text,
+    onSearch: (() -> Unit)? = null,
+    onDone: (() -> Unit)? = null,
+) {
     val focus = LocalFocusManager.current
     val target = remember { androidx.compose.ui.focus.FocusRequester() }
     val problem = supplyWarnings.firstOrNull { it.field == name }?.message
     val controller = LocalSoftwareKeyboardController.current
     if (!busy && focusRequest == name) {
         val visible = WindowInsets.isImeVisible
-        LaunchedEffect(route,name) {
-            withFrameNanos { }
+        LaunchedEffect(route, name) {
+            withFrameNanos {}
             if (focusRequest == name && !busy) {
                 target.requestFocus()
                 // A direct tap already reopens the IME. A clear or retry
@@ -149,95 +247,175 @@ internal val LocalTypingHeight = compositionLocalOf { 0 }
         }
     }
     if (name == "symptom" && route.page == Page.START && focusIssue) {
-        LaunchedEffect(route,busy) {
+        LaunchedEffect(route, busy) {
             if (!busy) {
-                withFrameNanos { }
+                withFrameNanos {}
                 target.requestFocus()
                 focusIssue = false
             }
         }
     }
-    val type = when (name) { "code" -> KeyboardType.NumberPassword; else -> keyboard }
-    val semantic = when (name) {
-        "code" -> Modifier.semantics { contentType = ContentType.SmsOtpCode }
-        else -> Modifier
-    }
+    val type =
+        when (name) {
+            "code" -> KeyboardType.NumberPassword
+            else -> keyboard
+        }
+    val semantic =
+        when (name) {
+            "code" -> Modifier.semantics { contentType = ContentType.SmsOtpCode }
+            else -> Modifier
+        }
     val value = fields[name].orEmpty()
     val clear: @Composable () -> Unit = {
-        IconButton({ set(name,""); focusRequest = name }, enabled = !busy) {
-            Icon(Icons.Default.Close,"Clear search")
+        IconButton(
+            {
+                set(name, "")
+                focusRequest = name
+            },
+            enabled = !busy,
+        ) {
+            Icon(Icons.Default.Close, "Clear search")
         }
     }
     var focused by remember { mutableStateOf(false) }
     var labelHeight by remember { mutableIntStateOf(0) }
     val viewport = if (focused) LocalTypingHeight.current else 0
     val requester = remember { BringIntoViewRequester() }
-    val rows = with(LocalDensity.current) {
-        // 32dp of text field padding, a 6dp label gap and 2dp for rounding.
-        typingRows(lines,viewport,labelHeight,23.sp.roundToPx(),40.dp.roundToPx())
-    }
-    LaunchedEffect(viewport,labelHeight) {
+    val rows =
+        with(LocalDensity.current) {
+            // 32dp of text field padding, a 6dp label gap and 2dp for rounding.
+            typingRows(lines, viewport, labelHeight, 23.sp.roundToPx(), 40.dp.roundToPx())
+        }
+    LaunchedEffect(viewport, labelHeight) {
         if (viewport > 0 && labelHeight > 0) {
-            withFrameNanos { }
+            withFrameNanos {}
             if (focused) requester.bringIntoView()
         }
     }
-    Column(Modifier.fillMaxWidth().bringIntoViewRequester(requester),verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (route.page != Page.FIND) Copy(label,Ink,15,true,Modifier.onSizeChanged { labelHeight = it.height })
-        OutlinedTextField(value, { input ->
-            if (name == "code") enterCode(input) else set(name,input)
-        }, Modifier.fillMaxWidth().focusRequester(target).onFocusChanged { focused = it.isFocused }.then(semantic).semantics {
-            contentDescription = label
-            if (problem != null) error(problem)
-        }, isError = problem != null,
-            enabled = !busy, singleLine = lines == 1, minLines = minOf(lines,rows), maxLines = rows,
-            textStyle = TextStyle(fontFamily = Face, fontSize = 17.sp, lineHeight = 23.sp, color = Ink),
+    Column(
+        Modifier.fillMaxWidth().bringIntoViewRequester(requester),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (route.page != Page.FIND)
+            Copy(label, Ink, 15, true, Modifier.onSizeChanged { labelHeight = it.height })
+        OutlinedTextField(
+            value,
+            { input -> if (name == "code") enterCode(input) else set(name, input) },
+            Modifier.fillMaxWidth()
+                .focusRequester(target)
+                .onFocusChanged { focused = it.isFocused }
+                .then(semantic)
+                .semantics {
+                    contentDescription = label
+                    if (problem != null) error(problem)
+                },
+            isError = problem != null,
+            enabled = !busy,
+            singleLine = lines == 1,
+            minLines = minOf(lines, rows),
+            maxLines = rows,
+            textStyle =
+                TextStyle(fontFamily = Face, fontSize = 17.sp, lineHeight = 23.sp, color = Ink),
             shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Blue, unfocusedBorderColor = StrongBorder,
-                unfocusedContainerColor = White, focusedContainerColor = White),
+            colors =
+                OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Blue,
+                    unfocusedBorderColor = StrongBorder,
+                    unfocusedContainerColor = White,
+                    focusedContainerColor = White,
+                ),
             placeholder = { Copy(hint, Muted, 16) },
             trailingIcon = if (onSearch != null && value.isNotEmpty()) clear else null,
-            keyboardOptions = KeyboardOptions(keyboardType = type,
-                imeAction = when {
-                    onSearch != null -> ImeAction.Search
-                    onDone != null -> ImeAction.Done
-                    lines == 1 -> ImeAction.Next
-                    else -> ImeAction.Default
-                }),
-            keyboardActions = KeyboardActions(onDone = { controller?.hide(); focus.clearFocus(); onDone?.invoke() },
-                onSearch = { controller?.hide(); focus.clearFocus(); onSearch?.invoke() }))
-        if (problem != null) Alert(problem,true)
+            keyboardOptions =
+                KeyboardOptions(
+                    keyboardType = type,
+                    imeAction =
+                        when {
+                            onSearch != null -> ImeAction.Search
+                            onDone != null -> ImeAction.Done
+                            lines == 1 -> ImeAction.Next
+                            else -> ImeAction.Default
+                        },
+                ),
+            keyboardActions =
+                KeyboardActions(
+                    onDone = {
+                        controller?.hide()
+                        focus.clearFocus()
+                        onDone?.invoke()
+                    },
+                    onSearch = {
+                        controller?.hide()
+                        focus.clearFocus()
+                        onSearch?.invoke()
+                    },
+                ),
+        )
+        if (problem != null) Alert(problem, true)
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun Options(values: List<Pair<String,String>>, selected: String, select: (String) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+@Composable
+fun Options(values: List<Pair<String, String>>, selected: String, select: (String) -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         for ((key, label) in values) {
             val active = key == selected
-            Box(Modifier.clip(pill).background(if (active) Blue else Mist)
-                .semantics { this.selected = active }
-                .clickable(role = Role.RadioButton) { select(key) }.heightIn(min = 48.dp).padding(15.dp,10.dp),
-                contentAlignment = Alignment.Center) { Copy(label, if (active) White else Ink, 15, true) }
+            Box(
+                Modifier.clip(pill)
+                    .background(if (active) Blue else Mist)
+                    .semantics { this.selected = active }
+                    .clickable(role = Role.RadioButton) { select(key) }
+                    .heightIn(min = 48.dp)
+                    .padding(15.dp, 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Copy(label, if (active) White else Ink, 15, true)
+            }
         }
     }
 }
 
-@Composable fun StudioPhoto(column: Int = 0, row: Int = 0, height: Dp = 190.dp) {
+@Composable
+fun StudioPhoto(column: Int = 0, row: Int = 0, height: Dp = 190.dp) {
     val resources = LocalContext.current.resources
-    val photo = remember(column, row) {
-        val bitmap = BitmapFactory.decodeResource(resources, R.drawable.studio)
-        val w = bitmap.width/2
-        val h = bitmap.height/2
-        Bitmap.createBitmap(bitmap, column*w+3, row*h+3, w-6,h-6).asImageBitmap()
-    }
-    Image(photo, null, Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(22.dp)), contentScale = ContentScale.Crop)
+    val photo =
+        remember(column, row) {
+            val bitmap = BitmapFactory.decodeResource(resources, R.drawable.studio)
+            val w = bitmap.width / 2
+            val h = bitmap.height / 2
+            Bitmap.createBitmap(bitmap, column * w + 3, row * h + 3, w - 6, h - 6).asImageBitmap()
+        }
+    Image(
+        photo,
+        null,
+        Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(22.dp)),
+        contentScale = ContentScale.Crop,
+    )
 }
 
-@Composable fun Confirm(label: String, detail: String, dangerous: Boolean = false, confirm: () -> Unit) {
+@Composable
+fun Confirm(label: String, detail: String, dangerous: Boolean = false, confirm: () -> Unit) {
     var visible by remember { mutableStateOf(false) }
     Action(label, primary = !dangerous, danger = dangerous) { visible = true }
-    if (visible) AlertDialog(onDismissRequest = { visible = false }, title = { Heading(label + "?") },
-        text = { Copy(detail) }, confirmButton = { TextButton({ visible = false; confirm() }) { Copy(label, if (dangerous) Red else Blue, bold = true) } },
-        dismissButton = { TextButton({ visible = false }) { Copy("Go back", Blue, bold = true) } })
+    if (visible)
+        AlertDialog(
+            onDismissRequest = { visible = false },
+            title = { Heading(label + "?") },
+            text = { Copy(detail) },
+            confirmButton = {
+                TextButton({
+                    visible = false
+                    confirm()
+                }) {
+                    Copy(label, if (dangerous) Red else Blue, bold = true)
+                }
+            },
+            dismissButton = {
+                TextButton({ visible = false }) { Copy("Go back", Blue, bold = true) }
+            },
+        )
 }

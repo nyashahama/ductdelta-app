@@ -25,28 +25,49 @@ internal fun Connectivity(model: FieldModel) {
         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             val recovery = NetworkRecovery(epoch)
             fun recover() {
-                val active = isActive && owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                    model.signedIn && workspace.signedIn && !model.locked && !workspace.updateRequired
-                if (recovery.take(workspace.epoch.takeIf { active }, model.busy, workspace.retryIn()) && model.flush())
+                val active =
+                    isActive &&
+                        owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                        model.signedIn &&
+                        workspace.signedIn &&
+                        !model.locked &&
+                        !workspace.updateRequired
+                if (
+                    recovery.take(
+                        workspace.epoch.takeIf { active },
+                        model.busy,
+                        workspace.retryIn(),
+                    ) && model.flush()
+                )
                     model.perform { refresh() }
             }
 
             // No initial onLost is sent when the phone starts without a network.
             var current = manager.activeNetwork
             if (current == null) recovery.observe(false)
-            val callback = object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) { current = network }
-                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                    if (network != current) return
-                    recovery.observe(capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
-                    recover()
+            val callback =
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        current = network
+                    }
+
+                    override fun onCapabilitiesChanged(
+                        network: Network,
+                        capabilities: NetworkCapabilities,
+                    ) {
+                        if (network != current) return
+                        recovery.observe(
+                            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                        )
+                        recover()
+                    }
+
+                    override fun onLost(network: Network) {
+                        if (network != current) return
+                        current = null
+                        recovery.observe(false)
+                    }
                 }
-                override fun onLost(network: Network) {
-                    if (network != current) return
-                    current = null
-                    recovery.observe(false)
-                }
-            }
             try {
                 manager.registerDefaultNetworkCallback(callback, Handler(Looper.getMainLooper()))
             } catch (_: RuntimeException) {

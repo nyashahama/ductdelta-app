@@ -2,17 +2,18 @@ package com.ductdelta.mobile
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 
-val serviceResults = listOf("restored" to "Repaired and checked","unverified" to "Unable to verify")
+val serviceResults =
+    listOf("restored" to "Repaired and checked", "unverified" to "Unable to verify")
 
 private fun FieldModel.reportBody(edit: Boolean): Record {
     val result = field("result")
@@ -21,78 +22,127 @@ private fun FieldModel.reportBody(edit: Boolean): Record {
     if (field("after").isNotEmpty()) {
         val source = evidence
         val after = source?.spec?.parse(field("after"))
-        if (source == null || stopped || after == null) throw ServiceError(0,"Review the follow-up reading and original unit.")
+        if (source == null || stopped || after == null)
+            throw ServiceError(0, "Review the follow-up reading and original unit.")
         if (after !in source.spec.normal && field("confirmAfter") != field("after"))
-            throw ServiceError(0,"Confirm the unusual follow-up reading.")
-        lines.add(source.line(after,if (edit) record.str("notes") else ""))
+            throw ServiceError(0, "Confirm the unusual follow-up reading.")
+        lines.add(source.line(after, if (edit) record.str("notes") else ""))
     }
-    if (!verificationAllowed(result,check,lines.isNotEmpty())) throw ServiceError(0,if (result == "unverified")
-        "Explain why service could not be checked." else "Choose a service result and enter a successful check or a follow-up reading.")
+    if (!verificationAllowed(result, check, lines.isNotEmpty()))
+        throw ServiceError(
+            0,
+            if (result == "unverified") "Explain why service could not be checked."
+            else "Choose a service result and enter a successful check or a follow-up reading.",
+        )
     val original = record.str("service_result")
     if (edit && original.isNotEmpty() && original != result) {
         val old = record.str("notes")
-        val previous = singleLine(serviceCheck(old,evidence).verification)
-        val freshReading = result == "restored" && lines.isNotEmpty() && lines.first() != old.substringBefore('\n')
-        if (!freshReading && (check.isEmpty() || previous.equals(check,ignoreCase = true)))
-            throw ServiceError(0,"Record new evidence for the changed service result.")
+        val previous = singleLine(serviceCheck(old, evidence).verification)
+        val freshReading =
+            result == "restored" && lines.isNotEmpty() && lines.first() != old.substringBefore('\n')
+        if (!freshReading && (check.isEmpty() || previous.equals(check, ignoreCase = true)))
+            throw ServiceError(0, "Record new evidence for the changed service result.")
     }
     if (check.isNotEmpty()) lines.add("Verification: $check")
     val notes = (lines + field("notes")).filter { it.isNotEmpty() }.joinToString("\n")
-    fun size(text:String) = text.codePointCount(0,text.length)
-    if (size(check) > 500 || size(notes) > 4000 || size(field("symptom")) > 4000 ||
-        size(field("root_cause")) > 2000 || size(field("action")) > 4000) throw ServiceError(0,"Shorten the verification, notes or repair details.")
+    fun size(text: String) = text.codePointCount(0, text.length)
+    if (
+        size(check) > 500 ||
+            size(notes) > 4000 ||
+            size(field("symptom")) > 4000 ||
+            size(field("root_cause")) > 2000 ||
+            size(field("action")) > 4000
+    )
+        throw ServiceError(0, "Shorten the verification, notes or repair details.")
     val parts = JSONArray()
     val gas = JSONArray()
     val submitted = ReportCodes(fields)
     submitted.warning?.let {
         focusRequest = "pendingCode"
-        throw ServiceError(0,it)
+        throw ServiceError(0, it)
     }
     val codes = submitted.values
-    fun number(name: String) = amount(field(name))?.takeIf { it <= (if (name.startsWith("qty")) 99_999_999.99 else 999_999.99) }
-        ?: throw ServiceError(0,"Enter a valid quantity with up to two decimal places.")
+    fun number(name: String) =
+        amount(field(name))?.takeIf {
+            it <= (if (name.startsWith("qty")) 99_999_999.99 else 999_999.99)
+        } ?: throw ServiceError(0, "Enter a valid quantity with up to two decimal places.")
     val rows = SupplyRows(fields)
     supplyWarnings = rows.warnings()
     supplyWarnings.firstOrNull()?.let { issue ->
-        if (issue.field !in listOf("parts","gas")) focusRequest = issue.field
-        throw ServiceError(0,issue.message)
+        if (issue.field !in listOf("parts", "gas")) focusRequest = issue.field
+        throw ServiceError(0, issue.message)
     }
     for (i in rows.parts) {
-        parts.put(obj("part_number" to field("part$i"),"description" to field("desc$i").ifEmpty { null },"quantity" to number("qty$i")))
+        parts.put(
+            obj(
+                "part_number" to field("part$i"),
+                "description" to field("desc$i").ifEmpty { null },
+                "quantity" to number("qty$i"),
+            )
+        )
     }
     for (i in rows.gas) {
-        gas.put(obj("refrigerant" to field("type$i").uppercase(),"charged_lb" to number("charged$i"),"recovered_lb" to number("recovered$i")))
+        gas.put(
+            obj(
+                "refrigerant" to field("type$i").uppercase(),
+                "charged_lb" to number("charged$i"),
+                "recovered_lb" to number("recovered$i"),
+            )
+        )
     }
-    val body = obj("root_cause" to required("root_cause","the confirmed cause"), "action" to required("action","the completed work"),
-        "notes" to notes,"service_result" to result,"parts_used" to parts,"refrigerant" to gas,"fault_codes" to JSONArray(codes))
+    val body =
+        obj(
+            "root_cause" to required("root_cause", "the confirmed cause"),
+            "action" to required("action", "the completed work"),
+            "notes" to notes,
+            "service_result" to result,
+            "parts_used" to parts,
+            "refrigerant" to gas,
+            "fault_codes" to JSONArray(codes),
+        )
     if (!edit) {
-        body.put("id",uuid7()).put("accepted_brain_conclusion",field("accepted") == "yes" && field("root_cause") == acceptedCause(results) && field("proposal") == field("root_cause"))
-        if (field("symptom").isNotBlank()) body.put("symptom",field("symptom"))
-        else if (record.str("reported_fault").isBlank() && record.obj("session").str("status") !in listOf("active","concluded")) throw ServiceError(0,"Enter the symptom.")
+        body
+            .put("id", uuid7())
+            .put(
+                "accepted_brain_conclusion",
+                field("accepted") == "yes" &&
+                    field("root_cause") == acceptedCause(results) &&
+                    field("proposal") == field("root_cause"),
+            )
+        if (field("symptom").isNotBlank()) body.put("symptom", field("symptom"))
+        else if (
+            record.str("reported_fault").isBlank() &&
+                record.obj("session").str("status") !in listOf("active", "concluded")
+        )
+            throw ServiceError(0, "Enter the symptom.")
     }
     return body
 }
 
 fun FieldModel.prefill(report: Record) {
-    fields = reportEditFields(report,evidence)
+    fields = reportEditFields(report, evidence)
 }
 
-@Composable private fun FieldModel.ReportUnitLabel() {
+@Composable
+private fun FieldModel.ReportUnitLabel() {
     val closing = route.page == Page.REPAIR
     val asset = if (closing) record.obj("asset") else reportEquipment
     if (asset.id.isNotEmpty() && asset.id == record.str("asset_id")) {
         val unit = visitUnit(asset)
         SelectionContainer {
             androidx.compose.foundation.layout.Column {
-                Kicker(joined(if (closing) record.str("external_ref") else "",asset.str("site_name")))
-                Copy(unit.equipment,Ink,19,true)
-                if (unit.serial.isNotEmpty()) Copy("S/N " + unit.serial,Ink,16)
+                Kicker(
+                    joined(if (closing) record.str("external_ref") else "", asset.str("site_name"))
+                )
+                Copy(unit.equipment, Ink, 19, true)
+                if (unit.serial.isNotEmpty()) Copy("S/N " + unit.serial, Ink, 16)
             }
         }
-    } else if (!closing) Copy("Original unit details unavailable.",Muted,15)
+    } else if (!closing) Copy("Original unit details unavailable.", Muted, 15)
 }
 
-@Composable fun FieldModel.Repair() {
+@Composable
+fun FieldModel.Repair() {
     val id = route.id
     if (route.page == Page.REPAIR && !repairReady) {
         if (busy) Copy("Checking visit history…")
@@ -100,48 +150,72 @@ fun FieldModel.prefill(report: Record) {
         return
     }
     val edit = route.page == Page.EDIT
-    val result = confirmedResult(record,evidence)
+    val result = confirmedResult(record, evidence)
     val session = record.obj("session")
-    val active = session.str("status") in listOf("active","concluded")
+    val active = session.str("status") in listOf("active", "concluded")
     if (route.page == Page.REPORT) {
         val earlier = record.opt("current_for_job") == false
-        Kicker(joined(if (earlier) "Earlier visit" else "Confirmed",reportLinks?.source?.label.orEmpty(),format(record.str("confirmed_at"))))
-        Heading(record.str("root_cause"),27)
+        Kicker(
+            joined(
+                if (earlier) "Earlier visit" else "Confirmed",
+                reportLinks?.source?.label.orEmpty(),
+                format(record.str("confirmed_at")),
+            )
+        )
+        Heading(record.str("root_cause"), 27)
         ReportUnitLabel()
         Copy(record.str("symptom"))
-        val check = serviceCheck(record.str("notes"),evidence)
-        evidence?.let { RepairChart(it,check.after) }
+        val check = serviceCheck(record.str("notes"), evidence)
+        evidence?.let { RepairChart(it, check.after) }
         Panel {
             Kicker("Work performed")
-            Copy(record.str("action"),Ink,18,true)
-            Copy(serviceResults.toMap()[result].orEmpty(),Blue,16,true)
+            Copy(record.str("action"), Ink, 18, true)
+            Copy(serviceResults.toMap()[result].orEmpty(), Blue, 16, true)
             if (check.verification.isNotEmpty()) Copy("Verification: " + check.verification, Ink)
             Copy(check.notes)
             Copy(record.strings("fault_codes").joinToString(", "))
-            record.rows("parts_used").forEach { Copy(joined(it.str("part_number"),it.str("description"),"× ${it.optDouble("quantity")}")) }
-            record.rows("refrigerant").forEach { Copy("${it.str("refrigerant")} · recovered ${it.optDouble("recovered_lb")} lb · charged ${it.optDouble("charged_lb")} lb") }
+            record.rows("parts_used").forEach {
+                Copy(
+                    joined(
+                        it.str("part_number"),
+                        it.str("description"),
+                        "× ${it.optDouble("quantity")}",
+                    )
+                )
+            }
+            record.rows("refrigerant").forEach {
+                Copy(
+                    "${it.str("refrigerant")} · recovered ${it.optDouble("recovered_lb")} lb · charged ${it.optDouble("charged_lb")} lb"
+                )
+            }
         }
         val review = ReviewDecision(record)
         androidx.compose.foundation.layout.Column {
             Kicker("Review outcome")
-            Copy(review.label,Ink,17,true)
-            review.reviewedAt?.let { Copy("Reviewed · " + format(it,"d MMM yyyy")) }
+            Copy(review.label, Ink, 17, true)
+            review.reviewedAt?.let { Copy("Reviewed · " + format(it, "d MMM yyyy")) }
             review.teamNote?.let { note ->
                 Kicker("Note for technicians")
-                SelectionContainer { Copy(note,Ink) }
+                SelectionContainer { Copy(note, Ink) }
             }
         }
-        if (workspace.editLinkIssue(record,route) == null) Link("Edit report",Icons.Default.Edit) {
-            go(Page.EDIT,id,record.str("asset_id"),record.int("version"))
-        }
+        if (workspace.editLinkIssue(record, route) == null)
+            Link("Edit report", Icons.Default.Edit) {
+                go(Page.EDIT, id, record.str("asset_id"), record.int("version"))
+            }
         ReportActions()
         if (record.str("session_id").isNotEmpty()) {
-            if (results.id == record.str("session_id") && results.str("job_id") == record.str("job_id")) {
-                Link("Visit log", Icons.AutoMirrored.Filled.List) { go(Page.LOG,record.str("session_id"),record.str("job_id")) }
+            if (
+                results.id == record.str("session_id") &&
+                    results.str("job_id") == record.str("job_id")
+            ) {
+                Link("Visit log", Icons.AutoMirrored.Filled.List) {
+                    go(Page.LOG, record.str("session_id"), record.str("job_id"))
+                }
             } else if (workspace.offline) Copy("Reconnect to check the visit log.")
             else {
                 Copy("The visit log is unavailable.")
-                Action("Check visit log",false) { perform { prepareReport() } }
+                Action("Check visit log", false) { perform { prepareReport() } }
             }
         }
         HistoryLinks()
@@ -152,89 +226,125 @@ fun FieldModel.prefill(report: Record) {
         Heading(if (changed) "Report changed" else "Review your edits")
         Alert(editProblem)
         if (fields.isNotEmpty()) {
-            val unsaved = editSummary(fields,evidence)
-            SelectionContainer { Copy(unsaved,Ink) }
-            ClipboardAction("Copy edits",unsaved)
+            val unsaved = editSummary(fields, evidence)
+            SelectionContainer { Copy(unsaved, Ink) }
+            ClipboardAction("Copy edits", unsaved)
         }
         if (competingEdit.id.isNotEmpty()) {
-            Panel(Mist) { SelectionContainer { Copy(savedReportSummary(competingEdit,evidence),Ink) } }
+            Panel(Mist) {
+                SelectionContainer { Copy(savedReportSummary(competingEdit, evidence), Ink) }
+            }
         }
-        Action("View latest report") { perform { open(reportDestination,replace = true) } }
-        if (fields.isNotEmpty()) Action("Discard edits",primary = false,danger = true) { showDiscard = true }
+        Action("View latest report") { perform { open(reportDestination, replace = true) } }
+        if (fields.isNotEmpty())
+            Action("Discard edits", primary = false, danger = true) { showDiscard = true }
         return
     }
-    if (record.int("version") != route.version || route.context != record.str("asset_id") || route.context.isBlank()) {
+    if (
+        record.int("version") != route.version ||
+            route.context != record.str("asset_id") ||
+            route.context.isBlank()
+    ) {
         Alert("The record changed. Review the new version before saving.")
-        Copy(joined(field("root_cause"),field("action"),field("notes")))
+        Copy(joined(field("root_cause"), field("action"), field("notes")))
         return
     }
     if (!edit) EarlierSafety()
     ReportUnitLabel()
     if (!edit) {
         Copy(record.str("reported_fault"))
-        if (!active || fields.containsKey("symptom")) Input("symptom","Symptom",record.str("reported_fault"))
-        if (stopped) Alert("Safety concern reported. Do not perform the disputed check. Record only your own findings.",true)
-        if (field("_original").isNotEmpty()) Alert("The evidence changed. Review your own work and choose the service result again.")
-        if (results.flag("missing")) Alert("Visit evidence is unavailable. Only your own findings can be used.")
+        if (!active || fields.containsKey("symptom"))
+            Input("symptom", "Symptom", record.str("reported_fault"))
+        if (stopped)
+            Alert(
+                "Safety concern reported. Do not perform the disputed check. Record only your own findings.",
+                true,
+            )
+        if (field("_original").isNotEmpty())
+            Alert("The evidence changed. Review your own work and choose the service result again.")
+        if (results.flag("missing"))
+            Alert("Visit evidence is unavailable. Only your own findings can be used.")
         if (field("result") != "unverified") RepairPlan()
         val accepted = acceptedCause(results)
-        if (accepted != null && !stopped && !missingStep(results) &&
-            (field("root_cause") != accepted || field("accepted") != "yes")) {
-            Confirm("Use accepted cause","Replace the current cause with the one you accepted in this visit?") {
-                set("root_cause",accepted)
-                set("proposal",accepted)
-                set("accepted","yes")
+        if (
+            accepted != null &&
+                !stopped &&
+                !missingStep(results) &&
+                (field("root_cause") != accepted || field("accepted") != "yes")
+        ) {
+            Confirm(
+                "Use accepted cause",
+                "Replace the current cause with the one you accepted in this visit?",
+            ) {
+                set("root_cause", accepted)
+                set("proposal", accepted)
+                set("accepted", "yes")
             }
         }
     }
-    Input("root_cause","Confirmed cause","What did you find?",2)
-    Input("action","Work performed","What did you do?",3)
-    Copy("This can appear in the customer update. Put technical details in private service notes.",size = 15)
+    Input("root_cause", "Confirmed cause", "What did you find?", 2)
+    Input("action", "Work performed", "What did you do?", 3)
+    Copy(
+        "This can appear in the customer update. Put technical details in private service notes.",
+        size = 15,
+    )
     evidence?.let { ReadingCheck(it) }
-    Heading("Service at visit",21)
+    Heading("Service at visit", 21)
     if (field("_previousVerification").isNotBlank()) {
-        Copy("Previous check for reference",Ink,16,true)
+        Copy("Previous check for reference", Ink, 16, true)
         Copy(field("_previousVerification"))
         Copy("Confirm the service result again before saving.")
     }
-    Options(serviceResults,field("result")) { set("result",it) }
-    if (field("result") == "restored") Input("restored","How did you verify service?","Test performed and result",2)
+    Options(serviceResults, field("result")) { set("result", it) }
+    if (field("result") == "restored")
+        Input("restored", "How did you verify service?", "Test performed and result", 2)
     if (field("result") == "unverified") {
-        Input("unverified","Why couldn’t you verify service?",lines = 2)
+        Input("unverified", "Why couldn’t you verify service?", lines = 2)
         if (!edit) {
-            Alert("Closing this job ends any active follow-up. Keep it open if another visit is needed.")
+            Alert(
+                "Closing this job ends any active follow-up. Keep it open if another visit is needed."
+            )
             RepairPlan()
         }
     }
     FaultCodes()
     Supplies()
-    Input("notes","Private service notes",lines = 3)
-    Copy("Visible to your team. Excluded from the customer update.",size = 15)
+    Input("notes", "Private service notes", lines = 3)
+    Copy("Visible to your team. Excluded from the customer update.", size = 15)
 }
 
 // Place the confirmation outside the scroll view, including while the IME
 // resizes it. The dialog must survive the keyboard closing on the first tap.
-@Composable fun FieldModel.ReportFooter(typing:Boolean) {
-    val action = reportAction(route,record,repairReady,editProblem,editChanged,actionWait)
+@Composable
+fun FieldModel.ReportFooter(typing: Boolean) {
+    val action = reportAction(route, record, repairReady, editProblem, editChanged, actionWait)
     if (action == ReportAction.HIDDEN) return
     val shown = route
     val label = if (action == ReportAction.CLOSE) "Confirm and close" else "Save edits"
     HorizontalDivider(color = Border)
-    Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 12.dp,vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!typing && action in listOf(ReportAction.SAVE,ReportAction.WAITING)) {
+    Row(
+        Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (!typing && action in listOf(ReportAction.SAVE, ReportAction.WAITING)) {
             Box(Modifier.weight(1f)) {
-                Action("Cancel",primary = false,enabled = !busy) { back() }
+                Action("Cancel", primary = false, enabled = !busy) { back() }
             }
         }
         Box(Modifier.weight(1.45f)) {
             when {
-                action == ReportAction.DONE && !typing -> Action("Done",enabled = !busy) { leaveEditor() }
-                action == ReportAction.WAITING -> Action("Save in " + actionWait + "s",enabled = false) {}
-                busy || action == ReportAction.DONE -> Action(label,enabled = false) {}
-                else -> Confirm(label,"Check the equipment, work and service result before submitting.") {
-                    if (route == shown) closeOut()
-                }
+                action == ReportAction.DONE && !typing ->
+                    Action("Done", enabled = !busy) { leaveEditor() }
+                action == ReportAction.WAITING ->
+                    Action("Save in " + actionWait + "s", enabled = false) {}
+                busy || action == ReportAction.DONE -> Action(label, enabled = false) {}
+                else ->
+                    Confirm(
+                        label,
+                        "Check the equipment, work and service result before submitting.",
+                    ) {
+                        if (route == shown) closeOut()
+                    }
             }
         }
     }
@@ -244,27 +354,32 @@ private fun FieldModel.closeOut() {
     perform {
         val edit = route.page == Page.EDIT
         if (!edit && (route.page != Page.REPAIR || !repairReady))
-            throw ServiceError(0,"Check the visit again before saving.")
+            throw ServiceError(0, "Check the visit again before saving.")
         val session = record.obj("session")
-        val active = session.str("status") in listOf("active","concluded")
+        val active = session.str("status") in listOf("active", "concluded")
         val id = route.id
         if (edit) {
             val reason = editProblem
-            if (reason.isNotEmpty() || actionWait > 0) throw ServiceError(0,reason.ifEmpty { "Wait before saving again." })
+            if (reason.isNotEmpty() || actionWait > 0)
+                throw ServiceError(0, reason.ifEmpty { "Wait before saving again." })
             if (!editChanged) {
-                workspace.saveDraft(route.draft,null)
+                workspace.saveDraft(route.draft, null)
                 clearForm()
-                open(reportDestination,replace = true)
+                open(reportDestination, replace = true)
                 return@perform
             }
         }
-        if (record.id != route.id || record.str("asset_id") != route.context || record.int("version") != route.version)
-            throw ServiceError(0,"Review the updated work order before saving.")
+        if (
+            record.id != route.id ||
+                record.str("asset_id") != route.context ||
+                record.int("version") != route.version
+        )
+            throw ServiceError(0, "Review the updated work order before saving.")
         if (!edit) reconcileRepair()
         val fix = reportBody(edit)
         if (edit) {
             if (!flush()) return@perform
-            val attempt = workspace.stageEdit(route,record,fields,fix)
+            val attempt = workspace.stageEdit(route, record, fields, fix)
             fields = attempt.fields
             val response = workspace.sendEdit(attempt)
             if (route != attempt.route || attempt.generation != workspace.epoch) return@perform
@@ -274,116 +389,160 @@ private fun FieldModel.closeOut() {
                 return@perform
             }
             clearForm()
-            open(reportDestination,replace = true)
+            open(reportDestination, replace = true)
             notice = "Report updated"
             return@perform
         }
-        val row = when {
-            active -> change(session.id,"/sessions/${session.id}/close",obj("fix_record" to fix))
-            else -> change(id,"/jobs/$id/close",obj("fix_record" to fix,"expected_asset_id" to route.context,
-                "expected_fix_count" to record.strings("fix_record_ids").size))
-        }
-        val target = Route(Page.REPORT,fix.id)
-        save(listOf(row),if (workspace.offline) Route(Page.SYNC) else target)
+        val row =
+            when {
+                active ->
+                    change(session.id, "/sessions/${session.id}/close", obj("fix_record" to fix))
+                else ->
+                    change(
+                        id,
+                        "/jobs/$id/close",
+                        obj(
+                            "fix_record" to fix,
+                            "expected_asset_id" to route.context,
+                            "expected_fix_count" to record.strings("fix_record_ids").size,
+                        ),
+                    )
+            }
+        val target = Route(Page.REPORT, fix.id)
+        save(listOf(row), if (workspace.offline) Route(Page.SYNC) else target)
     }
 }
 
-@Composable private fun FieldModel.FaultCodes() {
+@Composable
+private fun FieldModel.FaultCodes() {
     val codes = ReportCodes(fields)
-    codes.codes.forEachIndexed { index,code ->
+    codes.codes.forEachIndexed { index, code ->
         Panel {
-            Copy(code,Ink,17,true)
-            Link("Remove code " + (index+1),danger = true) {
-                ReportCodes(fields).remove(index).forEach { (name,value) -> set(name,value) }
+            Copy(code, Ink, 17, true)
+            Link("Remove code " + (index + 1), danger = true) {
+                ReportCodes(fields).remove(index).forEach { (name, value) -> set(name, value) }
             }
         }
     }
-    Input("pendingCode","Fault codes","Separate codes with commas")
-    codes.warning?.let { Alert(it,true) }
+    Input("pendingCode", "Fault codes", "Separate codes with commas")
+    codes.warning?.let { Alert(it, true) }
     if (field("pendingCode").isNotEmpty()) {
-        Action("Add code",false,Icons.Default.Add,enabled = codes.canAdd) {
-            ReportCodes(fields).add().forEach { (name,value) -> set(name,value) }
+        Action("Add code", false, Icons.Default.Add, enabled = codes.canAdd) {
+            ReportCodes(fields).add().forEach { (name, value) -> set(name, value) }
             focusRequest = "pendingCode"
         }
     }
 }
 
-@Composable private fun FieldModel.Supplies() {
+@Composable
+private fun FieldModel.Supplies() {
     val rows = SupplyRows(fields)
     fun addPart(suggestion: Record? = null) {
         val changes = SupplyRows(fields).addPart(suggestion)
         val count = changes["parts"]?.toIntOrNull() ?: return
-        changes.forEach { (key,value) -> set(key,value) }
-        focusRequest = (if (suggestion == null) "part" else "qty") + (count-1)
+        changes.forEach { (key, value) -> set(key, value) }
+        focusRequest = (if (suggestion == null) "part" else "qty") + (count - 1)
     }
-    rows.parts.forEachIndexed { offset,i ->
+    rows.parts.forEachIndexed { offset, i ->
         val suffix = if (rows.parts.size > 1) " " + (offset + 1) else ""
         key("part$i") {
             Panel {
-                Input("part$i","Part number" + suffix)
-                Input("desc$i","Description" + suffix)
-                Input("qty$i","Quantity" + suffix,keyboard = KeyboardType.Decimal)
-                Link("Remove part" + suffix,danger = true) { set("removePart$i","yes") }
+                Input("part$i", "Part number" + suffix)
+                Input("desc$i", "Description" + suffix)
+                Input("qty$i", "Quantity" + suffix, keyboard = KeyboardType.Decimal)
+                Link("Remove part" + suffix, danger = true) { set("removePart$i", "yes") }
             }
         }
     }
     if (rows.canAddPart) {
         val suggestions = acceptedProposal(results)?.obj("conclusion")?.rows("parts").orEmpty()
-        if (route.page == Page.REPAIR && !stopped && !missingStep(results) && suggestions.isNotEmpty()) {
+        if (
+            route.page == Page.REPAIR &&
+                !stopped &&
+                !missingStep(results) &&
+                suggestions.isNotEmpty()
+        ) {
             Panel(Sky) {
                 Kicker("Suggested parts")
                 Copy("Add only parts you used and enter the quantity.")
-                for (item in suggestions) Link("Add " + joined(item.str("part_number"),item.str("description")),Icons.Default.Add) { addPart(item) }
+                for (item in suggestions) Link(
+                    "Add " + joined(item.str("part_number"), item.str("description")),
+                    Icons.Default.Add,
+                ) {
+                    addPart(item)
+                }
             }
         }
-        Action("Add part",false,Icons.Default.Add) { addPart() }
+        Action("Add part", false, Icons.Default.Add) { addPart() }
     }
-    rows.gas.forEachIndexed { offset,i ->
+    rows.gas.forEachIndexed { offset, i ->
         val suffix = if (rows.gas.size > 1) " " + (offset + 1) else ""
         key("gas$i") {
             Panel {
-                Input("type$i","Refrigerant" + suffix,"R-410A")
-                Input("charged$i","Charged (lb)" + suffix,keyboard = KeyboardType.Decimal)
-                Input("recovered$i","Recovered (lb)" + suffix,keyboard = KeyboardType.Decimal)
-                Link("Remove refrigerant" + suffix,danger = true) { set("removeGas$i","yes") }
+                Input("type$i", "Refrigerant" + suffix, "R-410A")
+                Input("charged$i", "Charged (lb)" + suffix, keyboard = KeyboardType.Decimal)
+                Input("recovered$i", "Recovered (lb)" + suffix, keyboard = KeyboardType.Decimal)
+                Link("Remove refrigerant" + suffix, danger = true) { set("removeGas$i", "yes") }
             }
         }
     }
-    if (rows.canAddGas) Action("Add refrigerant",false,Icons.Default.Add) {
-        val type = record.obj("asset").str("refrigerant")
-        val changes = SupplyRows(fields).addGas(type)
-        val count = changes["gas"]?.toIntOrNull() ?: return@Action
-        changes.forEach { (key,value) -> set(key,value) }
-        focusRequest = (if (type.isBlank()) "type" else "charged") + (count - 1)
-    }
+    if (rows.canAddGas)
+        Action("Add refrigerant", false, Icons.Default.Add) {
+            val type = record.obj("asset").str("refrigerant")
+            val changes = SupplyRows(fields).addGas(type)
+            val count = changes["gas"]?.toIntOrNull() ?: return@Action
+            changes.forEach { (key, value) -> set(key, value) }
+            focusRequest = (if (type.isBlank()) "type" else "charged") + (count - 1)
+        }
 }
 
-@Composable fun FieldModel.HistoryLinks() {
+@Composable
+fun FieldModel.HistoryLinks() {
     val links = reportLinks ?: return
-    if (route.page == Page.JOB) links.current?.let { report ->
-        Link("Service report",Icons.Default.CheckCircle,report.label) { go(Page.REPORT,report.id,report.job) }
-    }
+    if (route.page == Page.JOB)
+        links.current?.let { report ->
+            Link("Service report", Icons.Default.CheckCircle, report.label) {
+                go(Page.REPORT, report.id, report.job)
+            }
+        }
     val older = links.earlier
     if (older.size == 1) {
         val report = older.single()
-        Link("Earlier report",Icons.AutoMirrored.Filled.List,report.label) { go(Page.REPORT,report.id,report.job) }
+        Link("Earlier report", Icons.AutoMirrored.Filled.List, report.label) {
+            go(Page.REPORT, report.id, report.job)
+        }
     } else if (older.size > 1) {
         var expanded by remember(route) { mutableStateOf(false) }
-        Link("Earlier reports (" + older.size + ")", if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown) { expanded = !expanded }
-        if (expanded) older.forEach { report ->
-            Link(report.label,Icons.AutoMirrored.Filled.List) { go(Page.REPORT,report.id,report.job) }
+        Link(
+            "Earlier reports (" + older.size + ")",
+            if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+        ) {
+            expanded = !expanded
         }
+        if (expanded)
+            older.forEach { report ->
+                Link(report.label, Icons.AutoMirrored.Filled.List) {
+                    go(Page.REPORT, report.id, report.job)
+                }
+            }
     }
     links.logs.forEach { ended ->
-        Link("Earlier diagnosis", Icons.AutoMirrored.Filled.List, joined(ended.str("reason").words(),format(ended.str("ended_at")))) {
-            go(Page.LOG,ended.id,ended.str("job_id"))
+        Link(
+            "Earlier diagnosis",
+            Icons.AutoMirrored.Filled.List,
+            joined(ended.str("reason").words(), format(ended.str("ended_at"))),
+        ) {
+            go(Page.LOG, ended.id, ended.str("job_id"))
         }
     }
     if (links.needsConnection) Copy("Reconnect to open other reports and visit logs.")
 }
 
-@Composable private fun FieldModel.RepairPlan() {
-    if (!record.flag("pending") && assignedWork(record,user.id)) {
-        Link("Plan a follow-up",Icons.Default.DateRange) { go(Page.PLAN,route.id,route.context,route.version) }
+@Composable
+private fun FieldModel.RepairPlan() {
+    if (!record.flag("pending") && assignedWork(record, user.id)) {
+        Link("Plan a follow-up", Icons.Default.DateRange) {
+            go(Page.PLAN, route.id, route.context, route.version)
+        }
     }
 }

@@ -4,8 +4,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReportCodesTests {
-    @Test fun saveIncludesLastInputAndMatchesAddEvenWithPastedCodes() {
-        val draft = mapOf("codes" to " e1, , E2, ", "pendingCode" to " e2, e3, E3, e4 ", "notes" to "Keep")
+    @Test
+    fun saveIncludesLastInputAndMatchesAddEvenWithPastedCodes() {
+        val draft =
+            mapOf("codes" to " e1, , E2, ", "pendingCode" to " e2, e3, E3, e4 ", "notes" to "Keep")
         val entry = ReportCodes(draft)
         assertEquals(listOf("E1", "E2"), entry.codes)
         assertEquals(listOf("E1", "E2", "E3", "E4"), entry.values)
@@ -19,7 +21,8 @@ class ReportCodesTests {
         assertNotNull(ReportCodes(mapOf("pendingCode" to "E\u0000A")).warning)
     }
 
-    @Test fun removeOnlyTheSelectedDuplicateAndKeepTyping() {
+    @Test
+    fun removeOnlyTheSelectedDuplicateAndKeepTyping() {
         val draft = mapOf("codes" to "E7, E8, E7", "pendingCode" to " e9 ")
         val entry = ReportCodes(draft)
         assertEquals(mapOf("codes" to "E8, E7"), entry.remove(0))
@@ -30,12 +33,17 @@ class ReportCodesTests {
         assertEquals(listOf("E7", "E8", "E9"), remaining.values)
     }
 
-    @Test fun limitCountsTheUppercaseCodePointsAndLeavesInvalidInputForCorrection() {
+    @Test
+    fun limitCountsTheUppercaseCodePointsAndLeavesInvalidInputForCorrection() {
         val full = "🌡".repeat(40)
         assertNull(ReportCodes(mapOf("pendingCode" to full)).warning)
         assertNull(ReportCodes(mapOf("pendingCode" to "E".repeat(38) + "ß")).warning)
-        for (draft in listOf(mapOf("codes" to full + "x"), mapOf("pendingCode" to "E".repeat(39) + "ß"),
-            mapOf("pendingCode" to "e\u0301".repeat(21)))) {
+        for (draft in
+            listOf(
+                mapOf("codes" to full + "x"),
+                mapOf("pendingCode" to "E".repeat(39) + "ß"),
+                mapOf("pendingCode" to "e\u0301".repeat(21)),
+            )) {
             val entry = ReportCodes(draft)
             assertTrue(entry.warning?.contains("40") == true)
             assertFalse(entry.canAdd)
@@ -43,7 +51,8 @@ class ReportCodesTests {
         }
     }
 
-    @Test fun countLimitAppliesAfterDeduplicatingOnlyNewInput() {
+    @Test
+    fun countLimitAppliesAfterDeduplicatingOnlyNewInput() {
         val full = (0 until 20).joinToString(", ") { "E$it" }
         val duplicate = ReportCodes(mapOf("codes" to full, "pendingCode" to " e9 "))
         assertNull(duplicate.warning)

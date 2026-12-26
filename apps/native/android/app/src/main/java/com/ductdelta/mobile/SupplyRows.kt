@@ -38,13 +38,22 @@ class SupplyRows(private val fields: Map<String, String>) {
     // Return only the new fields for the caller to merge into the live draft.
     fun addPart(suggestion: Record? = null): Map<String, String> {
         val i = nextPart?.takeIf { canAddPart } ?: return emptyMap()
-        return mapOf("parts" to (i + 1).toString(), "part$i" to suggestion?.str("part_number").orEmpty(),
-            "desc$i" to suggestion?.str("description").orEmpty(), "qty$i" to if (suggestion == null) "1" else "")
+        return mapOf(
+            "parts" to (i + 1).toString(),
+            "part$i" to suggestion?.str("part_number").orEmpty(),
+            "desc$i" to suggestion?.str("description").orEmpty(),
+            "qty$i" to if (suggestion == null) "1" else "",
+        )
     }
 
     fun addGas(unitType: String? = null): Map<String, String> {
         val i = nextGas?.takeIf { canAddGas } ?: return emptyMap()
-        return mapOf("gas" to (i + 1).toString(), "type$i" to unitType.orEmpty(), "recovered$i" to "0", "charged$i" to "0")
+        return mapOf(
+            "gas" to (i + 1).toString(),
+            "type$i" to unitType.orEmpty(),
+            "recovered$i" to "0",
+            "charged$i" to "0",
+        )
     }
 
     // Pass the submitted warnings during edits. Only another save can
@@ -59,7 +68,8 @@ class SupplyRows(private val fields: Map<String, String>) {
             val text = value(field)
             val number = amount(text)
             when {
-                text.isEmpty() -> warn(field, if (part) "Enter a quantity." else "Enter an amount or 0.")
+                text.isEmpty() ->
+                    warn(field, if (part) "Enter a quantity." else "Enter an amount or 0.")
                 text.startsWith('-') || (part && number == 0.0) ->
                     warn(field, if (part) "Use at least 0.01." else "Use at least 0.")
                 number == null -> warn(field, "Use up to 2 decimal places.")
@@ -77,7 +87,8 @@ class SupplyRows(private val fields: Map<String, String>) {
             when {
                 number.isEmpty() -> warn("part$i", "Enter a part number or remove this part.")
                 '\u0000' in number -> warn("part$i", "Re-enter the part number.")
-                number.codePointCount(0, number.length) > 60 -> warn("part$i", "Use at most 60 characters for the part number.")
+                number.codePointCount(0, number.length) > 60 ->
+                    warn("part$i", "Use at most 60 characters for the part number.")
             }
             when {
                 '\u0000' in description -> warn("desc$i", "Re-enter the description.")
@@ -90,10 +101,12 @@ class SupplyRows(private val fields: Map<String, String>) {
         else if (gas.size > GAS_LIMIT) warn("gas", "Use up to 5 refrigerant entries.")
         for (i in gas) {
             val type = value("type$i").uppercase()
-            if (type.length > 20 || !refrigerant.matches(type)) warn("type$i", "Enter the type, for example R-410A.")
+            if (type.length > 20 || !refrigerant.matches(type))
+                warn("type$i", "Enter the type, for example R-410A.")
             val recovered = checkAmount("recovered$i")
             val charged = checkAmount("charged$i")
-            if (recovered == 0.0 && charged == 0.0) warn("charged$i", "Enter lb recovered or charged.")
+            if (recovered == 0.0 && charged == 0.0)
+                warn("charged$i", "Enter lb recovered or charged.")
         }
     }
 }

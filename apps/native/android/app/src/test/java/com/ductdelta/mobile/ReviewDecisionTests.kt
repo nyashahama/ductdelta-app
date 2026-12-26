@@ -5,33 +5,69 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReviewDecisionTests {
-    @Test fun onlyOutcomeSourceCanConfirmHeldOrCallback() {
-        val saved = obj("saved" to true,"reviewed_at" to "2026-11-08T12:00:00Z","reviewed_by" to "lead",
-            "service_result" to "restored","outcome" to "held")
-        for (source in listOf(null,JSONObject.NULL,"labeller","future",true)) {
+    @Test
+    fun onlyOutcomeSourceCanConfirmHeldOrCallback() {
+        val saved =
+            obj(
+                "saved" to true,
+                "reviewed_at" to "2026-11-08T12:00:00Z",
+                "reviewed_by" to "lead",
+                "service_result" to "restored",
+                "outcome" to "held",
+            )
+        for (source in listOf(null, JSONObject.NULL, "labeller", "future", true)) {
             val report = saved.adding(obj("outcome_source" to source))
-            assertEquals("Outcome unknown",ReviewDecision(report).label)
-            assertEquals("Possible callback",ReviewDecision(report.adding(obj("outcome" to "callback"))).label)
+            assertEquals("Outcome unknown", ReviewDecision(report).label)
+            assertEquals(
+                "Possible callback",
+                ReviewDecision(report.adding(obj("outcome" to "callback"))).label,
+            )
         }
-        assertEquals("Lead confirmed fix held",ReviewDecision(saved.adding(obj("outcome_source" to "lead"))).label)
-        val callback = ReviewDecision(obj("outcome" to "callback","outcome_source" to "lead"))
-        assertEquals("Confirmed callback",callback.label)
+        assertEquals(
+            "Lead confirmed fix held",
+            ReviewDecision(saved.adding(obj("outcome_source" to "lead"))).label,
+        )
+        val callback = ReviewDecision(obj("outcome" to "callback", "outcome_source" to "lead"))
+        assertEquals("Confirmed callback", callback.label)
         assertNull(callback.reviewedAt)
     }
 
-    @Test fun reviewDateAndTeamNoteAreIndependentOfOutcome() {
+    @Test
+    fun reviewDateAndTeamNoteAreIndependentOfOutcome() {
         val date = "2026-11-09T00:30:00.123456+02:00"
-        val review = ReviewDecision(obj("outcome" to "pending","reviewed_at" to date,"team_note" to "  Check filter.\nCall lead.  "))
-        assertEquals("Waiting on outcome",review.label)
-        assertEquals(date,review.reviewedAt)
-        assertEquals("Check filter.\nCall lead.",review.teamNote)
-        for (value in listOf(JSONObject.NULL,false,"","2026-02-30T12:00:00Z","2026-11-09T00:30:00Zextra")) {
-            val old = ReviewDecision(obj("outcome" to "future","outcome_source" to "lead","reviewed_at" to value,
-                "team_note" to " \n","notes" to "Service notes"))
-            assertEquals("Outcome unknown",old.label)
+        val review =
+            ReviewDecision(
+                obj(
+                    "outcome" to "pending",
+                    "reviewed_at" to date,
+                    "team_note" to "  Check filter.\nCall lead.  ",
+                )
+            )
+        assertEquals("Waiting on outcome", review.label)
+        assertEquals(date, review.reviewedAt)
+        assertEquals("Check filter.\nCall lead.", review.teamNote)
+        for (value in
+            listOf(
+                JSONObject.NULL,
+                false,
+                "",
+                "2026-02-30T12:00:00Z",
+                "2026-11-09T00:30:00Zextra",
+            )) {
+            val old =
+                ReviewDecision(
+                    obj(
+                        "outcome" to "future",
+                        "outcome_source" to "lead",
+                        "reviewed_at" to value,
+                        "team_note" to " \n",
+                        "notes" to "Service notes",
+                    )
+                )
+            assertEquals("Outcome unknown", old.label)
             assertNull(old.reviewedAt)
             assertNull(old.teamNote)
         }
-        assertEquals("Outcome unknown",ReviewDecision(obj()).label)
+        assertEquals("Outcome unknown", ReviewDecision(obj()).label)
     }
 }

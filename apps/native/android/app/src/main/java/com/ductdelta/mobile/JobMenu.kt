@@ -16,34 +16,46 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 
 // Keep the confirmed identity independent of later changes to the live record.
-@Composable fun FieldModel.JobMenu() {
-    var review by remember(workspace.epoch,record.id) { mutableStateOf<JobActions?>(null) }
-    IconButton({ review = workspace.jobActions(record) },enabled = !busy) {
-        Icon(Icons.Default.MoreVert,"Manage job",tint = Ink)
+@Composable
+fun FieldModel.JobMenu() {
+    var review by remember(workspace.epoch, record.id) { mutableStateOf<JobActions?>(null) }
+    IconButton({ review = workspace.jobActions(record) }, enabled = !busy) {
+        Icon(Icons.Default.MoreVert, "Manage job", tint = Ink)
     }
     val item = review ?: return
     Dialog({ review = null }) {
-        Column(Modifier.fillMaxWidth().background(White,rounded)
-            .verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Heading("Manage job",25)
+        Column(
+            Modifier.fillMaxWidth()
+                .background(White, rounded)
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Heading("Manage job", 25)
             Panel {
                 Kicker(item.status)
-                Copy(item.context,Ink,17,true)
+                Copy(item.context, Ink, 17, true)
             }
-            Action("Keep working",false) { review = null }
+            Action("Keep working", false) { review = null }
             if (item.canCancel) {
-                Confirm("Cancel job",item.context + "\n\nRemove this job from active work?",true) {
+                Confirm(
+                    "Cancel job",
+                    item.context + "\n\nRemove this job from active work?",
+                    true,
+                ) {
                     review = null
                     cancelJob(item)
                 }
             } else if (item.refusalID.isNotEmpty()) {
-                Link(item.reviewLabel,Icons.Default.Warning) {
+                Link(item.reviewLabel, Icons.Default.Warning) {
                     review = null
-                    go(Page.SYNC,item.refusalID)
+                    go(Page.SYNC, item.refusalID)
                 }
             } else if (record.flag("pending")) {
-                Link("Check sync",Icons.Default.Refresh) { review = null; go(Page.SYNC) }
+                Link("Check sync", Icons.Default.Refresh) {
+                    review = null
+                    go(Page.SYNC)
+                }
             }
         }
     }

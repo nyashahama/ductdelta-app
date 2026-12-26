@@ -5,7 +5,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NetworkRecoveryTests {
-    @Test fun bindAndHealthyNetworkChangesDoNotRefresh() {
+    @Test
+    fun bindAndHealthyNetworkChangesDoNotRefresh() {
         val path = NetworkRecovery(1)
         path.observe(true)
         path.observe(true)
@@ -18,7 +19,8 @@ class NetworkRecoveryTests {
         assertFalse(path.take(1, busy = false, retryIn = 0))
     }
 
-    @Test fun offlineStartAndBusyRecoveryWaitForTheLatestPath() {
+    @Test
+    fun offlineStartAndBusyRecoveryWaitForTheLatestPath() {
         val path = NetworkRecovery(1)
         path.observe(false)
         path.observe(true)
@@ -32,7 +34,8 @@ class NetworkRecoveryTests {
         assertFalse(path.take(1, busy = false, retryIn = 0))
     }
 
-    @Test fun pauseSignOutAndServerWaitDiscardDeferredRecovery() {
+    @Test
+    fun pauseSignOutAndServerWaitDiscardDeferredRecovery() {
         for ((epoch, wait) in listOf(null to 0, 2L to 0, 1L to 9)) {
             val path = NetworkRecovery(1)
             path.observe(false)

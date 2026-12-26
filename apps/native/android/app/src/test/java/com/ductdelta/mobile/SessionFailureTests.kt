@@ -12,6 +12,7 @@ private class CleanupStorage(private val base: MemoryStore) : Storage {
     var blockedFolder: String? = null
 
     override fun read(key: String) = base.read(key)
+
     override fun write(key: String, bytes: ByteArray?) {
         if (key == "credentials" && bytes != null && json(bytes.decodeToString()).has("cleanup")) {
             markerWrites++
@@ -19,6 +20,7 @@ private class CleanupStorage(private val base: MemoryStore) : Storage {
         }
         base.write(key, bytes)
     }
+
     override fun clear(scope: String) {
         if (scope == blockedFolder) throw IOException("Folder unavailable")
         base.clear(scope)
@@ -26,14 +28,17 @@ private class CleanupStorage(private val base: MemoryStore) : Storage {
 }
 
 class SessionFailureTests {
-    @Test fun signOutRetriesCleanupMarker() = runBlocking {
+    @Test
+    fun signOutRetriesCleanupMarker() = runBlocking {
         val service = ServiceStub()
         val storage = CleanupStorage(service.storage)
         service.restore()
         val work = Workspace(service.origin, service, storage).apply { restore() }
         work.saveDraft("draft", obj("note" to "Remove on sign-out"))
         storage.failFirstMarker = true
-        try { work.signOut() } catch (_: IOException) {}
+        try {
+            work.signOut()
+        } catch (_: IOException) {}
         assertFalse(work.signedIn)
         assertEquals(2, storage.markerWrites)
         assertTrue(storage.record("credentials").str("token").isEmpty())
@@ -43,22 +48,33 @@ class SessionFailureTests {
         assertEquals(0, service.restore().drafts.length())
     }
 
-    @Test fun failedCleanupBlocksLoginUntilRetry() = runBlocking {
+    @Test
+    fun failedCleanupBlocksLoginUntilRetry() = runBlocking {
         val service = ServiceStub()
         val storage = CleanupStorage(service.storage)
         val profile = service.restore().profile
         val email = "tech@example.test"
         val logins = mutableListOf<String>()
         // ServiceStub requires the existing bearer. Login requests must be anonymous.
-        val api = object : Transport by service {
-            override suspend fun send(path: String, method: String, token: String, body: Record?, key: String, version: Int): Record {
-                if (path == "/auth/sign-out") return obj()
-                assertEquals("", token)
-                logins.add(path)
-                if (path != "/auth/email/verify") return obj()
-                return profile.adding(obj("user" to profile.obj("user").adding(obj("email" to email))))
+        val api =
+            object : Transport by service {
+                override suspend fun send(
+                    path: String,
+                    method: String,
+                    token: String,
+                    body: Record?,
+                    key: String,
+                    version: Int,
+                ): Record {
+                    if (path == "/auth/sign-out") return obj()
+                    assertEquals("", token)
+                    logins.add(path)
+                    if (path != "/auth/email/verify") return obj()
+                    return profile.adding(
+                        obj("user" to profile.obj("user").adding(obj("email" to email)))
+                    )
+                }
             }
-        }
         val work = Workspace(service.origin, api, storage).apply { restore() }
         work.saveDraft("draft", obj("note" to "Remove on sign-out"))
         val folder = profileScope(service.origin, profile)
@@ -82,8 +98,15 @@ class SessionFailureTests {
 
     private suspend fun deniedStream(service: ServiceStub, status: Int): Workspace {
         val work = service.restore()
-        val symptom = obj("kind" to "symptom", "seq" to 1, "id" to "s", "payload" to obj("text" to "Noise"))
-        val visit = obj("id" to "v", "job_id" to "job", "status" to "active", "events" to JSONArray().put(symptom))
+        val symptom =
+            obj("kind" to "symptom", "seq" to 1, "id" to "s", "payload" to obj("text" to "Noise"))
+        val visit =
+            obj(
+                "id" to "v",
+                "job_id" to "job",
+                "status" to "active",
+                "events" to JSONArray().put(symptom),
+            )
         work.store("/sessions/v", visit)
         assertEquals("v", work.cached("/sessions/v").id)
         work.saveDraft("draft", obj("note" to "Check panel"))
@@ -96,17 +119,23 @@ class SessionFailureTests {
             assertEquals(1, cursor)
             throw ServiceError(status, "Access denied")
         }
-        service.request = { _, _ -> reads++; throw IOException("Offline") }
+        service.request = { _, _ ->
+            reads++
+            throw IOException("Offline")
+        }
         try {
             work.observeVisit("v", "job", visit, { fail() }) { updates++ }
-        } catch (issue: ServiceError) { assertEquals(status, issue.status) }
+        } catch (issue: ServiceError) {
+            assertEquals(status, issue.status)
+        }
         assertEquals(1, streams)
         assertEquals(0, reads)
         assertEquals(1, updates)
         return work
     }
 
-    @Test fun stream401LocksAndKeepsDraft() = runBlocking {
+    @Test
+    fun stream401LocksAndKeepsDraft() = runBlocking {
         val service = ServiceStub()
         val work = deniedStream(service, 401)
         assertFalse(work.signedIn)
@@ -117,7 +146,8 @@ class SessionFailureTests {
         assertEquals(0, owner.cached("/sessions/v").length())
     }
 
-    @Test fun stream426PersistsAcrossRestart() = runBlocking {
+    @Test
+    fun stream426PersistsAcrossRestart() = runBlocking {
         val service = ServiceStub()
         val work = deniedStream(service, 426)
         assertTrue(work.updateRequired)

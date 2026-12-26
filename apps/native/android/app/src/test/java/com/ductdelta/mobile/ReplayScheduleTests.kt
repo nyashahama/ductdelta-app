@@ -6,7 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReplayScheduleTests {
-    @Test fun idleBackoffCapAndSuccessfulBatch() {
+    @Test
+    fun idleBackoffCapAndSuccessfulBatch() {
         val schedule = ReplaySchedule()
         var now = 1_000L
         assertFalse(schedule.isDue(now))
@@ -23,7 +24,8 @@ class ReplayScheduleTests {
         assertTrue(schedule.isDue(now + 1_000))
     }
 
-    @Test fun enqueueWaitsForLocalBackoffButManualRetryCanInterruptIt() {
+    @Test
+    fun enqueueWaitsForLocalBackoffButManualRetryCanInterruptIt() {
         val schedule = ReplaySchedule()
         schedule.recordFailure(0, jitter = -200)
         assertEquals(0, schedule.retryIn(0))
@@ -35,7 +37,8 @@ class ReplayScheduleTests {
         assertTrue(schedule.isDue(3_200))
     }
 
-    @Test fun serverWaitSurvivesRestartWithoutRoundingDown() {
+    @Test
+    fun serverWaitSurvivesRestartWithoutRoundingDown() {
         val schedule = ReplaySchedule()
         schedule.recordFailure(1_999, retryAfter = 120, jitter = -200)
         val restored = ReplaySchedule(serverUntilMs = schedule.serverUntilMs)
@@ -46,7 +49,8 @@ class ReplayScheduleTests {
         assertEquals(1, ReplaySchedule(legacyUntilSeconds = 122).retryIn(121_999))
     }
 
-    @Test fun shortServerWaitCanExpireBeforeAutomaticRetry() {
+    @Test
+    fun shortServerWaitCanExpireBeforeAutomaticRetry() {
         val schedule = ReplaySchedule()
         schedule.recordFailure(0, retryAfter = 1, jitter = 200)
         assertFalse(schedule.mayStart(999, interrupt = true))

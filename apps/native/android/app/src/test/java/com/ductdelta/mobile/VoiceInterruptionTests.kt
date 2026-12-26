@@ -4,24 +4,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VoiceInterruptionTests {
-    @Test fun interruptedRecorderCannotSubmitOrOfferReview() {
+    @Test
+    fun interruptedRecorderCannotSubmitOrOfferReview() {
         val gate = VoiceGate()
-        for (reason in listOf(TakeEnd.RELEASE,TakeEnd.SEND,TakeEnd.LIMIT)) {
+        for (reason in listOf(TakeEnd.RELEASE, TakeEnd.SEND, TakeEnd.LIMIT)) {
             val id = gate.begin(reason == TakeEnd.RELEASE)
-            assertEquals(TakeResult.DISCARD,gate.finish(id,reason,recording = false))
-            assertFalse(gate.canStart(id,true))
+            assertEquals(TakeResult.DISCARD, gate.finish(id, reason, recording = false))
+            assertFalse(gate.canStart(id, true))
             assertFalse(gate.held)
-            assertEquals(TakeResult.DISCARD,gate.finish(id,TakeEnd.SEND,recording = true))
+            assertEquals(TakeResult.DISCARD, gate.finish(id, TakeEnd.SEND, recording = true))
         }
     }
 
-    @Test fun lateInterruptionLeavesReplacementTakeAlone() {
+    @Test
+    fun lateInterruptionLeavesReplacementTakeAlone() {
         val gate = VoiceGate()
         val old = gate.begin(false)
-        assertEquals(TakeResult.DISCARD,gate.finish(old,TakeEnd.CANCEL))
+        assertEquals(TakeResult.DISCARD, gate.finish(old, TakeEnd.CANCEL))
         val next = gate.begin(true)
-        assertEquals(TakeResult.DISCARD,gate.finish(old,TakeEnd.LIMIT,recording = false))
-        assertTrue(gate.canStart(next,true))
-        assertEquals(TakeResult.SUBMIT,gate.finish(next,TakeEnd.RELEASE,recording = true))
+        assertEquals(TakeResult.DISCARD, gate.finish(old, TakeEnd.LIMIT, recording = false))
+        assertTrue(gate.canStart(next, true))
+        assertEquals(TakeResult.SUBMIT, gate.finish(next, TakeEnd.RELEASE, recording = true))
     }
 }

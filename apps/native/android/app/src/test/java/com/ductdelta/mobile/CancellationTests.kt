@@ -1,5 +1,7 @@
 package com.ductdelta.mobile
 
+import java.net.InetAddress
+import java.net.ServerSocket
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -8,8 +10,6 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.net.InetAddress
-import java.net.ServerSocket
 
 class CancellationTests {
     private fun stalledRequest(
@@ -34,7 +34,8 @@ class CancellationTests {
                         if (header.startsWith("Content-Length:", ignoreCase = true))
                             length = header.substringAfter(':').trim().toInt()
                     }
-                    // All test bodies are ASCII. Stop reading a large PUT to block the client write.
+                    // All test bodies are ASCII. Stop reading a large PUT to block the client
+                    // write.
                     if (!stallWrite) assertEquals(length.toLong(), input.skip(length.toLong()))
                     assertTrue(call.isActive)
                     withTimeout(2000) { call.cancelAndJoin() }
@@ -47,23 +48,31 @@ class CancellationTests {
         }
     }
 
-    @Test fun cancelDownload() = stalledRequest("GET") { api, origin ->
-        api.download("$origin/page", "")
-    }
+    @Test
+    fun cancelDownload() = stalledRequest("GET") { api, origin -> api.download("$origin/page", "") }
 
-    @Test fun cancelSessionStream() = stalledRequest("GET") { api, _ ->
-        api.follow(uuid7(), 0, "") {}
-    }
+    @Test
+    fun cancelSessionStream() = stalledRequest("GET") { api, _ -> api.follow(uuid7(), 0, "") {} }
 
-    @Test fun cancelMutation() = stalledRequest("POST") { api, _ ->
-        api.send("/sync", "POST", "", obj(), uuid7(), 0)
-    }
+    @Test
+    fun cancelMutation() =
+        stalledRequest("POST") { api, _ -> api.send("/sync", "POST", "", obj(), uuid7(), 0) }
 
-    @Test fun cancelUpload() = stalledRequest("PUT") { api, origin ->
-        api.upload("photo".toByteArray(), obj("put_url" to "$origin/upload", "required_headers" to obj()))
-    }
+    @Test
+    fun cancelUpload() =
+        stalledRequest("PUT") { api, origin ->
+            api.upload(
+                "photo".toByteArray(),
+                obj("put_url" to "$origin/upload", "required_headers" to obj()),
+            )
+        }
 
-    @Test fun cancelBlockedWrite() = stalledRequest("PUT", stallWrite = true) { api, origin ->
-        api.upload(ByteArray(8 * 1024 * 1024), obj("put_url" to "$origin/upload", "required_headers" to obj()))
-    }
+    @Test
+    fun cancelBlockedWrite() =
+        stalledRequest("PUT", stallWrite = true) { api, origin ->
+            api.upload(
+                ByteArray(8 * 1024 * 1024),
+                obj("put_url" to "$origin/upload", "required_headers" to obj()),
+            )
+        }
 }

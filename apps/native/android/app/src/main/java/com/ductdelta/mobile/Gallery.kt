@@ -1,69 +1,108 @@
 package com.ductdelta.mobile
 
-data class PhotoEntry(val event:String,val address:String,val change:String,val draft:DraftPhoto? = null) {
-    val key get() = draft?.let { it.slot + "-" + it.file } ?: address
+data class PhotoEntry(
+    val event: String,
+    val address: String,
+    val change: String,
+    val draft: DraftPhoto? = null,
+) {
+    val key
+        get() = draft?.let { it.slot + "-" + it.file } ?: address
 }
 
-data class DraftPhoto(val route:Route,val slot:String,val file:String,val epoch:Long)
+data class DraftPhoto(val route: Route, val slot: String, val file: String, val epoch: Long)
 
-fun Workspace.draftGallery(route:Route,file:String):PhotoGallery? {
-    if (!signedIn || updateRequired || route.page != Page.START || !identifier.matches(file)) return null
+fun Workspace.draftGallery(route: Route, file: String): PhotoGallery? {
+    if (!signedIn || updateRequired || route.page != Page.START || !identifier.matches(file))
+        return null
     val fields = issueFields(route)
-    val entries = issuePhotos(fields).map { slot ->
-        PhotoEntry("","","",DraftPhoto(route,slot,fields["_" + slot].orEmpty(),epoch))
-    }
+    val entries =
+        issuePhotos(fields).map { slot ->
+            PhotoEntry("", "", "", DraftPhoto(route, slot, fields["_" + slot].orEmpty(), epoch))
+        }
     val selected = entries.indexOfFirst { it.draft?.file == file }
-    return if (selected < 0) null else PhotoGallery("Issue photo",entries,selected)
+    return if (selected < 0) null else PhotoGallery("Issue photo", entries, selected)
 }
 
 // Keep draft identifiers local. Recheck every slot even when the viewer
 // is already open because another action can remove or reorder the photos.
-fun Workspace.draftImage(entry:PhotoEntry):ByteArray {
+fun Workspace.draftImage(entry: PhotoEntry): ByteArray {
     expireIfNeeded()
-    val missing = ServiceError(0,"This draft photo is no longer available.")
+    val missing = ServiceError(0, "This draft photo is no longer available.")
     val photo = entry.draft ?: throw missing
-    if (!signedIn || updateRequired || photo.epoch != epoch || photo.route.page != Page.START ||
-        photo.slot !in photoSlots || photo.file.isBlank() ||
-        issueFields(photo.route)["_" + photo.slot] != photo.file) throw missing
-    val job = jobView(cached(photo.route.path),queue)
-    if (job.id != photo.route.id || photo.route.context.isBlank() || job.str("asset_id") != photo.route.context ||
-        !assignedWork(job,profile.obj("user").id)) throw missing
+    if (
+        !signedIn ||
+            updateRequired ||
+            photo.epoch != epoch ||
+            photo.route.page != Page.START ||
+            photo.slot !in photoSlots ||
+            photo.file.isBlank() ||
+            issueFields(photo.route)["_" + photo.slot] != photo.file
+    )
+        throw missing
+    val job = jobView(cached(photo.route.path), queue)
+    if (
+        job.id != photo.route.id ||
+            photo.route.context.isBlank() ||
+            job.str("asset_id") != photo.route.context ||
+            !assignedWork(job, profile.obj("user").id)
+    )
+        throw missing
     return stagedMedia(photo.file) ?: throw missing
 }
 
 // Snapshot the gallery on tap so a refresh can't renumber or move the current photo.
-data class PhotoGallery(val title:String,val entries:List<PhotoEntry>,val index:Int) {
-    val label get() = if (entries.size == 1) title else title + " " + (index + 1) + " of " + entries.size
+data class PhotoGallery(val title: String, val entries: List<PhotoEntry>, val index: Int) {
+    val label
+        get() = if (entries.size == 1) title else title + " " + (index + 1) + " of " + entries.size
+
     companion object {
-        fun nameplate(asset:String):PhotoGallery? {
+        fun nameplate(asset: String): PhotoGallery? {
             val path = "/v1/assets/$asset/nameplate"
             if (EvidenceImage.parse(path) == null) return null
-            return PhotoGallery("Nameplate",listOf(PhotoEntry("",path,"")),0)
+            return PhotoGallery("Nameplate", listOf(PhotoEntry("", path, "")), 0)
         }
     }
 }
 
-fun photoGallery(session:String,events:List<Record>,selected:Record,number:Int,queue:List<Record>):PhotoGallery? {
+fun photoGallery(
+    session: String,
+    events: List<Record>,
+    selected: Record,
+    number: Int,
+    queue: List<Record>,
+): PhotoGallery? {
     if (number !in 1..photoCount(selected)) return null
     val issue = selected.str("kind") == "symptom"
     val step = !issue && selected.obj("payload").int("for_card_seq") > 0
     val title = if (issue) "Issue photo" else if (step) "Step photo" else "Visit photo"
-    val rows = if (issue || step) listOf(selected) else events.filter {
-        it.str("kind") == "photo" && it.obj("payload").int("for_card_seq") == 0
-    }.sortedBy { it.int("seq") }
+    val rows =
+        if (issue || step) listOf(selected)
+        else
+            events
+                .filter { it.str("kind") == "photo" && it.obj("payload").int("for_card_seq") == 0 }
+                .sortedBy { it.int("seq") }
     val entries = mutableListOf<PhotoEntry>()
-    var index:Int? = null
+    var index: Int? = null
     for (row in rows) {
-        val change = if (row.flag("pending")) queue.firstOrNull {
-            it.str("resource_id") == session && it.str("blob") == "photo" && it.obj("body").id == row.id
-        }?.id.orEmpty() else ""
+        val change =
+            if (row.flag("pending"))
+                queue
+                    .firstOrNull {
+                        it.str("resource_id") == session &&
+                            it.str("blob") == "photo" &&
+                            it.obj("body").id == row.id
+                    }
+                    ?.id
+                    .orEmpty()
+            else ""
         if (row.flag("pending") && change.isEmpty()) continue
         for (n in 1..photoCount(row)) {
             val path = "/v1/sessions/$session/events/" + row.id + "/photos/$n"
             if (EvidenceImage.parse(path) == null) continue
             if (row.id == selected.id && n == number) index = entries.size
-            entries.add(PhotoEntry(row.id,path,change))
+            entries.add(PhotoEntry(row.id, path, change))
         }
     }
-    return PhotoGallery(title,entries,index ?: return null)
+    return PhotoGallery(title, entries, index ?: return null)
 }

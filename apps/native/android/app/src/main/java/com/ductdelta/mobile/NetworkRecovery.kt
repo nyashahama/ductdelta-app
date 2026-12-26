@@ -2,12 +2,16 @@ package com.ductdelta.mobile
 
 // One foreground observation per sign-in. Startup and resume already refresh.
 internal class NetworkRecovery(private val epoch: Long) {
-    private enum class State { HEALTHY, OFFLINE, RECOVERED }
+    private enum class State {
+        HEALTHY,
+        OFFLINE,
+        RECOVERED,
+    }
+
     private var state = State.HEALTHY
 
     fun observe(online: Boolean) {
-        if (!online) state = State.OFFLINE
-        else if (state == State.OFFLINE) state = State.RECOVERED
+        if (!online) state = State.OFFLINE else if (state == State.OFFLINE) state = State.RECOVERED
     }
 
     fun take(epoch: Long?, busy: Boolean, retryIn: Int): Boolean {

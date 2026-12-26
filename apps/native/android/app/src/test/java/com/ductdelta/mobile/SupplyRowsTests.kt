@@ -4,13 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SupplyRowsTests {
-    @Test fun suggestedPartKeepsOnlyItsNumberAndDescriptionUntilEdited() {
+    @Test
+    fun suggestedPartKeepsOnlyItsNumberAndDescriptionUntilEdited() {
         val first = SupplyRows(emptyMap()).addPart()
         assertEquals(mapOf("parts" to "1", "part0" to "", "desc0" to "", "qty0" to "1"), first)
         val draft = first + mapOf("part0" to "P1", "qty0" to "2,75", "notes" to "  Keep  ")
-        val proposal = obj("part_number" to "P1", "description" to "Fuse", "quantity" to 8, "notes" to "Overwrite")
+        val proposal =
+            obj(
+                "part_number" to "P1",
+                "description" to "Fuse",
+                "quantity" to 8,
+                "notes" to "Overwrite",
+            )
         val addition = SupplyRows(draft).addPart(proposal)
-        assertEquals(mapOf("parts" to "2", "part1" to "P1", "desc1" to "Fuse", "qty1" to ""), addition)
+        assertEquals(
+            mapOf("parts" to "2", "part1" to "P1", "desc1" to "Fuse", "qty1" to ""),
+            addition,
+        )
         val reviewed = draft + addition
         assertEquals("qty1", SupplyRows(reviewed).warnings().single().field)
         val corrected = reviewed + mapOf("part1" to "P2", "qty1" to ",25")
@@ -19,7 +29,8 @@ class SupplyRowsTests {
         assertEquals("  Keep  ", corrected["notes"])
     }
 
-    @Test fun removedEntriesFreeCapacityAndTheirErrorsNeverMoveToFreshRows() {
+    @Test
+    fun removedEntriesFreeCapacityAndTheirErrorsNeverMoveToFreshRows() {
         var fields = emptyMap<String, String>()
         repeat(30) { fields += SupplyRows(fields).addPart() }
         repeat(5) { fields += SupplyRows(fields).addGas() }
@@ -47,9 +58,19 @@ class SupplyRowsTests {
         assertEquals("charged5", updated.warnings().last().field)
     }
 
-    @Test fun checksFieldSpecificAdviceAtServerLimits() {
-        val fields = mapOf("parts" to "1", "part0" to "🔧".repeat(60), "desc0" to "x".repeat(200),
-            "qty0" to "99999999.99", "gas" to "1", "type0" to " r-410a ", "recovered0" to "999999,99", "charged0" to ".01")
+    @Test
+    fun checksFieldSpecificAdviceAtServerLimits() {
+        val fields =
+            mapOf(
+                "parts" to "1",
+                "part0" to "🔧".repeat(60),
+                "desc0" to "x".repeat(200),
+                "qty0" to "99999999.99",
+                "gas" to "1",
+                "type0" to " r-410a ",
+                "recovered0" to "999999,99",
+                "charged0" to ".01",
+            )
         assertTrue(SupplyRows(fields).warnings().isEmpty())
         fun check(field: String, input: String, hint: String) {
             val warning = SupplyRows(fields + (field to input)).warnings().single()
@@ -77,12 +98,16 @@ class SupplyRowsTests {
         assertTrue(SupplyRows(empty + ("recovered0" to "0,01")).warnings(issue).isEmpty())
     }
 
-    @Test fun invalidCountsProtectPartialDataAndOverLimitReportsCannotPass() {
+    @Test
+    fun invalidCountsProtectPartialDataAndOverLimitReportsCannotPass() {
         val sparse = mapOf("parts" to "30", "removePart1" to "yes")
         val appended = sparse + SupplyRows(sparse).addPart()
         assertEquals(30, SupplyRows(appended).parts.last())
         for (input in listOf("-1", "bad", "999999999999999999999", "0")) {
-            val rows = SupplyRows(mapOf("parts" to input, "gas" to input, "part0" to "Saved", "type0" to "R22"))
+            val rows =
+                SupplyRows(
+                    mapOf("parts" to input, "gas" to input, "part0" to "Saved", "type0" to "R22")
+                )
             assertEquals(listOf("parts", "gas"), rows.warnings().map { it.field })
             assertTrue(rows.addPart().isEmpty())
             assertTrue(rows.addGas().isEmpty())
@@ -90,8 +115,15 @@ class SupplyRowsTests {
         val fields = buildMap {
             put("parts", "31")
             put("gas", "6")
-            repeat(31) { put("part$it", "P$it"); put("qty$it", "1") }
-            repeat(6) { put("type$it", "R22"); put("charged$it", "1"); put("recovered$it", "0") }
+            repeat(31) {
+                put("part$it", "P$it")
+                put("qty$it", "1")
+            }
+            repeat(6) {
+                put("type$it", "R22")
+                put("charged$it", "1")
+                put("recovered$it", "0")
+            }
         }
         assertEquals(listOf("parts", "gas"), SupplyRows(fields).warnings().map { it.field })
         val reduced = fields + mapOf("removePart4" to "yes", "removeGas4" to "yes")
