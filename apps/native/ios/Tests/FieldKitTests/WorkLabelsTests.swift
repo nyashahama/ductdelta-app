@@ -1,0 +1,52 @@
+import XCTest
+@testable import FieldKit
+
+final class WorkLabelsTests:XCTestCase {
+    private let zone = TimeZone(identifier:"America/New_York")!
+    private let unit:Record = ["site_name":"Grove Bakery","site_address":"32 Grove Street",
+                               "manufacturer_text":"Aero","model_text":"AR-48","serial":"A1452"]
+
+    private func job(_ id:String,_ opened:String = "2026-11-01T05:35:12Z") -> Record {
+        ["id":id,"opened_at":opened,"external_ref":"WO-1050","asset":unit]
+    }
+
+    func testOnlyExpandMatchingPickerTitlesAndOnlyTimeMatchingUnits() {
+        let first = job("a")
+        XCTAssertEqual(workLabels([first],zone)["a"],WorkLabel(detail:"",picker:"WO-1050 · Grove Bakery"))
+        let changed = ["serial":"A1453","site_address":"Road 5","model_text":"AR-60"]
+        for (field,value) in changed {
+            let other = job("b").adding(["asset":unit.adding([field:value])])
+            let labels = workLabels([first,other],zone)
+            XCTAssertEqual(labels["a"]?.detail,"")
+            XCTAssertEqual(labels["a"]?.picker,"WO-1050 · Grove Bakery · 32 Grove Street · Aero AR-48 · S/N A1452")
+            XCTAssertTrue(labels["b"]?.picker.contains(value) == true)
+        }
+    }
+
+    func testScopeOpeningPrecisionAndNumberingToDisplayedTies() {
+        let early = job("z").adding(["asset":unit.adding(["site_name":" grove  BAKERY "])])
+        let jobs = [job("b","2026-11-01T06:35:12.815Z"),job("a","2026-11-01T06:35:12.815Z"),
+                    early,job("near","2026-11-01T06:35:15Z"),job("far","2026-11-01T06:36:10Z")]
+        let labels = workLabels(jobs,zone)
+        XCTAssertEqual(labels,workLabels(Array(jobs.reversed()),zone))
+        XCTAssertEqual(labels["z"]?.detail,"Opened 1 Nov 2026, 01:35:12 · 1 of 3")
+        XCTAssertEqual(labels["a"]?.detail,"Opened 1 Nov 2026, 01:35:12 · 2 of 3")
+        XCTAssertTrue(labels["b"]?.picker.hasSuffix("Opened 1 Nov 2026, 01:35:12 · 3 of 3") == true)
+        XCTAssertEqual(labels["near"]?.detail,"Opened 1 Nov 2026, 01:35:15")
+        XCTAssertEqual(labels["far"]?.detail,"Opened 1 Nov 2026, 01:36")
+    }
+
+    func testHistoryUsesOpeningTimesWithinTheGivenCompletionGroup() {
+        let first = job("a").adding(["closed_at":"2026-11-02T04:50:00Z"])
+        let other = job("b","2026-11-01T04:00:00Z").adding(["closed_at":"2026-11-01T22:15:00Z"])
+        XCTAssertEqual(workLabels([first,other],zone)["b"]?.detail,"Opened 1 Nov 2026, 00:00")
+        XCTAssertEqual(workLabels([first],zone)["a"]?.detail,"")
+    }
+
+    func testUnsentJobsDoNotInventAnOpeningTimeOrUseOldNestedDetails() {
+        let draft:Record = ["id":"b","asset":["site_name":"Grove Bakery"],"details":["asset":unit]]
+        let labels = workLabels([draft,draft.adding(["id":"a"])],zone)
+        XCTAssertEqual(labels["b"]?.picker,"Grove Bakery · Visit 2 of 2")
+        XCTAssertEqual(labels["a"]?.detail,"Visit 1 of 2")
+    }
+}
