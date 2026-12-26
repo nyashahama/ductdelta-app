@@ -45,3 +45,22 @@ struct LoginLimits {
         max(0,(until[key(email,verifying)] ?? 0) - now)
     }
 }
+
+// Automatic submission still leaves an explicit retry after a lost reply.
+struct CodeLayout {
+    let typing:Bool
+    let compact:Bool
+    let digits:Int
+    let wait:Int
+    var showVerify:Bool { !typing || digits == 6 || wait > 0 }
+    var expiry:String { typing && compact ? "Use within 10 min" : "Enter the six digits within 10 minutes." }
+    func feedback(_ message:String) -> String {
+        guard typing && compact else { return message }
+        switch message {
+        case "Enter the newest code sent to the address above.": return "Try the latest code."
+        case "Enter a valid work email.": return "Invalid email."
+        case "No connection. Check your network and try again.": return "No connection."
+        default: return message
+        }
+    }
+}

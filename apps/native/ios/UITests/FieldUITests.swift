@@ -92,7 +92,9 @@ final class FieldUITests: XCTestCase {
         ready(code,"Email code")
         code.tap()
         code.typeText("654321")
-        let warning = app.staticTexts["Enter the newest code sent to the address above."]
+        let warning = app.staticTexts.matching(NSPredicate(format:"label IN %@",[
+            "Enter the newest code sent to the address above.", "Try the latest code."
+        ])).firstMatch
         XCTAssertTrue(warning.waitForExistence(timeout:30))
         XCTAssertTrue(app.staticTexts["alex@example.test"].exists)
         // The app shows Done while a field has focus, even with a hardware keyboard.

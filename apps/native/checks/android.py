@@ -123,7 +123,14 @@ tap("android.widget.EditText")
 shell("input text","654321")
 # Bring the warning back into view on short screens without dismissing the keypad.
 shell("input swipe 400 280 400 860 380")
-find("Enter the newest code sent to the address above.")
+rejection = ("Enter the newest code sent to the address above.","Try the latest code.")
+for attempt in range(8):
+    if any(node.get("text") in rejection for node in screen().iter("node")):
+        break
+    time.sleep(0.5)
+else:
+    shot("failed")
+    raise AssertionError("Missing code rejection")
 find("alex@example.test")
 code = find("android.widget.EditText",action=True)
 assert code.get("focused") == "true" and code.get("text") in ("", "6 digits")

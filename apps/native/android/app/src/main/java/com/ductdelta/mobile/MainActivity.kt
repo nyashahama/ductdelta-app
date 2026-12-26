@@ -148,10 +148,10 @@ class MainActivity : ComponentActivity() {
             if (editFailure.isNotEmpty() || (error.isNotEmpty() || notice.isNotEmpty()) && focusRequest.isEmpty()) scroll.scrollTo(0)
         }
         Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth().verticalScroll(scroll)
-            .padding(horizontal = if (compact) 14.dp else 20.dp)
+            .padding(horizontal = if (!signedIn && (compact || LocalDensity.current.fontScale >= 1.3f)) 10.dp else if (compact) 14.dp else 20.dp)
             .padding(top = if (typing || page == Page.READING) 4.dp else 12.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(if (page == Page.READING) 7.dp else if (compact) 12.dp else 16.dp)) {
-            if (error.isNotEmpty()) Alert(error, true)
+            verticalArrangement = Arrangement.spacedBy(if (!signedIn && typing) 8.dp else if (page == Page.READING) 7.dp else if (compact) 12.dp else 16.dp)) {
+            if (error.isNotEmpty() && (signedIn || locked || workspace.updateRequired || origin.isEmpty())) Alert(error, true)
             if (notice.isNotEmpty() && !(page == Page.VISIT && notice == "Saved")) Panel(Sky) { Copy(notice, OnSecondary, 15, true) }
             when {
                 origin.isEmpty() -> {
@@ -209,25 +209,42 @@ class MainActivity : ComponentActivity() {
     val height = (LocalWindowInfo.current.containerSize.height / LocalDensity.current.density).toInt()
     val context = LocalContext.current
     var help by remember { mutableStateOf(false) }
+    val compactCode = height - WindowInsets.ime.getBottom(LocalDensity.current) / LocalDensity.current.density < 470 ||
+        LocalDensity.current.fontScale >= 1.3f
+    val layout = CodeLayout(typing,compactCode,field("code").length,verifySeconds)
     if (!typing) {
         Logo()
-        if (!codeSent && height >= 600 && LocalDensity.current.fontScale < 1.4f)
+        if (!codeSent && !workspace.serverChanged && error.isEmpty() && height >= 600 && !compactCode)
             StudioPhoto(height = (height-485).coerceIn(128,300).dp)
     }
     if (!codeSent) {
-        if (!typing || height > 620) Heading("Welcome back", 34)
-        if (!typing) Copy("Enter your work email to receive a sign-in code.", size = 17)
-        Input("email", "Work email", "you@company.com") { login() }
+        if (!typing && workspace.serverChanged) {
+            Heading("Server changed",30)
+            Copy("Keep this app installed. Ask your lead to restore the original server connection to finish earlier work.",Ink,17)
+        } else if (!typing) {
+            Heading("Welcome back",34)
+            Copy("Enter your work email to receive a sign-in code.",size = 17)
+        }
+        Input("email","Work email",if (compactCode) "me@work.test" else "you@company.com") { login() }
+        if (error.isNotEmpty()) Alert(layout.feedback(error),true)
         Action(if (resendSeconds > 0) "Retry in $resendSeconds s" else "Send code",
             enabled = !busy && resendSeconds == 0 && field("email").isNotBlank()) { login() }
     } else {
-        if (!typing) Heading("Check your email", 32)
-        Copy(field("email"), Ink, 17, true)
+        if (!typing) Heading("Check your email",32)
+        Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (typing) IconButton({ back() },enabled = !busy) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack,"Change email",tint = Blue)
+            }
+            Copy(field("email"),Ink,17,true)
+        }
         Input("code","Email code","6 digits") { login() }
-        Action(if (verifySeconds > 0) "Retry in $verifySeconds s" else "Verify & sign in", enabled = !busy && field("code").length == 6 && verifySeconds == 0) { login() }
-        Link("Change email", Icons.Default.Edit) { back() }
+        if (error.isNotEmpty()) Alert(layout.feedback(error),true)
+        else Copy(layout.expiry,Muted,15)
+        if (layout.showVerify) Action(if (verifySeconds > 0) "Retry in $verifySeconds s" else "Verify & sign in",
+            enabled = !busy && field("code").length == 6 && verifySeconds == 0) { login() }
         if (resendSeconds > 0) Copy("Resend in $resendSeconds s",Muted,15,true)
-        else Link("Send a new code", Icons.Default.Email) { login(true) }
+        else Link("Send a new code",Icons.Default.Email) { login(true) }
+        if (!typing) Link("Change email",Icons.Default.Edit) { back() }
     }
     if (!typing) {
         Link("No invite or code?", Icons.Default.Info) { help = !help }

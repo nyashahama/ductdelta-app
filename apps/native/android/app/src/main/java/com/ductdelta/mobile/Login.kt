@@ -39,3 +39,16 @@ class LoginLimits {
         return ((until[id] ?: 0) - now).coerceIn(0,Int.MAX_VALUE.toLong()).toInt()
     }
 }
+
+// Automatic submission still leaves an explicit retry after a lost reply.
+class CodeLayout(typing:Boolean,compact:Boolean,digits:Int,wait:Int) {
+    private val brief = typing && compact
+    val showVerify = !typing || digits == 6 || wait > 0
+    val expiry = if (brief) "Use within 10 min" else "Enter the six digits within 10 minutes."
+    fun feedback(message:String) = if (!brief) message else when(message) {
+        "Enter the newest code sent to the address above." -> "Try the latest code."
+        "Enter a valid work email." -> "Invalid email."
+        "No connection. Check your network and try again." -> "No connection."
+        else -> message
+    }
+}

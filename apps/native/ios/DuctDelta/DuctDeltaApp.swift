@@ -67,9 +67,9 @@ struct FieldScreen: View {
                 if m.busy { ProgressView().controlSize(.small).accessibilityLabel("Loading") }
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(alignment:.leading,spacing:route.page == .reading ? 7 : geometry.size.width < 360 ? 12 : 16) {
+                        VStack(alignment:.leading,spacing:!m.signedIn && focus != nil ? 8 : route.page == .reading ? 7 : geometry.size.width < 360 ? 12 : 16) {
                             Color.clear.frame(height:0).id("start")
-                            if !m.error.isEmpty { warning(m.error,danger:true) }
+                            if !m.error.isEmpty && (m.signedIn || m.locked || workspace.updateRequired || workspace.origin.isEmpty) { warning(m.error,danger:true) }
                             if !m.notice.isEmpty && !(route.page == .visit && m.notice == "Saved") { panel(.sky) { copy(m.notice,.onSecondary,15,true) } }
                             if workspace.origin.isEmpty {
                                 heading("Setup incomplete")
@@ -88,7 +88,7 @@ struct FieldScreen: View {
                             } else {
                                 content.id(route)
                             }
-                        }.padding(.horizontal,geometry.size.width < 360 ? 14 : 20)
+                        }.padding(.horizontal,!m.signedIn && (textSize >= .xxLarge || geometry.size.width < 360) ? 10 : geometry.size.width < 360 ? 14 : 20)
                             .padding(.bottom,24).frame(maxWidth:680)
                     }.scrollDismissesKeyboard(.interactively)
                         .onChange(of:m.error) { _,value in
@@ -264,24 +264,44 @@ struct FieldScreen: View {
     }
 
     @ViewBuilder func login(_ height: CGFloat) -> some View {
-        if focus == nil {
+        let typing = focus != nil
+        let narrow = height < 470 || textSize >= .xxLarge
+        let layout = CodeLayout(typing:typing,compact:narrow,digits:field("code").count,wait:m.verifySeconds)
+        if !typing {
             logo
-            if !m.codeSent && height > 560 && !textSize.isAccessibilitySize {
+            if !m.codeSent && !workspace.serverChanged && height > 560 && !narrow && m.error.isEmpty {
                 StudioPhoto(height:min(290,max(120,height-480)))
             }
         }
         if m.codeSent {
-            if focus == nil { heading("Check your email",32) }
-            copy(field("email"),.ink,17,true)
+            if !typing { heading("Check your email",32) }
+            HStack(spacing:8) {
+                if typing {
+                    Button { focus = nil; m.back() } label: {
+                        Image(systemName:"chevron.left").frame(width:48,height:48).background(Color.sky,in:Circle())
+                    }.accessibilityLabel("Change email")
+                }
+                copy(field("email"),.ink,17,true)
+            }
             input("code","Email code","6 digits",done:{ m.login() })
-            action(m.verifySeconds > 0 ? "Retry in \(m.verifySeconds) s" : "Verify & sign in",enabled:field("code").count == 6 && m.verifySeconds == 0) { m.login() }
-            link("Change email","pencil") { focus = nil; m.back() }
+            if !m.error.isEmpty { warning(layout.feedback(m.error),danger:true) }
+            else { copy(layout.expiry,.muted,15) }
+            if layout.showVerify {
+                action(m.verifySeconds > 0 ? "Retry in \(m.verifySeconds) s" : "Verify & sign in",enabled:field("code").count == 6 && m.verifySeconds == 0) { m.login() }
+            }
             if m.resendSeconds > 0 { copy("Resend in \(m.resendSeconds) s",.muted,15,true) }
             else { link("Send a new code","envelope") { m.login(resend:true) } }
+            if !typing { link("Change email","pencil") { m.back() } }
         } else {
-            if focus == nil || height > 620 { heading("Welcome back",34) }
-            if focus == nil { copy("Enter your work email to receive a sign-in code.",.muted,17) }
-            input("email","Work email","you@company.com",done:{ m.login() })
+            if !typing && workspace.serverChanged {
+                heading("Server changed",30)
+                copy("Keep this app installed. Ask your lead to restore the original server connection to finish earlier work.",.ink,17)
+            } else if !typing {
+                heading("Welcome back",34)
+                copy("Enter your work email to receive a sign-in code.",.muted,17)
+            }
+            input("email","Work email",narrow ? "me@work.test" : "you@company.com",done:{ m.login() })
+            if !m.error.isEmpty { warning(layout.feedback(m.error),danger:true) }
             action(m.resendSeconds > 0 ? "Retry in \(m.resendSeconds) s" : "Send code",
                 enabled:m.resendSeconds == 0 && !field("email").isEmpty) { m.login() }
         }
@@ -290,7 +310,11 @@ struct FieldScreen: View {
             if signInHelp {
                 copy("Check your work email and spam folder. Ask your company administrator to check your invitation.")
                 action("Email your administrator",primary:false) {
-                    if let url = URL(string:"mailto:?subject=DuctDelta%20invitation") { openURL(url) }
+                    if let url = URL(string:"mailto:?subject=DuctDelta%20invitation") {
+                        openURL(url) { accepted in
+                            if !accepted { m.error = "Couldn’t open email. Contact your company administrator directly." }
+                        }
+                    }
                 }
             }
         }
