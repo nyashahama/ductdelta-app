@@ -29,6 +29,31 @@ final class WorkspaceTests:XCTestCase {
     let symptom: Record = ["kind":"symptom","id":"symptom","seq":1,"payload":["text":"Noise"]]
     var visit:Record { ["id":"v","job_id":"job","status":"active","events":[symptom]] }
 
+    @MainActor func testRecoverLostStartOnlyForReviewedUnit() async throws {
+        let service = ServiceStub()
+        let w = try service.restore()
+        let original:Record = ["id":"job","asset_id":"unit","status":"open","assigned_to":"tech","version":1]
+        try w.store("/jobs/job",original)
+        let first = diagnosisRequest("job","unit","Rattle",["photo"],[:])
+        XCTAssertEqual(first.id,diagnosisRequest("job","unit","Rattle",["photo"],first).id)
+        XCTAssertNotEqual(first.id,diagnosisRequest("job","unit","No power",["photo"],first).id)
+        XCTAssertNotEqual(first.id,diagnosisRequest("job","unit2","Rattle",["photo"],first).id)
+        let linked = original.adding(["session":visit.adding(["id":first.id])])
+        service.request = { path,_ in
+            if path == "/sessions" { throw URLError(.networkConnectionLost) }
+            return linked
+        }
+        let opened = try await w.beginDiagnosis(first)
+        XCTAssertEqual(opened,first.id)
+        XCTAssertEqual(try w.cached("/jobs/job").obj("session").id,first.id)
+        try w.store("/jobs/job",original)
+        service.request = { path,_ in
+            if path == "/sessions" { throw URLError(.networkConnectionLost) }
+            return linked.adding(["asset_id":"another"])
+        }
+        do { _ = try await w.beginDiagnosis(first); XCTFail() } catch {}
+    }
+
     @MainActor func testStreamInvalidatesOnlyVisibleVisit() async throws {
         let service = ServiceStub()
         let workspace = try service.restore()

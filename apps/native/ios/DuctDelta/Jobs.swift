@@ -182,37 +182,78 @@ extension FieldScreen {
     }
 
     @ViewBuilder var startCheck: some View {
-        let unit = data.obj("asset")
-        if route.context != unit.id { warning("The unit changed. Return to the job and review it.") }
-        else {
+        let unit = data.obj("asset"), existing = data.obj("session")
+        let comparing = ["active","concluded"].contains(existing.str("status"))
+        if route.context != unit.id || !["open","in_progress"].contains(data.str("status")) {
+            warning("The unit or job changed. Review the work order.")
+        } else {
             heading(unit.site)
             copy(unit.equipment)
-            input("symptom","Confirm the symptom",data.str("reported_fault"),lines:3)
-            if !data.str("reported_fault").isEmpty {
-                action("Use reported issue",primary:false) { set("symptom",data.str("reported_fault")) }
+            if !unit.flag("has_manuals") { warning("No matching manual is available. Check the model and use verified references only.") }
+            if comparing && m.results.id != existing.id {
+                warning("Review the current visit before continuing.")
+                action("Reload visit") { m.perform { try await m.load() } }
+            } else {
+                if comparing {
+                    panel(.sky) {
+                        kicker("Diagnosis already started")
+                        copy(m.results.rows("events").first { $0.str("kind") == "symptom" }?.obj("payload").str("text") ?? "",.ink,17,true)
+                        copy("Compare the original issue with your unsent observations below.")
+                    }
+                }
+                startEvidence(unit,comparing)
             }
+        }
+    }
+
+    @ViewBuilder func startEvidence(_ unit:Record,_ comparing:Bool) -> some View {
+        input("symptom",comparing ? "Your observation" : "Confirm the symptom",data.str("reported_fault"),lines:3)
+        if !data.str("reported_fault").isEmpty {
+            action("Use reported issue",primary:false) { set("symptom",data.str("reported_fault")) }
+        }
+        if !comparing && field("transcript").isEmpty {
             Voice { bytes,_ in
                 m.perform {
                     let key = try await workspace.upload(bytes,kind:"audio")
                     let text = try await workspace.request("/jobs/\(route.id)/symptom-transcript",method:"POST",
                         body:["audio_key":key,"expected_asset_id":unit.id])
-                    set("symptom",text.str("text"))
-                }
-            }
-            Photo { bytes in m.perform { set("faultPhoto",try await workspace.upload(bytes,kind:"photo")) } }
-            if !field("faultPhoto").isEmpty { copy("Fault photo attached",.cobalt) }
-            action("Start diagnosis") {
-                m.perform {
-                    let issue = field("symptom").fallback(data.str("reported_fault"))
-                    guard !issue.isEmpty else { throw ServiceError("Enter a symptom.") }
-                    var body: Record = ["id":uuid7(),"job_id":route.id,"expected_asset_id":unit.id,"symptom":issue,"source":"typed"]
-                    if !field("faultPhoto").isEmpty { body["photo_keys"] = [field("faultPhoto")] }
-                    let started = try await workspace.request("/sessions",method:"POST",body:body)
-                    try workspace.saveDraft(route.draft,fields:nil)
-                    m.clearForm()
-                    try await m.open(Route(.visit,started.obj("session").id,route.id),replace:true)
+                    guard !text.str("text").trimmed.isEmpty else { throw ServiceError("No words transcribed. Try again or type the symptom.") }
+                    set("transcript",text.str("text"))
                 }
             }
         }
+        if !field("transcript").isEmpty {
+            input("transcript","Review transcription",lines:3)
+            action("Append to symptom",primary:false) {
+                set("symptom",field("symptom").fallback(data.str("reported_fault")) + "\n" + field("transcript"))
+                set("transcript","")
+            }
+            action("Use transcription",primary:false) { set("symptom",field("transcript")); set("transcript","") }
+            link("Discard transcription",danger:true) { set("transcript","") }
+        } else {
+            startAttachments(comparing)
+        }
+    }
+
+    @ViewBuilder func startAttachments(_ comparing:Bool) -> some View {
+        let photos = m.startPhotos
+        if photos.count < 10 && (!comparing || m.results.str("status") == "active") {
+            Photo { bytes in m.perform {
+                guard let index = (0..<10).first(where:{ field("issuePhoto\($0)").isEmpty }) else { return }
+                set("issuePhoto\(index)",try await workspace.upload(bytes,kind:"photo"))
+            } }
+        }
+        if !photos.isEmpty {
+            copy("Photos attached · \(photos.count)",.cobalt)
+            link("Remove last photo",danger:true) {
+                if let last = (0..<10).last(where:{ !field("issuePhoto\($0)").isEmpty }) { set("issuePhoto\(last)","") }
+            }
+        }
+        if comparing {
+            if m.results.str("status") == "active" { action("Add new observations to visit") { m.addToCurrent() } }
+            Confirm("Continue without adding","Discard this unsent issue and its photos?",danger:true) {
+                m.perform { try await m.finishStart(m.results.id) }
+            }
+        } else { action("Start diagnosis") { m.startDiagnosis() } }
     }
 }

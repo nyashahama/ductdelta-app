@@ -40,6 +40,27 @@ internal class ServiceStub : Transport {
 class WorkspaceTest {
     private val symptom = obj("kind" to "symptom","id" to "symptom","seq" to 1,"payload" to obj("text" to "Noise"))
     private val visit = obj("id" to "v","job_id" to "job","status" to "active","events" to JSONArray().put(symptom))
+    @Test fun recoverLostStartOnlyForTheReviewedUnit() = runBlocking {
+        val service = ServiceStub()
+        val w = service.restore()
+        val original = obj("id" to "job","asset_id" to "unit","status" to "open","assigned_to" to "tech","version" to 1)
+        w.store("/jobs/job",original)
+        val first = diagnosisRequest("job","unit","Rattle",listOf("photo"),obj())
+        assertEquals(first.id,diagnosisRequest("job","unit","Rattle",listOf("photo"),first).id)
+        assertNotEquals(first.id,diagnosisRequest("job","unit","No power",listOf("photo"),first).id)
+        assertNotEquals(first.id,diagnosisRequest("job","unit2","Rattle",listOf("photo"),first).id)
+        val linked = original.adding(obj("session" to visit.adding(obj("id" to first.id))))
+        service.request = { path,_ -> if (path == "/sessions") throw IOException() else linked }
+        assertEquals(first.id,w.beginDiagnosis(first))
+        assertEquals(first.id,w.cached("/jobs/job").obj("session").id)
+        w.store("/jobs/job",original)
+        service.request = { path,_ ->
+            if (path == "/sessions") throw IOException()
+            linked.adding(obj("asset_id" to "another"))
+        }
+        assertTrue(runCatching { w.beginDiagnosis(first) }.isFailure)
+    }
+
     @Test fun streamInvalidatesOnlyTheVisibleVisit() = runBlocking {
         val service = ServiceStub()
         val workspace = service.restore()

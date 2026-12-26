@@ -63,9 +63,10 @@ final class LiveTests: XCTestCase {
         try restored.enqueue([change(diagnosis, "/jobs", ["id":diagnosis,"asset_id":asset.id,"reported_fault":symptom])])
         try await restored.sync()
         XCTAssertTrue(restored.queue.isEmpty)
-        let started = try await restored.request("/sessions",method:"POST",body:[
-            "id":visitID,"job_id":diagnosis,"expected_asset_id":asset.id,"symptom":symptom,"source":"typed"])
-        XCTAssertEqual(started.obj("session").id,visitID)
+        let body = diagnosisRequest(diagnosis,asset.id,symptom,[],[:]).adding(["id":visitID])
+        let started = try await restored.beginDiagnosis(body)
+        XCTAssertEqual(started,visitID)
+        XCTAssertEqual(try restored.cached("/jobs/" + diagnosis).obj("session").id,visitID)
         let visitPath = "/sessions/" + visitID
         func card(_ kind:String) async throws -> Record {
             for _ in 0..<20 {

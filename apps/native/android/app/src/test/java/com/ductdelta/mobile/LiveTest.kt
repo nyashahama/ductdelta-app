@@ -56,9 +56,9 @@ class LiveTest {
             val visit = uuid7()
             val symptom = "Outdoor fan will not start. No cooling."
             submit(change(diagnosis,"/jobs",obj("id" to diagnosis,"asset_id" to asset.id,"reported_fault" to symptom)))
-            val started = restored.request("/sessions","POST",obj("id" to visit,"job_id" to diagnosis,
-                "expected_asset_id" to asset.id,"symptom" to symptom,"source" to "typed"))
-            assertEquals(visit,started.obj("session").id)
+            val body = diagnosisRequest(diagnosis,asset.id,symptom,emptyList(),obj()).put("id",visit)
+            assertEquals(visit,restored.beginDiagnosis(body))
+            assertEquals(visit,restored.cached("/jobs/$diagnosis").obj("session").id)
             val path = "/sessions/$visit"
             suspend fun card(kind: String): Record {
                 repeat(30) {

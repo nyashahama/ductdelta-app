@@ -159,34 +159,73 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
                 }
             }
         }
-        Page.START -> {
-            if (route.context != asset.id) { Alert("The unit has changed. Return to the job and review it."); return }
-            Heading(asset.title())
-            Copy(asset.equipment)
-            Input("symptom","Confirm the symptom",job.str("reported_fault"),3)
-            if (job.str("reported_fault").isNotBlank()) Action("Use reported issue",false) { set("symptom",job.str("reported_fault")) }
-            Voice { bytes, _ -> perform {
-                val key = workspace.upload(bytes,"audio")
-                val text = workspace.request("/jobs/$id/symptom-transcript","POST",obj("audio_key" to key,"expected_asset_id" to asset.id))
-                set("symptom",text.str("text"))
-            } }
-            Photo { bytes -> perform { set("faultPhoto",workspace.upload(bytes,"photo")) } }
-            if (field("faultPhoto").isNotBlank()) Copy("Fault photo attached",Blue)
-            Action("Start diagnosis") {
-                perform {
-                    val sessionId = uuid7()
-                    val issue = field("symptom").ifBlank { job.str("reported_fault") }
-                    if (issue.isBlank()) throw ServiceError(0,"Enter a symptom.")
-                    val body = obj("id" to sessionId,"job_id" to id,"expected_asset_id" to asset.id,"symptom" to issue,"source" to "typed")
-                    if (field("faultPhoto").isNotBlank()) body.put("photo_keys", org.json.JSONArray().put(field("faultPhoto")))
-                    val started = workspace.request("/sessions","POST",body)
-                    open(Route(Page.VISIT,started.obj("session").id,id),true)
-                }
-            }
-        }
+        Page.START -> StartVisit()
         Page.IDENTIFY -> Identify()
         else -> Unit
     }
+}
+
+@Composable private fun FieldModel.StartVisit() {
+    val asset = record.obj("asset")
+    if (route.context != asset.id || record.str("status") !in listOf("open","in_progress")) {
+        Alert("The unit or job changed. Review the work order.")
+        return
+    }
+    Heading(asset.title())
+    Copy(asset.equipment)
+    if (!asset.flag("has_manuals")) Alert("No matching manual is available. Check the model and use verified references only.")
+    val existing = record.obj("session")
+    val comparing = existing.str("status") in listOf("active","concluded")
+    if (comparing) {
+        if (results.id != existing.id) {
+            Alert("Review the current visit before continuing.")
+            Action("Reload visit") { perform { load() } }
+            return
+        }
+        Panel(Sky) {
+            Kicker("Diagnosis already started")
+            Copy(results.rows("events").firstOrNull { it.str("kind") == "symptom" }?.obj("payload")?.str("text").orEmpty(),Ink,17,true)
+            Copy("Compare the original issue with your unsent observations below.")
+        }
+    }
+    Input("symptom",if (comparing) "Your observation" else "Confirm the symptom",record.str("reported_fault"),3)
+    if (record.str("reported_fault").isNotBlank()) Action("Use reported issue",false) { set("symptom",record.str("reported_fault")) }
+    if (!comparing && field("transcript").isEmpty()) Voice { bytes, _ -> perform {
+        val key = workspace.upload(bytes,"audio")
+        val text = workspace.request("/jobs/${route.id}/symptom-transcript","POST",obj("audio_key" to key,"expected_asset_id" to asset.id))
+        if (text.str("text").isBlank()) throw ServiceError(0,"No words transcribed. Try again or type the symptom.")
+        set("transcript",text.str("text"))
+    } }
+    if (field("transcript").isNotEmpty()) {
+        Input("transcript","Review transcription",lines = 3)
+        Action("Append to symptom",false) {
+            set("symptom",field("symptom").ifBlank { record.str("reported_fault") } + "\n" + field("transcript"))
+            set("transcript","")
+        }
+        Action("Use transcription",false) { set("symptom",field("transcript")); set("transcript","") }
+        Link("Discard transcription",danger = true) { set("transcript","") }
+        return
+    }
+    val photos = startPhotos()
+    if (photos.size < 10 && (!comparing || results.str("status") == "active")) {
+        Photo { bytes -> perform {
+            val index = (0 until 10).first { field("issuePhoto$it").isEmpty() }
+            set("issuePhoto$index",workspace.upload(bytes,"photo"))
+        } }
+    }
+    if (photos.isNotEmpty()) {
+        Copy("Photos attached · " + photos.size,Blue)
+        Link("Remove last photo",danger = true) {
+            val last = (0 until 10).last { field("issuePhoto$it").isNotEmpty() }
+            set("issuePhoto$last","")
+        }
+    }
+    if (comparing) {
+        if (results.str("status") == "active") Action("Add new observations to visit") { addToCurrent() }
+        Confirm("Continue without adding","Discard this unsent issue and its photos?",true) {
+            perform { finishStart(existing.id) }
+        }
+    } else Action("Start diagnosis") { startDiagnosis() }
 }
 
 @Composable private fun FieldModel.Identify() {

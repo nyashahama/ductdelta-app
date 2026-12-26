@@ -286,6 +286,11 @@ final class FieldModel {
         }
         if !data.id.isEmpty && !route.id.isEmpty && route.id != data.id { throw ServiceError("This record does not match the visit.") }
         record = data
+        if route.page == .start {
+            results = [:]
+            let session = data.obj("session")
+            if ["active","concluded"].contains(session.str("status")) { try await loadComparison(session.id) }
+        }
         if route.page == .job && !data.str("asset_id").isEmpty {
             do { results = try await workspace.get(path + "/follow-up") }
             catch { if !workspace.signedIn || workspace.updateRequired { throw error } }

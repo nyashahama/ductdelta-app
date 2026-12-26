@@ -255,6 +255,11 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         }
         if (data.id.isNotBlank() && route.id.isNotBlank() && data.id != route.id) throw ServiceError(0,"This record does not match the visit.")
         record = data
+        if (route.page == Page.START) {
+            results = obj()
+            val session = data.obj("session")
+            if (session.str("status") in listOf("active","concluded")) loadComparison(session.id)
+        }
         if (route.page == Page.JOB && data.str("asset_id").isNotEmpty()) {
             try { results = workspace.get("/jobs/${route.id}/follow-up") } catch (e: IOException) {
                 if (!workspace.signedIn || workspace.updateRequired) throw e
