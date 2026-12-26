@@ -163,3 +163,28 @@ shell("settings put system font_scale 1.5")
 time.sleep(2)
 find("Your day")
 shot("16-large-text")
+
+
+# Exercise the actual earlier database schema after the normal clean-install tour.
+if int(shell("getprop ro.build.version.sdk").strip()) >= 36:
+    import upgrade
+    shell("am force-stop",package)
+    shell("wm size reset")
+    shell("wm density reset")
+    shell("settings put system font_scale 1.0")
+    upgrade.install()
+    shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
+    tap("Review earlier work",True)
+    find("Move and sync",True)
+    shot("18-upgrade")
+    tap("Move and sync")
+    find("Move and sync?")
+    tap("Move and sync")
+    find("Earlier compressor note",True)
+    shot("19-recovered")
+    tap("Profile")
+    tap("Saved drafts",True)
+    find("Earlier compressor note",True)
+    shot("20-drafts")
+    shell("am force-stop",package)
+    upgrade.check()
