@@ -39,7 +39,7 @@ private struct ScaleMarks: View {
             if let reading = scale.reading {
                 let index = scale.position(reading)
                 let color = scale.outside ? Color(rgb:0xFFBB61) : Color(rgb:0x97B7FF)
-                let base = dial ? center : point(index,size.height-2)
+                let base = dial ? center : point(index,size.height-5)
                 line(base,point(index,2),color,3)
                 dot(base,4,color)
             }
@@ -60,90 +60,129 @@ struct ReadingInstrument: View {
     private var compatible:[String:UnitSpec] { m.specs.filter { $0.value.dimension == m.specs[source]?.dimension } }
     private var raw:String { m.field("reading") }
     private var compact:Bool { UIScreen.main.bounds.height < 775 || size > .xLarge }
+    private var short:Bool { UIScreen.main.bounds.height < 620 }
 
     var body: some View {
-        if help {
-            action("Return to keypad",primary:false) { help = false }
-            ForEach(card.strings("safety"),id:\.self) { warning($0) }
-            heading(card.str("title"))
-            copy(card.str("instruction"),.ink,17)
-            ForEach(card.rows("citations").indices,id:\.self) { index in
-                let ref = card.rows("citations")[index]
-                link(ref.str("label"),"book",ref.str("claim")) {
-                    m.go(ref.str("source") == "page" ? .document : .report,ref.id)
-                }
-            }
-        } else if let spec = compatible[unit] {
+        if let spec = compatible[unit] {
             let number = spec.parse(raw)
             let unusual = number.map(spec.unusual) ?? false
             display(spec,number)
-            controls(number)
-            keypad
-            if unusual { warning("Outside the usual range. Check the meter and unit.") }
-            else if raw.filter(\.isNumber).count > 15 { warning("Use at most 15 digits. Delete the extra digit before saving.",danger:true) }
-            else if !raw.isEmpty && raw != "-" && number == nil { warning("Check the value and unit.",danger:true) }
-            submit(spec,number,unusual)
-            copy(card.str("title"),.muted,15)
+            if help {
+                action("Return to keypad",primary:false) { help = false }
+                ForEach(card.strings("safety"),id:\.self) { warning($0) }
+                heading(card.str("title"))
+                copy(card.str("instruction"),.ink,17)
+                ForEach(card.rows("citations").indices,id:\.self) { index in
+                    let ref = card.rows("citations")[index]
+                    link(ref.str("label"),"book",ref.str("claim")) {
+                        m.go(ref.str("source") == "page" ? .document : .report,ref.id)
+                    }
+                }
+            } else {
+                controls(number)
+                keypad
+                if unusual { warning("Outside the usual range. Check the meter and unit.") }
+                else if raw.filter(\.isNumber).count > 15 { warning("Use at most 15 digits. Delete the extra digit before saving.",danger:true) }
+                else if !raw.isEmpty && raw != "-" && number == nil { warning("Check the value and unit.",danger:true) }
+                submit(spec,number,unusual)
+            }
         } else { warning("The expected unit is unavailable. Return to the visit and check the step.",danger:true) }
     }
 
     private func display(_ spec:UnitSpec,_ number:Double?) -> some View {
-        VStack(alignment:.leading,spacing:5) {
+        VStack(alignment:.leading,spacing:short ? 1 : 5) {
             HStack {
-                Text(raw.fallback("—")).font(.custom("Geist-SemiBold",size:34)).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.42).foregroundStyle(.white)
-                    .frame(maxWidth:.infinity,alignment:.leading)
-                Text(spec.label).font(.custom("Geist-SemiBold",size:17)).foregroundStyle(Color.accentMint)
-                Button { changeValue(String(raw.dropLast())) } label: {
-                    Image(systemName:"delete.left").frame(width:48,height:48).foregroundStyle(.white)
-                }.accessibilityLabel("Delete last digit")
+                Text(card.str("title")).font(.custom("Geist-SemiBold",size:short ? 13 : 15))
+                    .lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(Color.sky).accessibilityAddTraits(.isHeader)
+                Spacer(minLength:0)
+                Text(spec.label).font(.custom("Geist-SemiBold",size:short ? 14 : 17))
+                    .foregroundStyle(Color.accentMint).fixedSize()
             }
+            // The signed value, decimal point and first extra digit get the whole row.
+            Text(raw.fallback("—")).font(.custom("Geist-SemiBold",size:short ? 29 : 34)).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.35).foregroundStyle(.white)
+                .frame(maxWidth:.infinity,alignment:.leading)
+                .frame(height:short ? 36 : size > .xLarge ? 58 : 48)
+                .accessibilityLabel(raw.isEmpty ? "No reading" : raw + " " + spec.label)
             if let scale = meterScale(expected,unit,number) {
                 ScaleMarks(scale:scale,dial:!compact)
                 let comparison = scale.comparison(spec.label)
                 let range = "Expected " + scale.expected(spec.label)
-                if compact {
-                    copy([range,comparison].joinedNonEmpty(),.white,13,true)
+                if compact && !help {
+                    let full = [range,comparison].joinedNonEmpty()
+                    let above = (number ?? scale.target) > scale.target
+                    let status = scale.outside ? (above ? "Above range" : "Below range") : comparison
+                    let brief = scale.outside ? (above ? "High" : "Low") : comparison
+                    ViewThatFits(in:.horizontal) {
+                        Text(full).fixedSize()
+                        Text([range,status].joinedNonEmpty()).fixedSize()
+                        Text([range,brief].joinedNonEmpty()).lineLimit(1).minimumScaleFactor(0.6)
+                    }.font(.custom("Geist-SemiBold",size:13)).foregroundStyle(.white)
+                        .accessibilityLabel(full)
                 } else {
                     copy(range,.sky,15)
                     copy(comparison.fallback("Enter the meter value"),scale.outside ? Color(rgb:0xFFCE88) : .accentMint,16,true)
                 }
             }
-        }.padding(.horizontal,13).padding(.vertical,compact ? 6 : 12).background(Color.navy,in:RoundedRectangle(cornerRadius:16))
+        }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .padding(.horizontal,13).padding(.vertical,short ? 4 : compact ? 6 : 12)
+            .background(Color.navy,in:RoundedRectangle(cornerRadius:16))
     }
 
-    private func controls(_ number:Double?) -> some View {
-        HStack(spacing:2) {
-            if compatible.count > 1 {
+    private var units: some View {
+        ViewThatFits(in:.horizontal) {
+            HStack(spacing:4) {
                 ForEach(compatible.keys.sorted(),id:\.self) { key in
                     Button { m.set("unit",key) } label: {
                         Text(compatible[key]?.label ?? key).font(.custom("Geist-SemiBold",size:15))
-                            .frame(minWidth:48,minHeight:48).padding(.horizontal,2)
+                            .padding(.horizontal,8).frame(minWidth:48,minHeight:48)
                             .foregroundStyle(unit == key ? Color.white : .ink)
                             .background(unit == key ? Color.cobalt : .mist,in:Capsule())
                     }.buttonStyle(.plain).accessibilityAddTraits(unit == key ? .isSelected : [])
                 }
-            } else { copy(compatible[unit]?.label ?? unit,.cobalt,16,true) }
-            Spacer(minLength:0)
-            ForEach([-1,1],id:\.self) { direction in
-                Button { changeValue(adjustReading(raw,direction)) } label: {
-                    Image(systemName:direction < 0 ? "minus" : "plus").frame(width:46,height:48)
-                }.accessibilityLabel(direction < 0 ? "Decrease reading" : "Increase reading").disabled(number == nil)
-            }
-            Button { help = true } label: { Image(systemName:"info.circle").frame(width:46,height:48) }
-                .accessibilityLabel("Step help")
+            }.fixedSize()
+            Menu {
+                ForEach(compatible.keys.sorted(),id:\.self) { key in
+                    Button(compatible[key]?.label ?? key) { m.set("unit",key) }
+                }
+            } label: {
+                HStack(spacing:3) {
+                    Text(compatible[unit]?.label ?? unit).font(.custom("Geist-SemiBold",size:15))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    Image(systemName:"chevron.down").font(.caption)
+                }.padding(.horizontal,6).frame(minWidth:48,minHeight:48)
+                    .foregroundStyle(.white).background(Color.cobalt,in:Capsule())
+            }.accessibilityLabel("Change unit").accessibilityValue(compatible[unit]?.label ?? unit)
         }
     }
 
+    private func controls(_ number:Double?) -> some View {
+        HStack(spacing:0) {
+            if compatible.count > 1 { units }
+            else { copy(compatible[unit]?.label ?? unit,.cobalt,16,true) }
+            Spacer(minLength:0)
+            ForEach([-1,1],id:\.self) { direction in
+                Button { changeValue(adjustReading(raw,direction)) } label: {
+                    Image(systemName:direction < 0 ? "minus" : "plus").frame(width:48,height:48).contentShape(Rectangle())
+                }.accessibilityLabel(direction < 0 ? "Decrease reading" : "Increase reading").disabled(number == nil)
+            }
+            Button { help = true } label: { Image(systemName:"info.circle").frame(width:48,height:48).contentShape(Rectangle()) }
+                .accessibilityLabel("Step help")
+            Button { changeValue(String(raw.dropLast())) } label: {
+                Image(systemName:"delete.left").frame(width:48,height:48).contentShape(Rectangle())
+            }.accessibilityLabel("Delete last digit").disabled(raw.isEmpty)
+        }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
     private var keypad:some View {
-        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:5) {
+        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:short ? 3 : 5) {
             ForEach(Array("123456789±0."),id:\.self) { digit in
                 Button { changeValue(pressMeterKey(raw,digit)) } label: {
                     Text(String(digit)).font(.custom("Geist-SemiBold",size:23)).foregroundStyle(Color.ink)
-                        .frame(maxWidth:.infinity,minHeight:compact ? 48 : 58).background(Color.mist,in:RoundedRectangle(cornerRadius:14))
+                        .frame(maxWidth:.infinity,minHeight:64).background(Color.mist,in:RoundedRectangle(cornerRadius:14))
                 }.buttonStyle(.plain).accessibilityLabel(digit == "±" ? "Change sign" : digit == "." ? "Decimal point" : String(digit))
             }
-        }
+        }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private func changeValue(_ text:String) {
@@ -161,6 +200,9 @@ struct ReadingInstrument: View {
         }
         if unusual {
             Confirm("Confirm unusual reading","Record \(displayed) \(spec.label) outside the usual range?",save).id(displayed+visibleUnit)
-        } else { action("Save reading",enabled:number != nil,save) }
+        } else {
+            action("Save reading",enabled:number != nil,save)
+                .accessibilityHint(displayed.isEmpty ? "" : displayed + " " + spec.label)
+        }
     }
 }

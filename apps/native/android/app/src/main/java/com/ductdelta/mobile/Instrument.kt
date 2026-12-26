@@ -3,6 +3,8 @@ package com.ductdelta.mobile
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -15,7 +17,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -43,10 +50,73 @@ import kotlin.math.sin
         scale.reading?.let { reading ->
             val position = scale.position(reading)
             val color = if (scale.outside) Color(0xFFFFBB61) else Color(0xFF97B7FF)
-            val base = if (dial) center else point(position,size.height-2.dp.toPx())
+            val base = if (dial) center else point(position,size.height-5.dp.toPx())
             drawLine(color,base,point(position,2.dp.toPx()),3.dp.toPx(),StrokeCap.Round)
             drawCircle(color,4.dp.toPx(),base)
         }
+    }
+}
+
+@Composable private fun MeterUnits(choices: Map<String,UnitSpec>,unit:String,select:(String)->Unit) {
+    val label = choices.getValue(unit).label
+    if (choices.size == 1) {
+        Copy(label,Blue,16,true)
+        return
+    }
+    BoxWithConstraints {
+        val measure = rememberTextMeasurer()
+        val style = TextStyle(fontFamily = Face,fontSize = 15.sp,fontWeight = FontWeight.SemiBold)
+        val width = with(LocalDensity.current) {
+            choices.values.fold(0.dp) { total,spec ->
+                total + maxOf(48.dp,measure.measure(spec.label,style).size.width.toDp()+16.dp)
+            } + 4.dp*(choices.size-1)
+        }
+        if (width <= maxWidth) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for ((key,spec) in choices) {
+                    val active = key == unit
+                    Box(Modifier.clip(pill).background(if (active) Blue else Mist)
+                        .semantics { selected = active }
+                        .clickable(role = Role.RadioButton) { select(key) }
+                        .sizeIn(minWidth = 48.dp,minHeight = 48.dp).padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center) { Copy(spec.label,if (active) White else Ink,15,true) }
+                }
+            }
+        } else {
+            var expanded by remember { mutableStateOf(false) }
+            Row(Modifier.clip(pill).background(Blue).clickable(role = Role.Button,onClickLabel = "Change unit") { expanded = true }
+                .heightIn(min = 48.dp).padding(horizontal = 6.dp),verticalAlignment = Alignment.CenterVertically) {
+                BasicText(label,Modifier.weight(1f,false),style.copy(color = White),maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(10.sp,15.sp))
+                Icon(Icons.Default.ArrowDropDown,null,Modifier.size(18.dp),tint = White)
+            }
+            DropdownMenu(expanded,{ expanded = false }) {
+                for ((key,spec) in choices) {
+                    DropdownMenuItem(text = { Copy(spec.label,Ink,16,key == unit) },onClick = {
+                        expanded = false
+                        select(key)
+                    })
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun CompactRange(scale:MeterScale,label:String,short:Boolean) {
+    val range = "Expected " + scale.expected(label)
+    val comparison = scale.comparison(label)
+    val full = joined(range,comparison)
+    val above = (scale.reading ?: scale.target) > scale.target
+    val status = if (!scale.outside) comparison else if (above) "Above range" else "Below range"
+    val brief = if (!scale.outside) comparison else if (above) "High" else "Low"
+    val style = TextStyle(fontFamily = Face,fontSize = 13.sp,fontWeight = FontWeight.SemiBold,color = White)
+    val measure = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth().height(if (short) 19.dp else 26.dp)
+        .clearAndSetSemantics { contentDescription = full },contentAlignment = Alignment.CenterStart) {
+        val visible = listOf(full,joined(range,status)).firstOrNull {
+            measure.measure(it,style).size.width <= constraints.maxWidth
+        } ?: joined(range,brief)
+        BasicText(visible,style = style,maxLines = 1,autoSize = TextAutoSize.StepBased(8.sp,13.sp))
     }
 }
 
@@ -63,12 +133,43 @@ import kotlin.math.sin
     }
     val raw = field("reading")
     val number = spec.parse(raw)
-    val compact = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 725.dp || fontScale > 1.2f }
+    val density = LocalDensity.current
+    val bars = WindowInsets.safeDrawing
+    val available = LocalWindowInfo.current.containerSize.height - bars.getTop(density) - bars.getBottom(density)
+    val compact = with(density) { available.toDp() < 725.dp || fontScale > 1.2f }
+    val short = with(density) { available.toDp() < 565.dp }
     val unusual = number != null && number !in spec.normal
     val scale = meterScale(expected,unit,number)
     var help by remember(route) { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     fun changeValue(text:String) { set("reading",text); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    Column(Modifier.fillMaxWidth().background(Navy,rounded)
+        .padding(horizontal = 13.dp,vertical = if (short) 3.dp else if (compact) 6.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (short) 1.dp else 5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(card.str("title"),Modifier.weight(1f).semantics { heading() },color = Sky,fontFamily = Face,
+                fontWeight = FontWeight.SemiBold,fontSize = if (short) 13.sp else 15.sp,
+                lineHeight = if (short) 17.sp else 20.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
+            Text(spec.label,color = Mint,fontFamily = Face,fontWeight = FontWeight.SemiBold,
+                fontSize = if (short) 14.sp else 17.sp,lineHeight = if (short) 17.sp else 22.sp)
+        }
+        // Reserve the full row for the sign, point, 15 digits and first excess digit.
+        Box(Modifier.fillMaxWidth().height(if (short) 36.dp else if (compact) 50.dp else 48.dp),
+            contentAlignment = Alignment.CenterStart) {
+            BasicText(raw.ifEmpty { "—" },style = TextStyle(color = White,fontFamily = Face,
+                fontWeight = FontWeight.SemiBold,fontFeatureSettings = "tnum"),maxLines = 1,
+                autoSize = TextAutoSize.StepBased(12.sp,34.sp))
+        }
+        if (scale != null) {
+            ScaleMarks(scale,!compact)
+            if (compact && !help) CompactRange(scale,spec.label,short)
+            else {
+                Copy("Expected " + scale.expected(spec.label),Sky,15)
+                Copy(scale.comparison(spec.label).ifEmpty { "Enter the meter value" },
+                    if (scale.outside) Color(0xFFFFCE88) else Mint,16,true)
+            }
+        }
+    }
     if (help) {
         BackHandler { help = false }
         Action("Return to keypad",false) { help = false }
@@ -80,31 +181,8 @@ import kotlin.math.sin
         }
         return
     }
-    Column(Modifier.fillMaxWidth().background(Navy,rounded).padding(horizontal = 13.dp,vertical = if (compact) 6.dp else 12.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                Heading(raw.ifEmpty { "—" },when { raw.length > 12 -> 17; raw.length > 8 -> 24; else -> 34 }, White)
-            }
-            Copy(spec.label,Mint,17,true)
-            IconButton({ changeValue(field("reading").dropLast(1)) }) { Icon(Icons.Default.Clear,"Delete last digit",tint=White) }
-        }
-        if (scale != null) {
-            ScaleMarks(scale,!compact)
-            val comparison = scale.comparison(spec.label)
-            val range = "Expected " + scale.expected(spec.label)
-            if (compact) Copy(joined(range,comparison),White,13,true)
-            else {
-                Copy(range,Sky,15)
-                Copy(comparison.ifEmpty { "Enter the meter value" }, if (scale.outside) Color(0xFFFFCE88) else Mint,16,true)
-            }
-        }
-    }
     Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) {
-            if (compatible.size > 1) Options(compatible.map { it.key to it.value.label },unit) { set("unit",it) }
-            else Copy(spec.label,Blue,16,true)
-        }
+        Box(Modifier.weight(1f)) { MeterUnits(compatible,unit) { set("unit",it) } }
         for (direction in listOf(-1,1)) {
             IconButton(onClick = { changeValue(adjustReading(field("reading"),direction)) },enabled = number != null,
                 modifier = Modifier.semantics { contentDescription = if (direction < 0) "Decrease reading" else "Increase reading" }) {
@@ -112,8 +190,11 @@ import kotlin.math.sin
             }
         }
         IconButton({ help = true }) { Icon(Icons.Default.Info,"Step help",tint = Blue) }
+        IconButton({ changeValue(field("reading").dropLast(1)) },enabled = raw.isNotEmpty()) {
+            Icon(Icons.Default.Clear,"Delete last digit",tint = if (raw.isEmpty()) Muted else Blue)
+        }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (short) 2.dp else 5.dp)) {
         for (keys in listOf("123","456","789","±0.")) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 keys.forEach { digit ->
@@ -122,7 +203,7 @@ import kotlin.math.sin
                         if (digit == '.') contentDescription = "Decimal point"
                     }.clickable(role = Role.Button) {
                         changeValue(pressMeterKey(field("reading"),digit))
-                    }.heightIn(min = if (compact) 48.dp else 60.dp),contentAlignment = Alignment.Center) { Copy("$digit",Ink,23,true) }
+                    }.heightIn(min = 64.dp),contentAlignment = Alignment.Center) { Copy("$digit",Ink,23,true) }
                 }
             }
         }
@@ -140,5 +221,4 @@ import kotlin.math.sin
     }
     if (unusual) key(raw,unit) { Confirm("Confirm unusual reading","Record $raw " + spec.label + " outside the usual range?",confirm=saveReading) }
     else Action("Save reading", enabled = number != null, onClick = saveReading)
-    Copy(card.str("title"),size = 15)
 }
