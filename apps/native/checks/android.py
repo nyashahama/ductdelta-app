@@ -36,6 +36,8 @@ def find(text, scroll=False):
         if scroll and attempt in (1,3,5,7):
             shell("input swipe 200 455 200 170 320")
         time.sleep(0.5)
+    shot("failed")
+    print("Visible labels", [n.get("text") for n in nodes if n.get("text") and not n.get("text").isdigit()])
     raise AssertionError(f"Missing {text}")
 
 

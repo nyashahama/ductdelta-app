@@ -5,4 +5,4 @@ python3 checks/fixture.py > fixture.log 2>&1 &
 server=$!
 trap 'kill "$server" || true' EXIT
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-python3 checks/android.py
+python3 checks/android.py || { cat fixture.log; adb logcat -b crash -d -t 60; exit 1; }
