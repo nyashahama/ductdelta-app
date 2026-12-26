@@ -128,4 +128,22 @@ final class EarlierRepairTests: XCTestCase {
         XCTAssertFalse(
             repairMatches((form as Record).adding(["_fixCount": "1"]), repaired.adding(["fix_record_id": uuid7()])))
     }
+
+    @MainActor func testRepairLinksAndSymptomsDistinguishBothDrafts() async throws {
+        let work = try stage()
+        XCTAssertTrue(try XCTUnwrap(work.draftChoices(.gmt)[source.draft]).detail.contains("Earlier repair draft"))
+        let initial = work.repairLinks(job)
+        XCTAssertEqual(initial.earlier, [source])
+        XCTAssertEqual(initial.title, "Record repair")
+        try work.saveDraft(target.draft, fields: ["_evidence": visitID + "\nclear\n\n", "notes": "Current"])
+        XCTAssertEqual(work.repairLinks(job).title, "Resume repair draft")
+        XCTAssertEqual(work.repairLinks(job).earlier, [source])
+        let details = visit.adding(["events": [["kind": "symptom", "payload": ["text": "Fan stopped"]] as Record]])
+        XCTAssertEqual(reportSymptom(job, details, form).reference, "Fan stopped")
+        XCTAssertTrue(reportSymptom(job, details, form).editable)
+        XCTAssertEqual(reportSymptom(job, details, ["symptom": "  Fan stopped "]).reference, "")
+        XCTAssertFalse(reportSymptom(job, details, [:]).editable)
+        XCTAssertEqual(reportSymptom(job, details, ["symptom": ""]).hint, "Use diagnosis symptom")
+        XCTAssertTrue(reportSymptom(job, details.adding(["job_id": "other"]), form).reference.isEmpty)
+    }
 }

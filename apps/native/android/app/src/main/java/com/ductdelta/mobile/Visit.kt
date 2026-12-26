@@ -50,7 +50,7 @@ private fun FieldModel.UnsentAnswers(current: Int?, active: Boolean) {
 }
 
 @Composable
-private fun VisitSymptom(text: String, inLog: Boolean) {
+internal fun VisitSymptom(text: String, inLog: Boolean) {
     var expanded by remember(text) { mutableStateOf(false) }
     val preview = remember(text) { visitSymptomPreview(text) }
     if (!inLog && !expanded && (text != preview || text.length > 48)) {
@@ -244,7 +244,9 @@ fun FieldModel.Visit() {
             Link("Plan a follow-up", Icons.Default.DateRange) {
                 visitDestination(Page.PLAN, target)
             }
-            Link("Record repair", Icons.Default.Build) { visitDestination(Page.REPAIR, target) }
+            Link(workspace.repairLinks(currentWork).title, Icons.Default.Build) {
+                visitDestination(Page.REPAIR, target)
+            }
             Heading("Visit notes", 21)
             Input("note", "Observation", "Add a private visit note", 2)
             val note = VisitText(field("note"))

@@ -159,7 +159,9 @@ extension FieldScreen {
                 action("Identify unit") { m.go(.identify, id, "", version) }
             } else if let target = workspace.firstUnitRepairRoute(data) {
                 copy("Saved on this phone. The repair will sync after the job and unit.")
-                action("Record repair") { m.go(.repair, target.id, target.context, target.version) }
+                action(workspace.drafts[target.draft] == nil ? "Record repair" : "Resume repair draft") {
+                    m.go(.repair, target.id, target.context, target.version)
+                }
                 action("Check sync", primary: false) { m.go(.sync) }
             } else {
                 warning(
@@ -171,6 +173,7 @@ extension FieldScreen {
         earlierSafety
         if !m.results.flag("blocked"), m.results.obj("pending")["result"] != nil { planSummary(m.results) }
         if mine && !data.flag("pending") {
+            let repairs = workspace.repairLinks(data)
             if !data.str("asset_id").isEmpty && unit.id.isEmpty {
                 warning("Unit details unavailable. Refresh before continuing.")
             } else if unit.id.isEmpty {
@@ -183,10 +186,18 @@ extension FieldScreen {
                 } else {
                     action("Start diagnosis") { m.go(.start, id, unit.id, version) }
                 }
-                action("Record repair", primary: false) { m.go(.repair, id, unit.id, version) }
+                action(repairs.title, primary: false) { m.go(.repair, id, unit.id, version) }
                 unitManualLink(data.str("asset_id"), unit)
                 if !active && data.strings("fix_record_ids").isEmpty && data.str("fix_record_id").isEmpty {
                     link("Change unit", "pencil") { m.go(.identify, id, "", version) }
+                }
+            }
+            ForEach(repairs.earlier, id: \.self) { source in
+                link(
+                    "Earlier repair draft", "doc.text",
+                    source.context == unit.id ? "Review saved work" : "Check unit"
+                ) {
+                    m.go(.repair, source.id, source.context, source.version)
                 }
             }
         }

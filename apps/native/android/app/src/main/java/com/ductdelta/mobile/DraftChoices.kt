@@ -85,6 +85,8 @@ private fun Workspace.draftLabel(route: Route, draft: Record, step: Int): DraftL
     if (route.page == Page.READING) note = if (step > 0) "Step " + step else "Check visit"
     if (route.page == Page.REPAIR && guidedRepair { draft.str(it) })
         note = joined(note, "Review the original visit")
+    else if (route.page == Page.REPAIR && unit.isNotEmpty() && earlierRepair(route) != null)
+        note = "Earlier repair draft"
     val heading = joined(ref, site)
     val serial = if (unit.isEmpty()) "" else singleLine(asset.str("serial"))
     return DraftLabel(route, heading, serial, job.str("opened_at"), note)

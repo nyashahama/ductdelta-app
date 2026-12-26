@@ -73,6 +73,8 @@ extension Workspace {
         if route.page == .reading { note = step > 0 ? "Step " + String(step) : "Check visit" }
         if route.page == .repair && guidedRepair(draft) {
             note = [note, "Review the original visit"].joinedNonEmpty()
+        } else if route.page == .repair, !unit.isEmpty, earlierRepair(route) != nil {
+            note = "Earlier repair draft"
         }
         let heading = [ref, site].joinedNonEmpty()
         let serial = unit.isEmpty ? "" : singleLine(asset.str("serial"))

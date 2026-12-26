@@ -127,7 +127,13 @@ private struct VisitSheetContent: View {
                     link("Add note", "square.and.pencil") { writing = true }
                     link("Ask a lead", "envelope") { open { m.go(.help, target.id) } }
                     link("Plan a follow-up", "calendar") { open { m.visitDestination(.plan, target) } }
-                    link("Record repair", "wrench") { open { m.visitDestination(.repair, target) } }
+                    let repairs = m.workspace.repairLinks(m.currentWork)
+                    link(repairs.title, "wrench") { open { m.visitDestination(.repair, target) } }
+                    ForEach(repairs.earlier, id: \.self) { source in
+                        link("Earlier repair draft", "doc.text") {
+                            open { m.go(.repair, source.id, source.context, source.version) }
+                        }
+                    }
                     link("Refresh", "arrow.clockwise") { open { m.perform { try await m.refresh() } } }
                 }.padding(20)
             }.presentationDetents([.height(430), .large])

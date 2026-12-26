@@ -154,6 +154,10 @@ source paths, schema and web checks describe the earlier client.
   confirmation and rechecks the owner, assignment, history, unit, visit,
   changes waiting to sync and both drafts. Keep a reopened job separate.
   A move never accepts a proposed cause, confirms service or sends a report.
+  Offer Earlier repair draft on the job, in the visit menu and in Saved
+  drafts. Label the current report Resume repair draft. Show a different
+  diagnosis symptom separately, with the full text available on demand.
+  Clearing an imported symptom uses the diagnosis symptom.
 - Keep the report action above the keyboard. Show Cancel alongside Save
   edits after dismissing the keyboard. Cancelling changed work still asks
   before discarding. A report in conflict or a change of equipment or

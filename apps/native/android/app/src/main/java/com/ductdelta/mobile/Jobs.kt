@@ -234,7 +234,10 @@ fun FieldModel.WorkOrder() {
                     Action("Identify unit") { go(Page.IDENTIFY, id, version = version) }
                 } else if (target != null) {
                     Copy("Saved on this phone. The repair will sync after the job and unit.")
-                    Action("Record repair") {
+                    Action(
+                        if (workspace.drafts.has(target.draft)) "Resume repair draft"
+                        else "Record repair"
+                    ) {
                         go(Page.REPAIR, target.id, target.context, target.version)
                     }
                     Action("Check sync", false) { go(Page.SYNC) }
@@ -250,6 +253,7 @@ fun FieldModel.WorkOrder() {
             if (!results.flag("blocked") && results.obj("pending").has("result"))
                 PlanSummary(results)
             if (mine && !job.flag("pending")) {
+                val repairs = workspace.repairLinks(job)
                 if (job.str("asset_id").isNotEmpty() && asset.id.isEmpty())
                     Alert("Unit details unavailable. Refresh before continuing.")
                 else if (asset.id.isEmpty())
@@ -263,7 +267,7 @@ fun FieldModel.WorkOrder() {
                             go(Page.VISIT, session.id, id)
                         }
                     else Action("Start diagnosis") { go(Page.START, id, asset.id, version) }
-                    Action("Record repair", false) { go(Page.REPAIR, id, asset.id, version) }
+                    Action(repairs.title, false) { go(Page.REPAIR, id, asset.id, version) }
                     UnitManualLink(job.str("asset_id"), asset)
                     if (
                         !active &&
@@ -273,6 +277,15 @@ fun FieldModel.WorkOrder() {
                         Link("Change unit", Icons.Default.Edit) {
                             go(Page.IDENTIFY, id, version = version)
                         }
+                }
+                for (source in repairs.earlier) {
+                    Link(
+                        "Earlier repair draft",
+                        Icons.Default.Build,
+                        if (source.context == asset.id) "Review saved work" else "Check unit",
+                    ) {
+                        go(Page.REPAIR, source.id, source.context, source.version)
+                    }
                 }
             }
             workspace.planRoute(job, id)?.let { target ->

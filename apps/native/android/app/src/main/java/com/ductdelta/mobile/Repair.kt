@@ -142,17 +142,42 @@ private fun FieldModel.ReportUnitLabel() {
 }
 
 @Composable
+private fun FieldModel.EarlierDraftReview(review: EarlierRepair) {
+    Heading("Earlier repair draft", 26)
+    if (review.sameUnit) ReportUnitLabel()
+    Copy(review.message)
+    if (review.text.isNotEmpty()) Panel(Mist) { SelectionContainer { Copy(review.text, Ink) } }
+    if (review.canMove)
+        key(review) {
+            Confirm(
+                "Use earlier draft",
+                "Move this work to the current diagnosis? Choose the service result again before saving. Nothing will be sent.",
+            ) {
+                perform {
+                    val next = workspace.adoptEarlierRepair(review)
+                    open(next, replace = true)
+                }
+            }
+        }
+    else if (review.currentDraft)
+        Action("Open current draft") { perform { open(review.target, replace = true) } }
+    Action("View job", false) { go(Page.JOB, review.source.id) }
+    if (review.source == review.target)
+        Link("Manage saved drafts", Icons.AutoMirrored.Filled.List) { go(Page.DRAFTS) }
+}
+
+@Composable
 fun FieldModel.Repair() {
     val id = route.id
     if (route.page == Page.REPAIR && !repairReady) {
-        if (busy) Copy("Checking visit history…")
+        val review = if (record.id == route.id) workspace.earlierRepair(route) else null
+        if (review != null) EarlierDraftReview(review)
+        else if (busy) Copy("Checking visit history…")
         else Action("Check visit again") { perform { load() } }
         return
     }
     val edit = route.page == Page.EDIT
     val result = confirmedResult(record, evidence)
-    val session = record.obj("session")
-    val active = session.str("status") in listOf("active", "concluded")
     if (route.page == Page.REPORT) {
         val earlier = record.opt("current_for_job") == false
         Kicker(
@@ -252,9 +277,12 @@ fun FieldModel.Repair() {
     if (!edit) EarlierSafety()
     ReportUnitLabel()
     if (!edit) {
-        Copy(record.str("reported_fault"))
-        if (!active || fields.containsKey("symptom"))
-            Input("symptom", "Symptom", record.str("reported_fault"))
+        val issue = reportSymptom(record, results, fields)
+        if (issue.reference.isNotEmpty()) {
+            Kicker(issue.label)
+            VisitSymptom(issue.reference, false)
+        }
+        if (issue.editable) Input("symptom", "Symptom", issue.hint, lines = 2)
         if (stopped)
             Alert(
                 "Safety concern reported. Do not perform the disputed check. Record only your own findings.",

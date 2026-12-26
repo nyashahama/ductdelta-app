@@ -19,11 +19,42 @@ extension FieldScreen {
         }
     }
 
+    @ViewBuilder private func earlierDraft(_ review: EarlierRepair) -> some View {
+        heading("Earlier repair draft", 26)
+        if review.sameUnit { reportUnitLabel }
+        copy(review.message)
+        if !review.text.isEmpty {
+            panel(.mist) {
+                copy(review.text, .ink).textSelection(.enabled)
+            }
+        }
+        if review.canMove {
+            Confirm(
+                "Use earlier draft",
+                "Move this work to the current diagnosis? Choose the service result again before saving. Nothing will be sent."
+            ) {
+                m.perform {
+                    let next = try workspace.adoptEarlierRepair(review)
+                    try await m.open(next, replace: true)
+                }
+            }.id(review)
+        } else if review.currentDraft {
+            action("Open current draft") {
+                m.perform { try await m.open(review.target, replace: true) }
+            }
+        }
+        action("View job", primary: false) { m.go(.job, review.source.id) }
+        if review.source == review.target {
+            link("Manage saved drafts", "doc.text") { m.go(.drafts) }
+        }
+    }
+
     @ViewBuilder var repair: some View {
         let edit = route.page == .edit
-        let session = data.obj("session")
         if route.page == .repair && !m.repairReady {
-            if m.busy {
+            if data.id == route.id, let review = workspace.earlierRepair(route) {
+                earlierDraft(review)
+            } else if m.busy {
                 copy("Checking visit history…")
             } else {
                 action("Check visit again") { m.perform { try await m.load() } }
@@ -41,10 +72,12 @@ extension FieldScreen {
             if !edit { earlierSafety }
             reportUnitLabel
             if !edit {
-                copy(data.str("reported_fault"))
-                if !["active", "concluded"].contains(session.str("status")) || m.fields["symptom"] != nil {
-                    input("symptom", "Symptom", data.str("reported_fault"))
+                let issue = reportSymptom(data, m.results, m.fields)
+                if !issue.reference.isEmpty {
+                    kicker(issue.label)
+                    VisitSymptom(text: issue.reference, inLog: false).id(issue.reference)
                 }
+                if issue.editable { input("symptom", "Symptom", issue.hint, lines: 2) }
                 if m.stopped {
                     warning(
                         "Safety concern reported. Do not perform the disputed check. Record only your own findings.",

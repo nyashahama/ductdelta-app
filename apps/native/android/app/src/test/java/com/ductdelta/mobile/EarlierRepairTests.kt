@@ -179,4 +179,48 @@ class EarlierRepairTests {
             )
         )
     }
+
+    @Test
+    fun repairLinksAndSymptomsDistinguishBothDrafts() = runBlocking {
+        val work = stage()
+        assertTrue(
+            requireNotNull(work.draftChoices(java.time.ZoneOffset.UTC)[source.draft])
+                .detail
+                .contains("Earlier repair draft")
+        )
+        val initial = work.repairLinks(job)
+        assertEquals(listOf(source), initial.earlier)
+        assertEquals("Record repair", initial.title)
+        work.saveDraft(
+            target.draft,
+            obj("_evidence" to "$visitID\nclear\n\n", "notes" to "Current"),
+        )
+        assertEquals("Resume repair draft", work.repairLinks(job).title)
+        assertEquals(listOf(source), work.repairLinks(job).earlier)
+        val details =
+            visit.adding(
+                obj(
+                    "events" to
+                        JSONArray()
+                            .put(
+                                obj("kind" to "symptom", "payload" to obj("text" to "Fan stopped"))
+                            )
+                )
+            )
+        val fields = mapOf("symptom" to "First symptom")
+        assertEquals("Fan stopped", reportSymptom(job, details, fields).reference)
+        assertTrue(reportSymptom(job, details, fields).editable)
+        assertEquals(
+            "",
+            reportSymptom(job, details, mapOf("symptom" to "  Fan stopped ")).reference,
+        )
+        assertFalse(reportSymptom(job, details, emptyMap()).editable)
+        assertEquals(
+            "Use diagnosis symptom",
+            reportSymptom(job, details, mapOf("symptom" to "")).hint,
+        )
+        assertTrue(
+            reportSymptom(job, details.adding(obj("job_id" to "other")), fields).reference.isEmpty()
+        )
+    }
 }

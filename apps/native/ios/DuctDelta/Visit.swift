@@ -1,6 +1,6 @@
 import SwiftUI
 
-private struct VisitSymptom: View {
+struct VisitSymptom: View {
     let text: String
     let inLog: Bool
     @State private var expanded = false
@@ -212,7 +212,7 @@ extension FieldScreen {
         link("Ask a lead", "envelope") { m.go(.help, route.id) }
         if let target = m.visitTarget {
             link("Plan a follow-up", "calendar") { m.visitDestination(.plan, target) }
-            link("Record repair", "wrench") { m.visitDestination(.repair, target) }
+            link(workspace.repairLinks(m.currentWork).title, "wrench") { m.visitDestination(.repair, target) }
             heading("Visit notes", 21)
             input("note", "Observation", "Add a private visit note", lines: 2)
             let note = VisitText(field("note"))

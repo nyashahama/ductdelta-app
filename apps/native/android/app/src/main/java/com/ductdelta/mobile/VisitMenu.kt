@@ -112,13 +112,24 @@ fun FieldModel.VisitMenu(target: VisitTools) {
                     visitDestination(Page.PLAN, target)
                 },
             )
+            val repairs = workspace.repairLinks(currentWork)
             DropdownMenuItem(
-                { Copy("Record repair", Ink) },
+                { Copy(repairs.title, Ink) },
                 {
                     menu = false
                     visitDestination(Page.REPAIR, target)
                 },
             )
+            for (source in repairs.earlier) {
+                DropdownMenuItem(
+                    { Copy("Earlier repair draft", Ink) },
+                    {
+                        menu = false
+                        if (visitTarget == target)
+                            go(Page.REPAIR, source.id, source.context, source.version)
+                    },
+                )
+            }
             DropdownMenuItem(
                 { Copy("Refresh", Ink) },
                 {
