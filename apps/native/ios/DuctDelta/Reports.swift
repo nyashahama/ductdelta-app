@@ -1,6 +1,20 @@
 import SwiftUI
 
 extension FieldScreen {
+    @ViewBuilder var reportUnitLabel: some View {
+        let closing = route.page == .repair
+        let asset = closing ? data.obj("asset") : m.reportEquipment
+        if !asset.id.isEmpty && asset.id == data.str("asset_id") {
+            let unit = visitUnit(asset)
+            VStack(alignment:.leading,spacing:4) {
+                let address = [closing ? data.str("external_ref") : "",asset.str("site_name")].joinedNonEmpty()
+                if !address.isEmpty { kicker(address) }
+                if !unit.equipment.isEmpty { copy(unit.equipment,.ink,19,true) }
+                if !unit.serial.isEmpty { copy("S/N " + unit.serial,.ink,16).accessibilityLabel("Serial number " + unit.serial) }
+            }.textSelection(.enabled)
+        } else if !closing { copy("Original unit details unavailable.",.muted,15) }
+    }
+
     @ViewBuilder var repair: some View {
         let edit = route.page == .edit
         let session = data.obj("session")
@@ -9,9 +23,9 @@ extension FieldScreen {
             warning("The record changed. Review the new version before saving.")
             copy([field("root_cause"),field("action"),field("notes")].joinedNonEmpty())
         } else {
+            if !edit { earlierSafety }
+            reportUnitLabel
             if !edit {
-                earlierSafety
-                heading(data.obj("asset").equipment)
                 copy(data.str("reported_fault"))
                 if !["active","concluded"].contains(session.str("status")) || m.fields["symptom"] != nil { input("symptom","Symptom",data.str("reported_fault")) }
                 if m.stopped { warning("Safety concern reported. Do not perform the disputed check. Record only your own findings.",danger:true) }
@@ -130,6 +144,7 @@ extension FieldScreen {
         let earlier = data.bool("current_for_job") == false
         kicker([earlier ? "Earlier visit" : "Confirmed",m.reportLinks?.source?.label ?? "",m.format(data.str("confirmed_at"))].joinedNonEmpty())
         heading(data.str("root_cause"),27)
+        reportUnitLabel
         copy(data.str("symptom"))
         if let evidence { RepairChart(source:evidence,after:check.after) }
         panel {

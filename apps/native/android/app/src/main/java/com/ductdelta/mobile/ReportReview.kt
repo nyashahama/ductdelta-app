@@ -22,6 +22,15 @@ val FieldModel.evidenceKey get() = listOf(results.id,if (stopped) "held" else "c
 
 suspend fun FieldModel.prepareReport(acceptedVisit:Record? = null) {
     val closing = route.page == Page.REPAIR
+    if (!closing) {
+        val shown = route
+        val original = record
+        reportEquipment = obj()
+        val unit = workspace.reportUnit(original)
+        if (route != shown || record.id != original.id || !workspace.signedIn || workspace.updateRequired)
+            throw kotlinx.coroutines.CancellationException()
+        if (unit.id == record.str("asset_id")) reportEquipment = unit
+    }
     val job = if (closing) route.id else record.str("job_id")
     val summary = record.obj("session")
     val active = summary.str("status") in listOf("active","concluded")

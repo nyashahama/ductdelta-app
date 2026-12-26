@@ -86,6 +86,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var photo by mutableStateOf(PhotoReview())
     var editingResult by mutableStateOf<VisitCorrection?>(null)
     var reportLinks by mutableStateOf<ReportOptions?>(null)
+    var reportEquipment by mutableStateOf(obj())
     var dayOrder by mutableStateOf(obj())
     var dayReceipt by mutableStateOf<DayReport?>(null)
     var dayVisit by mutableStateOf(obj())
@@ -212,6 +213,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         preferredDayJob = ""
         selectDay(obj())
         reportLinks = null
+        reportEquipment = obj()
         correction = null
         editingResult = null
         pendingLink = null
@@ -430,6 +432,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         correction = if (next.page == Page.CORRECT) workspace.correction(next.id,next.context) else null
         correctionEpoch = workspace.epoch
         reportLinks = null
+        reportEquipment = obj()
         originalEdit = emptyMap()
         editingPlan = false
         copyResult = ""
@@ -565,6 +568,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 record = obj()
                 results = obj()
                 reportLinks = null
+                reportEquipment = obj()
                 photo = PhotoReview()
             }
             if (route.page == Page.DAY) selectDay(obj())

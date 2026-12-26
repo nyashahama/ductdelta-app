@@ -101,6 +101,7 @@ final class FieldModel {
     var photo = PhotoReview()
     var editingResult: VisitCorrection?
     var reportLinks:ReportOptions?
+    var reportEquipment:Record = [:]
     var dayOrder:Record = [:]
     var dayReceipt:DayReport?
     var dayVisit:Record = [:]
@@ -232,6 +233,7 @@ final class FieldModel {
         preferredDayJob = ""
         selectDay([:])
         reportLinks = nil
+        reportEquipment = [:]
         pendingLink = nil
         showLeaveIssue = false
         actionWait = 0
@@ -466,6 +468,7 @@ final class FieldModel {
         correction = next.page == .correct ? workspace.correction(next.id,job:next.context) : nil
         correctionEpoch = workspace.epoch
         reportLinks = nil
+        reportEquipment = [:]
         originalEdit = [:]
         editingPlan = false
         copyResult = ""
@@ -597,6 +600,7 @@ final class FieldModel {
                 record = [:]
                 results = [:]
                 reportLinks = nil
+                reportEquipment = [:]
                 photo = PhotoReview()
             }
             if route.page == .day { selectDay([:]) }

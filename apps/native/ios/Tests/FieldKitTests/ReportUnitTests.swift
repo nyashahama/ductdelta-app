@@ -99,4 +99,23 @@ final class ReportUnitTests:XCTestCase {
         _ = try await work.get("/assets/first")
         XCTAssertEqual(work.cachedReportUnit(report).id,"first")
     }
+
+    @MainActor func testReaderAndEditorShowOnlyTheConfirmedEquipment() async throws {
+        let service = ServiceStub(), work = try service.restore()
+        let model = FieldModel(workspace:work,specs:[:])
+        let fix:Record = ["id":"repair","job_id":"job","asset_id":"actual","version":2,"current_for_job":true]
+        let unit:Record = ["id":"actual","model_text":"R-15","serial":"2026-001","version":1]
+        service.request = { path,_ in
+            if path == "/fix-records/repair" { return fix }
+            if path == "/assets/actual" { return unit }
+            throw ServiceError("No longer accessible",status:403)
+        }
+        try await model.open(Route(.report,"repair"))
+        XCTAssertEqual(model.reportEquipment.id,"actual")
+        XCTAssertEqual(model.reportEquipment.str("serial"),"2026-001")
+        try await model.open(Route(.edit,"repair","actual",2))
+        XCTAssertEqual(model.reportEquipment.id,"actual")
+        try await model.open(Route(.profile))
+        XCTAssertTrue(model.reportEquipment.isEmpty)
+    }
 }

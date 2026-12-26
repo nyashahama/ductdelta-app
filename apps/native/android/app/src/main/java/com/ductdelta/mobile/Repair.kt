@@ -97,6 +97,21 @@ fun FieldModel.prefill(report: Record) {
     }
 }
 
+@Composable private fun FieldModel.ReportUnitLabel() {
+    val closing = route.page == Page.REPAIR
+    val asset = if (closing) record.obj("asset") else reportEquipment
+    if (asset.id.isNotEmpty() && asset.id == record.str("asset_id")) {
+        val unit = visitUnit(asset)
+        SelectionContainer {
+            androidx.compose.foundation.layout.Column {
+                Kicker(joined(if (closing) record.str("external_ref") else "",asset.str("site_name")))
+                Copy(unit.equipment,Ink,19,true)
+                if (unit.serial.isNotEmpty()) Copy("S/N " + unit.serial,Ink,16)
+            }
+        }
+    } else if (!closing) Copy("Original unit details unavailable.",Muted,15)
+}
+
 @Composable fun FieldModel.Repair() {
     val id = route.id
     val edit = route.page == Page.EDIT
@@ -107,6 +122,7 @@ fun FieldModel.prefill(report: Record) {
         val earlier = record.opt("current_for_job") == false
         Kicker(joined(if (earlier) "Earlier visit" else "Confirmed",reportLinks?.source?.label.orEmpty(),format(record.str("confirmed_at"))))
         Heading(record.str("root_cause"),27)
+        ReportUnitLabel()
         Copy(record.str("symptom"))
         val check = serviceCheck(record.str("notes"),evidence)
         evidence?.let { RepairChart(it,check.after) }
@@ -142,9 +158,9 @@ fun FieldModel.prefill(report: Record) {
         Copy(joined(field("root_cause"),field("action"),field("notes")))
         return
     }
+    if (!edit) EarlierSafety()
+    ReportUnitLabel()
     if (!edit) {
-        EarlierSafety()
-        Heading(record.obj("asset").equipment)
         Copy(record.str("reported_fault"))
         if (!active || fields.containsKey("symptom")) Input("symptom","Symptom",record.str("reported_fault"))
         if (stopped) Alert("Safety concern reported. Do not perform the disputed check. Record only your own findings.",true)

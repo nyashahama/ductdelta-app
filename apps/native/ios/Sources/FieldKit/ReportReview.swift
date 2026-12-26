@@ -24,6 +24,13 @@ extension FieldModel {
 
     func prepareReport(acceptedVisit:Record? = nil) async throws {
         let closing = route.page == .repair
+        if !closing {
+            let shown = route, original = record
+            reportEquipment = [:]
+            let unit = try await workspace.reportUnit(original)
+            guard shown == route, record.id == original.id, workspace.signedIn, !workspace.updateRequired else { throw CancellationError() }
+            if unit.id == record.str("asset_id") { reportEquipment = unit }
+        }
         let job = closing ? route.id : record.str("job_id")
         let summary = record.obj("session")
         let active = ["active","concluded"].contains(summary.str("status"))
