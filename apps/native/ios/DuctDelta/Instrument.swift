@@ -85,7 +85,7 @@ struct ReadingInstrument: View {
                 if unusual { warning("Outside the usual range. Check the meter and unit.") }
                 else if raw.filter(\.isNumber).count > 15 { warning("Use at most 15 digits. Delete the extra digit before saving.",danger:true) }
                 else if !raw.isEmpty && raw != "-" && number == nil { warning("Check the value and unit.",danger:true) }
-                submit(spec,number,unusual)
+                if !m.draftWriteFailed { submit(spec,number,unusual) }
             }
         } else { warning("The expected unit is unavailable. Return to the visit and check the step.",danger:true) }
     }
@@ -214,7 +214,7 @@ struct ReadingInstrument: View {
     @ViewBuilder private func submit(_ spec:UnitSpec,_ number:Double?,_ unusual:Bool) -> some View {
         let displayed = raw, visibleUnit = unit
         let save = {
-            guard let number, raw == displayed, visibleUnit == unit else { return }
+            guard !m.draftWriteFailed,let number, raw == displayed, visibleUnit == unit else { return }
             let quantity: Record = ["unit":unit,"value":number]
             let payload:Record = ["for_card_seq":m.route.version,"quantity":quantity,"confirmed_out_of_range":unusual]
             m.submit(event(m.route.id,"reading",payload),Route(.visit,m.route.id,m.route.context))

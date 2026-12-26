@@ -79,6 +79,10 @@ source paths, schema and web checks describe the earlier client.
   while choosing a site. A failed draft write replaces the action with
   Retry saving draft. A successful local retry clears its warning and
   never creates a job.
+- On a new work order, reading or repair, if saving a draft fails, Retry
+  must write only the local draft. Back offers Keep editing and Leave
+  without saving. Check the form, revision, current account and latest text
+  again before leaving. Keep the earlier durable copy.
 - Keep the report action above the keyboard. Show Cancel alongside Save
   edits after dismissing the keyboard. Cancelling changed work still asks
   before discarding. A report in conflict or a change of equipment or

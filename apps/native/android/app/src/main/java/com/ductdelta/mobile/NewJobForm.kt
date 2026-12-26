@@ -24,10 +24,7 @@ import androidx.compose.ui.unit.dp
     Input("fault","Reported issue","What did the customer notice?",3)
     if (draftWriteFailed) {
         Copy("Draft not saved. Keep this form open until it saves.",Red,15,true)
-        Confirm("Leave without saving","The last saved draft will stay on this phone. Your latest edits will be lost.",true) {
-            clearForm()
-            back()
-        }
+        Link("Leave without saving",danger = true) { reviewDraftExit() }
     } else {
         Copy(if (saving) "Saving draft…" else if (saved.isEmpty()) "Drafts stay on this phone" else "Draft saved on this phone",Muted,15)
     }

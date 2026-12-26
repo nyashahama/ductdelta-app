@@ -153,7 +153,7 @@ final class FieldModel {
             return
         }
         guard link.epoch == nil || link.epoch == workspace.epoch else { return }
-        guard !photo.pending,!editChanged,!showDiscard,!showLeaveIssue,route.page != .start || !issueChanged else {
+        guard !photo.pending,!editChanged,!showDiscard,!showLeaveIssue,draftExit == nil,route.page != .start || !issueChanged else {
             notice = "Finish reviewing your changes, then open the link again."
             return
         }
@@ -193,6 +193,7 @@ final class FieldModel {
 
     private var dirty = false
     private(set) var draftWriteFailed = false
+    var draftExit:DraftExit?
     private let draftFailureMessage = "Couldn't save this draft. Free some space and try again."
     private var pendingSave: Task<Void,Never>?
 
@@ -289,6 +290,7 @@ final class FieldModel {
         pendingSave?.cancel()
         dirty = false
         draftWriteFailed = false
+        draftExit = nil
         record = [:]
         currentWork = [:]
         results = [:]
@@ -337,6 +339,7 @@ final class FieldModel {
             try workspace.saveDraft(route.draft,fields:clear ? nil : fields)
             dirty = false
             draftWriteFailed = false
+            draftExit = nil
             if error == draftFailureMessage { error = "" }
             return true
         } catch {
@@ -350,6 +353,7 @@ final class FieldModel {
         pendingSave?.cancel()
         dirty = false
         draftWriteFailed = false
+        draftExit = nil
         fields = [:]
         supplyWarnings = []
         focusRequest = ""
@@ -592,12 +596,31 @@ final class FieldModel {
         }
     }
 
+    func reviewDraftExit() {
+        guard route.canReviewFailedDraft,draftWriteFailed,signedIn,workspace.signedIn,
+              !busy,!locked,!workspace.updateRequired else { return }
+        pendingSave?.cancel()
+        draftExit = DraftExit(route:route,fields:fields,epoch:workspace.epoch)
+    }
+
+    // Leaving discards only the unsaved edit in this form. The prior draft
+    // belongs to the journal and must survive a full disk or a retry.
+    @discardableResult func leaveFailedDraft(_ review:DraftExit) -> Bool {
+        guard draftWriteFailed,!busy,signedIn,workspace.signedIn,!locked,!workspace.updateRequired,
+              review.matches(route,fields,epoch:workspace.epoch) else { return false }
+        let parent = stack.dropLast().last ?? Route(.day)
+        clearForm()
+        perform { try await self.open(parent) }
+        return true
+    }
+
     func back() {
         if photo.pending { return }
         if busy { stopTransfer(); return }
         if devices.review != nil { devices.review = nil; error = ""; notice = ""; return }
         if closeCorrection() { return }
         if route.page == .identify && results.flag("unit_match") { results = [:]; return }
+        if route.canReviewFailedDraft && (draftWriteFailed || !flush()) { reviewDraftExit(); return }
         if route.page == .start, issueChanged { showLeaveIssue = true; return }
         if editChanged && editProblem.isEmpty { showDiscard = true; return }
         if codeSent {

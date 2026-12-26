@@ -133,6 +133,30 @@ extension NewWorkTests {
         XCTAssertTrue(work.queue.isEmpty)
     }
 
+    @MainActor func testBackAfterStorageFailureCanKeepEditingOrLeaveTheOlderDraft() async throws {
+        let api = ServiceStub(), initial = try api.restore()
+        try initial.saveDraft(form,fields:["fault":"Original description"])
+        let storage = NewWorkStorage(api.storage)
+        let work = Workspace(origin:api.origin,api:api,storage:storage)
+        try work.restore()
+        let model = FieldModel(workspace:work,specs:[:])
+        model.signedIn = work.signedIn
+        try await model.open(Route(.new))
+        model.set("fault","Not saved")
+        model.back()
+        let stale = try XCTUnwrap(model.draftExit)
+        model.draftExit = nil
+        model.set("fault","Latest")
+        model.back()
+        let review = try XCTUnwrap(model.draftExit)
+        XCTAssertFalse(model.leaveFailedDraft(stale))
+        XCTAssertEqual(model.field("fault"),"Latest")
+        XCTAssertTrue(model.leaveFailedDraft(review))
+        XCTAssertTrue(work.queue.isEmpty)
+        XCTAssertEqual(work.savedNewWork["fault"],"Original description")
+        XCTAssertFalse(model.leaveFailedDraft(review))
+    }
+
     @MainActor func testWriteFailureLeavesDraftAndQueueTogetherForRetry() async throws {
         let api = ServiceStub(), initial = try api.restore()
         try initial.saveDraft(form,fields:fields)

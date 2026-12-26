@@ -267,8 +267,9 @@ import kotlin.math.sin
         raw.count(Char::isDigit) > 15 -> Alert("Use at most 15 digits. Delete the extra digit before saving.",true)
         raw.isNotEmpty() && raw != "-" && number == null -> Alert("Check the value and unit.",true)
     }
+    if (draftWriteFailed) return
     val saveReading = {
-        if (raw == field("reading") && unit == field("unit").ifBlank { preferred } && number != null) {
+        if (!draftWriteFailed && raw == field("reading") && unit == field("unit").ifBlank { preferred } && number != null) {
             submit(event(route.id,"reading",obj("for_card_seq" to route.version,"quantity" to obj("unit" to unit,"value" to number),
                 "confirmed_out_of_range" to unusual)),Route(Page.VISIT,route.id,route.context))
         }

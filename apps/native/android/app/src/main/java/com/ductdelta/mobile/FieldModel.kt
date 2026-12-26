@@ -152,7 +152,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (link.epoch != null && link.epoch != workspace.epoch) return
-        if (photo.pending || editChanged || showDiscard || showLeaveIssue || route.page == Page.START && issueChanged) {
+        if (photo.pending || editChanged || showDiscard || showLeaveIssue || draftExit != null || route.page == Page.START && issueChanged) {
             notice = "Finish reviewing your changes, then open the link again."
             return
         }
@@ -196,6 +196,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     private var dirty = false
     var draftWriteFailed by mutableStateOf(false)
         private set
+    var draftExit by mutableStateOf<DraftExit?>(null)
     private val draftFailureMessage = "Couldn't save this draft. Free some space and try again."
     val user get() = workspace.profile.obj("user")
     val company get() = workspace.profile.obj("tenant")
@@ -282,6 +283,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         pendingSave?.cancel()
         dirty = false
         draftWriteFailed = false
+        draftExit = null
         record = obj()
         currentWork = obj()
         results = obj()
@@ -319,6 +321,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             workspace.saveDraft(route.draft, if (clear) null else Record(fields))
             dirty = false
             draftWriteFailed = false
+            draftExit = null
             if (error == draftFailureMessage) error = ""
             true
         } catch (_: Exception) {
@@ -333,6 +336,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         pendingSave?.cancel()
         dirty = false
         draftWriteFailed = false
+        draftExit = null
         fields = emptyMap()
         supplyWarnings = emptyList()
         focusRequest = ""
@@ -572,12 +576,30 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun reviewDraftExit() {
+        if (!route.canReviewFailedDraft || !draftWriteFailed || !signedIn || !workspace.signedIn ||
+            busy || locked || workspace.updateRequired) return
+        pendingSave?.cancel()
+        draftExit = DraftExit(route,fields.toMap(),workspace.epoch)
+    }
+
+    // Drop the in-memory edit only, never the last durable draft.
+    fun leaveFailedDraft(review:DraftExit):Boolean {
+        if (!draftWriteFailed || busy || !signedIn || !workspace.signedIn || locked || workspace.updateRequired ||
+            !review.matches(route,fields,workspace.epoch)) return false
+        val parent = stack.dropLast(1).lastOrNull() ?: Route(Page.DAY)
+        clearForm()
+        perform { open(parent) }
+        return true
+    }
+
     fun back() {
         if (photo.pending) return
         if (busy) { stopTransfer(); return }
         if (devices.review != null) { devices.review = null; error = ""; notice = ""; return }
         if (closeCorrection()) return
         if (route.page == Page.IDENTIFY && results.flag("unit_match")) { results = obj(); return }
+        if (route.canReviewFailedDraft && (draftWriteFailed || !flush())) { reviewDraftExit(); return }
         if (route.page == Page.START && issueChanged) { showLeaveIssue = true; return }
         if (editChanged && editProblem.isEmpty()) { showDiscard = true; return }
         if (!signedIn && codeSent) {

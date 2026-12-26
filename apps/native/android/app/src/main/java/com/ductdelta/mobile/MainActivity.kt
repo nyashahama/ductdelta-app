@@ -107,6 +107,13 @@ class MainActivity : ComponentActivity() {
         } },
         confirmButton = { TextButton({ leaveIssue(false) }) { Copy("Save for later",Blue,16,true) } },
         dismissButton = { TextButton({ showLeaveIssue = false }) { Copy("Keep editing",Blue,16,true) } })
+    val unsaved = draftExit
+    if (unsaved != null && signedIn && workspace.signedIn && !workspace.updateRequired && !locked) AlertDialog(
+        onDismissRequest = { draftExit = null },
+        title = { Heading("Draft not saved") },
+        text = { Copy("Leaving loses your latest edits. Any earlier draft stays on this phone.") },
+        confirmButton = { TextButton({ leaveFailedDraft(unsaved); draftExit = null }) { Copy("Leave without saving",Red,bold = true) } },
+        dismissButton = { TextButton({ draftExit = null }) { Copy("Keep editing",Blue,bold = true) } })
     if (showDiscard) AlertDialog(
         onDismissRequest = { showDiscard = false },
         title = { Heading("Discard report edits?") },
@@ -161,7 +168,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(error,notice,editFailure) {
-            if (page == Page.NEW && draftWriteFailed && typing) return@LaunchedEffect
+            if (route.canReviewFailedDraft && draftWriteFailed && typing) return@LaunchedEffect
             if (editFailure.isNotEmpty()) focusOwner.clearFocus()
             if (editFailure.isNotEmpty() || (error.isNotEmpty() || notice.isNotEmpty()) && focusRequest.isEmpty()) scroll.scrollTo(0)
         }
@@ -190,8 +197,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (signedIn && !workspace.updateRequired && !locked) {
-            if (page == Page.EDIT || page == Page.REPAIR) ReportFooter(typing)
             if (page == Page.NEW) NewJobFooter()
+            else if (route.canReviewFailedDraft && draftWriteFailed) {
+                HorizontalDivider(color = Border)
+                Box(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(12.dp,6.dp)) {
+                    Action("Retry saving draft",enabled = !busy) { flush() }
+                }
+            } else if (page == Page.EDIT || page == Page.REPAIR) ReportFooter(typing)
         }
         if (tabs) DayDock(typing)
         if (tabs && !typing) {

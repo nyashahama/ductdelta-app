@@ -8,10 +8,7 @@ extension FieldScreen {
         input("fault","Reported issue","What did the customer notice?",lines:3)
         if m.draftWriteFailed {
             copy("Draft not saved. Keep this form open until it saves.",.danger,15,true)
-            Confirm("Leave without saving","The last saved draft will stay on this phone. Your latest edits will be lost.",danger:true) {
-                m.clearForm()
-                m.back()
-            }
+            link("Leave without saving",danger:true) { m.reviewDraftExit() }
         } else {
             copy(saving ? "Saving draft…" : saved.isEmpty ? "Drafts stay on this phone" : "Draft saved on this phone",.muted,15)
         }

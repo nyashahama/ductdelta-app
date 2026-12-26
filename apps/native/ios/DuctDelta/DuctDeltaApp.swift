@@ -93,7 +93,7 @@ struct FieldScreen: View {
                     }.scrollDismissesKeyboard(.interactively)
                         .onChange(of:m.devices.review) { _,_ in proxy.scrollTo("start",anchor:.top) }
                         .onChange(of:m.error) { _,value in
-                            if route.page == .new && m.draftWriteFailed && focus != nil { return }
+                            if route.canReviewFailedDraft && m.draftWriteFailed && focus != nil { return }
                             if !value.isEmpty && m.focusRequest.isEmpty { proxy.scrollTo("start",anchor:.top) }
                         }
                         .onChange(of:m.notice) { _,value in if !value.isEmpty { proxy.scrollTo("start",anchor:.top) } }
@@ -135,7 +135,14 @@ struct FieldScreen: View {
                         }
                 }
                 if m.signedIn && !nested && !workspace.updateRequired { DayDock(model:m,hidden:focus != nil) }
-                if m.signedIn && !workspace.updateRequired && !m.locked && (route.page == .repair || route.page == .edit) {
+                if m.signedIn && !workspace.updateRequired && !m.locked &&
+                    route.page != .new && route.canReviewFailedDraft && m.draftWriteFailed {
+                    Divider()
+                    HStack(spacing:8) {
+                        action("Retry saving draft") { m.flush() }
+                        formKeyboardButton
+                    }.padding(.horizontal,12).padding(.vertical,6)
+                } else if m.signedIn && !workspace.updateRequired && !m.locked && (route.page == .repair || route.page == .edit) {
                     reportFooter
                 } else if m.signedIn && !workspace.updateRequired && !m.locked && route.page == .new {
                     newJobFooter
@@ -164,6 +171,12 @@ struct FieldScreen: View {
             Button("Keep editing",role:.cancel) {}
         } message: { Text("Save the issue and attachments on this phone or discard your changes.") }
             .overlay { if phase != .active { Color.white.ignoresSafeArea() } }
+            .alert("Draft not saved",isPresented:Binding(get:{
+                m.draftExit != nil && m.signedIn && workspace.signedIn && !workspace.updateRequired && !m.locked
+            },set:{ if !$0 { m.draftExit = nil } }),presenting:m.draftExit) { review in
+                Button("Keep editing",role:.cancel) {}
+                Button("Leave without saving",role:.destructive) { m.leaveFailedDraft(review) }
+            } message: { _ in Text("Leaving loses your latest edits. Any earlier draft stays on this phone.") }
             .alert("Discard report edits?",isPresented:Binding(get:{m.showDiscard},set:{m.showDiscard = $0})) {
                 Button("Keep editing",role:.cancel) {}
                 Button("Discard edits",role:.destructive) { m.leaveEditor() }
