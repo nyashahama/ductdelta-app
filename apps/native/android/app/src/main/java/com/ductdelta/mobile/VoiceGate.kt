@@ -43,7 +43,11 @@ fun remainingVisitFields(fields:Map<String,String>,row:Record):Map<String,String
         "answer" -> next.remove("answer-" + payload.int("for_card_seq"))
         "feedback" -> { next.remove("feedback"); next.remove("why") }
         "skip" -> { next.remove("skip"); next.remove("why") }
-        "correction" -> next.remove("correct-" + payload.str("expected_result_id"))
+        "correction" -> {
+            val result = payload.str("expected_result_id")
+            next.remove("correct-" + result)
+            next.remove("unit-correct-" + result)
+        }
         else -> {
             if (row.str("path").endsWith("/conclusion")) next.remove("reason")
             if (row.str("path").endsWith("/abandon")) return emptyMap()

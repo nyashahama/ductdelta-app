@@ -83,37 +83,39 @@ extension FieldScreen {
                     warning("The equipment on this job has changed since diagnosis.")
                 }
             }
-            let canCorrect = active && !stopped && !missing && !workspace.queue.contains {
+            let canCorrect = active && !missing && !workspace.queue.contains {
                 $0.str("resource_id") == route.id && $0["error"] != nil
             }
             let candidate = canCorrect ? latestResult(events) : nil
             let latest:VisitCorrection? = candidate.flatMap { $0.unit.isEmpty || m.specs[$0.unit] != nil ? $0 : nil }
             let correcting = canCorrect && m.editingResult != nil
-            if active, !correcting, !missing, !stopped, let card {
+            if stopped { warning("Safety concern reported. Do not perform this check. Consult your lead.",danger:true) }
+            else if active, !correcting, !missing, let card {
                 ForEach(Array(card.strings("safety").enumerated()),id:\.offset) { _,message in warning(message) }
             }
             if !correcting, let latest { lastResult(latest) }
-            if stopped { warning("Safety concern reported. Do not perform this check. Consult your lead.",danger:true) }
-            else if correcting { correction(latest) }
-            else if active && missing {
-                warning("A newer check is missing. Update this visit before following instructions.")
-                action("Update visit") { m.perform { try await m.load() } }
-            }
-            else if active, let card { step(card) }
-            else if active, let cause = acceptedCause(session) {
-                panel(.sky) {
-                    kicker("Cause confirmed")
-                    heading(cause,21)
-                    copy("Record the work you completed and how you checked the result.")
+            if correcting { correction(latest) }
+            else if !stopped {
+                if active && missing {
+                    warning("A newer check is missing. Update this visit before following instructions.")
+                    action("Update visit") { m.perform { try await m.load() } }
                 }
-            } else if active && awaitingCheck(session) {
-                VisitProgress(model:m,id:route.id,job:route.context)
-            } else if active && events.contains(where:{ $0.flag("pending") || $0.str("kind") == "pending" }) {
-                warning("Waiting to sync this visit.")
-            } else if active {
-                warning("Guidance paused. There’s no verified next check. Consult your lead or record your own findings.")
-                if events.last?.str("kind") == "error" { action("Try guidance again",primary:false) { observe("resumed",[:]) } }
-            } else { kicker(status.words) }
+                else if active, let card { step(card) }
+                else if active, let cause = acceptedCause(session) {
+                    panel(.sky) {
+                        kicker("Cause confirmed")
+                        heading(cause,21)
+                        copy("Record the work you completed and how you checked the result.")
+                    }
+                } else if active && awaitingCheck(session) {
+                    VisitProgress(model:m,id:route.id,job:route.context)
+                } else if active && events.contains(where:{ $0.flag("pending") || $0.str("kind") == "pending" }) {
+                    warning("Waiting to sync this visit.")
+                } else if active {
+                    warning("Guidance paused. There’s no verified next check. Consult your lead or record your own findings.")
+                    if events.last?.str("kind") == "error" { action("Try guidance again",primary:false) { observe("resumed",[:]) } }
+                } else { kicker(status.words) }
+            }
             if active && !correcting, let target = proposalFeedback(session) { flagProposal(target) }
             if !readOnly && !correcting { unsentAnswers(card?.int("seq"),active) }
             if active && !correcting { tools }
@@ -340,32 +342,52 @@ extension FieldScreen {
                 kicker("Saved result")
                 copy([latest.text,displayUnit(latest.unit)].joinedNonEmpty(" "),.ink).textSelection(.enabled)
             }
+            let selected = edit.selectedUnit(m.fields)
             if latest?.matches(edit) != true {
                 warning("The result changed. Your correction has not been sent.")
                 kicker("Your unsent edit")
-                copy(field(edit.field).fallback("No changes entered."),.ink).textSelection(.enabled)
+                copy([field(edit.field),displayUnit(selected)].joinedNonEmpty(" ").fallback("No changes entered."),.ink)
+                    .textSelection(.enabled)
             } else {
-                input(edit.field,edit.unit.isEmpty ? "Correct answer" : "Correct reading (\(displayUnit(edit.unit)))",
-                      lines:edit.unit.isEmpty ? 3 : 1)
-                let payload = edit.payload(m.fields,m.specs)
-                let unusual = payload?.obj("replacement").flag("confirmed_out_of_range") == true
-                action(unusual ? "Confirm unusual correction" : "Save correction",primary:false,enabled:payload != nil) {
-                    m.saveCorrection(edit)
+                if edit.value != nil {
+                    let units = edit.units(m.specs)
+                    if units.count > 1 || !units.contains(selected) {
+                        options(units.map { ($0,displayUnit($0)) },selected) { choice in
+                            if m.fields[edit.field] == nil { set(edit.field,edit.text) }
+                            set(edit.unitField,choice)
+                        }
+                    }
+                    input(edit.field,"Correct reading (\(displayUnit(selected)))")
+                    if !units.contains(selected) || (!field(edit.field).isEmpty && m.specs[selected]?.parse(field(edit.field)) == nil) {
+                        warning("Check the value and unit.",danger:true)
+                    }
+                } else { input(edit.field,"Correct answer",lines:3) }
+                let shown = edit.entry(m.fields,m.specs)
+                if let shown, shown.unusual {
+                    Confirm("Confirm unusual correction","Save \(shown.text) \(displayUnit(shown.unit)) outside the usual range?") {
+                        m.saveCorrection(edit,shown:shown,confirmed:true)
+                    }.id(shown)
+                } else {
+                    action("Save correction",primary:false,enabled:shown != nil) {
+                        if let shown { m.saveCorrection(edit,shown:shown) }
+                    }
                 }
             }
-            link("Back to check","chevron.left") { m.closeCorrection() }
+            link("Back to visit","chevron.left") { m.closeCorrection() }
         }
     }
 
     @ViewBuilder private func unsentCorrections(_ current:String?) -> some View {
-        let earlier = m.fields.keys.filter {
-            ($0 == "correct" || $0.hasPrefix("correct-")) && $0 != current && !field($0).isEmpty
+        let names = Set(m.fields.keys.map { $0.hasPrefix("unit-correct-") ? String($0.dropFirst(5)) : $0 })
+        let earlier = names.filter {
+            ($0 == "correct" || $0.hasPrefix("correct-")) && $0 != current &&
+                (!field($0).isEmpty || !field("unit-" + $0).isEmpty)
         }
         ForEach(earlier.sorted(),id:\.self) { name in
             panel(.sky) {
                 kicker("Unsent correction · Earlier result")
-                copy(field(name),.ink).textSelection(.enabled)
-                link("Dismiss unsent correction",danger:true) { set(name,"") }
+                copy([field(name),displayUnit(field("unit-" + name))].joinedNonEmpty(" "),.ink).textSelection(.enabled)
+                link("Dismiss unsent correction",danger:true) { set(name,""); set("unit-" + name,"") }
             }
         }
     }

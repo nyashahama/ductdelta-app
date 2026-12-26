@@ -99,31 +99,33 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
             Alert("The equipment on this job has changed since diagnosis.")
         }
     }
-    val canCorrect = active && !stopped && !missing && workspace.queue.none {
+    val canCorrect = active && !missing && workspace.queue.none {
         it.str("resource_id") == id && it.has("error")
     }
     val latest = if (canCorrect) latestResult(events)?.takeIf { it.unit.isEmpty() || specs[it.unit] != null } else null
     val correcting = canCorrect && editingResult != null
-    if (active && !correcting && !missing && !stopped) card?.strings("safety")?.forEach { Alert(it) }
-    if (!correcting && latest != null) LastResult(latest)
     if (stopped) Alert("Safety concern reported. Do not perform this check. Consult your lead.",true)
-    else if (correcting) Correction(latest)
-    else if (active && missing) {
-        Alert("A newer check is missing. Update this visit before following instructions.")
-        Action("Update visit") { perform { load() } }
+    else if (active && !correcting && !missing) card?.strings("safety")?.forEach { Alert(it) }
+    if (!correcting && latest != null) LastResult(latest)
+    if (correcting) Correction(latest)
+    else if (!stopped) {
+        if (active && missing) {
+            Alert("A newer check is missing. Update this visit before following instructions.")
+            Action("Update visit") { perform { load() } }
+        }
+        else if (active && card != null) Step(card)
+        else if (active && confirmed != null) Panel(Sky) {
+            Kicker("Cause confirmed")
+            Heading(confirmed,21)
+            Copy("Record the work you completed and how you checked the result.")
+        }
+        else if (active && awaitingCheck(view)) VisitProgress(id,route.context)
+        else if (active && events.any { it.flag("pending") || it.str("kind") == "pending" }) Alert("Waiting to sync this visit.")
+        else if (active) {
+            Alert("Guidance paused. There’s no verified next check. Consult your lead or record your own findings.")
+            if (events.lastOrNull()?.str("kind") == "error") Action("Try guidance again",false) { observation("resumed",obj()) }
+        } else Kicker(status.words())
     }
-    else if (active && card != null) Step(card)
-    else if (active && confirmed != null) Panel(Sky) {
-        Kicker("Cause confirmed")
-        Heading(confirmed,21)
-        Copy("Record the work you completed and how you checked the result.")
-    }
-    else if (active && awaitingCheck(view)) VisitProgress(id,route.context)
-    else if (active && events.any { it.flag("pending") || it.str("kind") == "pending" }) Alert("Waiting to sync this visit.")
-    else if (active) {
-        Alert("Guidance paused. There’s no verified next check. Consult your lead or record your own findings.")
-        if (events.lastOrNull()?.str("kind") == "error") Action("Try guidance again",false) { observation("resumed",obj()) }
-    } else Kicker(status.words())
     if (active && !correcting) proposalFeedback(view)?.let { FlagProposal(it) }
     if (!readOnly && !correcting) UnsentAnswers(card?.int("seq"),active)
     if (active && !correcting) {
@@ -297,30 +299,49 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
             Kicker("Saved result")
             SelectionContainer { Copy(listOf(latest.text,displayUnit(latest.unit)).filter { it.isNotBlank() }.joinToString(" "),Ink) }
         }
+        val selected = edit.selectedUnit(fields)
         if (latest?.matches(edit) != true) {
             Alert("The result changed. Your correction has not been sent.")
             Kicker("Your unsent edit")
-            SelectionContainer { Copy(field(edit.field).ifBlank { "No changes entered." },Ink) }
+            val draft = listOf(field(edit.field),displayUnit(selected)).filter { it.isNotBlank() }.joinToString(" ")
+            SelectionContainer { Copy(draft.ifBlank { "No changes entered." },Ink) }
         } else {
-            Input(edit.field,if (edit.unit.isEmpty()) "Correct answer" else "Correct reading (${displayUnit(edit.unit)})",
-                lines = if (edit.unit.isEmpty()) 3 else 1)
-            val payload = edit.payload(fields,specs)
-            val unusual = payload?.obj("replacement")?.flag("confirmed_out_of_range") == true
-            Action(if (unusual) "Confirm unusual correction" else "Save correction",false,enabled = payload != null) {
-                saveCorrection(edit)
+            if (edit.value != null) {
+                val units = edit.units(specs)
+                if (units.size > 1 || selected !in units) {
+                    Options(units.map { it to displayUnit(it) },selected) { choice ->
+                        if (edit.field !in fields) set(edit.field,edit.text)
+                        set(edit.unitField,choice)
+                    }
+                }
+                Input(edit.field,"Correct reading (${displayUnit(selected)})")
+                if (selected !in units || (field(edit.field).isNotEmpty() && specs[selected]?.parse(field(edit.field)) == null)) {
+                    Alert("Check the value and unit.",true)
+                }
+            } else Input(edit.field,"Correct answer",lines = 3)
+            val shown = edit.entry(fields,specs)
+            if (shown != null && shown.unusual) key(shown) {
+                Confirm("Confirm unusual correction","Save ${shown.text} ${displayUnit(shown.unit)} outside the usual range?") {
+                    saveCorrection(edit,shown,confirmed = true)
+                }
+            } else Action("Save correction",false,enabled = shown != null) {
+                if (shown != null) saveCorrection(edit,shown)
             }
         }
-        Link("Back to check") { closeCorrection() }
+        Link("Back to visit") { closeCorrection() }
     }
 }
 
 @Composable private fun FieldModel.UnsentCorrections(current:String?) {
-    val earlier = fields.keys.filter {
-        (it == "correct" || it.startsWith("correct-")) && it != current && field(it).isNotBlank()
+    val names = fields.keys.map { it.removePrefix("unit-") }.toSet()
+    val earlier = names.filter {
+        (it == "correct" || it.startsWith("correct-")) && it != current &&
+            (field(it).isNotBlank() || field("unit-$it").isNotBlank())
     }
     for (name in earlier.sorted()) Panel(Sky) {
         Kicker("Unsent correction · Earlier result")
-        SelectionContainer { Copy(field(name),Ink) }
-        Link("Dismiss unsent correction",danger = true) { set(name,"") }
+        val draft = listOf(field(name),displayUnit(field("unit-$name"))).filter { it.isNotBlank() }.joinToString(" ")
+        SelectionContainer { Copy(draft,Ink) }
+        Link("Dismiss unsent correction",danger = true) { set(name,""); set("unit-$name","") }
     }
 }
