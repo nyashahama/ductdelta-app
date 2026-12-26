@@ -1,0 +1,228 @@
+import SwiftUI
+
+@main
+struct DuctDeltaApp: App {
+    @State private var model: FieldModel
+
+    init() {
+        let configured = Bundle.main.object(forInfoDictionaryKey:"DuctDeltaOrigin") as? String ?? ""
+        #if DEBUG
+        let origin = configured.fallback("http://127.0.0.1:8787")
+        let debug = true
+        #else
+        let origin = configured
+        let debug = false
+        #endif
+        let api = API(origin:origin,debug:debug)
+        let workspace = Workspace(origin:origin,api:api,storage:PrivateStorage())
+        let url = Bundle.main.url(forResource:"units",withExtension:"json")
+        let specs = url.flatMap { try? JSONDecoder().decode([String:UnitSpec].self,from:Data(contentsOf:$0)) } ?? [:]
+        _model = State(initialValue: FieldModel(workspace:workspace,specs:specs))
+    }
+
+    var body: some Scene {
+        WindowGroup { FieldScreen(m:model).tint(.cobalt).preferredColorScheme(.light) }
+    }
+}
+
+struct FieldScreen: View {
+    let m: FieldModel
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.openURL) private var openURL
+    @FocusState var focus: String?
+    @State private var signInHelp = false
+    @State var showSkip = false
+    @State var showCauses = false
+    @State var showCorrection = false
+    @State var photoID = ""
+    var route: Route { m.route }
+    var data: Record { m.record }
+    var workspace: Workspace { m.workspace }
+    var field: (String) -> String { m.field }
+    var set: (String,String) -> Void { m.set }
+    var nested: Bool { m.canBack || ![Page.day,.library,.profile].contains(route.page) }
+    private var tabs: [(Page,String)] { [(.day,"calendar"),(.library,"book"),(.profile,"person"),(.new,"plus")] }
+
+    var body: some View {
+        let _ = m.revision
+        GeometryReader { geometry in
+            VStack(spacing:0) {
+                if m.signedIn && !workspace.updateRequired { topBar }
+                if m.busy { ProgressView().controlSize(.small).accessibilityLabel("Loading") }
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:route.page == .reading || geometry.size.width < 360 ? 12 : 16) {
+                            Color.clear.frame(height:0).id("start")
+                            if !m.error.isEmpty { warning(m.error,danger:true) }
+                            if !m.notice.isEmpty { panel(.sky) { copy(m.notice,.cobalt,15,true) } }
+                            if workspace.updateRequired {
+                                heading("Update DuctDelta")
+                                copy("Install the latest version from the App Store to continue. Your saved work stays on this phone.")
+                            } else if m.locked {
+                                if !m.busy { action("Retry") { m.start() } }
+                            } else if !m.signedIn {
+                                login(geometry.size.height)
+                            } else {
+                                content.id(route)
+                            }
+                        }.padding(.horizontal,geometry.size.width < 360 ? 14 : 20)
+                            .padding(.bottom,24).frame(maxWidth:680)
+                    }.scrollDismissesKeyboard(.interactively)
+                        .onChange(of:m.error) { _,value in if !value.isEmpty { proxy.scrollTo("start",anchor:.top) } }
+                        .onChange(of:m.notice) { _,value in if !value.isEmpty { proxy.scrollTo("start",anchor:.top) } }
+                        .onChange(of:route) { _,_ in
+                            focus = nil
+                            showSkip = false
+                            showCauses = false
+                            showCorrection = false
+                            photoID = ""
+                            proxy.scrollTo("start",anchor:.top)
+                        }
+                        .onChange(of:m.signedIn) { _,_ in proxy.scrollTo("start",anchor:.top) }
+                        .onChange(of:focus) { _,value in
+                            if let value {
+                                Task { try? await Task.sleep(for:.milliseconds(280)); proxy.scrollTo(value,anchor:.center) }
+                            }
+                        }
+                }
+                if focus != nil {
+                    HStack {
+                        Spacer()
+                        Button("Done") { focus = nil }.frame(minWidth:70,minHeight:44)
+                    }.background(Color.mist)
+                } else if m.signedIn && !nested && !workspace.updateRequired { tabBar }
+            }.background(Color.white).disabled(m.busy)
+        }.overlay { if phase != .active { Color.white.ignoresSafeArea() } }
+            .onChange(of:phase) { _,phase in
+                if phase == .active { m.resume() } else { m.flush() }
+            }.task {
+                m.start()
+                var seconds = 0
+                while !Task.isCancelled {
+                    try? await Task.sleep(for:.seconds(1))
+                    seconds += 1
+                    if phase == .active { m.tick(seconds) }
+                }
+            }
+    }
+
+    var logo: some View {
+        HStack(spacing:8) {
+            Image("icon").resizable().frame(width:34,height:34).clipShape(RoundedRectangle(cornerRadius:9)).accessibilityHidden(true)
+            Text("DuctDelta").font(.custom("Geist-SemiBold",size:23)).tracking(-1).foregroundStyle(Color.ink)
+        }
+    }
+
+    @ViewBuilder var topBar: some View {
+        HStack(spacing:5) {
+            if nested {
+                Button { m.back() } label: { Image(systemName:"chevron.left").frame(width:48,height:48) }.accessibilityLabel("Back")
+                copy(route.page.rawValue,.ink,18,true)
+            } else {
+                logo.padding(.leading,10)
+                Spacer()
+                Button { m.go(.find) } label: { Image(systemName:"magnifyingglass").frame(width:48,height:48) }.accessibilityLabel("Find a job")
+            }
+            if route.page != .reading {
+                Button { m.perform { try await m.refresh() } } label: {
+                    Image(systemName:"arrow.clockwise").frame(width:48,height:48)
+                }.accessibilityLabel("Refresh")
+            }
+        }.padding(.horizontal,8).frame(minHeight:54)
+        if route.page != .sync && (workspace.offline || !workspace.queue.isEmpty) {
+            let count = workspace.queue.count
+            let label = workspace.queue.contains { $0["error"] != nil } ? "Needs attention" : workspace.offline ? "Offline" : "Sync"
+            Button { m.go(.sync) } label: {
+                Text(label + (count > 0 ? " · \(count) waiting" : " · Viewing saved work")).foregroundStyle(.white)
+                    .font(.custom("Geist-SemiBold",size:15)).frame(maxWidth:.infinity,minHeight:48).background(Color.navy)
+            }
+        }
+    }
+
+    var tabBar: some View {
+        HStack(spacing:5) {
+            ForEach(tabs.indices,id:\.self) { index in
+                let item = tabs[index]
+                let selected = item.0 == route.page
+                Button { m.go(item.0) } label: {
+                    VStack(spacing:4) {
+                        Image(systemName:item.1).font(.system(size:21))
+                        Text(item.0.rawValue).font(.custom("Geist-SemiBold",size:13))
+                    }.padding(.vertical,9).frame(maxWidth:.infinity,minHeight:56)
+                        .foregroundStyle(item.0 == .new ? Color.white : selected ? .cobalt : .muted)
+                        .background(item.0 == .new ? Color.cobalt : selected ? .sky : .white,in:RoundedRectangle(cornerRadius:16))
+                }.accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }.padding(7).overlay(alignment:.top) { Divider() }
+    }
+
+    func input(_ name: String, _ label: String, _ hint: String = "", lines: Int = 1,
+               next: String? = nil, done: (() -> Void)? = nil) -> some View {
+        let value = Binding(get: { m.fields[name] ?? "" }, set: { text in
+            set(name, name == "code" ? String(text.filter { $0.isASCII && $0.isNumber }.prefix(6)) : text)
+        })
+        return VStack(alignment:.leading,spacing:6) {
+            copy(label,.ink,15,true)
+            TextField(hint,text:value,axis:lines > 1 ? .vertical : .horizontal)
+                .lineLimit(lines...max(lines,lines > 1 ? 8 : 1))
+                .keyboardType(name == "email" ? .emailAddress : name == "code" ? .numberPad : .default)
+                .textContentType(name == "email" ? .emailAddress : name == "code" ? .oneTimeCode : nil)
+                .textInputAutocapitalization(lines > 1 ? .sentences : .never)
+                .autocorrectionDisabled(lines == 1).focused($focus,equals:name)
+                .submitLabel(next == nil ? .done : .next)
+                .onSubmit { focus = next; done?() }
+                .font(.custom("Geist-Regular",size:17)).foregroundStyle(Color.ink)
+                .padding(14).frame(minHeight:55).background(Color.white,in:RoundedRectangle(cornerRadius:14))
+                .overlay(RoundedRectangle(cornerRadius:14).stroke(focus == name ? Color.cobalt : Color(rgb:0x707A8B),lineWidth:focus == name ? 2 : 1))
+                .accessibilityLabel(label).accessibilityIdentifier(name)
+        }.id(name)
+    }
+
+    @ViewBuilder func login(_ height: CGFloat) -> some View {
+        if focus == nil {
+            logo
+            if !m.codeSent && height > 560 && !textSize.isAccessibilitySize {
+                StudioPhoto(height:min(290,max(120,height-480)))
+            }
+        }
+        if m.codeSent {
+            if focus == nil { heading("Check your email",32) }
+            copy(field("email"),.ink,17,true)
+            input("code","Email code","6 digits",done:{ m.login() })
+            action("Verify & sign in",enabled:field("code").count == 6) { m.login() }
+            link("Change email","pencil") { focus = nil; m.back() }
+            link("Send a new code","envelope") { m.login(resend:true) }
+        } else {
+            if focus == nil || height > 620 { heading("Welcome back",34) }
+            if focus == nil { copy("Enter your work email to receive a sign-in code.",.muted,17) }
+            input("email","Work email","you@company.com",done:{ m.login() })
+            action("Send code",enabled:!field("email").isEmpty) { m.login() }
+        }
+        if focus == nil {
+            link("No invite or code?","questionmark.circle") { signInHelp.toggle() }
+            if signInHelp {
+                copy("Check your work email and spam folder. Ask your company administrator to check your invitation.")
+                action("Email your administrator",primary:false) {
+                    if let url = URL(string:"mailto:?subject=DuctDelta%20invitation") { openURL(url) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder var content: some View {
+        if !route.path.isEmpty && data.isEmpty {
+            if !m.busy { action("Try again") { m.perform { try await m.load() } } }
+        } else {
+            switch route.page {
+            case .day,.find,.history: jobs
+            case .new,.job,.start,.unit,.identify: workOrder
+            case .profile,.sync,.account,.drafts,.devices,.signOut: profile
+            case .library,.document: library
+            case .help,.inbox,.reply,.plan: handoff
+            case .visit,.reading: visit
+            case .repair,.report,.edit: repair
+            }
+        }
+    }
+}
