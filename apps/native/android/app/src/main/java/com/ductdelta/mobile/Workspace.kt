@@ -1,0 +1,242 @@
+package com.ductdelta.mobile
+
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+
+/** Only the foreground controller mutates the workspace. A response must still
+ * belong to the current login before it can affect the UI or durable state. */
+class Workspace(val origin: String, private val api: Transport, private val storage: Storage) {
+    var profile = obj()
+        private set
+    var queue = emptyList<Record>()
+        private set
+    var drafts = obj()
+        private set
+    var offline = false
+        private set
+    var updateRequired = false
+        private set
+    private var epoch = 0L
+    private val syncLock = Mutex()
+    private val scope get() = profileScope(origin, profile)
+    private val work get() = "$scope\nwork"
+    private val cache get() = "$scope\ncache"
+    private val token get() = profile.str("token")
+    val signedIn get() = token.isNotEmpty()
+
+    fun restore() {
+        val saved = storage.record("credentials")
+        if (saved.has("cleanup")) {
+            storage.clear(saved.str("cleanup"))
+            storage.write("credentials", null)
+            return
+        }
+        if (saved.length() == 0) return
+        if (!validSession(origin, saved)) {
+            val old = runCatching { profileScope(saved.str("origin"), saved) }.getOrNull()
+            if (old != null) storage.clear("$old\ncache")
+            storage.write("credentials", null)
+            return
+        }
+        activate(saved)
+    }
+
+    private fun activate(account: Record) {
+        val state = storage.record(profileScope(origin, account) + "\nwork")
+        storage.save("credentials", account)
+        epoch++
+        queue = state.rows("queue")
+        drafts = state.obj("drafts")
+        profile = account
+        offline = false
+    }
+
+    private fun end(discard: Boolean) {
+        val directory = if (discard) scope else cache
+        epoch++
+        profile = obj()
+        queue = emptyList()
+        drafts = obj()
+        offline = false
+        storage.save("credentials", obj("cleanup" to directory))
+        storage.clear(directory)
+        storage.write("credentials", null)
+    }
+
+    fun expireIfNeeded() {
+        if (signedIn && !validSession(origin, profile)) end(false)
+    }
+
+    suspend fun signOut(): Boolean {
+        val previous = token
+        end(true)
+        return runCatching { api.send("/auth/sign-out", "POST", previous, null, "", 0) }.isSuccess
+    }
+
+    suspend fun authenticate(email: String, code: String = "") {
+        val proof = storage.record("proof")
+        val body = obj("email" to email)
+        if (proof.str("origin") == origin && proof.str("email") == email && proof.str("device_proof").isNotBlank())
+            body.put("device_proof", proof.str("device_proof"))
+        if (code.isEmpty()) {
+            request("/auth/email/start", "POST", body, anonymous = true)
+            return
+        }
+        body.put("client","mobile").put("code",code)
+        val account = request("/auth/email/verify","POST",body, anonymous = true).put("origin",origin)
+        if (!validSession(origin, account) || !account.obj("user").str("email").equals(email, true))
+            throw ServiceError(401, "Couldn't confirm this account.")
+        storage.save("proof", obj("origin" to origin, "email" to email, "device_proof" to account.str("device_proof")))
+        account.remove("device_proof")
+        activate(account)
+    }
+
+    suspend fun request(path: String, method: String = "GET", body: Record? = null, key: String = "",
+                        version: Int = 0, anonymous: Boolean = false): Record {
+        if (!anonymous) {
+            expireIfNeeded()
+            if (!signedIn) throw ServiceError(401, refusal(401, obj()))
+        }
+        val session = epoch
+        try {
+            val data = api.send(path, method, if (anonymous) "" else token, body, key, version)
+            if (epoch != session) throw CancellationException()
+            offline = false
+            return data
+        } catch (error: ServiceError) {
+            if (epoch != session) throw CancellationException()
+            if (error.status == 401 && !anonymous) end(false)
+            if (error.status == 426) updateRequired = true
+            if (error.status in listOf(403,404) && signedIn) storage.write("$cache\n$path", null)
+            throw error
+        } catch (error: IOException) {
+            if (epoch != session) throw CancellationException()
+            offline = true
+            throw error
+        }
+    }
+
+    suspend fun refreshAccount() {
+        val latest = request("/me")
+        if (runCatching { profileScope(origin, latest) }.getOrNull() != scope ||
+            latest.obj("user").str("role") != profile.obj("user").str("role")) {
+            end(false)
+            throw ServiceError(401, refusal(401, obj()))
+        }
+        val updated = profile.adding(latest)
+        if (!validSession(origin, updated)) {
+            end(false)
+            throw ServiceError(401, refusal(401, obj()))
+        }
+        storage.save("credentials", updated)
+        profile = updated
+    }
+
+    private fun persist(changes: List<Record>, edits: Record) {
+        storage.save(work, obj("queue" to JSONArray(changes), "drafts" to edits))
+        drafts = edits
+        queue = changes
+    }
+
+    fun saveDraft(name: String, fields: Record?) {
+        val edits = json(drafts.toString())
+        if (fields == null) edits.remove(name) else edits.put(name, fields)
+        persist(queue, edits)
+    }
+
+    fun enqueue(changes: List<Record>, draft: String = "") {
+        val edits = json(drafts.toString())
+        edits.remove(draft)
+        persist(queue + changes, edits)
+    }
+
+    fun discard(resource: String) {
+        check(!syncLock.isLocked)
+        val removed = queue.filter { it.str("resource_id") == resource }
+        persist(queue - removed.toSet(), drafts)
+        removed.filter { it.has("blob") }.forEach { storage.write("$scope\nfiles\n${it.id}", null) }
+    }
+
+    fun retry(id: String) {
+        persist(queue.map { if (it.id == id) json(it.toString()).apply { remove("error") } else it }, drafts)
+    }
+
+    fun cached(path: String): Record = storage.record("$cache\n$path")
+    fun store(path: String, data: Record) = storage.save("$cache\n$path", data)
+
+    suspend fun get(path: String, save: Boolean = true): Record {
+        val result = try { request(path) } catch (error: IOException) {
+            if (offline && save && signedIn) cached(path).takeIf { it.length() > 0 } ?: throw error else throw error
+        }
+        if (save) {
+            store(path, result)
+            if (path.startsWith("/jobs?")) {
+                for (row in result.rows("items")) {
+                    val detail = row.adding(row.obj("details"))
+                    if (row.id.isNotEmpty() && row.has("details") && cached("/jobs/${row.id}").int("version") <= row.int("version"))
+                        store("/jobs/${row.id}", detail)
+                }
+            }
+        }
+        return result
+    }
+
+    suspend fun image(id: String, address: String): ByteArray {
+        val name = "$cache\nimages\n$id"
+        storage.read(name)?.let { return it }
+        val session = epoch
+        val bytes = api.download(address, token)
+        if (session != epoch) throw CancellationException()
+        if (bytes.size <= 8000000) storage.write(name, bytes)
+        return bytes
+    }
+
+    suspend fun upload(bytes: ByteArray, kind: String): String {
+        val mime = if (kind == "audio") "audio/mp4" else "image/jpeg"
+        val start = epoch
+        val slot = request("/uploads", "POST", obj("kind" to kind, "content_type" to mime, "bytes" to bytes.size))
+        api.upload(bytes, slot)
+        if (epoch != start) throw CancellationException()
+        return slot.getString("key")
+    }
+
+    fun attach(session: String, bytes: ByteArray, kind: String, details: Record) {
+        val row = event(session, kind, details).put("blob", kind)
+        storage.write("$scope\nfiles\n${row.id}", bytes)
+        enqueue(listOf(row))
+    }
+
+    suspend fun sync() = syncLock.withLock {
+        val batch = sendable(queue)
+        if (batch.isEmpty()) return@withLock
+        val wire = batch.map { row ->
+            val copy = json(row.toString())
+            copy.remove("blob")
+            if (row.has("blob") && !row.obj("body").obj("payload").has("key")) {
+                val bytes = storage.read("$scope\nfiles\n${row.id}") ?: throw IOException("Attachment unavailable")
+                val key = upload(bytes, row.str("blob"))
+                copy.obj("body").obj("payload").put("key", key)
+                persist(queue.map { if (it.id == row.id) copy.adding(obj("blob" to row.str("blob"))) else it }, drafts)
+            }
+            copy
+        }
+        val results = request("/sync", "POST", obj("mutations" to JSONArray(wire))).rows("results")
+            .filter { receipt -> batch.any { it.id == receipt.id } }
+        val remaining = reconcile(queue, results).map { row ->
+            val result = results.singleOrNull { it.id == row.id }
+            if (row.has("blob") && result?.int("status") == 404 && result.obj("problem").str("code") == "upload_not_found") {
+                json(row.toString()).apply { remove("error"); obj("body").obj("payload").remove("key") }
+            } else row
+        }
+        persist(remaining, drafts)
+        for (row in batch) {
+            if (remaining.any { it.id == row.id }) continue
+            if (row.has("blob")) storage.write("$scope\nfiles\n${row.id}", null)
+            val body = results.single { it.id == row.id }.obj("body")
+            if (body.has("root_cause") && body.id.isNotBlank()) store("/fix-records/${body.id}", body)
+        }
+    }
+}

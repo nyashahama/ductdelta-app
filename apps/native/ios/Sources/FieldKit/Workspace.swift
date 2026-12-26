@@ -1,0 +1,269 @@
+import Foundation
+
+/// Isolate every response by login generation, including late media and sync replies.
+@MainActor
+final class Workspace {
+    let origin: String
+    private let api: Transport
+    private let storage: Storage
+    private(set) var profile: Record = [:]
+    private(set) var queue: [Record] = []
+    private(set) var drafts: Record = [:]
+    private(set) var offline = false
+    private(set) var updateRequired = false
+    private var epoch = 0
+    private var syncing = false
+    private var scope: String { profileScope(origin, profile) ?? "" }
+    private var work: String { scope + "\nwork" }
+    private var cache: String { scope + "\ncache" }
+    private var token: String { profile.str("token") }
+    var signedIn: Bool { !token.isEmpty }
+
+    init(origin: String, api: Transport, storage: Storage) {
+        self.origin = origin
+        self.api = api
+        self.storage = storage
+    }
+
+    func restore() throws {
+        let saved = try storage.record("credentials")
+        if !saved.str("cleanup").isEmpty {
+            try storage.clear(saved.str("cleanup"))
+            try storage.write("credentials", nil)
+            return
+        }
+        guard !saved.isEmpty else { return }
+        guard validSession(origin, saved) else {
+            if let old = profileScope(saved.str("origin"), saved) { try storage.clear(old + "\ncache") }
+            try storage.write("credentials", nil)
+            return
+        }
+        try activate(saved)
+    }
+
+    private func activate(_ account: Record) throws {
+        guard let directory = profileScope(origin, account) else { throw ServiceError("Invalid account.") }
+        let state = try storage.record(directory + "\nwork")
+        try storage.save("credentials", account)
+        epoch += 1
+        queue = state.rows("queue")
+        drafts = state.obj("drafts")
+        profile = account
+        offline = false
+    }
+
+    private func end(discard: Bool) throws {
+        let directory = discard ? scope : cache
+        epoch += 1
+        profile = [:]
+        queue = []
+        drafts = [:]
+        offline = false
+        try storage.save("credentials", ["cleanup": directory])
+        try storage.clear(directory)
+        try storage.write("credentials", nil)
+    }
+
+    func expireIfNeeded() throws {
+        if signedIn && !validSession(origin, profile) { try end(discard: false) }
+    }
+
+    func signOut() async throws -> Bool {
+        let previous = token
+        try end(discard: true)
+        let response = try? await api.send("/auth/sign-out", method: "POST", token: previous, body: nil, key: "", version: 0)
+        return response != nil
+    }
+
+    func authenticate(_ email: String, code: String = "") async throws {
+        let proof = try storage.record("proof")
+        var body: Record = ["email": email]
+        if proof.str("origin") == origin && proof.str("email") == email && !proof.str("device_proof").isEmpty {
+            body["device_proof"] = proof.str("device_proof")
+        }
+        if code.isEmpty {
+            _ = try await request("/auth/email/start", method: "POST", body: body, anonymous: true)
+            return
+        }
+        body["client"] = "mobile"
+        body["code"] = code
+        var account = try await request("/auth/email/verify", method: "POST", body: body, anonymous: true)
+        account["origin"] = origin
+        guard validSession(origin, account), account.obj("user").str("email").lowercased() == email.lowercased() else {
+            throw ServiceError("Couldn't confirm this account.", status: 401)
+        }
+        try storage.save("proof", ["origin": origin, "email": email, "device_proof": account.str("device_proof")])
+        account.removeValue(forKey: "device_proof")
+        try activate(account)
+    }
+
+    @discardableResult
+    func request(_ path: String, method: String = "GET", body: Record? = nil, key: String = "",
+                 version: Int = 0, anonymous: Bool = false) async throws -> Record {
+        if !anonymous {
+            try expireIfNeeded()
+            guard signedIn else { throw ServiceError(refusal(401, [:]), status: 401) }
+        }
+        let session = epoch
+        do {
+            let data = try await api.send(path, method: method, token: anonymous ? "" : token,
+                                          body: body, key: key, version: version)
+            guard epoch == session else { throw CancellationError() }
+            offline = false
+            return data
+        } catch let error as ServiceError {
+            guard epoch == session else { throw CancellationError() }
+            if error.status == 401 && !anonymous { try end(discard: false) }
+            if error.status == 426 { updateRequired = true }
+            if [403, 404].contains(error.status) && signedIn { try storage.write(cache + "\n" + path, nil) }
+            throw error
+        } catch let error as URLError {
+            guard epoch == session, error.code != .cancelled else { throw CancellationError() }
+            offline = true
+            throw error
+        }
+    }
+
+    func refreshAccount() async throws {
+        let latest = try await request("/me")
+        let updated = profile.adding(latest)
+        guard profileScope(origin, latest) == scope,
+              latest.obj("user").str("role") == profile.obj("user").str("role"),
+              validSession(origin, updated) else {
+            try end(discard: false)
+            throw ServiceError(refusal(401, [:]), status: 401)
+        }
+        try storage.save("credentials", updated)
+        profile = updated
+    }
+
+    private func persist(_ changes: [Record], _ edits: Record) throws {
+        guard signedIn else { throw ServiceError("Sign in again.") }
+        try storage.save(work, ["queue": changes, "drafts": edits])
+        drafts = edits
+        queue = changes
+    }
+
+    func saveDraft(_ name: String, fields: Record?) throws {
+        var edits = drafts
+        edits[name] = fields
+        try persist(queue, edits)
+    }
+
+    func enqueue(_ changes: [Record], draft: String = "") throws {
+        var edits = drafts
+        edits.removeValue(forKey: draft)
+        try persist(queue + changes, edits)
+    }
+
+    func discard(_ resource: String) throws {
+        guard !syncing else { throw ServiceError("Please wait for sync to finish.") }
+        let removed = queue.filter { $0.str("resource_id") == resource }
+        try persist(queue.filter { $0.str("resource_id") != resource }, drafts)
+        for row in removed where row["blob"] != nil { try storage.write(scope + "\nfiles\n" + row.id, nil) }
+    }
+
+    func retry(_ id: String) throws {
+        try persist(queue.map { item in
+            var row = item
+            if row.id == id { row.removeValue(forKey: "error") }
+            return row
+        }, drafts)
+    }
+
+    func cached(_ path: String) throws -> Record { try storage.record(cache + "\n" + path) }
+    func store(_ path: String, _ data: Record) throws { try storage.save(cache + "\n" + path, data) }
+
+    func get(_ path: String, save: Bool = true) async throws -> Record {
+        let result: Record
+        do { result = try await request(path) }
+        catch {
+            if offline && save && signedIn {
+                let copy = try cached(path)
+                if !copy.isEmpty { return copy }
+            }
+            throw error
+        }
+        if save {
+            try store(path, result)
+            if path.hasPrefix("/jobs?") {
+                for row in result.rows("items") where !row.id.isEmpty && row["details"] != nil {
+                    let target = "/jobs/" + row.id
+                    if try cached(target).int("version") <= row.int("version") {
+                        try store(target, row.adding(row.obj("details")))
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    func image(_ id: String, address: String) async throws -> Data {
+        let name = cache + "\nimages\n" + id
+        if let saved = try storage.read(name) { return saved }
+        let session = epoch
+        let bytes = try await api.download(address, token: token)
+        guard session == epoch else { throw CancellationError() }
+        if bytes.count <= 8_000_000 { try storage.write(name, bytes) }
+        return bytes
+    }
+
+    func upload(_ bytes: Data, kind: String) async throws -> String {
+        let mime = kind == "audio" ? "audio/mp4" : "image/jpeg"
+        let start = epoch
+        let slot = try await request("/uploads", method: "POST",
+                                     body: ["kind": kind, "content_type": mime, "bytes": bytes.count])
+        try await api.upload(bytes, slot: slot)
+        guard start == epoch, !slot.str("key").isEmpty else { throw CancellationError() }
+        return slot.str("key")
+    }
+
+    func attach(_ session: String, bytes: Data, kind: String, details: Record) throws {
+        let row = event(session, kind, details).adding(["blob": kind])
+        try storage.write(scope + "\nfiles\n" + row.id, bytes)
+        try enqueue([row])
+    }
+
+    func sync() async throws {
+        let batch = sendable(queue)
+        guard !batch.isEmpty, !syncing else { return }
+        syncing = true
+        defer { syncing = false }
+        var wire: [Record] = []
+        for row in batch {
+            var copy = row
+            copy.removeValue(forKey: "blob")
+            let body = row.obj("body"), payload = body.obj("payload")
+            if row["blob"] != nil && payload["key"] == nil {
+                guard let bytes = try storage.read(scope + "\nfiles\n" + row.id) else {
+                    throw ServiceError("Attachment unavailable.")
+                }
+                let key = try await upload(bytes, kind: row.str("blob"))
+                copy["body"] = body.adding(["payload": payload.adding(["key": key])])
+                try persist(queue.map { $0.id == row.id ? copy.adding(["blob": row.str("blob")]) : $0 }, drafts)
+            }
+            wire.append(copy)
+        }
+        let response = try await request("/sync", method: "POST", body: ["mutations": wire])
+        let ids = Set(batch.map(\.id))
+        let results = response.rows("results").filter { ids.contains($0.id) }
+        let remaining: [Record] = reconcile(queue, results).map { row in
+            let receipts = results.filter { $0.id == row.id }
+            if row["blob"] != nil, receipts.count == 1, let receipt = receipts.first,
+               receipt.int("status") == 404, receipt.obj("problem").str("code") == "upload_not_found" {
+                var copy = row, payload = row.obj("body").obj("payload")
+                copy.removeValue(forKey: "error")
+                payload.removeValue(forKey: "key")
+                copy["body"] = row.obj("body").adding(["payload": payload])
+                return copy
+            }
+            return row
+        }
+        try persist(remaining, drafts)
+        for row in batch where !remaining.contains(where: { $0.id == row.id }) {
+            if row["blob"] != nil { try storage.write(scope + "\nfiles\n" + row.id, nil) }
+            if let body = results.first(where: { $0.id == row.id })?.obj("body"),
+               body["root_cause"] != nil, !body.id.isEmpty { try store("/fix-records/" + body.id, body) }
+        }
+    }
+}
