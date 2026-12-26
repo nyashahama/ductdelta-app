@@ -9,6 +9,10 @@ fun Workspace.closeEvidence(route:Route,displayed:Record):CloseEvidence {
     expireIfNeeded()
     fun changed():Nothing = throw ServiceError(0,"The assignment, equipment or visit changed. Return to the work order to review it.")
     if (!signedIn || updateRequired || route.page != Page.REPAIR || route.id != displayed.id) changed()
+    if (displayed.flag("pending")) {
+        if (firstUnitRepairRoute(displayed,closing = true) != route) changed()
+        return CloseEvidence(obj(),false)
+    }
     val job = cached(route.path)
     val summary = job.obj("session")
     val previous = displayed.obj("session")

@@ -675,10 +675,13 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             val resumed = workspace.resumePlanRepair(route,data)
             if (resumed != null) { open(resumed,replace = true); return }
         }
+        // Project only the manual repair form. Sync still uses the real job version.
+        val initialRepair = route.page == Page.REPAIR && data.flag("pending") && workspace.firstUnitRepairRoute(data) == route
+        if (initialRepair) data = data.adding(obj("version" to route.version,"assigned_to" to user.id))
         val comparing = route.page == Page.START && data.obj("session").str("status") in listOf("active","concluded")
         if (route.page in listOf(Page.START,Page.IDENTIFY,Page.REPAIR) &&
             !(pendingJob && route.page == Page.IDENTIFY && data.flag("can_identify")) &&
-            (!assignedWork(data,user.id) || (!comparing && data.int("version") != route.version) ||
+            ((!initialRepair && !assignedWork(data,user.id)) || (!comparing && data.int("version") != route.version) ||
                 route.page != Page.IDENTIFY && (data.str("asset_id") != route.context || data.obj("asset").id != route.context))) {
             record = obj(); results = obj()
             throw ServiceError(0,"This assignment or unit changed. Return to the work order to review it.")
@@ -694,7 +697,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 if (!workspace.signedIn || workspace.updateRequired) throw e
             }
         }
-        if (data.flag("pending") && route.page !in listOf(Page.JOB,Page.IDENTIFY)) {
+        if (data.flag("pending") && !initialRepair && route.page !in listOf(Page.JOB,Page.IDENTIFY)) {
             record = obj()
             throw ServiceError(0,"Sync the outstanding changes before continuing this job.")
         }

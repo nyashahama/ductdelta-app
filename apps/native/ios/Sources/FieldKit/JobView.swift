@@ -65,6 +65,7 @@ func jobView(_ original:Record,_ queue:[Record]) -> Record {
         asset["site_name"] = site.str("name")
         asset["site_address"] = site.str("address")
     }
+    if job.str("asset_id").isEmpty && job.obj("asset").id.isEmpty { job["first_unit_link"] = patch.id }
     job["asset_id"] = unit
     job["asset"] = asset.id == unit ? asset : ["id":unit]
     return job

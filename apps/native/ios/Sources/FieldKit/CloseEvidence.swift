@@ -12,6 +12,10 @@ extension Workspace {
         try expireIfNeeded()
         let changed = ServiceError("The assignment, equipment or visit changed. Return to the work order to review it.")
         guard signedIn,!updateRequired,route.page == .repair,route.id == displayed.id else { throw changed }
+        if displayed.flag("pending") {
+            guard firstUnitRepairRoute(displayed,closing:true) == route else { throw changed }
+            return CloseEvidence(visit:[:],refused:false)
+        }
         let job = try cached(route.path), summary = job.obj("session")
         let previous = displayed.obj("session")
         let active = ["active","concluded"]

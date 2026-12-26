@@ -180,9 +180,14 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
                 Action("Open unsent report") { go(Page.CORRECT,item.id,item.job) }
                 if (item.session.isNotEmpty()) Link("Visit log") { go(Page.LOG,item.session,item.job) }
             } else if (job.flag("pending")) {
+                val target = workspace.firstUnitRepairRoute(job)
                 if (job.flag("can_identify")) {
                     Copy("Saved on this phone. Identify the equipment now or after sync.")
                     Action("Identify unit") { go(Page.IDENTIFY,id,version = version) }
+                } else if (target != null) {
+                    Copy("Saved on this phone. The repair will sync after the job and unit.")
+                    Action("Record repair") { go(Page.REPAIR,target.id,target.context,target.version) }
+                    Action("Check sync",false) { go(Page.SYNC) }
                 } else {
                     Alert(if (job.flag("refused")) "Review changes that couldn’t sync." else "Saved on this phone. Sync before continuing.")
                     Action("Check sync",false) { go(Page.SYNC) }

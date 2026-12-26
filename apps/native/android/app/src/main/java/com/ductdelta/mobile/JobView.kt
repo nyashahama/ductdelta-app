@@ -52,13 +52,14 @@ fun jobView(original:Record, queue:List<Record>):Record {
     })
     job.put("can_identify",!refused && creating != null && rows.size == 1 && job.str("asset_id").isEmpty())
     val patch = rows.lastOrNull { it.str("path") == "/v1/jobs/$id" && it.str("method") == "PATCH" } ?: return job
-    if (refused || patch.str("if_match").trim('"').toIntOrNull() != job.int("version")) return job
+    if (refused || patch.str("if_match") != "\"${job.int("version")}\"") return job
     val unit = patch.obj("body").str("asset_id")
     if (unit.isEmpty()) return job
     val added = rows.firstOrNull { it.str("path") == "/v1/assets" && it.obj("body").id == unit }?.obj("body")
     val asset = patch.obj("unit_preview").takeIf { it.id == unit } ?: added ?: obj()
     val site = rows.firstOrNull { it.str("path") == "/v1/sites" && it.obj("body").id == asset.str("site_id") }?.obj("body")
     val display = if (site == null) asset else asset.adding(obj("site_name" to site.str("name"), "site_address" to site.str("address")))
+    if (job.str("asset_id").isEmpty() && job.obj("asset").id.isEmpty()) job.put("first_unit_link",patch.id)
     job.put("asset_id",unit)
     job.put("asset",if (display.id == unit) display else obj("id" to unit))
     return job

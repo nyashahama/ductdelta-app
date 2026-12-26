@@ -193,6 +193,10 @@ extension FieldScreen {
             if data.flag("can_identify") {
                 copy("Saved on this phone. Identify the equipment now or after sync.")
                 action("Identify unit") { m.go(.identify,id,"",version) }
+            } else if let target = workspace.firstUnitRepairRoute(data) {
+                copy("Saved on this phone. The repair will sync after the job and unit.")
+                action("Record repair") { m.go(.repair,target.id,target.context,target.version) }
+                action("Check sync",primary:false) { m.go(.sync) }
             } else {
                 warning(data.flag("refused") ? "Review changes that couldn’t sync." : "Saved on this phone. Sync before continuing.")
                 action("Check sync",primary:false) { m.go(.sync) }

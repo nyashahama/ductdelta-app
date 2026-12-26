@@ -708,9 +708,16 @@ final class FieldModel {
             try await open(resumed,replace:true)
             return
         }
+        // A queued first selection has a known next version. Keep this change
+        // local to the form so sync and all other actions use the real version.
+        let initialRepair = route.page == .repair && data.flag("pending") && workspace.firstUnitRepairRoute(data) == route
+        if initialRepair {
+            data["version"] = route.version
+            data["assigned_to"] = user.id
+        }
         if [.start,.identify,.repair].contains(route.page) && !(pending && route.page == .identify && data.flag("can_identify")) {
             let comparing = route.page == .start && ["active","concluded"].contains(data.obj("session").str("status"))
-            guard assignedWork(data,user.id) && (comparing || data.int("version") == route.version) &&
+            guard (initialRepair || assignedWork(data,user.id)) && (comparing || data.int("version") == route.version) &&
                 (route.page == .identify || data.str("asset_id") == route.context && data.obj("asset").id == route.context) else {
                 record = [:]; results = [:]
                 throw ServiceError("This assignment or unit changed. Return to the work order to review it.")
@@ -726,7 +733,7 @@ final class FieldModel {
             do { _ = try await workspace.get(path + "/help") }
             catch { if !workspace.signedIn || workspace.updateRequired { throw error } }
         }
-        if data.flag("pending") && ![Page.job,.identify].contains(route.page) {
+        if data.flag("pending") && !initialRepair && ![Page.job,.identify].contains(route.page) {
             record = [:]
             throw ServiceError("Sync the outstanding changes before continuing this job.")
         }
