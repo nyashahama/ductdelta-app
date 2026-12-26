@@ -33,7 +33,13 @@ def find(text, scroll=False):
             continue
         # On cold KVM boots the emulator launcher can show a system ANR
         # over a healthy app. Never dismiss a DuctDelta error.
-        if any("Quickstep isn't responding" in n.get("text", "") for n in nodes):
+        if any(n.get("text") == "System UI isn't responding" for n in nodes):
+            wait = next((n for n in nodes if n.get("text") == "Wait"), None)
+            if wait is not None:
+                tap_node(wait)
+                time.sleep(1)
+                continue
+        if any(n.get("text") == "Quickstep isn't responding" for n in nodes):
             dismiss = next((n for n in nodes if n.get("text") == "Close app"), None)
             if dismiss is not None:
                 tap_node(dismiss)
