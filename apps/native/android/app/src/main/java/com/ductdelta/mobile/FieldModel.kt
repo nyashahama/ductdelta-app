@@ -1,0 +1,306 @@
+package com.ductdelta.mobile
+
+import android.app.Application
+import androidx.compose.runtime.*
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
+import org.json.JSONArray
+import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+enum class Page(val title: String) {
+    DAY("Day"), LIBRARY("Library"), PROFILE("Profile"), NEW("New job"), FIND("Find a job"),
+    HISTORY("History"), JOB("Work order"), UNIT("Equipment"), IDENTIFY("Identify unit"),
+    START("Start diagnosis"), VISIT("Diagnosis"), REPAIR("Repair report"), PLAN("Follow-up"),
+    REPORT("Service report"), DOCUMENT("Manual page"), SYNC("Sync"), DEVICES("Signed-in devices"),
+    DRAFTS("Saved drafts"), HELP("Ask a lead"), INBOX("Lead inbox"), REPLY("Visit question"),
+    ACCOUNT("App details"), SIGNOUT("Sign out"), READING("Meter reading"), EDIT("Edit report")
+}
+
+data class Route(val page: Page, val id: String = "", val context: String = "", val version: Int = 0) {
+    val path get() = when (page) {
+        Page.DAY -> dayPath
+        Page.HISTORY -> historyPath
+        Page.JOB, Page.START, Page.REPAIR, Page.IDENTIFY -> "/jobs/$id"
+        Page.UNIT -> "/assets/$id"
+        Page.VISIT, Page.READING -> "/sessions/$id"
+        Page.PLAN -> "/jobs/$id/follow-up"
+        Page.REPORT, Page.EDIT -> "/fix-records/$id"
+        Page.DOCUMENT -> "/library/pages/$id"
+        Page.HELP -> "/sessions/$id/help"
+        Page.INBOX -> "/help"
+        Page.REPLY -> "/help/$id"
+        Page.DEVICES -> "/auth/sessions"
+        else -> ""
+    }
+    val draft get() = if (page in setOf(Page.NEW, Page.START, Page.REPAIR, Page.EDIT, Page.HELP, Page.REPLY,
+        Page.PLAN, Page.IDENTIFY, Page.READING, Page.VISIT)) listOf(page.name,id,context,version).joinToString("|") else ""
+    companion object {
+        fun fromDraft(key: String): Route? = runCatching {
+            val parts = key.split("|")
+            Route(Page.valueOf(parts[0]), parts[1], parts[2], parts[3].toInt())
+        }.getOrNull()
+    }
+}
+
+class FieldModel(app: Application) : AndroidViewModel(app) {
+    val origin = BuildConfig.ORIGIN.ifEmpty { if (BuildConfig.DEBUG) "http://127.0.0.1:8787" else "" }
+    val workspace = Workspace(origin, API(origin, BuildConfig.DEBUG), PrivateStorage(app))
+    val specs = json(app.assets.open("units.json").bufferedReader().use { it.readText() }).let { data ->
+        data.keys().asSequence().associateWith { UnitSpec(data.obj(it)) }
+    }
+
+    private var stack = listOf(Route(Page.DAY))
+    var route by mutableStateOf(stack.last())
+        private set
+    var record by mutableStateOf(obj())
+    var results by mutableStateOf(obj())
+    var busy by mutableStateOf(false)
+    var notice by mutableStateOf("")
+    var error by mutableStateOf("")
+    var signedIn by mutableStateOf(false)
+    var locked by mutableStateOf(false)
+    var codeSent by mutableStateOf(false)
+    var revision by mutableIntStateOf(0)
+    var fields by mutableStateOf<Map<String,String>>(emptyMap())
+    private var searchPath = ""
+    private var pendingSave: Job? = null
+    private var dirty = false
+    val user get() = workspace.profile.obj("user")
+    val company get() = workspace.profile.obj("tenant")
+    val lead get() = user.str("role") in listOf("lead","admin")
+    val zone get() = runCatching { ZoneId.of(company.str("time_zone")) }.getOrDefault(ZoneId.of("UTC"))
+
+    init { start() }
+
+    fun format(date: String, pattern: String = "d MMM yyyy · HH:mm"): String = runCatching {
+        DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH).withZone(zone).format(Instant.parse(date))
+    }.getOrDefault(date)
+
+    fun start() = perform {
+        locked = true
+        workspace.restore()
+        locked = false
+        if (workspace.signedIn) refresh()
+    }
+
+    fun perform(block: suspend FieldModel.() -> Unit) {
+        if (busy) return
+        busy = true
+        error = ""
+        notice = ""
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ServiceError) {
+                error = if (e.status == 401 && codeSent) "Use the most recent code sent to your work email." else e.message.orEmpty()
+            } catch (_: IOException) {
+                error = if (workspace.offline) "No connection. Check your network and try again." else "Couldn't open this data. Try again."
+            } catch (_: Exception) {
+                error = "Couldn’t complete this action. Check your entries and try again."
+            } finally {
+                signedIn = workspace.signedIn
+                if (!signedIn && !codeSent) reset()
+                revision++
+                busy = false
+            }
+        }
+    }
+
+    private fun reset() {
+        stack = listOf(Route(Page.DAY))
+        route = stack.last()
+        pendingSave?.cancel()
+        dirty = false
+        record = obj()
+        results = obj()
+        fields = emptyMap()
+        searchPath = ""
+    }
+
+    fun field(key: String) = fields[key].orEmpty().trim()
+    fun set(name: String, value: String) {
+        fields = fields + (name to value)
+        if (signedIn && route.draft.isNotEmpty()) {
+            dirty = true
+            pendingSave?.cancel()
+            pendingSave = viewModelScope.launch { delay(250); flush() }
+        }
+    }
+    fun flush(): Boolean {
+        if (!dirty || route.draft.isEmpty() || !workspace.signedIn) return true
+        return try {
+            workspace.saveDraft(route.draft, if (fields.values.all { it.isBlank() }) null else Record(fields))
+            dirty = false
+            true
+        } catch (_: Exception) {
+            error = "Couldn't save this draft. Free some space and try again."
+            false
+        }
+    }
+
+    fun clearForm() {
+        pendingSave?.cancel()
+        dirty = false
+        fields = emptyMap()
+    }
+
+    fun login(resend: Boolean = false) = perform {
+        val email = field("email").lowercase()
+        val code = if (codeSent && !resend) field("code") else ""
+        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()) throw ServiceError(0,"Enter a valid work email.")
+        if (codeSent && !resend && !code.matches(Regex("[0-9]{6}"))) throw ServiceError(0,"Enter all six digits.")
+        workspace.authenticate(email, code)
+        codeSent = code.isEmpty()
+        if (codeSent) fields = mapOf("email" to email)
+        else { reset(); refresh() }
+    }
+
+    fun logout() = perform {
+        signedIn = false
+        reset()
+        if (!workspace.signOut()) notice = "Signed out on this phone. Review signed-in devices when you reconnect."
+    }
+
+    suspend fun refresh() {
+        try {
+            workspace.refreshAccount()
+            workspace.sync()
+        } catch (e: IOException) {
+            if (!workspace.offline) throw e
+        }
+        load()
+    }
+
+    fun resume() {
+        if (signedIn && !busy) perform { refresh() }
+    }
+
+    fun tick() {
+        if (!workspace.signedIn) return
+        if (!validSession(origin, workspace.profile)) {
+            runCatching { workspace.expireIfNeeded() }
+            signedIn = false
+            reset()
+            error = refusal(401, obj())
+        }
+    }
+
+    fun needsPoll(): Boolean {
+        if (route.page != Page.VISIT || record.str("status") != "active" || workspace.offline) return false
+        return record.rows("events").lastOrNull { it.str("kind") !in listOf("note","photo") }
+            ?.str("kind") in listOf("symptom","answer","reading","skip","correction","resumed","conclusion_rejected","feedback","transcript")
+    }
+
+    fun go(page: Page, id: String = "", context: String = "", version: Int = 0) = perform {
+        open(Route(page,id,context,version))
+    }
+
+    suspend fun open(next: Route, replace: Boolean = false) {
+        if (!flush()) return
+        stack = when {
+            next.page in listOf(Page.DAY,Page.PROFILE,Page.LIBRARY) && next.id.isEmpty() -> listOf(next)
+            next in stack -> stack.take(stack.indexOf(next) + 1)
+            replace -> stack.dropLast(1) + next
+            else -> stack + next
+        }
+        route = next
+        record = obj()
+        results = obj()
+        searchPath = ""
+        val draft = workspace.drafts.obj(next.draft)
+        fields = draft.keys().asSequence().associateWith { draft.str(it) }
+        load()
+    }
+
+    val canBack get() = stack.size > 1
+    fun back() {
+        if (!signedIn && codeSent) {
+            codeSent = false
+            fields = mapOf("email" to field("email"))
+            error = ""
+        } else if (signedIn) perform { open(stack.dropLast(1).lastOrNull() ?: Route(Page.DAY)) }
+    }
+
+    suspend fun load() {
+        val path = route.path
+        if (path.isEmpty()) {
+            record = when (route.page) {
+                Page.LIBRARY -> workspace.cached("manuals")
+                Page.FIND -> workspace.cached(dayPath)
+                else -> obj()
+            }
+            return
+        }
+        val fresh = route.page !in listOf(Page.DEVICES, Page.REPLY, Page.INBOX)
+        val data = try {
+            workspace.get(path, save = fresh)
+        } catch (e: IOException) {
+            if (!workspace.offline || route.page != Page.JOB) throw e
+            workspace.queue.firstOrNull { it.str("path") == "/v1/jobs" && it.obj("body").id == route.id }
+                ?.obj("body")?.adding(obj("status" to "open","pending" to true,"version" to 1)) ?: throw e
+        }
+        if (data.id.isNotBlank() && route.id.isNotBlank() && data.id != route.id) throw ServiceError(0,"This record does not match the visit.")
+        record = data
+        if (route.page == Page.JOB && data.str("asset_id").isNotEmpty()) {
+            try { results = workspace.get("/jobs/${route.id}/follow-up") } catch (e: IOException) {
+                if (!workspace.signedIn || workspace.updateRequired) throw e
+            }
+        }
+    }
+
+    fun search(path: String, append: Boolean = false) = perform {
+        val request = if (append) searchPath + "&cursor=" + java.net.URLEncoder.encode(results.str("next_cursor"), "UTF-8") else path
+        val data = workspace.get(request)
+        if (append) results = data.put("items", JSONArray(results.rows("items") + data.rows("items")))
+        else { results = data; searchPath = path }
+    }
+
+    fun more() = perform {
+        val cursor = record.str("next_cursor")
+        val data = workspace.get(route.path + "&cursor=" + java.net.URLEncoder.encode(cursor, "UTF-8"))
+        record = data.put("items", JSONArray(record.rows("items") + data.rows("items")))
+    }
+
+    suspend fun save(rows: List<Record>, destination: Route) {
+        workspace.enqueue(rows, route.draft)
+        clearForm()
+        finishSave(rows, destination)
+    }
+
+    suspend fun finishSave(rows: List<Record>, destination: Route) {
+        try { workspace.sync() } catch (e: IOException) {
+            if (!workspace.signedIn || workspace.updateRequired) throw e
+        }
+        val waiting = workspace.queue.filter { item -> rows.any { it.id == item.id } }
+        if (waiting.any { it.has("error") }) {
+            open(Route(Page.SYNC))
+            return
+        }
+        notice = if (waiting.isNotEmpty()) "Saved on this phone. Waiting to sync." else "Saved"
+        open(destination, replace = true)
+    }
+
+    fun submit(row: Record, destination: Route = route) = perform { save(listOf(row), destination) }
+
+    fun saveManuals(asset: String) = perform {
+        val data = workspace.get("/library/prefetch?asset_ids=$asset")
+        val old = workspace.cached("manuals")
+        val merged = obj()
+        for (key in listOf("pages", "parts", "fault_codes")) {
+            merged.put(key, JSONArray((data.rows(key) + old.rows(key)).distinctBy { it.id }))
+        }
+        for (page in data.rows("pages")) {
+            workspace.store("/library/pages/${page.id}", page)
+            if (page.str("image_url").isNotEmpty()) workspace.image(page.id, page.str("image_url"))
+        }
+        workspace.store("manuals", merged)
+        notice = "${data.rows("pages").size} pages saved for offline use."
+    }
+}

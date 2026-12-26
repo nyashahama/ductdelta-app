@@ -1,0 +1,183 @@
+package com.ductdelta.mobile
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.*
+import kotlinx.coroutines.delay
+
+class MainActivity : ComponentActivity() {
+    private val model by viewModels<FieldModel>()
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            MaterialTheme(colorScheme = lightColorScheme(primary = Blue, onPrimary = White, background = White,
+                surface = White, onSurface = Ink, error = Red)) { model.FieldApp() }
+        }
+        lifecycleScope.launchWhenStarted {
+            var tick = 0
+            while (true) {
+                delay(1000)
+                model.tick()
+                tick++
+                if (!model.busy && model.signedIn) {
+                    if (model.needsPoll() && tick % 4 == 0) model.perform { load() }
+                    else if (tick % 45 == 0 && (model.workspace.offline || sendable(model.workspace.queue).isNotEmpty()))
+                        model.resume()
+                }
+            }
+        }
+    }
+    override fun onResume() { super.onResume(); model.resume() }
+    override fun onPause() { model.flush(); super.onPause() }
+}
+
+@Composable private fun FieldModel.FieldApp() {
+    val page = route.page
+    val nested = signedIn && (canBack || page !in listOf(Page.DAY, Page.PROFILE, Page.LIBRARY))
+    val tabs = signedIn && !nested && !workspace.updateRequired
+    val compact = LocalConfiguration.current.screenWidthDp < 360
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    BackHandler(nested || codeSent || busy) { if (!busy) back() }
+    revision // recompose the shell after a workspace transaction
+    Column(Modifier.fillMaxSize().background(White).safeDrawingPadding().imePadding(),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        if (signedIn && !workspace.updateRequired) {
+            Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (nested) {
+                    IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack,"Back") }
+                    Copy(page.title, Ink, 18, true, Modifier.weight(1f))
+                } else {
+                    Spacer(Modifier.width(8.dp))
+                    Logo()
+                    Spacer(Modifier.weight(1f))
+                    IconButton({ go(Page.FIND) }) { Icon(Icons.Default.Search,"Find a job", tint = Ink) }
+                }
+                if (page != Page.READING) IconButton({ perform { refresh() } }) { Icon(Icons.Default.Refresh,"Refresh", tint = Blue) }
+            }
+            if (page != Page.SYNC && (workspace.offline || workspace.queue.isNotEmpty())) {
+                val count = workspace.queue.size
+                val label = if (workspace.queue.any { it.has("error") }) "Needs attention" else if (workspace.offline) "Offline" else "Sync"
+                Box(Modifier.fillMaxWidth().background(Navy).clickable { go(Page.SYNC) }.heightIn(min = 48.dp),
+                    contentAlignment = Alignment.Center) {
+                    Copy(joined(label, if (count > 0) "$count waiting" else "Viewing saved work"), White, 15, true)
+                }
+            }
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        val scroll = key(route, signedIn, codeSent) { rememberScrollState() }
+        LaunchedEffect(error,notice) { if (error.isNotEmpty() || notice.isNotEmpty()) scroll.scrollTo(0) }
+        Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth().verticalScroll(scroll)
+            .padding(horizontal = if (compact) 14.dp else 20.dp)
+            .padding(top = if (typing || page == Page.READING) 4.dp else 12.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact || page == Page.READING) 12.dp else 16.dp)) {
+            if (error.isNotEmpty()) Alert(error, true)
+            if (notice.isNotEmpty()) Panel(Sky) { Copy(notice, Blue, 15, true) }
+            when {
+                workspace.updateRequired -> {
+                    Heading("Update DuctDelta")
+                    Copy("Install the latest version from your app store to continue. Your saved work stays on this phone.")
+                }
+                locked -> if (!busy) Action("Retry") { start() }
+                !signedIn -> Login(typing)
+                else -> key(route) { Content(page, revision) }
+            }
+        }
+        if (tabs && !typing) {
+            HorizontalDivider(color = Border)
+            Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 5.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                listOf(Triple(Page.DAY, "Day", Icons.Default.DateRange), Triple(Page.LIBRARY, "Library", Icons.Default.List),
+                    Triple(Page.PROFILE,"Profile", Icons.Default.Person), Triple(Page.NEW, "New job", Icons.Default.Add))
+                    .forEach { (target, title, icon) ->
+                        val active = page == target
+                        val color = if (target == Page.NEW) White else if (active) Blue else Muted
+                        Column(Modifier.weight(1f).padding(horizontal = 2.dp).background(
+                            if (target == Page.NEW) Blue else if (active) Sky else White, rounded)
+                            .clickable { go(target) }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(icon, null, tint = color)
+                            Copy(title, color, 13, true)
+                        }
+                    }
+            }
+        }
+    }
+}
+
+@Composable private fun Logo() {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Image(painterResource(R.drawable.launcher), null, Modifier.size(34.dp))
+        Text("DuctDelta", color = Ink, fontFamily = Face, fontSize = 23.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp)
+    }
+}
+
+@Composable private fun FieldModel.Login(typing: Boolean) {
+    val height = LocalConfiguration.current.screenHeightDp
+    val context = LocalContext.current
+    var help by remember { mutableStateOf(false) }
+    if (!typing) {
+        Logo()
+        if (!codeSent && height >= 600 && LocalDensity.current.fontScale < 1.4f)
+            StudioPhoto(height = (height-485).coerceIn(128,300).dp)
+    }
+    if (!codeSent) {
+        if (!typing || height > 620) Heading("Welcome back", 34)
+        if (!typing) Copy("Enter your work email to receive a sign-in code.", size = 17)
+        Input("email", "Work email", "you@company.com") { login() }
+        Action("Send code", enabled = !busy && field("email").isNotBlank()) { login() }
+    } else {
+        if (!typing) Heading("Check your email", 32)
+        Copy(field("email"), Ink, 17, true)
+        Input("code","Email code","6 digits") { login() }
+        Action("Verify & sign in", enabled = !busy && field("code").length == 6) { login() }
+        Link("Change email", Icons.Default.Edit) { back() }
+        Link("Send a new code", Icons.Default.Email) { login(true) }
+    }
+    if (!typing) {
+        Link("No invite or code?", Icons.Default.Info) { help = !help }
+        if (help) {
+            Copy("Check your work email and spam folder. Ask your company administrator to check your invitation.")
+            Action("Email your administrator", false) {
+                runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:?subject=DuctDelta%20invitation"))) }
+                    .onFailure { error = "Contact your company administrator directly." }
+            }
+        }
+    }
+}
+
+@Suppress("UNUSED_PARAMETER")
+@Composable private fun FieldModel.Content(page: Page, revision: Int) {
+    if (route.path.isNotEmpty() && record.length() == 0) {
+        if (!busy) Action("Try again") { perform { load() } }
+        return
+    }
+    when (page) {
+        Page.DAY, Page.FIND, Page.HISTORY -> Jobs()
+        Page.NEW, Page.JOB, Page.START, Page.UNIT, Page.IDENTIFY -> WorkOrder()
+        Page.PROFILE, Page.SYNC, Page.ACCOUNT, Page.DRAFTS, Page.DEVICES, Page.SIGNOUT -> Profile()
+        Page.LIBRARY, Page.DOCUMENT -> Library()
+        Page.HELP, Page.INBOX, Page.REPLY, Page.PLAN -> Handoff()
+        Page.VISIT, Page.READING -> Visit()
+        Page.REPORT, Page.REPAIR, Page.EDIT -> Repair()
+    }
+}
