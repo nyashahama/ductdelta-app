@@ -42,15 +42,12 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         Action("Search", icon = Icons.Default.Search, onClick = search)
     }
     val source = if (results.has("items")) results else record
-    val pending = if (today || find) workspace.queue.filter { it.str("path") == "/v1/jobs" && !it.has("error") }
-        .map { it.obj("body").adding(obj("status" to "waiting_to_sync")) } else emptyList()
-    val jobs = (pending + source.rows("items")).distinctBy { it.id }.map { jobView(it.adding(it.obj("details")),workspace.queue) }.filter {
-        !find || results.has("items") || filter.isEmpty() ||
-            joined(it.str("reported_fault"),it.str("external_ref"),it.obj("asset").title(),it.obj("asset").equipment).contains(filter,true)
-    }
+    val jobs = listJobs(source.rows("items"),workspace.queue,route.page,filter,results.has("items"))
+    if (source.flag("saved") && jobs.isNotEmpty())
+        Copy(if (route.page == Page.HISTORY) "Showing completed jobs saved on this phone." else "Showing saved jobs.",Blue,15,true)
     if (jobs.isEmpty() && !busy) {
         if (today) StudioPhoto(1,1,150.dp)
-        Heading(if (today) "No visits scheduled" else "No matching jobs")
+        Heading(if (workspace.offline || source.flag("saved")) "No saved jobs here" else if (today) "No visits scheduled" else "No matching jobs")
         Copy(if (today) "Refresh to check for assignments or start a new job." else "Try another search or check your connection.")
         if (today) Action("New job", icon = Icons.Default.Add) { go(Page.NEW) }
     }
@@ -60,10 +57,15 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         val recent = jobs.filter { it.str("status") in listOf("closed","cancelled") }
         if (active.isNotEmpty()) Kicker("In progress   /   ${active.size}", Muted)
         active.forEach { JobTile(it,true) }
-        if (waiting.isNotEmpty()) Kicker("Up next   /   ${waiting.size}", Muted)
+        if (waiting.isNotEmpty()) Kicker("Open jobs   /   ${waiting.size}", Muted)
         waiting.forEach { JobTile(it) }
         if (recent.isNotEmpty()) Kicker("Recently finished", Muted)
         recent.forEach { JobTile(it) }
+    } else if (route.page == Page.HISTORY) {
+        for ((date,rows) in jobs.groupBy { format(it.str("closed_at"),"EEEE, d MMMM yyyy").ifEmpty { "Earlier" } }) {
+            Kicker(date + "   /   " + rows.size,Muted)
+            rows.forEach { JobTile(it) }
+        }
     } else jobs.forEach { JobTile(it) }
     if (source.str("next_cursor").isNotBlank())
         Action("Show more", false) { if (results.has("items")) search("",true) else more() }
@@ -76,13 +78,13 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
             Box(Modifier.weight(1f)) { Kicker(joined(job.str("external_ref"), if (job.flag("pending")) "Waiting to sync" else job.str("status").words()), if (active) Mint else Blue) }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null,tint = if (active) White else Ink)
         }
-        Heading(asset.title(), if (active) 26 else 21, if (active) White else Ink)
-        Copy(job.str("reported_fault"), if (active) White else Ink, 17)
+        Heading(asset.title(), if (active && asset.title().length < 32) 26 else 21, if (active) White else Ink)
+        Copy(asset.str("site_address"), if (active) Sky else Muted,15)
+        Copy(job.str("reported_fault").take(140), if (active) White else Ink, 17)
         Copy(asset.equipment, if (active) Sky else Muted, 15)
         Copy(joined(if (job.str("assigned_to") == user.id) "" else job.obj("assignee").str("name"),
             format(job.str("closed_at").ifBlank { job.str("opened_at") })), if (active) Sky else Muted,14)
-        if (active && assignedWork(job,user.id) && job.obj("session").id.isNotEmpty()) VisitProgress(job.obj("session").id,job.id,true)
-        if (active && assignedWork(job,user.id)) Action("Continue visit") { go(Page.JOB,job.id) }
+        if (active && assignedWork(job,user.id) && job.obj("session").id.isNotEmpty()) VisitProgress(job.obj("session").id,job.id,job)
     }
 }
 

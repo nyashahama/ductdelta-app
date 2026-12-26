@@ -11,7 +11,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 @Composable
-fun FieldModel.VisitProgress(id: String, job: String, day: Boolean = false) {
+fun FieldModel.VisitProgress(id: String, job: String, order:Record? = null) {
+    val day = order != null
     val owner = LocalLifecycleOwner.current
     val fresh = refreshNumber
     val cursor = if (day) 0 else record.rows("events").lastOrNull()?.int("seq")
@@ -42,6 +43,14 @@ fun FieldModel.VisitProgress(id: String, job: String, day: Boolean = false) {
         val visit = workspace.displayVisit(snapshot)
         val status = visitPreview(visit,stage)
         if (status.isNotBlank()) Copy(status,Mint,16,true)
+        val next = order?.let { dayShortcut(it,visit,user.id,workspace.drafts,workspace.queue) }
+        if (next != null) {
+            Copy(dayDetails(next,visit),White,16,true)
+            Action(next.title) { perform { open(next.route) } }
+        } else if (failed) {
+            Copy("Visit details unavailable.",White,15)
+            Action("Retry visit",false) { resume() }
+        }
         return
     }
     LaunchedEffect(id,fresh,cursor) {

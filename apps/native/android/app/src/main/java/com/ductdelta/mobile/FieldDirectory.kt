@@ -171,14 +171,15 @@ class FieldDirectory(data:Record = obj()) {
         val jobs = filter.path == "/jobs"
         val prefix = filter.path+"/"
         val page = lists[filter.pageKey]
-        if (jobs && filter.term.isEmpty() && filter.view.isNotEmpty() && page != null) {
+        if (jobs && filter.term.isEmpty() && filter.view == "day" && page != null) {
             val rows = page.strings("ids").map { current(prefix+it) }.filter { it.length() > 0 && filter.allows(it,user) }
             return page.adding(obj("items" to JSONArray(rows)))
         }
         val all = items.keys.filter { it.startsWith(prefix) }.map(::current).filter {
             it.length() > 0 && (!jobs || filter.allows(it,user)) && matchesFieldRecord(it,filter.term)
         }
-        val ordered = if (jobs) all.sortedWith(compareByDescending<Record> { it.str("opened_at") }.thenByDescending { it.id })
+        val key = if (filter.view == "history") "closed_at" else "opened_at"
+        val ordered = if (jobs) all.sortedWith(compareByDescending<Record> { it.str(key) }.thenByDescending { it.id })
             else all.sortedWith(compareBy({ it.str("name") },{ it.equipment },{ it.id }))
         val start = minOf(filter.offset,ordered.size)
         val end = minOf(start+filter.count,ordered.size)

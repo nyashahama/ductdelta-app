@@ -193,7 +193,7 @@ struct FieldDirectory {
         if blocked.contains(filter.key) { return [:] }
         let isJobs = filter.path == "/jobs"
         let prefix = filter.path+"/"
-        if isJobs, filter.term.isEmpty,!filter.view.isEmpty,let list = lists[filter.pageKey] {
+        if isJobs, filter.term.isEmpty,filter.view == "day",let list = lists[filter.pageKey] {
             let rows = list.strings("ids").map { current(prefix+$0) }.filter { !$0.isEmpty && filter.allows($0,user) }
             return list.adding(["items":rows])
         }
@@ -201,7 +201,7 @@ struct FieldDirectory {
             !$0.isEmpty && (!isJobs || filter.allows($0,user)) && matchesFieldRecord($0,filter.term)
         }
         let ordered = all.sorted {
-            let key = isJobs ? "opened_at" : "name"
+            let key = isJobs ? (filter.view == "history" ? "closed_at" : "opened_at") : "name"
             return isJobs ? ($0.str(key),$0.id) > ($1.str(key),$1.id) : ($0.str(key),$0.equipment,$0.id) < ($1.str(key),$1.equipment,$1.id)
         }
         let start = min(filter.offset,ordered.count), end = min(start+filter.count,ordered.count)

@@ -13,21 +13,13 @@ extension FieldScreen {
 
     var visibleJobs: [Record] {
         let source = m.results["items"] != nil ? m.results : data
-        let queued = workspace.queue.filter { $0.str("path") == "/v1/jobs" && $0["error"] == nil }
-            .map { $0.obj("body").adding(["status":"waiting_to_sync"]) }
-        var unique = Set<String>()
-        let all = (route.page == .history ? [] : queued) + source.rows("items")
-        return all.map { jobView($0.adding($0.obj("details")),workspace.queue) }.filter { job in
-            guard unique.insert(job.id).inserted else { return false }
-            if route.page != .find || m.results["items"] != nil || field("q").isEmpty { return true }
-            let text = [job.str("reported_fault"),job.str("external_ref"),job.obj("asset").site,job.obj("asset").equipment].joinedNonEmpty()
-            return text.localizedCaseInsensitiveContains(field("q"))
-        }
+        return listJobs(source.rows("items"),workspace.queue,route.page,field("q"),m.results["items"] != nil)
     }
 
     @ViewBuilder var jobs: some View {
         let today = route.page == .day
         let orders = visibleJobs
+        let source = m.results["items"] != nil ? m.results : data
         if today {
             kicker(m.format(Date(),"EEEE, d MMMM"))
             HStack {
@@ -50,16 +42,26 @@ extension FieldScreen {
             input("q","Site, unit, reference or issue","Search work orders",done:jobSearch)
             action("Search",symbol:"magnifyingglass",jobSearch)
         }
+        if source.flag("saved") && !orders.isEmpty {
+            copy(route.page == .history ? "Showing completed jobs saved on this phone." : "Showing saved jobs.",.cobalt,15,true)
+        }
         if orders.isEmpty && !m.busy {
             if today { StudioPhoto(1,1,height:150) }
-            heading(today ? "No visits scheduled" : "No matching jobs")
+            heading((workspace.offline || source.flag("saved")) ? "No saved jobs here" : today ? "No visits scheduled" : "No matching jobs")
             copy(today ? "Refresh to check for assignments or start a new job." : "Try another search or check your connection.")
             if today { action("New job",symbol:"plus") { m.go(.new) } }
         }
         if today {
             jobGroup("In progress", orders.filter { $0.str("status") == "in_progress" },active:true)
-            jobGroup("Up next", orders.filter { !["closed","cancelled","in_progress"].contains($0.str("status")) })
+            jobGroup("Open jobs", orders.filter { !["closed","cancelled","in_progress"].contains($0.str("status")) })
             jobGroup("Recently finished",orders.filter { ["closed","cancelled"].contains($0.str("status")) })
+        } else if route.page == .history {
+            let days = Dictionary(grouping:orders) { m.format($0.str("closed_at"),"yyyy-MM-dd") }
+            ForEach(days.keys.sorted(by:>),id:\.self) { date in
+                let rows = days[date] ?? []
+                let label = m.format(rows.first?.str("closed_at") ?? "","EEEE, d MMMM yyyy").fallback("Earlier")
+                jobGroup(label,rows)
+            }
         } else { jobGroup("",orders) }
         let results = m.results["items"] != nil
         if !(results ? m.results : data).str("next_cursor").isEmpty {
@@ -71,26 +73,25 @@ extension FieldScreen {
         if !jobs.isEmpty && !label.isEmpty { kicker("\(label)   /   \(jobs.count)",.muted) }
         ForEach(jobs,id:\.id) { job in
             let unit = job.obj("asset")
-            Button { m.go(.job,job.id) } label: {
-                panel(active ? .navy : .mist) {
-                    HStack {
-                        kicker([job.str("external_ref"),job.flag("pending") ? "Waiting to sync" : job.str("status").words].joinedNonEmpty(),active ? .accentMint : .cobalt)
-                        Image(systemName:"chevron.right").foregroundStyle(active ? Color.white : .ink)
-                    }
-                    heading(unit.site,active ? 26 : 21,active ? .white : .ink)
-                    if !job.str("reported_fault").isEmpty { copy(job.str("reported_fault"),active ? .white : .ink,17) }
-                    if !unit.equipment.isEmpty { copy(unit.equipment,active ? .sky : .muted,15) }
-                    copy([job.str("assigned_to") == m.user.id ? "" : job.obj("assignee").str("name"),
-                          m.format(job.str("closed_at").fallback(job.str("opened_at")))].joinedNonEmpty(),active ? .sky : .muted,14)
-                    if active && assignedWork(job,m.user.id) {
-                        if !job.obj("session").id.isEmpty {
-                            VisitProgress(model:m,id:job.obj("session").id,job:job.id,day:true)
+            panel(active ? .navy : .mist) {
+                Button { m.go(.job,job.id) } label: {
+                    VStack(alignment:.leading,spacing:9) {
+                        HStack {
+                            kicker([job.str("external_ref"),job.flag("pending") ? "Waiting to sync" : job.str("status").words].joinedNonEmpty(),active ? .accentMint : .cobalt)
+                            Image(systemName:"chevron.right").foregroundStyle(active ? Color.white : .ink)
                         }
-                        Text("Continue visit").font(.custom("Geist-SemiBold",size:17)).foregroundStyle(.white)
-                            .frame(maxWidth:.infinity,minHeight:54).background(Color.cobalt,in:RoundedRectangle(cornerRadius:16))
-                    }
+                        heading(unit.site,active && unit.site.count < 32 ? 26 : 21,active ? .white : .ink)
+                        copy(unit.str("site_address"),active ? .sky : .muted,15)
+                        copy(String(job.str("reported_fault").prefix(140)),active ? .white : .ink,17)
+                        copy(unit.equipment,active ? .sky : .muted,15)
+                        copy([job.str("assigned_to") == m.user.id ? "" : job.obj("assignee").str("name"),
+                              m.format(job.str("closed_at").fallback(job.str("opened_at")))].joinedNonEmpty(),active ? .sky : .muted,14)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityIdentifier("job-" + job.id)
+                if active && assignedWork(job,m.user.id) && !job.obj("session").id.isEmpty {
+                    VisitProgress(model:m,id:job.obj("session").id,job:job.id,order:job)
                 }
-            }.buttonStyle(.plain).accessibilityIdentifier("job-" + job.id)
+            }
         }
     }
 

@@ -4,7 +4,8 @@ struct VisitProgress: View {
     let model: FieldModel
     let id: String
     let job: String
-    var day = false
+    var order:Record? = nil
+    private var day:Bool { order != nil }
     @Environment(\.scenePhase) private var phase
     @State private var snapshot: Record = [:]
     @State private var stage = ""
@@ -18,7 +19,17 @@ struct VisitProgress: View {
         VStack(alignment:.leading,spacing:10) {
             if day {
                 let visit = model.workspace.displayVisit(snapshot)
-                copy(visitPreview(visit,stage),.accentMint,16,true)
+                let preview = visitPreview(visit,stage)
+                copy(preview,.accentMint,16,true)
+                if let order, let next = dayShortcut(order,visit,model.user.id,model.workspace.drafts,model.workspace.queue) {
+                    let draft = model.dayDetails(next,visit)
+                    copy(draft,.white,16,true)
+                    action(next.title) { model.perform { try await model.open(next.route) } }
+                        .accessibilityHint([preview,draft].joinedNonEmpty())
+                } else if failed {
+                    copy("Visit details unavailable.",.white,15)
+                    action("Retry visit",primary:false) { model.resume() }
+                }
             } else if failed || model.workspace.offline {
                 copy("Waiting for a connection to check the latest evidence.")
                 action("Check connection",primary:false) { model.resume() }
