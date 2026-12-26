@@ -138,10 +138,25 @@ extension FieldScreen {
                 let trusted = reviewedCard(row)
                 copy(stopped ? "Guidance withheld" : trusted?.str("title") ?? "Guidance withheld",.ink,16,true)
             } else if !text.isEmpty { copy(text,.ink) }
-            if kind == "photo" && !row.flag("pending") {
-                link("View photo","photo") { photoID = row.id }
-                if photoID == row.id {
-                    MediaImage(workspace:workspace,id:row.id,address:"/v1/sessions/\(route.id)/events/\(row.id)/photos/1",save:route.page != .evidence)
+            evidenceImages(row)
+        }
+    }
+
+    @ViewBuilder private func evidenceImages(_ row:Record) -> some View {
+        let count = photoCount(row)
+        if count > 0 {
+            let change = workspace.queue.first { $0.obj("body").id == row.id && $0.str("blob") == "photo" }
+            if !row.flag("pending") || change != nil {
+                ForEach(0..<count,id:\.self) { index in
+                    let address = "/v1/sessions/\(route.id)/events/\(row.id)/photos/\(index+1)"
+                    let suffix = count > 1 ? " \(index+1) of \(count)" : ""
+                    link((photoID == address ? "Hide photo" : "View photo") + suffix,"photo") {
+                        photoID = photoID == address ? "" : address
+                    }
+                    if photoID == address {
+                        MediaImage(workspace:workspace,id:row.id,address:address,save:route.page != .evidence,
+                                   queued:row.flag("pending") ? change : nil)
+                    }
                 }
             }
         }

@@ -56,5 +56,5 @@ internal suspend fun manualReport(field:Workspace,asset:String) {
     assertEquals(listOf(-1,-40),image.take(2).map { it.toInt() })
     assertTrue(image.map { it.toInt() }.windowed(9).contains(listOf(-1,-64,0,17,8,0,64,0,80)))
     assertEquals(listOf(-1,-39),image.takeLast(2).map { it.toInt() })
-    assertArrayEquals(image,field.image(eventID,""))
+    assertArrayEquals(image,field.image(eventID,"/v1/sessions/$visit/events/$eventID/photos/1"))
 }

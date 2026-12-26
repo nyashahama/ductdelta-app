@@ -107,6 +107,18 @@ final class ReadCache: @unchecked Sendable {
         return parts.count == 2 && ["jobs","assets","sites","sessions","fix-records"].contains(String(parts[0]))
     }
 
+    func photo(_ image:EvidenceImage,ticket:Int,store:Data? = nil) throws -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        try check()
+        guard barrier <= ticket, !directory.blocked.contains(image.parent) else { throw ServiceError(refusal(403,[:]),status:403) }
+        if let store {
+            if store.count <= 8_000_000 { try storage.write(root+image.file,store) }
+            return nil
+        }
+        return try storage.read(root+image.file)
+    }
+
     func read(_ request:String) throws -> Record {
         lock.lock()
         defer { lock.unlock() }

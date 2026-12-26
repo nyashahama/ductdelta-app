@@ -14,7 +14,8 @@ final class ServiceStub:Transport {
         XCTAssertEqual(token,"test")
         return try await request(path,body)
     }
-    func download(_ address:String,token:String) async throws -> Data { throw URLError(.unsupportedURL) }
+    var fetch:(String,String) async throws -> Data = { _,_ in throw URLError(.unsupportedURL) }
+    func download(_ address:String,token:String) async throws -> Data { try await fetch(address,token) }
     var put:(Data,Record) throws -> Void = { _,_ in throw URLError(.unsupportedURL) }
     func upload(_ data:Data,slot:Record) async throws { try put(data,slot) }
     @MainActor func restore(_ user:String = "tech",role:String = "tech") throws -> Workspace {

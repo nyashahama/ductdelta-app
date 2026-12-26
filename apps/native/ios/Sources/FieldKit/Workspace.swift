@@ -161,14 +161,7 @@ final class Workspace {
             guard epoch == session else { throw CancellationError() }
             offline = false
             if error.status == 401 && !anonymous { try end(discard: false) }
-            if error.status == 426 {
-                epoch += 1
-                updateRequired = true
-                if signedIn {
-                    profile["retired_version"] = appVersion
-                    try storage.save("credentials",profile)
-                }
-            }
+            if error.status == 426 { try requireUpdate() }
             if [403,404,410].contains(error.status),signedIn,method == "GET",let cache = reads {
                 try await Task.detached { try cache.invalidate(path,started) }.value
             }
@@ -177,6 +170,15 @@ final class Workspace {
             guard epoch == session, error.code != .cancelled else { throw CancellationError() }
             offline = true
             throw error
+        }
+    }
+
+    private func requireUpdate() throws {
+        epoch += 1
+        updateRequired = true
+        if signedIn {
+            profile["retired_version"] = appVersion
+            try storage.save("credentials",profile)
         }
     }
 
@@ -355,15 +357,36 @@ final class Workspace {
     }
 
     func image(_ id: String, address: String, save: Bool = true) async throws -> Data {
-        let name = cache + "\nimages\n" + id
         try expireIfNeeded()
-        guard signedIn && !updateRequired else { throw CancellationError() }
-        if save, let saved = try storage.read(name) { return saved }
-        let session = epoch
-        let bytes = try await api.download(address, token: token)
-        guard session == epoch else { throw CancellationError() }
-        if save && bytes.count <= 8_000_000 { try storage.write(name, bytes) }
-        return bytes
+        guard signedIn, !updateRequired, let cache = reads else { throw CancellationError() }
+        let start = cache.begin(), session = epoch
+        let authorized = address.hasPrefix("/v1/")
+        let image = save ? EvidenceImage(address) : nil
+        if let image {
+            let copy = try await Task.detached { try cache.photo(image,ticket:start) }.value
+            guard epoch == session else { throw CancellationError() }
+            if let copy { return copy }
+        }
+        do {
+            let data = try await api.download(address,token:authorized ? token : "")
+            guard epoch == session, !updateRequired else { throw CancellationError() }
+            try Task.checkCancellation()
+            if let image {
+                _ = try await Task.detached { try cache.photo(image,ticket:start,store:data) }.value
+                guard epoch == session else { throw CancellationError() }
+            }
+            return data
+        } catch let issue as ServiceError {
+            guard epoch == session else { throw CancellationError() }
+            if authorized {
+                if issue.status == 401 { try end(discard:false) }
+                if issue.status == 426 { try requireUpdate() }
+                if let image,[403,410].contains(issue.status) {
+                    try await Task.detached { try cache.invalidate(image.parent,start) }.value
+                }
+            }
+            throw issue
+        }
     }
 
     func upload(_ bytes: Data, kind: String) async throws -> String {

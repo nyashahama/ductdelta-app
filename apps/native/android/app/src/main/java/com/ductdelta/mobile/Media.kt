@@ -86,9 +86,9 @@ private fun encode(context: Context, uri: Uri): ByteArray {
 }
 
 @Composable fun FieldModel.MediaImage(id: String, address: String,manual:Boolean = false,local:Boolean = false,queued:Record? = null) {
-    var bitmap by remember(id) { mutableStateOf<ImageBitmap?>(null) }
-    var failed by remember(id) { mutableStateOf(false) }
-    var zoom by remember { mutableStateOf(false) }
+    var bitmap by remember(id,address) { mutableStateOf<ImageBitmap?>(null) }
+    var failed by remember(id,address) { mutableStateOf(false) }
+    var zoom by remember(id,address) { mutableStateOf(false) }
     LaunchedEffect(id,address) {
         bitmap = null
         failed = false

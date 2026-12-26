@@ -162,14 +162,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
             if (epoch != session) throw CancellationException()
             offline = false
             if (error.status == 401 && !anonymous) end(false)
-            if (error.status == 426) {
-                epoch++
-                updateRequired = true
-                if (signedIn) {
-                    profile = profile.adding(obj("retired_version" to BuildConfig.VERSION_NAME))
-                    storage.save("credentials",profile)
-                }
-            }
+            if (error.status == 426) requireUpdate()
             if (error.status in listOf(403,404,410) && signedIn && method == "GET") {
                 val access = reads
                 withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { access?.invalidate(path,started) }
@@ -179,6 +172,15 @@ class Workspace(val origin: String, private val api: Transport, private val stor
             if (epoch != session) throw CancellationException()
             offline = true
             throw error
+        }
+    }
+
+    private fun requireUpdate() {
+        epoch++
+        updateRequired = true
+        if (signedIn) {
+            profile = profile.adding(obj("retired_version" to BuildConfig.VERSION_NAME))
+            storage.save("credentials",profile)
         }
     }
 
@@ -416,15 +418,34 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     }
 
     suspend fun image(id: String, address: String, save: Boolean = true): ByteArray {
-        val name = "$cache\nimages\n$id"
         expireIfNeeded()
+        val cache = reads ?: throw CancellationException()
         if (!signedIn || updateRequired) throw CancellationException()
-        if (save) storage.read(name)?.let { return it }
         val session = epoch
-        val bytes = api.download(address, token)
-        if (session != epoch) throw CancellationException()
-        if (save && bytes.size <= 8000000) storage.write(name, bytes)
-        return bytes
+        val start = cache.begin()
+        val authorized = address.startsWith("/v1/")
+        val image = if (save) EvidenceImage.parse(address) else null
+        if (image != null) {
+            val copy = withContext(Dispatchers.IO) { cache.photo(image,start) }
+            if (epoch != session) throw CancellationException()
+            if (copy != null) return copy
+        }
+        try {
+            val data = api.download(address, if (authorized) token else "")
+            if (epoch != session || updateRequired) throw CancellationException()
+            if (image != null) withContext(Dispatchers.IO) { cache.photo(image,start,data) }
+            if (epoch != session) throw CancellationException()
+            return data
+        } catch (issue:ServiceError) {
+            if (epoch != session) throw CancellationException()
+            if (authorized) {
+                if (issue.status == 401) end(false)
+                if (issue.status == 426) requireUpdate()
+                if (image != null && issue.status in listOf(403,410))
+                    withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { cache.invalidate(image.parent,start) }
+            }
+            throw issue
+        }
     }
 
     suspend fun upload(bytes: ByteArray, kind: String): String {

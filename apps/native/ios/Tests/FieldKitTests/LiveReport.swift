@@ -52,7 +52,7 @@ extension LiveTests {
         XCTAssertTrue(image.starts(with:[0xff,0xd8]))
         XCTAssertNotNil(image.range(of:Data([0xff,0xc0,0,17,8,0,64,0,80])))
         XCTAssertEqual(Array(image.suffix(2)),[0xff,0xd9])
-        let saved = try await field.image(eventID,address:"")
+        let saved = try await field.image(eventID,address:"/v1/sessions/\(visit)/events/\(eventID)/photos/1")
         XCTAssertEqual(saved,image)
     }
 }

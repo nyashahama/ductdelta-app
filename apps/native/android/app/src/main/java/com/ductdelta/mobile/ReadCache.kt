@@ -84,6 +84,16 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
         val parts = path.split('/')
         return parts.size == 3 && parts[1] in listOf("jobs","assets","sites","sessions","fix-records")
     }
+    @Synchronized fun photo(image:EvidenceImage,ticket:Long,store:ByteArray? = null):ByteArray? {
+        check()
+        if (ticket < barrier || image.parent in directory.blocked) throw ServiceError(403,refusal(403,obj()))
+        if (store != null) {
+            if (store.size <= 8000000) storage.write(root+image.file,store)
+            return null
+        }
+        return storage.read(root+image.file)
+    }
+
     @Synchronized fun read(request:String):Record {
         check()
         val filter = ReadFilter(request)

@@ -28,7 +28,8 @@ internal class ServiceStub : Transport {
         assertEquals("test",token)
         return request(path,body)
     }
-    override suspend fun download(address:String,token:String): ByteArray = error("Unexpected download")
+    var fetch:suspend (String,String)->ByteArray = { _,_ -> error("Unexpected download") }
+    override suspend fun download(address:String,token:String) = fetch(address,token)
     var put:(ByteArray,Record)->Unit = { _,_ -> error("Unexpected upload") }
     override suspend fun upload(bytes:ByteArray,slot:Record) = put(bytes,slot)
     fun restore(user:String = "tech", role:String = "tech"):Workspace {
