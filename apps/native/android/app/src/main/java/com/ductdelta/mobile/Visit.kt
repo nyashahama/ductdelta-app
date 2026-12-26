@@ -72,11 +72,14 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
     val confirmed = acceptedCause(view)
     if (view.id != id || view.str("job_id") != route.context) {
         Alert("This visit doesn’t match the job. Return to the work order.",true)
+        if (route.page == Page.READING) Action("Back to visit") { back() }
         return
     }
     if (route.page == Page.READING) {
-        if (!active || stopped || card == null || card.int("seq") != route.version) Alert("The check changed. Return to the visit.")
-        else Reading(card)
+        if (!active || stopped || card == null || card.int("seq") != route.version) {
+            Alert("The check changed. Return to the visit.")
+            Action("Back to visit") { back() }
+        } else Reading(card)
         return
     }
     val symptom = events.firstOrNull { it.str("kind") == "symptom" }?.obj("payload")?.str("text").orEmpty()

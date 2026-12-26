@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -143,6 +144,13 @@ import kotlin.math.sin
     }
 }
 
+@Composable internal fun meterLayout():MeterLayout {
+    val density = LocalDensity.current
+    val bars = WindowInsets.safeDrawing
+    val available = LocalWindowInfo.current.containerSize.height - bars.getTop(density) - bars.getBottom(density)
+    return MeterLayout(available/density.density,density.fontScale)
+}
+
 @Composable fun FieldModel.Reading(card:Record) {
     val expected = card.obj("expected")
     val source = expected.str("unit")
@@ -152,15 +160,15 @@ import kotlin.math.sin
     val spec = compatible[unit]
     if (spec == null) {
         Alert("The expected unit is unavailable. Return to the visit and check the step.",true)
+        Action("Back to visit") { back() }
         return
     }
     val raw = field("reading")
     val number = spec.parse(raw)
     val density = LocalDensity.current
-    val bars = WindowInsets.safeDrawing
-    val available = LocalWindowInfo.current.containerSize.height - bars.getTop(density) - bars.getBottom(density)
-    val compact = with(density) { available.toDp() < 725.dp || fontScale > 1.2f }
-    val short = with(density) { available.toDp() < 565.dp }
+    val layout = meterLayout()
+    val compact = layout.compact
+    val short = layout.inlineBack
     val unusual = number != null && number !in spec.normal
     val scale = meterScale(expected,unit,number)
     var help by remember(route) { mutableStateOf(false) }
@@ -176,22 +184,31 @@ import kotlin.math.sin
         Column(Modifier.fillMaxWidth().background(Navy,rounded)
             .padding(horizontal = 13.dp,vertical = if (short) 2.dp else if (compact) 6.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(if (short) 1.dp else 5.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(card.str("title"),Modifier.weight(1f).semantics { heading() },color = Sky,fontFamily = Face,
-                    fontWeight = FontWeight.SemiBold,fontSize = if (short) 13.sp else 15.sp,
-                    lineHeight = if (short) 17.sp else 20.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
-                Text(spec.label,color = Mint,fontFamily = Face,fontWeight = FontWeight.SemiBold,
-                    fontSize = if (short) 14.sp else 17.sp,lineHeight = if (short) 17.sp else 22.sp)
-            }
-            // Reserve the full row for the sign, point, 15 digits and first excess digit.
-            Box(Modifier.fillMaxWidth().height(if (short) 34.dp else if (compact) 50.dp else 48.dp),
-                contentAlignment = Alignment.CenterStart) {
-                BasicText(raw.ifEmpty { "—" },Modifier.semantics {
-                    liveRegion = LiveRegionMode.Polite
-                    contentDescription = if (raw.isEmpty()) "No reading" else "$raw ${spec.label}"
-                },style = TextStyle(color = White,fontFamily = Face,
-                    fontWeight = FontWeight.SemiBold,fontFeatureSettings = "tnum"),maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(12.sp,34.sp))
+            Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+                if (short) {
+                    IconButton({ if (help) help = false else back() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack,"Back",tint = White)
+                    }
+                }
+                Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(if (short) 1.dp else 5.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(card.str("title"),Modifier.weight(1f).semantics { heading() },color = Sky,fontFamily = Face,
+                            fontWeight = FontWeight.SemiBold,fontSize = if (short) 13.sp else 15.sp,
+                            lineHeight = if (short) 17.sp else 20.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                        Text(spec.label,color = Mint,fontFamily = Face,fontWeight = FontWeight.SemiBold,
+                            fontSize = if (short) 14.sp else 17.sp,lineHeight = if (short) 17.sp else 22.sp)
+                    }
+                    // Reserve the full row for the sign, point, 15 digits and first excess digit.
+                    Box(Modifier.fillMaxWidth().height(if (short) 34.dp else if (compact) 50.dp else 48.dp),
+                        contentAlignment = Alignment.CenterStart) {
+                        BasicText(raw.ifEmpty { "—" },Modifier.semantics {
+                            liveRegion = LiveRegionMode.Polite
+                            contentDescription = if (raw.isEmpty()) "No reading" else "$raw ${spec.label}"
+                        },style = TextStyle(color = White,fontFamily = Face,
+                            fontWeight = FontWeight.SemiBold,fontFeatureSettings = "tnum"),maxLines = 1,
+                            autoSize = TextAutoSize.StepBased(12.sp,34.sp))
+                    }
+                }
             }
             if (scale != null) {
                 ScaleMarks(scale,!compact)
@@ -217,7 +234,7 @@ import kotlin.math.sin
                 Icon(Icons.Default.Clear,"Delete last digit",tint = if (raw.isEmpty()) Muted else Blue)
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(if (short) 2.dp else 5.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(layout.keyGap.dp)) {
             for (keys in listOf("123","456","789","±0.")) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     keys.forEach { digit ->
@@ -226,7 +243,7 @@ import kotlin.math.sin
                             if (digit == '.') contentDescription = "Decimal point"
                         }.clickable(role = Role.Button) {
                             changeValue(pressMeterKey(field("reading"),digit))
-                        }.heightIn(min = 64.dp),contentAlignment = Alignment.Center) { Copy("$digit",Ink,23,true) }
+                        }.heightIn(min = layout.keyHeight.dp),contentAlignment = Alignment.Center) { Copy("$digit",Ink,23,true) }
                     }
                 }
             }

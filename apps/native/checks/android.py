@@ -158,6 +158,28 @@ def reopen_field(partial, *, replacement=None):
             shell("settings put secure show_ime_with_hard_keyboard",previous)
 
 
+def compact_meter():
+    # 320 × 568 dp including the system bars. Check the actual visible
+    # accessibility tree before any swipe can hide the readout.
+    try:
+        shell("wm size 640x1136")
+        shell("wm density 320")
+        time.sleep(2)
+        find("54")
+        find("Save reading",action=True)
+        nodes = list(screen().iter("node"))
+        shot("37-compact-meter")
+        visible = {n.get("text") for n in nodes}
+        missing = {"54", "Save reading", *"123456789±0."} - visible
+        assert not missing, f"Keypad clipped on compact Android: {missing}"
+        assert any(n.get("content-desc") == "Back" for n in nodes)
+    finally:
+        shell("wm size reset")
+        shell("wm density reset")
+        time.sleep(2)
+    find("54")
+
+
 def lost_note_receipt():
     # The host commits this observation but drops the response and goes
     # offline. The app must journal it and recover the original request.
@@ -272,6 +294,8 @@ tap("5")
 tap("4")
 find("Save reading",True)
 shot("05-reading")
+if int(shell("getprop ro.build.version.sdk").strip()) == 35:
+    compact_meter()
 shell("input keyevent 4")
 tap("Enter reading",True)
 find("54")

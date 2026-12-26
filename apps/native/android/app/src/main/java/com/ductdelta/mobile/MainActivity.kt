@@ -86,6 +86,7 @@ class MainActivity : ComponentActivity() {
     val tabs = signedIn && !nested && !workspace.updateRequired
     val compact = LocalWindowInfo.current.containerSize.width < with(LocalDensity.current) { 360.dp.roundToPx() }
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val meter = if (signedIn && page == Page.READING) meterLayout() else null
     BackHandler(nested || codeSent || busy) { back() }
     if (transferProgress.isNotEmpty() && !photo.hasPreview) AlertDialog(
         onDismissRequest = { stopTransfer() },
@@ -111,6 +112,7 @@ class MainActivity : ComponentActivity() {
     Column(Modifier.fillMaxSize().background(White).safeDrawingPadding().imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally) {
         if (signedIn && !workspace.updateRequired) {
+            if (meter?.inlineBack != true || record.length() == 0)
             Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 if (nested) {
@@ -149,8 +151,8 @@ class MainActivity : ComponentActivity() {
         }
         Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth().verticalScroll(scroll)
             .padding(horizontal = if (!signedIn && (compact || LocalDensity.current.fontScale >= 1.3f)) 10.dp else if (compact) 14.dp else 20.dp)
-            .padding(top = if (typing || page == Page.READING) 4.dp else 12.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(if (!signedIn && typing) 8.dp else if (page == Page.READING) 7.dp else if (compact) 12.dp else 16.dp)) {
+            .padding(top = if (typing || page == Page.READING) 4.dp else 12.dp, bottom = meter?.bottom?.dp ?: 24.dp),
+            verticalArrangement = Arrangement.spacedBy(if (!signedIn && typing) 8.dp else if (meter != null) meter.sectionGap.dp else if (compact) 12.dp else 16.dp)) {
             if (error.isNotEmpty() && (signedIn || locked || workspace.updateRequired || origin.isEmpty())) Alert(error, true)
             if (notice.isNotEmpty() && !(page == Page.VISIT && notice == "Saved")) Panel(Sky) { Copy(notice, OnSecondary, 15, true) }
             when {
