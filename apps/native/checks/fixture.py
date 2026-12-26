@@ -219,7 +219,10 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         if self.path == "/v1/auth/email/start":
             return self.respond({}, 202)
-        if self.path == "/v1/auth/email/verify" and body.get("client") == "mobile" and body.get("email") == user["email"]:
+        if self.path == "/v1/auth/email/verify":
+            if body.get("client") != "mobile" or body.get("email") != user["email"] or body.get("code") != "123456":
+                return self.respond(dict(code="invalid_code", status=401,
+                                         detail="That code didn't work. Send a new one."), 401)
             return self.respond(dict(profile, token="synthetic"))
         if self.headers.get("Authorization") != "Bearer synthetic":
             return self.respond({}, 401)

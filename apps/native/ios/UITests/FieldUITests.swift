@@ -88,7 +88,19 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(login,"A fresh simulator must show the sign-in form")
         type("email","alex@example.test")
         tap("Send code")
-        type("code","123456")
+        let code = app.textFields["code"].firstMatch
+        ready(code,"Email code")
+        code.tap()
+        code.typeText("654321")
+        let warning = app.staticTexts["Enter the newest code sent to the address above."]
+        XCTAssertTrue(warning.waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["alex@example.test"].exists)
+        // The app shows Done while a field has focus, even with a hardware keyboard.
+        XCTAssertTrue(app.buttons["Done"].firstMatch.waitForExistence(timeout:10))
+        let digits = code.value as? String ?? ""
+        XCTAssertTrue(digits.isEmpty || digits == code.placeholderValue)
+        capture("31-code-rejected")
+        code.typeText("123456")
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:30))
         XCTAssertTrue(app.buttons["Continue visit"].waitForExistence(timeout:30))
         XCTAssertTrue(app.buttons["Open profile"].firstMatch.waitForExistence(timeout:10))
