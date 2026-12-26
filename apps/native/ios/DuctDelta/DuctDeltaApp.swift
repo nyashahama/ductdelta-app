@@ -52,7 +52,7 @@ struct FieldScreen: View {
                 if m.busy { ProgressView().controlSize(.small).accessibilityLabel("Loading") }
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(alignment:.leading,spacing:route.page == .reading || geometry.size.width < 360 ? 12 : 16) {
+                        VStack(alignment:.leading,spacing:route.page == .reading ? 7 : geometry.size.width < 360 ? 12 : 16) {
                             Color.clear.frame(height:0).id("start")
                             if !m.error.isEmpty { warning(m.error,danger:true) }
                             if !m.notice.isEmpty { panel(.sky) { copy(m.notice,.cobalt,15,true) } }

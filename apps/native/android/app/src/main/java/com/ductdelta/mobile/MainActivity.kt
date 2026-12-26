@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth().verticalScroll(scroll)
             .padding(horizontal = if (compact) 14.dp else 20.dp)
             .padding(top = if (typing || page == Page.READING) 4.dp else 12.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compact || page == Page.READING) 12.dp else 16.dp)) {
+            verticalArrangement = Arrangement.spacedBy(if (page == Page.READING) 7.dp else if (compact) 12.dp else 16.dp)) {
             if (error.isNotEmpty()) Alert(error, true)
             if (notice.isNotEmpty()) Panel(Sky) { Copy(notice, Blue, 15, true) }
             when {

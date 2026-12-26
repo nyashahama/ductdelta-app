@@ -111,8 +111,8 @@ private fun FieldModel.observation(kind: String, payload: Record) =
     Copy(card.str("instruction"),Ink,18)
     if (expected.has("value")) Panel(Sky) {
         Kicker("Expected")
-        val range = expected.decimal("tolerance").let { if (it.isEmpty()) "" else " ± $it" }
-        Heading(expected.decimal("value") + range + " " + displayUnit(expected.str("unit")))
+        val unit = preferredUnit(expected.str("unit"),company.str("unit_system"))
+        meterScale(expected,unit,null)?.let { Heading(it.expected(displayUnit(unit))) }
     }
     if (kind == "conclude") {
         val proposal = card.obj("conclusion")
@@ -170,49 +170,6 @@ private fun FieldModel.observation(kind: String, payload: Record) =
     var show by remember(seq) { mutableStateOf(false) }
     if (card.rows("hypotheses").isNotEmpty()) Link("Possible causes",Icons.Default.List) { show = !show }
     if (show) card.rows("hypotheses").forEach { Copy(it.str("cause")) }
-}
-
-@Composable private fun FieldModel.Reading(card: Record) {
-    val expected = card.obj("expected").str("unit")
-    val compatible = specs.filter { expected.isEmpty() || it.value.dimension == specs[expected]?.dimension }
-    val unit = field("unit").ifBlank { expected }
-    val spec = compatible[unit]
-    val raw = field("reading")
-    val number = spec?.parse(raw)
-    val compact = LocalConfiguration.current.screenHeightDp < 620
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Box(Modifier.weight(1f)) { Heading(raw.ifEmpty { "—" },if (raw.length > 8) 26 else 36) }
-        Copy(spec?.label.orEmpty(),Blue,18,true)
-        IconButton({ set("reading",raw.dropLast(1)) }) { Icon(Icons.Default.Clear,"Delete last digit") }
-    }
-    if (compatible.size > 1) Options(compatible.map { it.key to it.value.label },unit) { set("unit",it) }
-    val unusual = number != null && number !in spec.normal
-    if (unusual) Alert("Outside the usual range. Check the meter and unit.")
-    else if (raw.isNotEmpty() && raw != "-" && number == null && spec != null) Alert("Check the value and unit.",true)
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        for (keys in listOf("123","456","789","±0.")) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                keys.forEach { digit ->
-                    Box(Modifier.weight(1f).clip(rounded).background(Mist).semantics {
-                        if (digit == '±') contentDescription = "Change sign"
-                        if (digit == '.') contentDescription = "Decimal point"
-                    }.clickable(role = Role.Button) {
-                        val next = when (digit) {
-                            '±' -> if (raw.startsWith("-")) raw.drop(1) else "-$raw"
-                            '.' -> if (raw.contains(".")) raw else raw + "."
-                            else -> if (raw.count { it.isDigit() } >= 15) raw else raw + digit
-                        }
-                        set("reading",next)
-                    }.heightIn(min = if (compact) 48.dp else 62.dp),contentAlignment = Alignment.Center) { Copy("$digit",Ink,23,true) }
-                }
-            }
-        }
-    }
-    Action(if (unusual) "Confirm unusual reading" else "Save reading", enabled = number != null) {
-        observation("reading",obj("for_card_seq" to route.version,"quantity" to obj("unit" to unit,"value" to number),
-            "confirmed_out_of_range" to unusual))
-    }
-    Copy(card.str("title"),size = 15)
 }
 
 @Composable private fun FieldModel.Correction(events: List<Record>) {

@@ -16,7 +16,7 @@ extension FieldScreen {
         if session.id != route.id || session.str("job_id") != route.context {
             warning("This visit doesn’t match the job. Return to the work order.",danger:true)
         } else if route.page == .reading {
-            if let card, card.int("seq") == route.version { reading(card) }
+            if let card, card.int("seq") == route.version { ReadingInstrument(m:m,card:card) }
             else { warning("The check changed. Return to the visit.") }
         } else {
             let symptom = events.first { $0.str("kind") == "symptom" }?.obj("payload").str("text") ?? ""
@@ -105,11 +105,11 @@ extension FieldScreen {
         ForEach(card.strings("safety"),id:\.self) { warning($0) }
         heading(card.str("title"),28)
         copy(card.str("instruction"),.ink,18)
-        if let value = expected["value"] as? NSNumber {
+        let unit = preferredUnit(expected.str("unit"),m.company.str("unit_system"))
+        if let scale = meterScale(expected,unit,nil) {
             panel(.sky) {
                 kicker("Expected")
-                let tolerance = (expected["tolerance"] as? NSNumber).map { " ± " + $0.stringValue } ?? ""
-                heading(value.stringValue + tolerance + " " + displayUnit(expected.str("unit")))
+                heading(scale.expected(displayUnit(unit)))
             }
         }
         if kind == "conclude" {
@@ -179,51 +179,6 @@ extension FieldScreen {
             var payload: Record = ["for_card_seq":seq,"reason":field("feedback"),"request_alternative":true]
             if !field("why").isEmpty { payload["note"] = field("why") }
             observe("feedback",payload)
-        }
-    }
-
-    @ViewBuilder func reading(_ card:Record) -> some View {
-        let expected = card.obj("expected").str("unit")
-        let specs = m.specs.filter { expected.isEmpty || $0.value.dimension == m.specs[expected]?.dimension }
-        let unit = field("unit").fallback(expected)
-        let spec = specs[unit]
-        let raw = field("reading")
-        let number = spec?.parse(raw)
-        let unusual = number.map { spec?.unusual($0) == true } ?? false
-        HStack {
-            heading(raw.fallback("—"),raw.count > 8 ? 26 : 36)
-            Text(spec?.label ?? "").foregroundStyle(Color.cobalt).bold()
-            Button { set("reading",String(raw.dropLast())) } label: {
-                Image(systemName:"delete.left").frame(width:48,height:48)
-            }.accessibilityLabel("Delete last digit")
-        }
-        if specs.count > 1 {
-            options(specs.keys.sorted().map { ($0,specs[$0]?.label ?? $0) },unit) { set("unit",$0) }
-        }
-        if unusual { warning("Outside the usual range. Check the meter and unit.") }
-        else if !raw.isEmpty && raw != "-" && number == nil && spec != nil { warning("Check the value and unit.",danger:true) }
-        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:6) {
-            ForEach(Array("123456789±0."),id:\.self) { digit in
-                Button { keypress(digit,raw) } label: {
-                    Text(String(digit)).font(.custom("Geist-SemiBold",size:23)).foregroundStyle(Color.ink)
-                        .frame(maxWidth:.infinity,minHeight:54).background(Color.mist,in:RoundedRectangle(cornerRadius:14))
-                }.buttonStyle(.plain).accessibilityLabel(digit == "±" ? "Change sign" : digit == "." ? "Decimal point" : String(digit))
-            }
-        }
-        action(unusual ? "Confirm unusual reading" : "Save reading",enabled:number != nil) {
-            if let number {
-                observe("reading",["for_card_seq":route.version,"quantity":["unit":unit,"value":number] as Record,
-                    "confirmed_out_of_range":unusual])
-            }
-        }
-        copy(card.str("title"),.muted,15)
-    }
-
-    func keypress(_ digit: Character, _ raw:String) {
-        switch digit {
-        case "±": set("reading",raw.hasPrefix("-") ? String(raw.dropFirst()) : "-" + raw)
-        case ".": if !raw.contains(".") { set("reading",raw + ".") }
-        default: if raw.filter(\.isNumber).count < 15 { set("reading",raw + String(digit)) }
         }
     }
 
