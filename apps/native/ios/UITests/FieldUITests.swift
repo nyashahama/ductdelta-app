@@ -57,22 +57,34 @@ final class FieldUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for:[usable], timeout:30), .completed, "Unavailable " + label)
     }
 
+    // Older simulators can ignore a tap while the app finishes launching.
+    // This control is present for a focused field even with a hardware keyboard.
+    private var keyboardDone:XCUIElement { app.buttons["dismiss-keyboard"].firstMatch }
+
+    private func focus(_ input:XCUIElement,_ label:String,at end:Bool = false) {
+        ready(input,label)
+        for _ in 0..<2 {
+            if end { input.coordinate(withNormalizedOffset:.init(dx:0.95,dy:0.75)).tap() }
+            else { input.tap() }
+            if keyboardDone.waitForExistence(timeout:5) { return }
+        }
+        XCTFail("Could not focus " + label)
+    }
+
     private func type(_ field:String, _ text:String) {
         let input = app.descendants(matching:.any).matching(identifier:field).firstMatch
-        XCTAssertTrue(input.waitForExistence(timeout:30))
-        input.tap()
+        focus(input,field)
         input.typeText(text)
-        if app.buttons["Done"].firstMatch.exists && app.buttons["Done"].firstMatch.isHittable { app.buttons["Done"].firstMatch.tap() }
+        tap("dismiss-keyboard")
     }
 
     private func saveReportEdit(_ suffix:String) {
         tap("Edit report")
         let cause = app.descendants(matching:.any).matching(identifier:"root_cause").firstMatch
-        ready(cause,"Confirmed cause")
         // The middle of the prefilled field can put the caret inside a word.
-        cause.coordinate(withNormalizedOffset:.init(dx:0.95,dy:0.75)).tap()
+        focus(cause,"Confirmed cause",at:true)
         cause.typeText(" " + suffix)
-        tap("Done")
+        tap("dismiss-keyboard")
         tap("Save edits")
         let alert = app.alerts["Save edits?"]
         XCTAssertTrue(alert.waitForExistence(timeout:30))
@@ -89,8 +101,7 @@ final class FieldUITests: XCTestCase {
         type("email","alex@example.test")
         tap("Send code")
         let code = app.textFields["code"].firstMatch
-        ready(code,"Email code")
-        code.tap()
+        focus(code,"Email code")
         code.typeText("654321")
         let warning = app.staticTexts.matching(NSPredicate(format:"label IN %@",[
             "Enter the newest code sent to the address above.", "Try the latest code."
@@ -98,7 +109,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(warning.waitForExistence(timeout:30))
         XCTAssertTrue(app.staticTexts["alex@example.test"].exists)
         // The app shows Done while a field has focus, even with a hardware keyboard.
-        XCTAssertTrue(app.buttons["Done"].firstMatch.waitForExistence(timeout:10))
+        XCTAssertTrue(keyboardDone.waitForExistence(timeout:10))
         let digits = code.value as? String ?? ""
         XCTAssertTrue(digits.isEmpty || digits == code.placeholderValue)
         capture("31-code-rejected")
@@ -222,7 +233,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(cover.waitForExistence(timeout:30))
         type("q","E")
         tap("clear-q")
-        XCTAssertTrue(app.buttons["Done"].firstMatch.waitForExistence(timeout:10))
+        XCTAssertTrue(keyboardDone.waitForExistence(timeout:10))
         type("q","E7")
         tap("Search")
         tap("reference-fault")

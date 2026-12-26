@@ -138,7 +138,7 @@ struct FieldScreen: View {
                         Spacer()
                         Button { focus = nil } label: {
                             Text("Done").frame(minWidth:70,minHeight:48).contentShape(Rectangle())
-                        }
+                        }.accessibilityIdentifier("dismiss-keyboard")
                     }.background(Color.mist)
                 } else if m.signedIn && !nested && !workspace.updateRequired { tabBar }
             }.background(Color.white).disabled(m.busy)
