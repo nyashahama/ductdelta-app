@@ -160,9 +160,89 @@ final class LiveTests: XCTestCase {
         let reopened = try XCTUnwrap(repairReading(source,specs))
         XCTAssertEqual(reopened.read(report.str("notes")),4.9)
         XCTAssertTrue(customerReport(report,reopened).contains("working"))
+        // Keep the extra library reads after the last write. GET can retry
+        // the field-day server's burst limit, but a sync POST cannot.
+        try await checkManuals(restored,offline:copy,model:unitManual.model,test:first,proposal:proposal)
         let revoked = try await restored.signOut()
         XCTAssertTrue(revoked)
         XCTAssertFalse(restored.signedIn)
         XCTAssertNil(storage.read("credentials"))
+        XCTAssertFalse(storage.records.keys.contains { $0.contains("\nlibrary\n") })
+        // The original client still has the revoked session and a loaded shelf.
+        do {
+            _ = try await field.manuals.page(page.id,field)
+            XCTFail("A revoked session opened a manual page")
+        } catch let error as ServiceError {
+            XCTAssertEqual(error.status,401)
+        }
+        XCTAssertFalse(field.signedIn)
+        XCTAssertTrue(field.manuals.state.index.byID.isEmpty)
+    }
+
+    @MainActor private func checkManuals(_ live:Workspace,offline:Workspace,model:String,
+                                         test:Record,proposal:Record) async throws {
+        let index = offline.manuals.state.index
+        func search(_ term:String,_ kind:String,_ scope:String) async throws -> Record {
+            let path = query("/library/search",[("q",term),("equipment_model_id",scope),("kind",kind)])
+            let result = try await live.get(path)
+            XCTAssertEqual(result.str("equipment_model_id"),scope)
+            XCTAssertTrue(result.rows("hits").allSatisfy { kind.isEmpty || $0.str("kind") == kind })
+            return result
+        }
+
+        // Exact identifiers must lead to the same source after an offline restart.
+        for (term,kind,number) in [("e7","fault_table",3),("7","fault_table",3),
+                                   ("003-420","parts",6),("CAP-4505","parts",6)] {
+            let isPart = kind == "parts"
+            let result = try await search(term,kind,model)
+            let row = try XCTUnwrap(result.rows(isPart ? "parts" : "fault_codes").first)
+            let saved = try XCTUnwrap(index.matches(model,term,kind).first)
+            XCTAssertEqual(row.str(isPart ? "part_number" : "code"),term.uppercased())
+            XCTAssertEqual(row.str("document_title"),"AR-48 Service Manual")
+            XCTAssertEqual(row.int("page_number"),number)
+            XCTAssertEqual(saved.int("page_number"),number)
+            for key in ["id","document_id","document_title","page_id",isPart ? "part_number" : "code",
+                        isPart ? "description" : "meaning"] {
+                XCTAssertFalse(row.str(key).isEmpty,key)
+                XCTAssertEqual(saved.str(key),row.str(key),key)
+            }
+            if !isPart {
+                XCTAssertFalse(row.strings("probable_causes").isEmpty)
+                XCTAssertEqual(saved.strings("probable_causes"),row.strings("probable_causes"))
+            }
+            let page = try XCTUnwrap(index.exact(model,row.str("document_id"),number))
+            XCTAssertEqual(page.id,row.str("page_id"))
+            XCTAssertTrue(page.str("text").contains(term.uppercased()))
+        }
+        let extended = try await search("E7.2","fault_table",model)
+        XCTAssertTrue(extended.rows("fault_codes").isEmpty)
+        let other = uuid7()
+        let miss = try await search("E7 CAP-4505","",other)
+        for key in ["hits","fault_codes","parts"] { XCTAssertTrue(miss.rows(key).isEmpty,key) }
+        XCTAssertTrue(index.matches(other,"E7","").isEmpty)
+
+        // The same part appears in the parts list and the test procedure.
+        // A procedure filter must open the safety instructions cited by both cards.
+        let result = try await search("CAP-4505","procedure",model)
+        XCTAssertTrue(result.rows("parts").isEmpty)
+        let hit = try XCTUnwrap(result.rows("hits").first { $0.int("number") == 4 })
+        let source = try await live.manuals.page(hit.str("page_id"),live)
+        XCTAssertFalse(source.flag("saved"))
+        XCTAssertEqual(source.str("document_id"),hit.str("document_id"))
+        XCTAssertEqual(source.int("number"),4)
+        let saved = try XCTUnwrap(index.matches(model,"CAP-4505","procedure").first)
+        XCTAssertEqual(saved.id,source.id)
+        let page = try await offline.manuals.page(saved.id,offline)
+        XCTAssertTrue(page.flag("saved"))
+        XCTAssertTrue(page.str("image_url").isEmpty)
+        XCTAssertEqual(page.str("text"),source.str("text"))
+        XCTAssertEqual(page.strings("warnings"),source.strings("warnings"))
+        XCTAssertTrue(page.strings("warnings").contains("Discharge the capacitor before touching its terminals."))
+        for card in [test,proposal] {
+            let citation = try XCTUnwrap(card.rows("citations").first { $0.str("source") == "page" })
+            XCTAssertEqual(citation.id,page.id)
+            XCTAssertTrue(citation.flag("verified"))
+            XCTAssertTrue(page.str("text").contains(citation.str("claim")))
+        }
     }
 }

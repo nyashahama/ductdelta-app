@@ -142,9 +142,88 @@ class LiveTest {
             val reopened = requireNotNull(repairReading(source,specs))
             assertEquals(4.9,reopened.read(report.str("notes")))
             assertTrue(customerReport(report,reopened).contains("working"))
+            // Keep the extra library reads after the last write. GET can retry
+            // the field-day server's burst limit, but a sync POST cannot.
+            checkManuals(restored,copy,unitManual.model,first,proposal)
             assertTrue(restored.signOut())
             assertFalse(restored.signedIn)
             assertNull(storage.read("credentials"))
+            assertFalse(storage.records.keys.any { it.contains("\nlibrary\n") })
+            // The original client still has the revoked session and a loaded shelf.
+            try {
+                field.manuals.page(page.id,field)
+                fail("A revoked session opened a manual page")
+            } catch (error:ServiceError) {
+                assertEquals(401,error.status)
+            }
+            assertFalse(field.signedIn)
+            assertTrue(field.manuals.state.index.byID.isEmpty())
+        }
+    }
+
+    private suspend fun checkManuals(live:Workspace,offline:Workspace,model:String,test:Record,proposal:Record) {
+        val index = offline.manuals.state.index
+        suspend fun search(term:String,kind:String,scope:String):Record {
+            val path = query("/library/search","q" to term,"equipment_model_id" to scope,"kind" to kind)
+            val result = live.get(path)
+            assertEquals(scope,result.str("equipment_model_id"))
+            assertTrue(result.rows("hits").all { kind.isEmpty() || it.str("kind") == kind })
+            return result
+        }
+
+        // Exact identifiers must lead to the same source after an offline restart.
+        for ((term,kind,number) in listOf(Triple("e7","fault_table",3),Triple("7","fault_table",3),
+                                         Triple("003-420","parts",6),Triple("CAP-4505","parts",6))) {
+            val isPart = kind == "parts"
+            val result = search(term,kind,model)
+            val row = result.rows(if (isPart) "parts" else "fault_codes").first()
+            val saved = index.matches(model,term,kind).first()
+            assertEquals(term.uppercase(),row.str(if (isPart) "part_number" else "code"))
+            assertEquals("AR-48 Service Manual",row.str("document_title"))
+            assertEquals(number,row.int("page_number"))
+            assertEquals(number,saved.int("page_number"))
+            for (key in listOf("id","document_id","document_title","page_id",if (isPart) "part_number" else "code",
+                               if (isPart) "description" else "meaning")) {
+                assertTrue(key,row.str(key).isNotEmpty())
+                assertEquals(key,row.str(key),saved.str(key))
+            }
+            if (!isPart) {
+                assertTrue(row.strings("probable_causes").isNotEmpty())
+                assertEquals(row.strings("probable_causes"),saved.strings("probable_causes"))
+            }
+            val page = requireNotNull(index.exact(model,row.str("document_id"),number))
+            assertEquals(row.str("page_id"),page.id)
+            assertTrue(page.str("text").contains(term.uppercase()))
+        }
+        val extended = search("E7.2","fault_table",model)
+        assertTrue(extended.rows("fault_codes").isEmpty())
+        val other = uuid7()
+        val miss = search("E7 CAP-4505","",other)
+        for (key in listOf("hits","fault_codes","parts")) assertTrue(key,miss.rows(key).isEmpty())
+        assertTrue(index.matches(other,"E7","").isEmpty())
+
+        // The same part appears in the parts list and the test procedure.
+        // A procedure filter must open the safety instructions cited by both cards.
+        val result = search("CAP-4505","procedure",model)
+        assertTrue(result.rows("parts").isEmpty())
+        val hit = result.rows("hits").first { it.int("number") == 4 }
+        val source = live.manuals.page(hit.str("page_id"),live)
+        assertFalse(source.flag("saved"))
+        assertEquals(hit.str("document_id"),source.str("document_id"))
+        assertEquals(4,source.int("number"))
+        val saved = index.matches(model,"CAP-4505","procedure").first()
+        assertEquals(source.id,saved.id)
+        val page = offline.manuals.page(saved.id,offline)
+        assertTrue(page.flag("saved"))
+        assertTrue(page.str("image_url").isEmpty())
+        assertEquals(source.str("text"),page.str("text"))
+        assertEquals(source.strings("warnings"),page.strings("warnings"))
+        assertTrue(page.strings("warnings").contains("Discharge the capacitor before touching its terminals."))
+        for (card in listOf(test,proposal)) {
+            val citation = card.rows("citations").first { it.str("source") == "page" }
+            assertEquals(page.id,citation.id)
+            assertTrue(citation.flag("verified"))
+            assertTrue(page.str("text").contains(citation.str("claim")))
         }
     }
 }
