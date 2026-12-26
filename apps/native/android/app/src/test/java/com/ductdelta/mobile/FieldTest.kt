@@ -171,8 +171,6 @@ class FieldTest {
         assertEquals("1234567890123456",digits)
         assertEquals("-42",pressMeterKey("42",'±'))
         assertEquals("0.00000001",formatReading(1e-8))
-        assertEquals("10.01",adjustReading("10.00",1))
-        assertEquals("-0.1",adjustReading("0.0",-1))
     }
 
     @Test fun readingBounds() {

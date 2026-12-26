@@ -202,9 +202,14 @@ import kotlin.math.sin
         Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { MeterUnits(compatible,unit) { set("unit",it) } }
             for (direction in listOf(-1,1)) {
-                IconButton(onClick = { changeValue(adjustReading(field("reading"),direction)) },enabled = number != null,
+                val enabled = adjustReading(raw,direction,unit,spec) != null
+                IconButton(onClick = {
+                    if (field("unit").ifBlank { preferred } == unit) {
+                        adjustReading(field("reading"),direction,unit,spec)?.let { changeValue(it) }
+                    }
+                },enabled = enabled,
                     modifier = Modifier.semantics { contentDescription = if (direction < 0) "Decrease reading" else "Increase reading" }) {
-                    Copy(if (direction < 0) "−" else "+",if (number != null) Blue else Muted,22,true)
+                    Copy(if (direction < 0) "−" else "+",if (enabled) Blue else Muted,22,true)
                 }
             }
             IconButton({ help = true }) { Icon(Icons.Default.Info,"Step help",tint = Blue) }

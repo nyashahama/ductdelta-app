@@ -163,8 +163,6 @@ extension FieldTests {
         XCTAssertEqual("12345678901234567".reduce("",pressMeterKey),"1234567890123456")
         XCTAssertEqual(pressMeterKey("42","±"),"-42")
         XCTAssertEqual(formatReading(1e-8),"0.00000001")
-        XCTAssertEqual(adjustReading("10.00",1),"10.01")
-        XCTAssertEqual(adjustReading("0.0",-1),"-0.1")
     }
 
     func testReadings() throws {

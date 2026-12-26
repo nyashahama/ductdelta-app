@@ -43,16 +43,26 @@ func pressMeterKey(_ text:String,_ key:Character) -> String {
     }
 }
 
-func adjustReading(_ text:String,_ direction:Int) -> String {
-    let places = text.split(separator:".",omittingEmptySubsequences:false)
-    let digits = places.count > 1 ? places[1].count : 0
-    guard let scaled = Int64(text.replacingOccurrences(of:".",with:"")), text.filter(\.isNumber).count <= 15 else { return text }
-    let next = scaled + Int64(direction)
+/// Return nil when a full dial step would leave the meter's usable range.
+func adjustReading(_ text:String,_ direction:Int,_ unit:String,_ spec:UnitSpec) -> String? {
+    guard direction == -1 || direction == 1, spec.parse(text) != nil else { return nil }
+    // Scale both operands to the finer precision. The keypad allows at most
+    // 15 digits, so even padding a whole number to hundredths fits in Int64.
+    let input = text.replacingOccurrences(of:",",with:".")
+    let places = input.split(separator:".",omittingEmptySubsequences:false)
+    let entered = places.count > 1 ? places[1].count : 0
+    let stepDigits = unit == "inWC" ? 2 : 0
+    let digits = max(entered,stepDigits)
+    let padded = input.replacingOccurrences(of:".",with:"") + String(repeating:"0",count:digits-entered)
+    guard let scaled = Int64(padded) else { return nil }
+    var step:Int64 = unit == "Pa" ? 5 : 1
+    for _ in stepDigits..<digits { step *= 10 }
+    let next = scaled + Int64(direction) * step
     let absolute = String(abs(next))
     var value = String(repeating:"0", count:max(0,digits+1-absolute.count)) + absolute
-    guard value.count <= 15 else { return text }
     if digits > 0 { value.insert(".",at:value.index(value.endIndex,offsetBy:-digits)) }
-    return next < 0 ? "-" + value : value
+    if next < 0 { value = "-" + value }
+    return spec.parse(value) == nil ? nil : value
 }
 
 struct MeterScale {

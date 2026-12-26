@@ -80,7 +80,7 @@ struct ReadingInstrument: View {
                     }
                 }
             } else {
-                controls(number,visibleUnit)
+                controls(spec,visibleUnit)
                 keypad(visibleUnit)
                 if unusual { warning("Outside the usual range. Check the meter and unit.") }
                 else if raw.filter(\.isNumber).count > 15 { warning("Use at most 15 digits. Delete the extra digit before saving.",danger:true) }
@@ -171,15 +171,19 @@ struct ReadingInstrument: View {
         }
     }
 
-    private func controls(_ number:Double?,_ visibleUnit:String) -> some View {
+    private func controls(_ spec:UnitSpec,_ visibleUnit:String) -> some View {
         HStack(spacing:0) {
             if compatible.count > 1 { units }
             else { copy(compatible[unit]?.label ?? unit,.cobalt,16,true) }
             Spacer(minLength:0)
             ForEach([-1,1],id:\.self) { direction in
-                Button { changeValue(adjustReading(raw,direction),visibleUnit) } label: {
+                let enabled = adjustReading(raw,direction,visibleUnit,spec) != nil
+                Button {
+                    guard unit == visibleUnit, let next = adjustReading(raw,direction,visibleUnit,spec) else { return }
+                    changeValue(next,visibleUnit)
+                } label: {
                     Image(systemName:direction < 0 ? "minus" : "plus").frame(width:48,height:48).contentShape(Rectangle())
-                }.accessibilityLabel(direction < 0 ? "Decrease reading" : "Increase reading").disabled(number == nil)
+                }.accessibilityLabel(direction < 0 ? "Decrease reading" : "Increase reading").disabled(!enabled)
             }
             Button { help = true } label: { Image(systemName:"info.circle").frame(width:48,height:48).contentShape(Rectangle()) }
                 .accessibilityLabel("Step help")

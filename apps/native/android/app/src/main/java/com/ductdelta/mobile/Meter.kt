@@ -41,10 +41,17 @@ fun pressMeterKey(text:String,key:Char):String = when {
     else -> text + key
 }
 
-fun adjustReading(text:String,direction:Int):String {
-    val value = text.toBigDecimalOrNull() ?: return text
-    val increment = BigDecimal.valueOf(direction.toLong(), value.scale())
-    return (value + increment).toPlainString().takeIf { it.count(Char::isDigit) <= 15 } ?: text
+/** Return null when a full dial step would leave the meter's usable range. */
+fun adjustReading(text:String,direction:Int,unit:String,spec:UnitSpec):String? {
+    if ((direction != -1 && direction != 1) || spec.parse(text) == null) return null
+    val value = text.replace(',', '.').toBigDecimalOrNull() ?: return null
+    val step = when (unit) {
+        "Pa" -> BigDecimal("5")
+        "inWC" -> BigDecimal("0.01")
+        else -> BigDecimal.ONE
+    }
+    val next = if (direction < 0) value - step else value + step
+    return next.toPlainString().takeIf { spec.parse(it) != null }
 }
 
 data class MeterScale(val target:Double,val tolerance:Double?,val reading:Double?,val outside:Boolean) {
