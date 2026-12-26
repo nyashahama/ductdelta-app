@@ -33,17 +33,26 @@ data class ManualState(
 class ManualStore(private val storage:Storage,folder:String,private val limit:Int = 250_000_000) {
     private val scans = mutableMapOf<String,Scan>()
     private val refusedAt = mutableMapOf<String,Int>()
+    private val pending = mutableSetOf<String>()
     private var state = ManualState()
     private var closed = false
     private val directory = "$folder\nscans"
     private val manifest = "$folder\nmanifest"
     private val library = "$folder\nindex"
+    private val marker = "$folder\ncleanup"
 
     @Synchronized fun close() { closed = true }
 
     @Synchronized fun load():ManualState {
+        open()
+        finishRemovals()
+        return state
+    }
+
+    private fun open() {
         if (closed) throw CancellationException()
         if (state.revision == 0) {
+            pending.addAll(storage.record(marker).strings("pages"))
             val index = ManualIndex(storage.record(library))
             val records = storage.record(manifest).rows("scans")
             for (row in records) if (index.page(row.id).flag("scan") && row.int("bytes") > 0) {
@@ -53,7 +62,6 @@ class ManualStore(private val storage:Storage,folder:String,private val limit:In
             scans.keys.retainAll(found)
             state = ManualState(index,found,1)
         }
-        return state
     }
 
     private fun saveScans() {
@@ -92,11 +100,28 @@ class ManualStore(private val storage:Storage,folder:String,private val limit:In
     }
 
     @Synchronized fun forget(page:String):ManualState {
-        val current = load()
+        open()
         state = state.copy(revision = state.revision + 1)
         refusedAt[page] = state.revision
-        if (!current.index.byID.containsKey(page)) return state
-        return commit(current.index.removing(page))
+        if (page in state.index.byID) pending.add(page)
+        // Publish the filtered shelf even if disk cleanup fails. The next
+        // load, read or download must finish every outstanding removal.
+        runCatching { finishRemovals() }
+        return state
+    }
+
+    private fun finishRemovals() {
+        if (pending.isEmpty()) return
+        // Journal overlapping refusals together. If the marker fails, still
+        // try the index and keep the IDs in memory until cleanup succeeds.
+        runCatching { storage.save(marker,obj("pages" to JSONArray(pending))) }
+        var index = state.index
+        for (page in pending) if (page in index.byID) index = index.removing(page)
+        state = state.copy(index = index,available = state.available - pending)
+        storage.save(library,index.snapshot)
+        remove(pending.toList())
+        storage.write(marker,null)
+        pending.clear()
     }
 
     @Synchronized fun install(id:String,png:ByteArray,protected:Set<String>):ManualState {

@@ -28,11 +28,13 @@ final class ManualStore: @unchecked Sendable {
     private let lock = NSRecursiveLock()
     private var scans = [String:Scan]()
     private var refusedAt = [String:Int]()
+    private var pending = Set<String>()
     private var state = ManualState()
     private var closed = false
     private var directory:String { folder+"\nscans" }
     private var manifest:String { folder+"\nmanifest" }
     private var library:String { folder+"\nindex" }
+    private var marker:String { folder+"\ncleanup" }
     init(_ storage:Storage,_ folder:String,limit:Int = 250_000_000) {
         self.storage = storage
         self.folder = folder
@@ -44,8 +46,15 @@ final class ManualStore: @unchecked Sendable {
     func load() throws -> ManualState {
         lock.lock()
         defer { lock.unlock() }
+        try open()
+        try finishRemovals()
+        return state
+    }
+
+    private func open() throws {
         guard !closed else { throw CancellationError() }
         if state.revision == 0 {
+            pending = Set(try storage.record(marker).strings("pages"))
             let index = ManualIndex(try storage.record(library))
             let records = try storage.record(manifest).rows("scans")
             for row in records where index.page(row.id).flag("scan") && row.int("bytes") > 0 {
@@ -55,7 +64,6 @@ final class ManualStore: @unchecked Sendable {
             scans = scans.filter { found.contains($0.key) }
             state = ManualState(index:index,available:found,revision:1)
         }
-        return state
     }
 
     private func saveScans() throws {
@@ -99,11 +107,29 @@ final class ManualStore: @unchecked Sendable {
     func forget(_ page:String) throws -> ManualState {
         lock.lock()
         defer { lock.unlock() }
-        let current = try load()
+        try open()
         state.revision += 1
         refusedAt[page] = state.revision
-        if current.index.byID[page] == nil { return state }
-        return try commit(current.index.removing(page:page))
+        if state.index.byID[page] != nil { pending.insert(page) }
+        // Publish the filtered shelf even if disk cleanup fails. The next
+        // load, read or download must finish every outstanding removal.
+        try? finishRemovals()
+        return state
+    }
+    private func finishRemovals() throws {
+        guard !pending.isEmpty else { return }
+        let pages = Array(pending)
+        // Journal overlapping refusals together. If the marker fails, still
+        // try the index and keep the IDs in memory until cleanup succeeds.
+        try? storage.save(marker,["pages":pages])
+        for page in pages where state.index.byID[page] != nil {
+            state.index = state.index.removing(page:page)
+        }
+        state.available.subtract(pending)
+        try storage.save(library,state.index.snapshot)
+        try remove(pages)
+        try storage.write(marker,nil)
+        pending.removeAll()
     }
     func install(_ id:String,_ png:Data,protected:Set<String>) throws -> ManualState {
         lock.lock()
