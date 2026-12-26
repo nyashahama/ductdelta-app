@@ -1,5 +1,31 @@
 import Foundation
 
+private func confirmsUpload(_ key:String,_ received:String) -> Bool {
+    !key.trimmed.isEmpty && !key.hasPrefix("local://") && key == received
+}
+
+// Go stores these observations verbatim. Check the submitted fields before
+// retiring a note or the only local copy of a recording or photo.
+private func matchesEventPayload(_ kind:String,_ sent:Record,_ received:Record) -> Bool {
+    guard sent.int("for_card_seq") == received.int("for_card_seq") else { return false }
+    switch kind {
+    case "note":
+        guard !sent.str("text").trimmed.isEmpty else { return false }
+    case "photo","audio":
+        guard confirmsUpload(sent.str("key"),received.str("key")) else { return false }
+        if kind == "audio", !(1...120000).contains(sent.int("duration_ms")) { return false }
+    default: return true
+    }
+    // The flat v1 payload contains only strings and integers. A visit photo
+    // can omit its caption and a standalone observation has no card.
+    guard sent.int("v") == 1, sent.keys == received.keys else { return false }
+    return sent.keys.allSatisfy { name in
+        if let text = sent[name] as? String { return text == received[name] as? String }
+        guard let value = sent.number(name) as? Int, value >= 0 else { return false }
+        return value == received.number(name) as? Int
+    }
+}
+
 /// A 2xx response is only a receipt for the same resource and operation.
 func validReceipt(_ row:Record,_ body:Record,user:String? = nil) -> Bool {
     let path = row.str("path").components(separatedBy:"/")
@@ -35,7 +61,7 @@ func validReceipt(_ row:Record,_ body:Record,user:String? = nil) -> Bool {
         switch action {
         case "events":
             return received.id == sent.id && received.str("kind") == sent.str("kind") &&
-                payload.int("for_card_seq") == sent.obj("payload").int("for_card_seq") && (!safetyStop(sent) || safetyStop(received))
+                matchesEventPayload(sent.str("kind"),sent.obj("payload"),payload) && (!safetyStop(sent) || safetyStop(received))
         case "conclusion":
             return received.id == sent.str("event_id") && payload.int("card_seq") == sent.int("card_seq") &&
                 received.str("kind") == (sent.str("decision") == "accept" ? "conclusion_accepted" : "conclusion_rejected")
@@ -50,7 +76,10 @@ func validReceipt(_ row:Record,_ body:Record,user:String? = nil) -> Bool {
     case "jobs":
         return ["open","in_progress","closed","cancelled"].contains(body.str("status")) &&
             (sent["asset_id"] == nil || sent.str("asset_id") == body.str("asset_id"))
-    case "assets": return !body.str("site_id").isEmpty && !body.str("model_text").isEmpty
+    case "assets":
+        return !body.str("site_id").isEmpty && !body.str("model_text").isEmpty &&
+            (sent["nameplate_photo_key"] == nil || sent["nameplate_photo_key"] is NSNull ||
+                confirmsUpload(sent.str("nameplate_photo_key"),body.str("nameplate_photo_key")))
     case "sites": return !body.str("name").isEmpty
     default: return false
     }

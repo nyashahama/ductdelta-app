@@ -622,12 +622,14 @@ class Workspace(val origin: String, private val api: Transport, private val stor
             wire.add(wireMutation(next))
         }
         if (wire.isEmpty()) return
-        val results = request("/sync", "POST", obj("mutations" to JSONArray(wire))).rows("results")
+        val incoming = request("/sync", "POST", obj("mutations" to JSONArray(wire))).rows("results")
             .filter { receipt -> wire.any { it.id == receipt.id } }
+        val counts = incoming.groupingBy { it.id }.eachCount()
+        val results = incoming.filter { counts[it.id] == 1 }
         val confirmed = results.filter { receipt ->
             if (receipt.int("status") !in 200..299) return@filter true
-            val row = batch.single { it.id == receipt.id }
-            results.count { it.id == receipt.id } == 1 && validReceipt(row,receipt.obj("body"),profile.obj("user").id) &&
+            val row = wire.single { it.id == receipt.id }
+            validReceipt(row,receipt.obj("body"),profile.obj("user").id) &&
                 rememberReceipt(row,receipt.obj("body"))
         }
         val remaining = reconcile(queue, confirmed).map { row ->

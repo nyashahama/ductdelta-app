@@ -579,11 +579,13 @@ final class Workspace {
         if wire.isEmpty { return }
         let response = try await request("/sync", method: "POST", body: ["mutations": wire])
         let ids = Set(wire.map(\.id))
-        let results = response.rows("results").filter { ids.contains($0.id) }
+        let incoming = response.rows("results").filter { ids.contains($0.id) }
+        let counts = Dictionary(grouping:incoming,by:\.id)
+        let results = incoming.filter { counts[$0.id]?.count == 1 }
         let confirmed = try results.filter { receipt -> Bool in
             guard (200...299).contains(receipt.int("status")) else { return true }
-            guard let row = batch.first(where:{ $0.id == receipt.id }),
-                  results.filter({ $0.id == receipt.id }).count == 1, validReceipt(row,receipt.obj("body"),user:profile.obj("user").id) else { return false }
+            guard let row = wire.first(where:{ $0.id == receipt.id }),
+                  validReceipt(row,receipt.obj("body"),user:profile.obj("user").id) else { return false }
             return try rememberReceipt(row,receipt.obj("body"))
         }
         let remaining: [Record] = reconcile(queue, confirmed).map { row in

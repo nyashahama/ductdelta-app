@@ -2,6 +2,34 @@ package com.ductdelta.mobile
 
 import org.json.JSONArray
 
+private fun confirmsUpload(key:String,received:String) =
+    key.isNotBlank() && !key.startsWith("local://") && key == received
+
+// Go stores these observations verbatim. Check the submitted fields before
+// retiring a note or the only local copy of a recording or photo.
+private fun matchesEventPayload(kind:String,sent:Record,received:Record):Boolean {
+    if (sent.int("for_card_seq") != received.int("for_card_seq")) return false
+    when (kind) {
+        "note" -> if (sent.str("text").isBlank()) return false
+        "photo","audio" -> {
+            if (!confirmsUpload(sent.str("key"),received.str("key"))) return false
+            if (kind == "audio" && sent.int("duration_ms") !in 1..120000) return false
+        }
+        else -> return true
+    }
+    // The flat v1 payload contains only strings and integers. A visit photo
+    // can omit its caption and a standalone observation has no card.
+    if (sent.int("v") != 1 || sent.length() != received.length()) return false
+    return sent.keys().asSequence().all { name ->
+        when (val value = sent.opt(name)) {
+            is String -> value == received.opt(name)
+            is Number -> value.toDouble() >= 0 && value.toDouble() == sent.int(name).toDouble() &&
+                value.toDouble() == (received.opt(name) as? Number)?.toDouble()
+            else -> false
+        }
+    }
+}
+
 /** A 2xx response is only a receipt for the same resource and operation. */
 fun validReceipt(row: Record, body: Record,user:String? = null): Boolean {
     val path = row.str("path").split("/")
@@ -35,7 +63,7 @@ fun validReceipt(row: Record, body: Record,user:String? = null): Boolean {
         if (user != null && !received.isNull("actor_user_id") && received.str("actor_user_id") != user) return false
         return when (action) {
             "events" -> received.id == sent.id && received.str("kind") == sent.str("kind") &&
-                payload.int("for_card_seq") == sent.obj("payload").int("for_card_seq") &&
+                matchesEventPayload(sent.str("kind"),sent.obj("payload"),payload) &&
                 (!safetyStop(sent) || safetyStop(received))
             "conclusion" -> received.id == sent.str("event_id") && payload.int("card_seq") == sent.int("card_seq") &&
                 received.str("kind") == (if (sent.str("decision") == "accept") "conclusion_accepted" else "conclusion_rejected")
@@ -48,7 +76,8 @@ fun validReceipt(row: Record, body: Record,user:String? = null): Boolean {
     return when(resource) {
         "jobs" -> body.str("status") in setOf("open","in_progress","closed","cancelled") &&
             (!sent.has("asset_id") || sent.str("asset_id") == body.str("asset_id"))
-        "assets" -> body.str("site_id").isNotBlank() && body.str("model_text").isNotBlank()
+        "assets" -> body.str("site_id").isNotBlank() && body.str("model_text").isNotBlank() &&
+            (sent.isNull("nameplate_photo_key") || confirmsUpload(sent.str("nameplate_photo_key"),body.str("nameplate_photo_key")))
         "sites" -> body.str("name").isNotBlank()
         else -> false
     }
