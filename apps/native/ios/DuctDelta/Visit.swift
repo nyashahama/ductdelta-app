@@ -68,8 +68,10 @@ extension FieldScreen {
             let missing = !stopped && missingStep(session)
             if active {
                 VStack(alignment:.leading,spacing:3) {
-                    heading(unit.str("site_name").fallback("Site unavailable"),20)
-                    copy(unit.equipment,.ink,15,true).textSelection(.enabled)
+                    let identity = visitUnit(unit)
+                    Text(identity.title).font(.custom("Geist-SemiBold",size:20)).foregroundStyle(Color.ink)
+                        .lineLimit(2).accessibilityAddTraits(.isHeader)
+                    if !identity.caption.isEmpty { copy(identity.caption,.ink,15,true).accessibilityLabel(identity.spoken) }
                     if !symptom.isEmpty { VisitSymptom(text:symptom,inLog:false) }
                 }
             } else {
@@ -87,6 +89,9 @@ extension FieldScreen {
             let candidate = canCorrect ? latestResult(events) : nil
             let latest:VisitCorrection? = candidate.flatMap { $0.unit.isEmpty || m.specs[$0.unit] != nil ? $0 : nil }
             let correcting = canCorrect && m.editingResult != nil
+            if active, !correcting, !missing, !stopped, let card {
+                ForEach(Array(card.strings("safety").enumerated()),id:\.offset) { _,message in warning(message) }
+            }
             if !correcting, let latest { lastResult(latest) }
             if stopped { warning("Safety concern reported. Do not perform this check. Consult your lead.",danger:true) }
             else if correcting { correction(latest) }
@@ -214,7 +219,6 @@ extension FieldScreen {
         let seq = card.int("seq"), kind = card.str("kind")
         let expected = card.obj("expected")
         kicker("Step \(card.int("step"))  /  \(kind.words)")
-        ForEach(card.strings("safety"),id:\.self) { warning($0) }
         heading(card.str("title"),28)
         copy(card.str("instruction"),.ink,18)
         let unit = preferredUnit(expected.str("unit"),m.company.str("unit_system"))

@@ -46,13 +46,17 @@ extension FieldScreen {
             copy(route.page == .history ? "Showing completed jobs saved on this phone." : "Showing saved jobs.",.cobalt,15,true)
         }
         if orders.isEmpty && !m.busy {
-            if today { StudioPhoto(1,1,height:150) }
             heading((workspace.offline || source.flag("saved")) ? "No saved jobs here" : today ? "No visits scheduled" : "No matching jobs")
             copy(today ? "Refresh to check for assignments or start a new job." : "Try another search or check your connection.")
-            if today { action("New job",symbol:"plus") { m.go(.new) } }
+            if today {
+                action("New job",symbol:"plus") { m.go(.new) }
+                if !workspace.offline { action("Refresh schedule",primary:false) { m.resume() } }
+            }
         }
         if today {
-            jobGroup("In progress", orders.filter { $0.str("status") == "in_progress" },active:true)
+            let selected = m.dayOrder
+            if !selected.id.isEmpty { activeDay(selected) }
+            jobGroup("In progress", orders.filter { $0.str("status") == "in_progress" && $0.id != selected.id })
             jobGroup("Open jobs", orders.filter { !["closed","cancelled","in_progress"].contains($0.str("status")) })
             jobGroup("Recently finished",orders.filter { ["closed","cancelled"].contains($0.str("status")) })
         } else if route.page == .history {
@@ -69,29 +73,27 @@ extension FieldScreen {
         }
     }
 
-    @ViewBuilder func jobGroup(_ label: String, _ jobs: [Record], active: Bool = false) -> some View {
+    @ViewBuilder func jobGroup(_ label: String, _ jobs: [Record]) -> some View {
         if !jobs.isEmpty && !label.isEmpty { kicker("\(label)   /   \(jobs.count)",.muted) }
         ForEach(jobs,id:\.id) { job in
             let unit = workspace.withJobSite(job).obj("asset")
-            panel(active ? .navy : .mist) {
+            panel(.mist) {
                 Button { m.go(.job,job.id) } label: {
                     VStack(alignment:.leading,spacing:9) {
                         HStack {
-                            kicker([job.str("external_ref"),job.flag("pending") ? "Waiting to sync" : job.str("status").words].joinedNonEmpty(),active ? .accentMint : .cobalt)
-                            Image(systemName:"chevron.right").foregroundStyle(active ? Color.white : .ink)
+                            kicker([job.str("external_ref"),job.flag("pending") ? "Waiting to sync" : job.str("status").words].joinedNonEmpty(),.cobalt)
+                            Image(systemName:"chevron.right").foregroundStyle(Color.ink)
                         }
-                        heading(unit.site,active && unit.site.count < 32 ? 26 : 21,active ? .white : .ink)
-                        copy(unit.str("site_address"),active ? .sky : .muted,15)
-                        copy(String(job.str("reported_fault").prefix(140)),active ? .white : .ink,17)
-                        copy(unit.equipment,active ? .sky : .muted,15)
+                        heading(unit.site,21,.ink)
+                        copy(unit.str("site_address"),.muted,15)
+                        copy(String(job.str("reported_fault").prefix(140)),.ink,17)
+                        copy(unit.equipment,.muted,15)
                         copy([job.str("assigned_to") == m.user.id ? "" : job.obj("assignee").str("name"),
-                              m.format(job.str("closed_at").fallback(job.str("opened_at")))].joinedNonEmpty(),active ? .sky : .muted,14)
+                              m.format(job.str("closed_at").fallback(job.str("opened_at")))].joinedNonEmpty(),.muted,14)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("job-" + job.id)
                 if let item = workspace.corrections(for:job.id).first {
                     action("Open unsent report") { m.go(.correct,item.id,item.job) }
-                } else if active && assignedWork(job,m.user.id) && !job.obj("session").id.isEmpty {
-                    VisitProgress(model:m,id:job.obj("session").id,job:job.id,order:job)
                 }
             }
         }

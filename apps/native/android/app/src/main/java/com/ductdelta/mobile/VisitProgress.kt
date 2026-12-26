@@ -11,12 +11,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 @Composable
-fun FieldModel.VisitProgress(id: String, job: String, order:Record? = null) {
-    val day = order != null
+fun FieldModel.VisitProgress(id: String, job: String) {
     val owner = LocalLifecycleOwner.current
     val fresh = refreshNumber
-    val cursor = if (day) 0 else record.rows("events").lastOrNull()?.int("seq")
-    var snapshot by remember(id) { mutableStateOf(obj()) }
+    val cursor = record.rows("events").lastOrNull()?.int("seq")
     var stage by remember(id,fresh,cursor) { mutableStateOf("") }
     var paused by remember(id,fresh,cursor) { mutableStateOf(false) }
     var longWait by remember(id,fresh,cursor) { mutableStateOf(false) }
@@ -26,32 +24,16 @@ fun FieldModel.VisitProgress(id: String, job: String, order:Record? = null) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             try {
                 failed = false
-                workspace.observeVisit(id,job,if (day) null else record, { stage = it }) { data ->
-                    if (day) snapshot = data
-                    else if (route.page == Page.VISIT && route.id == id && !busy && data !== record) record = data
+                workspace.observeVisit(id,job,record, { stage = it }) { data ->
+                    if (route == Route(Page.VISIT,id,job) && !busy && data !== record) record = data
                 }
             } catch (e:CancellationException) {
                 throw e
             } catch (e:Exception) {
-                snapshot = obj()
                 failed = true
                 streamFailed(e)
             }
         }
-    }
-    if (day) {
-        val visit = workspace.displayVisit(snapshot)
-        val status = visitPreview(visit,stage)
-        if (status.isNotBlank()) Copy(status,Mint,16,true)
-        val next = order?.let { dayShortcut(it,visit,user.id,workspace.drafts,workspace.queue) }
-        if (next != null) {
-            Copy(dayDetails(next,visit),White,16,true)
-            Action(next.title) { perform { open(next.route) } }
-        } else if (failed) {
-            Copy("Visit details unavailable.",White,15)
-            Action("Retry visit",false) { resume() }
-        }
-        return
     }
     LaunchedEffect(id,fresh,cursor) {
         delay(10000)

@@ -48,6 +48,10 @@ struct FieldScreen: View {
     @State var issueImage = 0
     var route: Route { m.route }
     var data: Record { m.record }
+    private var visibleCheck:Int {
+        guard route.page == .visit else { return 0 }
+        return currentCard(workspace.displayVisit(data))?.int("seq") ?? 0
+    }
     var workspace: Workspace { m.workspace }
     var field: (String) -> String { m.field }
     var set: (String,String) -> Void { m.set }
@@ -66,7 +70,7 @@ struct FieldScreen: View {
                         VStack(alignment:.leading,spacing:route.page == .reading ? 7 : geometry.size.width < 360 ? 12 : 16) {
                             Color.clear.frame(height:0).id("start")
                             if !m.error.isEmpty { warning(m.error,danger:true) }
-                            if !m.notice.isEmpty { panel(.sky) { copy(m.notice,.onSecondary,15,true) } }
+                            if !m.notice.isEmpty && !(route.page == .visit && m.notice == "Saved") { panel(.sky) { copy(m.notice,.onSecondary,15,true) } }
                             if workspace.origin.isEmpty {
                                 heading("Setup incomplete")
                                 copy("This build needs a valid DuctDelta server address. Contact your administrator.")
@@ -91,6 +95,13 @@ struct FieldScreen: View {
                             if !value.isEmpty && m.focusRequest.isEmpty { proxy.scrollTo("start",anchor:.top) }
                         }
                         .onChange(of:m.notice) { _,value in if !value.isEmpty { proxy.scrollTo("start",anchor:.top) } }
+                        .onChange(of:visibleCheck) { _,check in
+                            guard check > 0 else { return }
+                            focus = nil
+                            showSkip = false
+                            showCauses = false
+                            proxy.scrollTo("start",anchor:.top)
+                        }
                         .onChange(of:route) { _,_ in
                             focus = nil
                             showSkip = false
@@ -115,6 +126,7 @@ struct FieldScreen: View {
                             if !Task.isCancelled, focus == value { proxy.scrollTo(value,anchor:.center) }
                         }
                 }
+                if m.signedIn && !nested && !workspace.updateRequired { DayDock(model:m,hidden:focus != nil) }
                 if focus != nil {
                     HStack {
                         Spacer()
@@ -281,6 +293,7 @@ struct FieldScreen: View {
 
     @ViewBuilder var content: some View {
         if !route.path.isEmpty && data.isEmpty {
+            if route.page == .day && !m.busy { link("History","clock.arrow.circlepath") { m.go(.history) } }
             if !m.busy { action("Try again") { m.perform { try await m.load() } } }
         } else {
             switch route.page {

@@ -83,8 +83,11 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
     val missing = !stopped && missingStep(view)
     if (active) {
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Heading(unit.str("site_name").ifBlank { "Site unavailable" },20)
-            SelectionContainer { Copy(unit.equipment,Ink,15,true) }
+            val identity = visitUnit(unit)
+            Text(identity.title,Modifier.semantics { heading() },color = Ink,fontFamily = Face,fontSize = 20.sp,
+                lineHeight = 25.sp,fontWeight = FontWeight.SemiBold,maxLines = 2,overflow = TextOverflow.Ellipsis)
+            if (identity.caption.isNotEmpty()) Copy(identity.caption,Ink,15,true,
+                Modifier.clearAndSetSemantics { contentDescription = identity.spoken })
             if (symptom.isNotBlank()) VisitSymptom(symptom,false)
         }
     } else {
@@ -101,6 +104,7 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
     }
     val latest = if (canCorrect) latestResult(events)?.takeIf { it.unit.isEmpty() || specs[it.unit] != null } else null
     val correcting = canCorrect && editingResult != null
+    if (active && !correcting && !missing && !stopped) card?.strings("safety")?.forEach { Alert(it) }
     if (!correcting && latest != null) LastResult(latest)
     if (stopped) Alert("Safety concern reported. Do not perform this check. Consult your lead.",true)
     else if (correcting) Correction(latest)
@@ -202,7 +206,6 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
     val kind = card.str("kind")
     val expected = card.obj("expected")
     Kicker("Step ${card.int("step")}  /  ${kind.words()}")
-    card.strings("safety").forEach { Alert(it) }
     Heading(card.str("title"),28)
     Copy(card.str("instruction"),Ink,18)
     if (expected.has("value")) Panel(Sky) {

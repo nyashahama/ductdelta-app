@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = lightColorScheme(primary = Blue, onPrimary = White, background = White,
                 surface = White, onSurface = Ink, error = Red)) {
                 Connectivity(model)
+                if (model.signedIn && !model.workspace.updateRequired) model.ObserveDay()
                 // A new screen owns its scroll, text input, focus and layout nodes.
                 model.PhotoHost {
                     key(model.signedIn, model.codeSent, model.route) { model.FieldApp() }
@@ -135,13 +136,21 @@ class MainActivity : ComponentActivity() {
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (checkingPlan) Copy("Checking the office plan…",size = 15)
         val scroll = rememberScrollState()
+        val check = if (page == Page.VISIT) currentCard(workspace.displayVisit(record))?.int("seq") ?: 0 else 0
+        val focusOwner = androidx.compose.ui.platform.LocalFocusManager.current
+        LaunchedEffect(route,check) {
+            if (check > 0) {
+                focusOwner.clearFocus()
+                scroll.scrollTo(0)
+            }
+        }
         LaunchedEffect(error,notice) { if ((error.isNotEmpty() || notice.isNotEmpty()) && focusRequest.isEmpty()) scroll.scrollTo(0) }
         Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth().verticalScroll(scroll)
             .padding(horizontal = if (compact) 14.dp else 20.dp)
             .padding(top = if (typing || page == Page.READING) 4.dp else 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(if (page == Page.READING) 7.dp else if (compact) 12.dp else 16.dp)) {
             if (error.isNotEmpty()) Alert(error, true)
-            if (notice.isNotEmpty()) Panel(Sky) { Copy(notice, OnSecondary, 15, true) }
+            if (notice.isNotEmpty() && !(page == Page.VISIT && notice == "Saved")) Panel(Sky) { Copy(notice, OnSecondary, 15, true) }
             when {
                 origin.isEmpty() -> {
                     Heading("Setup incomplete")
@@ -160,6 +169,7 @@ class MainActivity : ComponentActivity() {
                 else -> Content(page, revision)
             }
         }
+        if (tabs) DayDock(typing)
         if (tabs && !typing) {
             HorizontalDivider(color = Border)
             Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 5.dp, vertical = 6.dp),
@@ -232,6 +242,7 @@ class MainActivity : ComponentActivity() {
 @Suppress("UNUSED_PARAMETER")
 @Composable private fun FieldModel.Content(page: Page, revision: Int) {
     if (route.path.isNotEmpty() && record.length() == 0) {
+        if (page == Page.DAY && !busy) Link("History",Icons.Default.DateRange) { go(Page.HISTORY) }
         if (!busy) Action("Try again") { perform { load() } }
         return
     }
