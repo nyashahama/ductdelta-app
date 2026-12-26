@@ -73,16 +73,23 @@ fun checkedJob(value:Record):Record {
 fun mergeVisit(old:Record,response:Record):Record {
     if (old.length() == 0) return response
     if (old.str("job_id") != response.str("job_id")) throw ServiceError(0,"Check the visit and try again.")
+    val cached = old.rows("events")
+    val incoming = response.rows("events")
     val events = sortedMapOf<Int,Record>()
-    for (event in old.rows("events") + response.rows("events")) {
+    for (event in cached + incoming) {
         val seq = event.int("seq")
         if (seq <= 0 || events.containsKey(seq) && events[seq]?.id != event.id)
             throw ServiceError(0,"Visit events changed. Refresh before continuing.")
         events[seq] = event
     }
     val next = keepingSteps(response,old).adding(obj("events" to JSONArray(events.values)))
+    // A rejection, correction or alternative can reopen a conclusion without
+    // a new step. Compare server sequences, including sparse receipt logs.
     val prior = old.str("status")
-    if (prior in listOf("closed","abandoned") || prior == "concluded" && response.str("status") == "active")
+    val ended = listOf("closed","abandoned")
+    val cachedSeq = cached.maxOfOrNull { it.int("seq") } ?: 0
+    val incomingSeq = incoming.maxOfOrNull { it.int("seq") } ?: 0
+    if (prior in ended || response.str("status") !in ended && cachedSeq > incomingSeq)
         next.put("status",prior)
     return next
 }

@@ -83,8 +83,9 @@ func checkedJob(_ value:Record) throws -> Record {
 func mergeVisit(_ old:Record,_ response:Record) throws -> Record {
     if old.isEmpty { return response }
     guard old.str("job_id") == response.str("job_id") else { throw ServiceError("Check the visit and try again.") }
+    let cached = old.rows("events"), incoming = response.rows("events")
     var events = [Int:Record]()
-    for event in old.rows("events") + response.rows("events") {
+    for event in cached + incoming {
         let seq = event.int("seq")
         guard seq > 0, events[seq] == nil || events[seq]?.id == event.id else {
             throw ServiceError("Visit events changed. Refresh before continuing.")
@@ -93,8 +94,12 @@ func mergeVisit(_ old:Record,_ response:Record) throws -> Record {
     }
     var next = keepingSteps(response,old)
     next["events"] = events.keys.sorted().compactMap { events[$0] }
-    let prior = old.str("status")
-    if ["closed","abandoned"].contains(prior) || prior == "concluded" && response.str("status") == "active" {
+    // A rejection, correction or alternative can reopen a conclusion without
+    // a new step. Compare server sequences, including sparse receipt logs.
+    let prior = old.str("status"), ended = ["closed","abandoned"]
+    let cachedSeq = cached.lazy.map { $0.int("seq") }.max() ?? 0
+    let incomingSeq = incoming.lazy.map { $0.int("seq") }.max() ?? 0
+    if ended.contains(prior) || !ended.contains(response.str("status")) && cachedSeq > incomingSeq {
         next["status"] = prior
     }
     return next
