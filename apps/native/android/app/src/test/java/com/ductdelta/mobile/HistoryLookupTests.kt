@@ -87,6 +87,22 @@ class HistoryLookupTests {
     }
 
     @Test
+    fun selectingHistoryRequiresTheDisplayedReportAndAnAvailableCopyWhenOffline() {
+        val work = ServiceStub().restore()
+        val old = job("j", "2026-07-02T00:00:00Z").put("asset_id", "u").put("fix_record_id", "f")
+        work.store("/jobs/j", old)
+        assertEquals(Route(Page.REPORT, "f", "j"), work.historyTarget(old, false))
+        assertEquals(Route(Page.JOB, "j"), work.historyTarget(old, true))
+        work.store(
+            "/fix-records/f",
+            obj("id" to "f", "job_id" to "j", "asset_id" to "u", "version" to 1),
+        )
+        assertEquals(Route(Page.REPORT, "f", "j"), work.historyTarget(old, true))
+        work.store("/jobs/j", old.adding(obj("version" to 2, "fix_record_id" to "new")))
+        assertEquals(Route(Page.JOB, "j"), work.historyTarget(old, false))
+    }
+
+    @Test
     fun pagingKeepsPreviousRowsAndDiscardsReopenedJobs() = runBlocking {
         val api = ServiceStub()
         val work = api.restore()

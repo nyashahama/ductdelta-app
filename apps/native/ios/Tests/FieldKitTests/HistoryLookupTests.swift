@@ -68,6 +68,50 @@ final class HistoryLookupTests: XCTestCase {
         XCTAssertEqual(key.path, historyPath)
     }
 
+    @MainActor func testSelectingHistoryRequiresTheDisplayedReportAndAnAvailableCopyWhenOffline() throws {
+        let work = try ServiceStub().restore()
+        let old = job("j", "2026-07-02T00:00:00Z").adding(["asset_id": "u", "fix_record_id": "f"])
+        try work.store("/jobs/j", old)
+        XCTAssertEqual(work.historyTarget(old, saved: false), Route(.report, "f", "j"))
+        XCTAssertEqual(work.historyTarget(old, saved: true), Route(.job, "j"))
+        try work.store("/fix-records/f", ["id": "f", "job_id": "j", "asset_id": "u", "version": 1])
+        XCTAssertEqual(work.historyTarget(old, saved: true), Route(.report, "f", "j"))
+        try work.store("/jobs/j", old.adding(["version": 2, "fix_record_id": "new"]))
+        XCTAssertEqual(work.historyTarget(old, saved: false), Route(.job, "j"))
+    }
+
+    @MainActor func testHistorySwitchKeepsScopeAndRejectsDelayedReplies() async throws {
+        let api = ServiceStub()
+        let work = try api.restore("tech", role: "lead")
+        let model = FieldModel(workspace: work, specs: [:])
+        model.signedIn = true
+        let team = job("team", "2026-07-01T01:01:00Z", assigned: "other")
+        let mine = job("mine", "2026-07-02T01:01:00Z")
+        api.request = { path, _ in
+            let all = ReadFilter(path).team
+            if all { try await Task.sleep(for: .milliseconds(90)) }
+            return ["items": all ? [team, mine] : [mine]]
+        }
+        try await model.open(Route(.history, "", "anyone"))
+        XCTAssertTrue(model.lookup.history)
+        XCTAssertTrue(model.focusRequest.isEmpty)
+        XCTAssertEqual(model.lookup.scope, "anyone")
+        let pending = Task { await model.findJobs(model.lookup) }
+        try await Task.sleep(for: .milliseconds(40))
+        model.set("assigned", "me")
+        XCTAssertTrue(model.lookupMatches.isEmpty)
+        await model.findJobs(model.lookup)
+        await pending.value
+        XCTAssertEqual(model.lookupMatches.map(\.id), ["mine"])
+        try await model.open(Route(.find, "", model.lookup.scope))
+        XCTAssertFalse(model.lookup.valid)
+        model.back()
+        while model.busy { await Task.yield() }
+        XCTAssertEqual(model.lookup.scope, "me")
+        XCTAssertTrue(model.lookup.history)
+        XCTAssertEqual(model.lookupMatches.map(\.id), ["mine"])
+    }
+
     @MainActor func testPagingKeepsPreviousRowsAndDiscardsReopenedJobs() async throws {
         let api = ServiceStub()
         let work = try api.restore()

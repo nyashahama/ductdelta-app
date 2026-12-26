@@ -56,6 +56,17 @@ extension Workspace {
         return result
     }
 
+    /// Only jump straight to the report the technician actually selected.
+    func historyTarget(_ row: Record, saved: Bool) -> Route {
+        if row.str("status") == "closed", !row.flag("pending"), !row.flag("refused"),
+            let link = reportOptions(row.id, offline: saved || offline)?.current,
+            link.id == row.str("fix_record_id"), link.asset == row.str("asset_id")
+        {
+            return Route(.report, link.id, link.job)
+        }
+        return Route(.job, row.id)
+    }
+
     func appendJobs(_ key: JobLookup, _ previous: Record) async throws -> Record {
         guard current(key) else { throw CancellationError() }
         let cursor = previous.str("next_cursor")

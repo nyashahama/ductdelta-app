@@ -22,6 +22,16 @@ class SignInFixtureTests(unittest.TestCase):
         self.addCleanup(thread.join)
         self.addCleanup(self.server.shutdown)
 
+    def test_history_shows_an_earlier_job_with_the_right_report(self):
+        with closing(HTTPConnection(*self.server.server_address, timeout=3)) as connection:
+            connection.request("GET","/v1/jobs?assigned=me&view=history&include=details",headers={"Authorization":"Bearer synthetic"})
+            response = connection.getresponse()
+            self.assertEqual(response.status,200)
+            job, = json.load(response)["items"]
+            self.assertEqual(job["id"],"prior")
+            self.assertEqual(job["details"]["fix_record_id"],"report")
+            self.assertEqual(job["closed_at"],"2026-04-16T14:15:00Z")
+
     def test_job_lookup_filters_by_label_address_or_combined_model(self):
         for q, expected in (("a1850", ["work0"]), ("Grove%20Street", ["work0"]),
                             ("freezer", ["work0"]), ("aero%20ar-48", ["job","work0","work1","work2"]),

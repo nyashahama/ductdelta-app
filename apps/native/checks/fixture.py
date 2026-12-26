@@ -41,7 +41,13 @@ pages = [
 ]
 codes = [dict(id="e7", document_id="guide", document_title=book["document_title"], page_number=4, page_id="fault",
               code="E7", meaning="Outdoor fan overload", probable_causes=["Fan obstruction"])]
+prior = dict(order,id="prior",external_ref="WO-0970",status="closed",
+             opened_at="2026-04-16T13:30:00Z",closed_at="2026-04-16T14:15:00Z",
+             reported_fault="Poor cooling in the lobby",
+             details=dict(details,session=None,fix_record_id="report",fix_record_ids=["report"]))
+
 routes = {
+    "/jobs/prior": dict(prior, **prior["details"]),
     "/me": profile,
     "/jobs": dict(items=jobs),
     "/jobs/job": dict(order, **details),
@@ -223,7 +229,8 @@ class Handler(BaseHTTPRequestHandler):
                 labels = [job["reported_fault"],job["external_ref"],unit["site_name"],unit["site_address"],
                           unit["serial"],unit["manufacturer_text"] + " " + unit["model_text"]]
                 return any(term in value.casefold() for value in labels)
-            return self.respond(dict(items=[job for job in jobs if match(job)]))
+            pool = [prior] if params.get("view") == ["history"] else jobs
+            return self.respond(dict(items=[job for job in pool if match(job)]))
         if path == "/library/search":
             params = parse_qs(urlsplit(self.path).query)
             model = params.get("equipment_model_id", [None])[0]

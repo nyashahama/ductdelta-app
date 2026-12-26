@@ -76,6 +76,18 @@ suspend fun Workspace.lookupJobs(
     }
 }
 
+// Only jump straight to the report the technician actually selected.
+fun Workspace.historyTarget(row: Record, saved: Boolean): Route {
+    if (row.str("status") == "closed" && !row.flag("pending") && !row.flag("refused")) {
+        val link = reportOptions(row.id, offline = saved || offline)?.current
+        if (
+            link != null && link.id == row.str("fix_record_id") && link.asset == row.str("asset_id")
+        )
+            return Route(Page.REPORT, link.id, link.job)
+    }
+    return Route(Page.JOB, row.id)
+}
+
 suspend fun Workspace.appendJobs(key: JobLookup, previous: Record): Record {
     if (!current(key)) throw CancellationException()
     val cursor = previous.str("next_cursor")

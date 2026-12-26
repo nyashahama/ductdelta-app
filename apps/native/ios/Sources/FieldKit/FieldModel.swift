@@ -51,7 +51,6 @@ struct Route: Hashable {
     var path: String {
         switch page {
         case .day: return dayPath
-        case .history: return historyPath
         case .job, .start, .repair, .identify: return "/jobs/" + id
         case .unit: return "/assets/" + id
         case .visit, .reading, .evidence, .log: return "/sessions/" + id
@@ -199,9 +198,11 @@ final class FieldModel {
     private var lookupAttempt = 0
     private(set) var checkingJobs = false
     private(set) var lookupFailure = ""
-    var lookup: JobLookup { workspace.jobLookup(field("q"), field("assigned"), lookupAttempt) }
+    var lookup: JobLookup {
+        workspace.jobLookup(field("q"), field("assigned"), lookupAttempt, history: route.page == .history)
+    }
     var lookupMatches: [Record] {
-        guard route.page == .find, searchPath == lookup.path, !deniedSearch.contains(searchPath),
+        guard [.find, .history].contains(route.page), searchPath == lookup.path, !deniedSearch.contains(searchPath),
             lookupFailure.isEmpty
         else { return [] }
         return workspace.lookupRows(lookup, results)
@@ -361,7 +362,7 @@ final class FieldModel {
             fields["confirmAfter"] = nil
         }
         fields[name] = value
-        if route.page == .find && (name == "q" || name == "assigned") {
+        if [.history, .find].contains(route.page) && (name == "q" || name == "assigned") {
             results = [:]
             searchPath = ""
             retryLookup()
@@ -750,10 +751,10 @@ final class FieldModel {
                 }
                 if shelf.assigned.isEmpty { prepare(try workspace.cached(dayPath)) }
                 if !workspace.offline, let unit = workspace.linkedManual(route) { saveManuals(unit) }
-            } else if route.page == .find {
+            } else if [.history, .find].contains(route.page) {
                 if fields["assigned"] == nil {
                     fields["assigned"] = lead && route.context == "anyone" ? "anyone" : "me"
-                    focusRequest = "q"
+                    if route.page == .find { focusRequest = "q" }
                 }
                 retryLookup()
             }
@@ -949,7 +950,7 @@ final class FieldModel {
 
     func findJobs(_ key: JobLookup) async {
         func showing() -> Bool {
-            !Task.isCancelled && signedIn && route.page == .find && key == lookup
+            !Task.isCancelled && signedIn && [.find, .history].contains(route.page) && key == lookup
         }
         guard showing(), key.valid else { return }
         checkingJobs = true
@@ -976,6 +977,24 @@ final class FieldModel {
             results = [:]
             searchPath = key.path
             lookupFailure = (error as? ServiceError)?.message ?? "Couldn’t check these jobs. Try again."
+        }
+    }
+
+    func moreJobs() {
+        let key = lookup
+        guard !checkingJobs, key.valid, searchPath == key.path, !deniedSearch.contains(key.path) else { return }
+        perform { [self] in
+            do {
+                let page = try await workspace.appendJobs(key, results)
+                guard key == lookup, key.path == searchPath else { return }
+                results = page
+            } catch let error as ServiceError where [403, 404, 410].contains(error.status) {
+                deniedSearch.insert(key.path)
+                if key == lookup {
+                    results = [:]
+                    lookupFailure = error.message
+                }
+            }
         }
     }
 

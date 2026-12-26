@@ -53,7 +53,6 @@ data class Route(
         get() =
             when (page) {
                 Page.DAY -> dayPath
-                Page.HISTORY -> historyPath
                 Page.JOB,
                 Page.START,
                 Page.REPAIR,
@@ -287,12 +286,18 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         private set
 
     val lookup
-        get() = workspace.jobLookup(field("q"), field("assigned"), lookupAttempt)
+        get() =
+            workspace.jobLookup(
+                field("q"),
+                field("assigned"),
+                lookupAttempt,
+                history = route.page == Page.HISTORY,
+            )
 
     val lookupMatches
         get() =
             if (
-                route.page == Page.FIND &&
+                route.page in listOf(Page.FIND, Page.HISTORY) &&
                     searchPath == lookup.path &&
                     searchPath !in deniedSearch &&
                     lookupFailure.isEmpty()
@@ -471,7 +476,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (name == "modelQuery") modelOptions = emptyList()
         if (name == "after") fields = changedReading(fields, value)
         fields = fields + (name to value)
-        if (route.page == Page.FIND && (name == "q" || name == "assigned")) {
+        if (route.page in listOf(Page.FIND, Page.HISTORY) && (name == "q" || name == "assigned")) {
             results = obj()
             searchPath = ""
             retryLookup()
@@ -895,13 +900,14 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                             workspace.linkedManual(route)?.let { saveManuals(it) }
                         obj()
                     }
+                    Page.HISTORY,
                     Page.FIND -> {
                         if (!fields.containsKey("assigned")) {
                             fields =
                                 fields +
                                     ("assigned" to
                                         if (lead && route.context == "anyone") "anyone" else "me")
-                            focusRequest = "q"
+                            if (route.page == Page.FIND) focusRequest = "q"
                         }
                         retryLookup()
                         obj()
@@ -1124,7 +1130,11 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun findJobs(key: JobLookup) {
         val task = currentCoroutineContext()
-        fun showing() = task.isActive && signedIn && route.page == Page.FIND && key == lookup
+        fun showing() =
+            task.isActive &&
+                signedIn &&
+                route.page in listOf(Page.FIND, Page.HISTORY) &&
+                key == lookup
         if (!showing() || !key.valid) return
         checkingJobs = true
         try {
@@ -1159,6 +1169,24 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 (error as? ServiceError)?.message ?: "Couldn’t check these jobs. Try again."
         } finally {
             if (showing()) checkingJobs = false
+        }
+    }
+
+    fun moreJobs() {
+        val key = lookup
+        if (checkingJobs || !key.valid || searchPath != key.path || key.path in deniedSearch) return
+        perform {
+            try {
+                val page = workspace.appendJobs(key, results)
+                if (key == lookup && key.path == searchPath) results = page
+            } catch (error: ServiceError) {
+                if (error.status !in listOf(403, 404, 410)) throw error
+                if (key.path !in deniedSearch) deniedSearch.add(key.path)
+                if (key == lookup) {
+                    results = obj()
+                    lookupFailure = error.message ?: refusal(error.status,obj())
+                }
+            }
         }
     }
 
