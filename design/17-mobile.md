@@ -49,6 +49,8 @@ source paths, schema and web checks describe the earlier client.
   sign-out. Offer Saved drafts or Check sync for the work on this phone.
   Choosing either cancels the sign-out review. Start over on New job
   requires a second choice between Keep draft and Discard draft.
+  Show a native alert on iPhone so Keep draft and Keep editing remain
+  explicit choices even where the system hides a popover’s cancel button.
 - Label a saved form from the current assignment or a pending new job.
   Use site and work order, then serial and company-local opening time to
   distinguish similar visits. A changed unit or assignment removes these

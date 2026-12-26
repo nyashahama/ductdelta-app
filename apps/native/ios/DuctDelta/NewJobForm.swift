@@ -129,9 +129,9 @@ private struct RestartNewJob: View {
             guard model.flush() else { return }
             request = Request(
                 fields: newWorkFields(model.fields), epoch: model.workspace.epoch, key: model.workspace.newWorkID)
-        }.confirmationDialog(
+        }.alert(
             "Discard this draft?", isPresented: Binding(get: { request != nil }, set: { if !$0 { request = nil } }),
-            titleVisibility: .visible, presenting: request
+            presenting: request
         ) { snapshot in
             Button("Discard draft", role: .destructive) {
                 model.perform {

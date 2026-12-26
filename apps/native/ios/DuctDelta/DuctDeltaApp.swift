@@ -216,9 +216,8 @@ struct FieldScreen: View {
                     }.padding(25)
                 }.accessibilityAddTraits(.isModal)
             }
-        }.confirmationDialog(
-            "Leave this issue?", isPresented: Binding(get: { m.showLeaveIssue }, set: { m.showLeaveIssue = $0 }),
-            titleVisibility: .visible
+        }.alert(
+            "Leave this issue?", isPresented: Binding(get: { m.showLeaveIssue }, set: { m.showLeaveIssue = $0 })
         ) {
             Button("Save for later") { m.leaveIssue(discard: false) }
             Button("Discard changes", role: .destructive) { m.leaveIssue(discard: true) }
