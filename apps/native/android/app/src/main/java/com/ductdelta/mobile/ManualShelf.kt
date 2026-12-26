@@ -49,16 +49,21 @@ class ManualShelf(private val store:ManualStore? = null) {
     private class PageRead { val refreshed = mutableSetOf<String>() }
     private val reading = mutableMapOf<String,PageRead>()
     private val recent = LinkedHashMap<String,Citation>(12,0.75f,true)
+    // Only a checked page can open its temporary scan address. Never put
+    // the address on disk or reuse it for a different account or page.
+    private class ScanLink(val id:String,val document:String,val address:String,val epoch:Long,val refusal:Long)
+    private var scanLink:ScanLink? = null
     fun stop() { downloads.values.toList().forEach { it.second.cancel() } }
-    fun close() { closed = true; recent.clear(); reading.clear(); stop(); store?.close() }
+    fun close() { closed = true; scanLink = null; recent.clear(); reading.clear(); stop(); store?.close() }
     private suspend fun update(next:ManualState,replacing:String? = null) {
         currentCoroutineContext().ensureActive()
         if (closed) throw CancellationException()
-        if (replacing != null && (recent.isNotEmpty() || reading.isNotEmpty())) {
+        if (replacing != null && (recent.isNotEmpty() || reading.isNotEmpty() || scanLink != null)) {
             // A replacement can omit a page, or even the whole document.
             val documents = listOf(state.index,next.index).flatMap { index ->
                 index.model(replacing).strings("ids").map { index.page(it).str("document_id") }
             }.toSet()
+            if (scanLink?.document in documents) scanLink = null
             recent.values.removeAll { it.page.str("document_id") in documents }
             reading.values.forEach { it.refreshed.addAll(documents) }
         }
@@ -120,7 +125,7 @@ class ManualShelf(private val store:ManualStore? = null) {
         for (item in data.rows("pages")) {
             if (item.id !in accepted || !state.index.page(item.id).flag("scan") ||
                 item.id in state.available || item.str("image_url").isEmpty()) continue
-            try { image(item.id,item.str("image_url"),service) }
+            try { readScan(item.id,item.str("image_url"),service,fromBundle = true) }
             catch (e:IOException) { if (!service.signedIn || service.updateRequired || service.offline || e !is ServiceError) throw e }
         }
     }
@@ -155,17 +160,21 @@ class ManualShelf(private val store:ManualStore? = null) {
             if (!current()) throw CancellationException()
             val saved = state.index.byID[id]
             val old = saved ?: recent.remove(id)?.page
+            if (scanLink?.id == id) scanLink = null
             val document = page.str("document_id")
             if (page.id != id || !validEditID(document) || page.str("document_title").isBlank() ||
                 page.int("number") <= 0 || page.opt("text") !is String ||
                 page.optJSONArray("warnings")?.length() != page.strings("warnings").size ||
                 old != null && (old.str("document_id") != document || old.int("number") != page.int("number"))) throw invalid
             if (document in read.refreshed) return saved?.adding(obj("saved" to true)) ?: throw invalid
+            val url = page.str("image_url")
+            scanLink = if (url.isEmpty()) null else ScanLink(id,document,url,epoch,refusal)
             if (saved == null) remember(page,epoch,refusal)
             return page
         } catch (e:IOException) {
             val status = (e as? ServiceError)?.status ?: 0
             if (status == 403 || status == 404 || status == 410) {
+                if (scanLink?.id == id) scanLink = null
                 recent.remove(id)
                 stale = stale + state.index.models.filter { id in it.strings("ids") }.map { it.id }
                 update(withContext(Dispatchers.IO + NonCancellable) { disk.forget(id) })
@@ -179,16 +188,35 @@ class ManualShelf(private val store:ManualStore? = null) {
             if (reading[id] === read) reading.remove(id)
         }
     }
-    suspend fun image(id:String,address:String,service:Workspace):ByteArray {
+    suspend fun image(id:String,address:String,service:Workspace):ByteArray =
+        readScan(id,address,service,fromBundle = false)
+
+    private suspend fun readScan(id:String,address:String,service:Workspace,fromBundle:Boolean):ByteArray {
         val disk = store ?: throw CancellationException()
-        if (closed || !service.signedIn || service.updateRequired) throw CancellationException()
+        if (closed || service.manuals !== this || !validEditID(id)) throw CancellationException()
+        val epoch = service.epoch
+        val refusal = service.pageRefusal(id)
+        val started = state.revision
+        suspend fun validate() {
+            currentCoroutineContext().ensureActive()
+            if (closed || service.manuals !== this || epoch != service.epoch || !service.signedIn ||
+                service.updateRequired || refusal != service.pageRefusal(id)) throw CancellationException()
+            if (address.isEmpty() || fromBundle && state.index.page(id).flag("scan")) return
+            val link = scanLink
+            if (link == null || link.id != id || link.address != address || link.epoch != epoch ||
+                link.refusal != refusal) throw ServiceError(0,"Reopen the manual page to check the scan.")
+        }
+        validate()
         val cached = withContext(Dispatchers.IO) { disk.read(id) }
         load()
-        if (cached != null) return cached
+        validate()
+        if (cached != null && id in state.available) return cached
         if (address.isEmpty()) throw ServiceError(0,"This scan needs a connection.")
         val bytes = service.image(address)
+        validate()
         val protect = protected
-        update(withContext(Dispatchers.IO) { disk.install(id,bytes,protect) })
+        update(withContext(Dispatchers.IO) { disk.install(id,bytes,protect,started) })
+        validate()
         return bytes
     }
 }

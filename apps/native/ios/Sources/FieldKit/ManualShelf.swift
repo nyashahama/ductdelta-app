@@ -62,17 +62,25 @@ final class ManualShelf {
     private final class PageRead { var refreshed = Set<String>() }
     private var reading = [String:PageRead]()
     private var recent = [Citation]()
+    // Only a checked page can open its temporary scan address. Never put
+    // the address on disk or reuse it for a different account or page.
+    private struct ScanLink {
+        let id:String, document:String, address:String
+        let epoch:Int, refusal:Int
+    }
+    private var scanLink:ScanLink?
     init(_ store:ManualStore? = nil) { self.store = store }
     func stop() { for entry in downloads.values { entry.task.cancel() } }
-    func close() { closed = true; recent.removeAll(); reading.removeAll(); stop(); store?.close() }
+    func close() { closed = true; scanLink = nil; recent.removeAll(); reading.removeAll(); stop(); store?.close() }
     private func update(_ next:ManualState,replacing model:String? = nil) throws {
         try Task.checkCancellation()
         guard !closed else { throw CancellationError() }
-        if let model,!recent.isEmpty || !reading.isEmpty {
+        if let model,!recent.isEmpty || !reading.isEmpty || scanLink != nil {
             // A replacement can omit a page, or even the whole document.
             let documents = Set([state.index,next.index].flatMap { index in
                 index.model(model).strings("ids").map { index.page($0).str("document_id") }
             })
+            if let link = scanLink, documents.contains(link.document) { scanLink = nil }
             recent.removeAll { documents.contains($0.page.str("document_id")) }
             for read in reading.values { read.refreshed.formUnion(documents) }
         }
@@ -135,7 +143,7 @@ final class ManualShelf {
         let accepted = Set(state.index.model(unit.model).strings("ids"))
         for item in data.rows("pages") where accepted.contains(item.id) && state.index.page(item.id).flag("scan")
             && !state.available.contains(item.id) && !item.str("image_url").isEmpty {
-            do { _ = try await image(item.id,item.str("image_url"),service) }
+            do { _ = try await readScan(item.id,item.str("image_url"),service,fromBundle:true) }
             catch is CancellationError { throw CancellationError() }
             catch { if !service.signedIn || service.updateRequired || service.offline || error is URLError { throw error } }
         }
@@ -173,6 +181,7 @@ final class ManualShelf {
             let saved = state.index.byID[id]
             let old = saved ?? recent.first { $0.page.id == id }?.page
             recent.removeAll { $0.page.id == id }
+            if scanLink?.id == id { scanLink = nil }
             let document = page.str("document_id")
             guard page.id == id,validEditID(document),!page.str("document_title").trimmed.isEmpty,
                   page.int("number") > 0,page["text"] is String,page["warnings"] is [String],
@@ -182,11 +191,14 @@ final class ManualShelf {
                 guard let saved else { throw invalid }
                 return saved.adding(["saved":true])
             }
+            let url = page.str("image_url")
+            scanLink = url.isEmpty ? nil : ScanLink(id:id,document:document,address:url,epoch:epoch,refusal:refusal)
             if saved == nil { remember(page,epoch,refusal) }
             return page
         } catch {
             let status = (error as? ServiceError)?.status ?? 0
             if [403,404,410].contains(status) {
+                if scanLink?.id == id { scanLink = nil }
                 recent.removeAll { $0.page.id == id }
                 for model in state.index.models where model.strings("ids").contains(id) { stale.insert(model.id) }
                 try update(await Task.detached(priority:.utility) { try store.forget(id) }.value)
@@ -202,16 +214,36 @@ final class ManualShelf {
         }
     }
     func image(_ id:String,_ address:String,_ service:Workspace) async throws -> Data {
-        guard let store,!closed,service.signedIn,!service.updateRequired else { throw CancellationError() }
-        try Task.checkCancellation()
+        try await readScan(id,address,service,fromBundle:false)
+    }
+
+    private func readScan(_ id:String,_ address:String,_ service:Workspace,fromBundle:Bool) async throws -> Data {
+        guard let store,!closed,service.manuals === self,validEditID(id) else { throw CancellationError() }
+        let epoch = service.epoch, refusal = service.pageRefusal(id), started = state.revision
+        func validate() throws {
+            try Task.checkCancellation()
+            guard !closed,service.manuals === self,epoch == service.epoch,service.signedIn,!service.updateRequired,
+                  refusal == service.pageRefusal(id) else { throw CancellationError() }
+            if address.isEmpty { return }
+            if fromBundle && state.index.page(id).flag("scan") { return }
+            guard let link = scanLink,link.id == id,link.address == address,
+                  link.epoch == epoch,link.refusal == refusal else {
+                throw ServiceError("Reopen the manual page to check the scan.")
+            }
+        }
+        try validate()
         let cached = try await Task.detached(priority:.utility) { try store.read(id) }.value
         try await load()
-        if let cached { return cached }
+        try validate()
+        if let cached,state.available.contains(id) { return cached }
         guard !address.isEmpty else { throw ServiceError("This scan needs a connection.") }
         let bytes = try await service.image(address)
-        try Task.checkCancellation()
+        try validate()
         let protect = protected
-        try update(await Task.detached(priority:.utility) { try store.install(id,bytes,protected:protect) }.value)
+        try update(await Task.detached(priority:.utility) {
+            try store.install(id,bytes,protected:protect,started:started)
+        }.value)
+        try validate()
         return bytes
     }
 }

@@ -160,11 +160,11 @@ final class ManualStore: @unchecked Sendable {
         try storage.write(marker,nil)
         pending.removeAll()
     }
-    func install(_ id:String,_ png:Data,protected:Set<String>) throws -> ManualState {
+    func install(_ id:String,_ png:Data,protected:Set<String>,started:Int = .max) throws -> ManualState {
         lock.lock()
         defer { lock.unlock() }
         let index = try load().index
-        guard scans[id] == nil,index.page(id).flag("scan"),png.count >= 45,
+        guard (refusedAt[id] ?? 0) <= started,scans[id] == nil,index.page(id).flag("scan"),png.count >= 45,
               png.starts(with:[137,80,78,71,13,10,26,10]),
               png.suffix(8).elementsEqual([73,69,78,68,174,66,96,130]) else { return state }
         let keep = Set(protected.flatMap { index.model($0).strings("ids") })

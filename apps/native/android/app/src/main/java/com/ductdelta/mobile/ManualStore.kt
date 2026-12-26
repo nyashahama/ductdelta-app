@@ -148,9 +148,9 @@ class ManualStore(private val storage:Storage,folder:String,private val limit:In
         pending.clear()
     }
 
-    @Synchronized fun install(id:String,png:ByteArray,protected:Set<String>):ManualState {
+    @Synchronized fun install(id:String,png:ByteArray,protected:Set<String>,started:Int = Int.MAX_VALUE):ManualState {
         val index = load().index
-        if (scans.containsKey(id) || !index.page(id).flag("scan") || png.size < 45 ||
+        if ((refusedAt[id] ?: 0) > started || scans.containsKey(id) || !index.page(id).flag("scan") || png.size < 45 ||
             !png.copyOfRange(0,8).contentEquals(byteArrayOf(-119,80,78,71,13,10,26,10)) ||
             !png.copyOfRange(png.size-8,png.size).contentEquals(byteArrayOf(73,69,78,68,-82,66,96,-126))) return state
         val keep = protected.flatMap { index.model(it).strings("ids") }.toSet()

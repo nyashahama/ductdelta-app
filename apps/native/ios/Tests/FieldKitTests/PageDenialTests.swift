@@ -18,6 +18,34 @@ private final class PageStorage:Storage {
 }
 
 final class PageDenialTests:XCTestCase {
+    @MainActor func testLiveScanRequiresTheSamePageAndNoLaterDenial() async throws {
+        let api = ServiceStub(), work = try api.restore(), other = try api.restore("other")
+        let url = "https://objects.example.test/scan"
+        let page:Record = ["id":"p","document_id":"doc","document_title":"Aero","number":2,
+            "text":"","warnings":[],"image_url":url]
+        api.request = { _,_ in page }
+        api.fetch = { _,_ in Data([1]) }
+        _ = try await work.manuals.page("p",work)
+        let scan = try await work.manuals.image("p",url,work)
+        XCTAssertEqual(scan,Data([1]))
+        do { _ = try await work.manuals.image("p",url,other); XCTFail("A different account must open the page again") } catch {}
+        do { _ = try await work.manuals.image("p",url+"/other",work); XCTFail("A different URL needs a page response") } catch {}
+        api.request = { _,_ in throw ServiceError("Gone",status:410) }
+        api.fetch = { _,_ in
+            do { _ = try await work.manuals.page("p",work); XCTFail() }
+            catch let issue as ServiceError { XCTAssertEqual(issue.status,410) }
+            return Data([2])
+        }
+        do { _ = try await work.manuals.image("p",url,work); XCTFail("Returned a late scan after denial") } catch {}
+        api.fetch = { _,_ in XCTFail("Reused the old URL"); return Data() }
+        do { _ = try await work.manuals.image("p",url,work); XCTFail("Reused the old scan") } catch {}
+        api.request = { _,_ in page }
+        api.fetch = { _,_ in Data([3]) }
+        _ = try await work.manuals.page("p",work)
+        let renewed = try await work.manuals.image("p",url,work)
+        XCTAssertEqual(renewed,Data([3]))
+    }
+
     @MainActor func testGonePageStaysHiddenAcrossFailedIndexWriteAndOfflineRestart() async throws {
         let api = ServiceStub(), disk = PageStorage(api.storage)
         _ = try api.restore()

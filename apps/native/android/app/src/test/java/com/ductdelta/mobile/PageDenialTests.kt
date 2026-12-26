@@ -21,6 +21,36 @@ private class PageStorage(private val base:MemoryStore) : Storage {
 }
 
 class PageDenialTests {
+    @Test fun liveScanRequiresTheSamePageAndNoLaterDenial() = runBlocking {
+        val api = ServiceStub()
+        val work = api.restore()
+        val other = api.restore("other")
+        val url = "https://objects.example.test/scan"
+        val page = obj("id" to "p","document_id" to "doc","document_title" to "Aero","number" to 2,
+            "text" to "","warnings" to JSONArray(),"image_url" to url)
+        api.request = { _,_ -> page }
+        api.fetch = { _,_ -> byteArrayOf(1) }
+        work.manuals.page("p",work)
+        assertArrayEquals(byteArrayOf(1),work.manuals.image("p",url,work))
+        assertTrue(runCatching { work.manuals.image("p",url,other) }.isFailure)
+        assertTrue(runCatching { work.manuals.image("p",url+"/other",work) }.isFailure)
+        api.request = { _,_ -> throw ServiceError(410,"Gone") }
+        api.fetch = { _,_ ->
+            val denied = runCatching { work.manuals.page("p",work) }.exceptionOrNull()
+            assertEquals(410,(denied as? ServiceError)?.status)
+            byteArrayOf(2)
+        }
+        assertTrue(runCatching { work.manuals.image("p",url,work) }.isFailure)
+        var requested = false
+        api.fetch = { _,_ -> requested = true; byteArrayOf(2) }
+        assertTrue(runCatching { work.manuals.image("p",url,work) }.isFailure)
+        assertFalse(requested)
+        api.request = { _,_ -> page }
+        api.fetch = { _,_ -> byteArrayOf(3) }
+        work.manuals.page("p",work)
+        assertArrayEquals(byteArrayOf(3),work.manuals.image("p",url,work))
+    }
+
     @Test fun gonePageStaysHiddenAcrossFailedIndexWriteAndOfflineRestart() = runBlocking {
         val api = ServiceStub()
         val disk = PageStorage(api.storage)
