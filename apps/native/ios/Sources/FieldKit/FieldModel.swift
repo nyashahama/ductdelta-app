@@ -98,6 +98,7 @@ final class FieldModel {
     private(set) var retrySeconds = 0
     var resendSeconds:Int { loginLimits.remaining(field("email"),verifying:false,now:loginTime) }
     var verifySeconds:Int { loginLimits.remaining(field("email"),verifying:true,now:loginTime) }
+    var photo = PhotoReview()
     var editingResult: VisitCorrection?
     var originalEdit:[String:String] = [:]
     var showDiscard = false
@@ -124,7 +125,7 @@ final class FieldModel {
             return
         }
         guard link.epoch == nil || link.epoch == workspace.epoch else { return }
-        guard !editChanged,!showDiscard,!showLeaveIssue,route.page != .start || !issueChanged else {
+        guard !photo.pending,!editChanged,!showDiscard,!showLeaveIssue,route.page != .start || !issueChanged else {
             notice = "Finish reviewing your changes, then open the link again."
             return
         }
@@ -188,6 +189,7 @@ final class FieldModel {
                 if signedIn && !workspace.signedIn { reset() }
                 signedIn = workspace.signedIn
                 if workspace.cleanupRequired { locked = true }
+                if workspace.updateRequired || !workspace.signedIn { photo = PhotoReview() }
                 retrySeconds = workspace.retryIn()
                 revision += 1
                 busy = false
@@ -218,6 +220,7 @@ final class FieldModel {
     }
 
     private func reset() {
+        photo = PhotoReview()
         pendingLink = nil
         showLeaveIssue = false
         actionWait = 0
@@ -419,6 +422,7 @@ final class FieldModel {
     }
 
     func open(_ next: Route, replace: Bool = false,review:RepairStart? = nil,keepParent:Bool = false) async throws {
+        guard !photo.pending else { throw ServiceError("Use or discard the photo first.") }
         if next.page == .repair, let item = workspace.corrections(for:next.id).first,
            let job = try? workspace.cached("/jobs/" + next.id),
            job.str("asset_id") == next.context, job.int("version") == next.version {
@@ -495,6 +499,7 @@ final class FieldModel {
     }
 
     func back() {
+        if photo.pending { return }
         if busy { stopTransfer(); return }
         if closeCorrection() { return }
         if route.page == .start, issueChanged { showLeaveIssue = true; return }
@@ -558,7 +563,7 @@ final class FieldModel {
             if pending { fromServer = ["id":route.id] }
             else { fromServer = try await workspace.get(path,save:cacheable) }
         } catch {
-            if let failure = error as? ServiceError, [403,404,410].contains(failure.status) { record = [:]; results = [:] }
+            if let failure = error as? ServiceError, [403,404,410].contains(failure.status) { record = [:]; results = [:]; photo = PhotoReview() }
             guard workspace.offline, route.page == .day, workspace.queue.contains(where:{ $0.str("path") == "/v1/jobs" }) else { throw error }
             fromServer = ["items":[Record]()]
         }

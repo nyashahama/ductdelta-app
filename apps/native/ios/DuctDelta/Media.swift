@@ -22,12 +22,15 @@ private struct AlbumCapture:Transferable {
     let bytes:Data
     static var transferRepresentation:some TransferRepresentation {
         FileRepresentation(importedContentType:.image) { received in
-            let source = CGImageSourceCreateWithURL(received.file as CFURL,nil)
-            guard let image = thumbnail(source,edge:photoEdge),
-                  let encoded = UIImage(cgImage:image).jpegData(compressionQuality:0.85) else {
-                throw ServiceError("Couldn’t open photo.")
-            }
-            return AlbumCapture(bytes:encoded)
+            let file = received.file
+            return try await Task.detached(priority:.userInitiated) {
+                let source = CGImageSourceCreateWithURL(file as CFURL,nil)
+                guard let image = thumbnail(source,edge:photoEdge),
+                      let encoded = UIImage(cgImage:image).jpegData(compressionQuality:0.85) else {
+                    throw ServiceError("Couldn’t open photo.")
+                }
+                return AlbumCapture(bytes:encoded)
+            }.value
         }
     }
 }
@@ -44,81 +47,226 @@ private func cameraData(_ photo:UIImage) -> Data? {
     }
 }
 
-struct Photo: View {
-    let onPhoto: (Data) -> Void
-    @State private var camera = false
-    @State private var item: PhotosPickerItem?
-    @State private var preview: Data?
-    @State private var loading = false
-    @State private var failure = ""
+private enum PhotoSource { case camera, album }
 
-    var body: some View {
-        if loading { ProgressView("Preparing photo") }
-        else if let preview, let image = UIImage(data:preview) {
-            Image(uiImage:image).resizable().scaledToFit().frame(maxHeight:320).clipShape(RoundedRectangle(cornerRadius:16))
-            action("Use photo") {
-                self.preview = nil
-                item = nil
-                onPhoto(preview)
-            }
-            action("Discard photo",primary:false) { self.preview = nil; item = nil }
-        } else {
-            HStack(spacing:8) {
-                action("Take photo",primary:false) {
-                    failure = ""
-                    guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
-                        failure = "Camera unavailable. Choose a saved photo or type the details."; return
-                    }
-                    Task {
-                        if await AVCaptureDevice.requestAccess(for:.video) { camera = true }
-                        else { failure = "Camera access is off. Choose a photo, type the details or allow access in Settings." }
-                    }
-                }.fullScreenCover(isPresented:$camera) { Camera(preview:$preview,failure:$failure).ignoresSafeArea() }
-                PhotosPicker(selection:$item,matching:.images) {
-                    Text("Choose photo").font(.custom("Geist-SemiBold",size:17)).foregroundStyle(Color.onSecondary)
-                        .multilineTextAlignment(.center).padding(10).frame(maxWidth:.infinity,minHeight:50)
-                        .background(Color.sky,in:RoundedRectangle(cornerRadius:16))
-                }.onChange(of:item) { _,next in
-                    guard let next else { return }
-                    loading = true
-                    failure = ""
-                    Task { @MainActor in
-                        let capture = try? await next.loadTransferable(type:AlbumCapture.self)
-                        if next == item {
-                            loading = false
-                            item = nil
-                            if let capture { preview = capture.bytes }
-                            else { failure = "Couldn’t open photo. Choose another or type the details." }
-                        }
-                    }
-                }
-            }
-        }
-        if !failure.isEmpty { warning(failure) }
+private struct PhotoLauncher:EnvironmentKey {
+    static let defaultValue: @MainActor (PhotoScope,PhotoSource) -> Void = { _,_ in }
+}
+
+private extension EnvironmentValues {
+    var launchPhoto: @MainActor (PhotoScope,PhotoSource) -> Void {
+        get { self[PhotoLauncher.self] }
+        set { self[PhotoLauncher.self] = newValue }
     }
 }
 
-private struct Camera: UIViewControllerRepresentable {
-    @Binding var preview: Data?
-    @Binding var failure:String
-    @Environment(\.dismiss) var dismiss
-    func makeCoordinator() -> Coordinator { Coordinator(parent:self) }
-    func makeUIViewController(context:Context) -> UIImagePickerController {
-        let picker = UIImagePickerController()
-        picker.sourceType = .camera
+struct Photo: View {
+    let m:FieldModel
+    let purpose:PhotoPurpose
+    @Environment(\.launchPhoto) private var launch
+
+    var body:some View {
+        let scope = PhotoScope(epoch:m.workspace.epoch,route:m.route,purpose:purpose)
+        HStack(spacing:8) {
+            action("Take photo",primary:false) { launch(scope,.camera) }
+            action("Choose photo",primary:false) { launch(scope,.album) }
+        }.disabled(m.photo.pending)
+    }
+}
+
+private struct PhotoRequest:Identifiable {
+    let id:UUID
+    let scope:PhotoScope
+    let source:PhotoSource
+
+    @MainActor func current(_ m:FieldModel) -> Bool {
+        m.signedIn && m.workspace.signedIn && !m.locked && !m.workspace.updateRequired &&
+        m.workspace.epoch == scope.epoch && m.route == scope.route && m.photo.matches(id,scope)
+    }
+}
+
+// The card or form that launched the picker can disappear during a refresh.
+// Keep the presentation and its original destination above those views.
+@MainActor
+struct PhotoPresentation:ViewModifier {
+    let m:FieldModel
+    @State private var request:PhotoRequest?
+
+    func body(content:Content) -> some View {
+        content.environment(\.launchPhoto,begin)
+            .fullScreenCover(item:$request) { item in
+                PhotoCapture(m:m,request:item).interactiveDismissDisabled()
+            }
+            .onChange(of:request?.current(m)) { _,current in
+                guard current == false,let request else { return }
+                m.photo = m.photo.discard(request.id,request.scope)
+                self.request = nil
+            }
+    }
+
+    private func begin(_ scope:PhotoScope,_ source:PhotoSource) {
+        guard !m.busy,!m.photo.pending,request == nil,m.signedIn,m.workspace.signedIn,
+              !m.locked,!m.workspace.updateRequired,m.workspace.epoch == scope.epoch,m.route == scope.route else { return }
+        m.photo = m.photo.begin(scope)
+        guard let id = m.photo.token else { return }
+        m.error = ""
+        request = PhotoRequest(id:id,scope:scope,source:source)
+    }
+}
+
+@MainActor
+private struct PhotoCapture:View {
+    let m:FieldModel
+    let request:PhotoRequest
+    @Environment(\.scenePhase) private var phase
+    @State private var cameraReady = false
+    @State private var loading = false
+    @State private var transfer:Progress?
+
+    var body:some View {
+        Group {
+            if !request.current(m) { Color.white }
+            else if let bytes = m.photo.preview {
+                PhotoPreview(m:m,request:request,bytes:bytes)
+            } else if !loading && (request.source == .album || cameraReady) {
+                PhotoPicker(source:request.source,picked:picked).ignoresSafeArea()
+            } else {
+                VStack(spacing:20) {
+                    ProgressView(loading ? "Preparing photo" : "Checking camera access")
+                    action("Cancel",primary:false) { finish(nil) }
+                }.padding(20)
+            }
+        }.overlay { if phase != .active { Color.white.ignoresSafeArea() } }
+            .onDisappear { transfer?.cancel() }
+            .task {
+                guard request.source == .camera,request.current(m),!m.photo.hasPreview else { return }
+                guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+                    finish(nil,"Camera unavailable. Choose a saved photo or type the details.")
+                    return
+                }
+                let granted = await AVCaptureDevice.requestAccess(for:.video)
+                guard !Task.isCancelled,request.current(m) else { return }
+                if granted { cameraReady = true }
+                else { finish(nil,"Camera access is off. Choose a photo, type the details or allow access in Settings.") }
+            }
+    }
+
+    private func picked(_ result:PhotoPicker.Selection) {
+        guard request.current(m),!m.photo.hasPreview,!loading else { return }
+        loading = true
+        switch result {
+        case .cancel: finish(nil)
+        case .camera(let original):
+            Task {
+                let bytes = await Task.detached(priority:.userInitiated) { original.flatMap(cameraData) }.value
+                prepared(bytes)
+            }
+        case .album(let provider):
+            transfer = provider.loadTransferable(type:AlbumCapture.self) { result in
+                let bytes = try? result.get().bytes
+                Task { @MainActor in prepared(bytes) }
+            }
+        }
+    }
+
+    private func prepared(_ bytes:Data?) {
+        finish(bytes,bytes == nil ? "Couldn’t open photo. Choose another or type the details." : "")
+    }
+
+    private func finish(_ bytes:Data?,_ message:String = "") {
+        guard request.current(m),!m.photo.hasPreview else { return }
+        m.photo = m.photo.complete(request.id,request.scope,bytes)
+        if !message.isEmpty { m.error = message }
+    }
+}
+
+private struct PhotoPicker:UIViewControllerRepresentable {
+    enum Selection { case camera(UIImage?), album(NSItemProvider), cancel }
+    let source:PhotoSource
+    let picked:@MainActor (Selection) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIViewController(context:Context) -> UIViewController {
+        if source == .camera {
+            let picker = UIImagePickerController()
+            picker.sourceType = .camera
+            picker.delegate = context.coordinator
+            return picker
+        }
+        var config = PHPickerConfiguration()
+        config.filter = .images
+        config.selectionLimit = 1
+        config.preferredAssetRepresentationMode = .current
+        let picker = PHPickerViewController(configuration:config)
         picker.delegate = context.coordinator
         return picker
     }
-    func updateUIViewController(_ picker:UIImagePickerController,context:Context) {}
-    final class Coordinator: NSObject,UIImagePickerControllerDelegate,UINavigationControllerDelegate {
-        let parent: Camera
-        init(parent:Camera) { self.parent = parent }
-        func imagePickerControllerDidCancel(_ picker:UIImagePickerController) { parent.dismiss() }
+    func updateUIViewController(_ picker:UIViewController,context:Context) {}
+
+    @MainActor
+    final class Coordinator:NSObject,UIImagePickerControllerDelegate,UINavigationControllerDelegate,PHPickerViewControllerDelegate {
+        let parent:PhotoPicker
+        init(_ parent:PhotoPicker) { self.parent = parent }
+        func imagePickerControllerDidCancel(_ picker:UIImagePickerController) { parent.picked(.cancel) }
         func imagePickerController(_ picker:UIImagePickerController,didFinishPickingMediaWithInfo info:[UIImagePickerController.InfoKey:Any]) {
-            if let original = info[.originalImage] as? UIImage, let bytes = cameraData(original) {
-                parent.preview = bytes
-            } else { parent.failure = "Couldn’t open photo. Choose another or type the details." }
-            parent.dismiss()
+            parent.picked(.camera(info[.originalImage] as? UIImage))
+        }
+        func picker(_ picker:PHPickerViewController,didFinishPicking results:[PHPickerResult]) {
+            if let first = results.first { parent.picked(.album(first.itemProvider)) }
+            else { parent.picked(.cancel) }
+        }
+    }
+}
+
+private struct PhotoPreview:View {
+    let m:FieldModel
+    let request:PhotoRequest
+    let bytes:Data
+    @State private var image:UIImage?
+    @State private var failed = false
+
+    private var title:String {
+        switch request.scope.purpose {
+        case .issue: return "Issue photo"
+        case .nameplate: return "Nameplate photo"
+        case .visitNote: return "Visit photo"
+        case .inspect: return "Photo answer"
+        }
+    }
+
+    private var changedStep:Bool {
+        guard case .inspect = request.scope.purpose else { return false }
+        let card = currentCard(m.workspace.displayVisit(m.record))
+        return m.photo.bytesForUse(request.id,request.scope,card) == nil
+    }
+
+    var body:some View {
+        ScrollView {
+            VStack(spacing:16) {
+                heading(title)
+                if let image {
+                    Image(uiImage:image).resizable().scaledToFit().frame(maxHeight:420)
+                        .clipShape(RoundedRectangle(cornerRadius:16)).accessibilityLabel("Review photo")
+                } else if failed { warning("Couldn’t open photo. Discard it and choose another.") }
+                else { ProgressView("Preparing photo") }
+                if !m.error.isEmpty { warning(m.error,danger:true) }
+                if m.busy { ProgressView("Please wait") }
+                else if changedStep { warning("The check changed. This photo cannot answer a different check.") }
+                action("Use photo",enabled:image != nil && !m.busy && !changedStep) {
+                    if request.current(m) { m.usePhoto() }
+                }
+                action("Discard photo",primary:false,enabled:!m.busy) {
+                    if request.current(m) { m.discardPhoto() }
+                }
+            }.padding(20)
+        }.task {
+            let data = bytes
+            let decoded = await Task.detached(priority:.userInitiated) {
+                thumbnail(CGImageSourceCreateWithData(data as CFData,nil),edge:photoEdge)
+            }.value
+            guard !Task.isCancelled,request.current(m) else { return }
+            if let decoded { image = UIImage(cgImage:decoded) }
+            else { failed = true }
         }
     }
 }

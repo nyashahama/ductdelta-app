@@ -295,12 +295,10 @@ extension FieldScreen {
             }
         }
         if photos.count < 10 && (!comparing || m.results.str("status") == "active") {
-            Photo { bytes in
-                m.perform {
-                    m.fields = try workspace.stageIssuePhoto(route,m.fields,bytes)
-                    issueImage = photos.count
+            Photo(m:m,purpose:.issue)
+                .onChange(of:photos.count) { old,count in
+                    if count > old { issueImage = count - 1 }
                 }
-            }
         }
         if comparing {
             if m.results.str("status") == "active" && visitWritable(data,m.results,m.user.id,workspace.queue) {

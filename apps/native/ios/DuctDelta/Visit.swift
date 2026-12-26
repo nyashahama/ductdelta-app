@@ -130,7 +130,7 @@ extension FieldScreen {
         heading("Visit notes",21)
         input("note","Observation","Add a private visit note",lines:2)
         action("Save note",primary:false,enabled:!field("note").isEmpty) { observe("note",["text":field("note")]) }
-        Photo { bytes in attach(bytes,"photo",field("note").isEmpty ? [:] : ["caption":field("note")]) }
+        Photo(m:m,purpose:.visitNote)
         let card = currentCard(workspace.displayVisit(data))
         if !["ask","inspect"].contains(card?.str("kind") ?? "") {
             Voice(purpose:"voice note") { bytes,duration in attach(bytes,"audio",["duration_ms":duration]) }
@@ -235,7 +235,7 @@ extension FieldScreen {
                 }
                 if kind == "inspect" {
                     copy("Photo answer",.ink,16,true)
-                    Photo { attach($0,"photo",["for_card_seq":seq]) }.id(seq)
+                    Photo(m:m,purpose:.inspect(seq)).id(seq)
                 }
             }
             link("Skip or report a concern","exclamationmark.triangle") { showSkip.toggle() }

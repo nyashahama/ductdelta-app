@@ -149,6 +149,7 @@ struct FieldScreen: View {
             }
             .onChange(of:workspace.epoch) { _,_ in gallery = nil }
             .modifier(Connectivity(model:m))
+            .modifier(PhotoPresentation(m:m))
             .onChange(of:workspace.signedIn) { _,active in
                 if m.signedIn && !active { m.streamFailed(ServiceError(refusal(401,[:]),status:401)) }
             }
