@@ -73,7 +73,7 @@ extension FieldScreen {
                         kicker("Earlier draft")
                         DisclosureGroup(note.title) {
                             copy(note.text,.ink).textSelection(.enabled)
-                            CopyButton("Copy draft",note.text)
+                            if note.canCopy { CopyButton("Copy draft",note.text) }
                             if let snapshot = workspace.recovery(key) {
                                 Confirm("Resume draft","Check your current assignment and copy these entries to a new draft? The earlier copy stays here. Nothing is sent.") {
                                     m.perform {
@@ -89,11 +89,9 @@ extension FieldScreen {
                     }
                 } else if let target = Route(draft:key) {
                     let draft = workspace.drafts.obj(key)
-                    let text = [Page.help,.reply].contains(target.page) ? "Unsent · " + String(target.id.suffix(8)) :
-                        ["fault","symptom","root_cause","summary","note","site","reading"]
-                        .map { draft.str($0) }.first { !$0.isEmpty } ?? ""
+                    let text = draftPreview(target,draft)
                     panel {
-                        link(target.page.rawValue,"pencil",String(text.prefix(120))) { m.perform { try await m.open(target) } }
+                        link(target.page.rawValue,"pencil",text) { m.perform { try await m.open(target) } }
                         Confirm("Discard draft","Remove this draft from this phone?",danger:true) {
                             m.perform { try workspace.saveDraft(key,fields:nil) }
                         }

@@ -18,7 +18,10 @@ extension FieldScreen {
     @ViewBuilder var repair: some View {
         let edit = route.page == .edit
         let session = data.obj("session")
-        if route.page == .report { report }
+        if route.page == .repair && !m.repairReady {
+            if m.busy { copy("Checking visit history…") }
+            else { action("Check visit again") { m.perform { try await m.load() } } }
+        } else if route.page == .report { report }
         else if edit && !m.editProblem.isEmpty { reviewEdits }
         else if data.int("version") != route.version || route.context != data.str("asset_id") || route.context.isEmpty {
             warning("The record changed. Review the new version before saving.")

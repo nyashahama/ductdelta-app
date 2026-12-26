@@ -74,5 +74,16 @@ class EarlierNote(item:Record) {
         else -> node.toString().trim().let { if(it.isEmpty()) emptyList() else listOf("$label · $it") }
     }
     private val raw = item.str("original")
-    val text = runCatching { values(json(raw)).joinToString("\n") }.getOrNull().orEmpty().ifEmpty { raw }
+    private val data = runCatching { json(raw) }.getOrNull()
+    val canCopy = !item.str("name").startsWith("repair:session:") ||
+        (data?.has("proposal") == true && data.isNull("proposal") && !data.flag("technicianStopped"))
+    val text = if (canCopy) values(data).joinToString("\n").ifEmpty { raw }
+        else "Check the original visit before using this repair draft."
+}
+
+fun draftPreview(target:Route,draft:Record):String {
+    if (target.page in listOf(Page.HELP,Page.REPLY)) return "Unsent · " + target.id.takeLast(8)
+    if (target.page == Page.REPAIR && guidedRepair { draft.str(it) }) return "Review the original visit"
+    return listOf("fault","symptom","root_cause","summary","note","site","reading")
+        .map { draft.str(it) }.firstOrNull { it.isNotBlank() }.orEmpty().take(120)
 }

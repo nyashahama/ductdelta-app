@@ -4,9 +4,9 @@ import XCTest
 final class ReportTests: XCTestCase {
     func testFreshDecisionWhenStoppedOrEvidenceChanges() {
         let draft = ["proposal":"Disputed cause","root_cause":"Disputed cause","accepted":"yes","part0":"suggested","parts":"1",
-                     "result":"restored","action":"Suggested work","notes":"My observations","after":"44","_evidence":"a"]
-        XCTAssertEqual(reviewRepair(draft,"a",false),draft)
-        let changed = reviewRepair(draft,"b",false)
+                     "result":"restored","action":"Suggested work","notes":"My observations","after":"44","_evidence":"visit\nclear\na\n"]
+        XCTAssertEqual(reviewRepair(draft,"visit\nclear\na\n",false),draft)
+        let changed = reviewRepair(draft,"visit\nclear\nb\n",false)
         XCTAssertEqual(changed["action"],draft["action"])
         XCTAssertNil(changed["result"])
         XCTAssertNil(changed["after"])

@@ -6,15 +6,23 @@ import java.util.Base64
 // A disputed proposal cannot populate a fresh report. Preserve its unsent
 // version for this account until explicit discard or a new close-out.
 fun reviewRepair(form:Map<String,String>,fingerprint:String,stopped:Boolean):Map<String,String> {
-    if (form.isEmpty() || form["_evidence"] == fingerprint) return form
-    val fromProposal = !form["proposal"].isNullOrEmpty() || form["accepted"] == "yes" || form["_fromProposal"] == "yes"
-    val next = (if (stopped && fromProposal) form.filterKeys { it in listOf("symptom","notes") } else form).toMutableMap()
-    if (fromProposal && !stopped) next["_fromProposal"] = "yes"
+    if (form.isEmpty()) return form
+    val fromProposal = guidedRepair { form[it].orEmpty() }
+    // Ending a visit need not increment the parent job's version.
+    val visit = fingerprint.substringBefore('\n')
+    val source = form["_evidence"].orEmpty().substringBefore('\n')
+    val retired = fromProposal && (stopped || visit.isEmpty() || visit != source)
+    if (!retired && form["_evidence"] == fingerprint) return form
+    val next = (if (retired) form.filterKeys { it in listOf("symptom","notes") } else form).toMutableMap()
+    if (fromProposal && !retired) next["_fromProposal"] = "yes"
     for (key in listOf("after","previousAfter","confirmAfter","result","accepted","proposal")) next.remove(key)
     next["_evidence"] = fingerprint
     next["_original"] = form["_original"] ?: Base64.getEncoder().encodeToString(Record(form).toString().toByteArray())
     return next
 }
+
+internal inline fun guidedRepair(value:(String)->String) =
+    value("proposal").isNotEmpty() || value("accepted") == "yes" || value("_fromProposal") == "yes"
 
 val FieldModel.stopped get() = results.rows("events").any(::safetyStop)
 val FieldModel.evidence get() = repairReading(results,specs)
@@ -22,6 +30,7 @@ val FieldModel.evidenceKey get() = listOf(results.id,if (stopped) "held" else "c
 
 suspend fun FieldModel.prepareReport(acceptedVisit:Record? = null) {
     val closing = route.page == Page.REPAIR
+    if (closing) repairReady = false
     if (!closing) {
         val shown = route
         val original = record
@@ -59,6 +68,7 @@ suspend fun FieldModel.prepareReport(acceptedVisit:Record? = null) {
             workspace.saveDraft(route.draft,Record(reviewed))
         }
     }
+    if (closing) repairReady = true
     if (!closing) editDeadline = workspace.editAccess(record,route).deadline
     if (route.page == Page.EDIT && record.int("version") == route.version && record.str("asset_id") == route.context) {
         val saved = fields

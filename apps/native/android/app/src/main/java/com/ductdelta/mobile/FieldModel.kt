@@ -118,6 +118,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     } ?: Route(Page.REPORT,route.id)
     var showDiscard by mutableStateOf(false)
     var reviewDraft by mutableStateOf(false)
+    var repairReady by mutableStateOf(false)
     var editingPlan by mutableStateOf(false)
     var checkingPlan by mutableStateOf(false)
     var copyResult by mutableStateOf("")
@@ -342,6 +343,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun refresh() {
+        if (route.page == Page.REPAIR) repairReady = false
         refreshNumber++
         try {
             workspace.refreshAccount()
@@ -470,6 +472,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         }
         if (next != route) editingResult = null
         if (next.id.isNotEmpty() || next.page !in listOf(Page.DAY, Page.LIBRARY, Page.PROFILE)) selectDay(obj())
+        repairReady = false
         route = next
         correction = if (next.page == Page.CORRECT) workspace.correction(next.id,next.context) else null
         correctionEpoch = workspace.epoch
@@ -553,6 +556,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun load() {
+        if (route.page == Page.REPAIR) repairReady = false
         if (route.page == Page.DAY) {
             searchPath = ""
             loadDay(false,::prepare)

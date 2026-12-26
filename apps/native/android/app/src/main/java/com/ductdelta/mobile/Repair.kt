@@ -90,6 +90,11 @@ fun FieldModel.prefill(report: Record) {
 
 @Composable fun FieldModel.Repair() {
     val id = route.id
+    if (route.page == Page.REPAIR && !repairReady) {
+        if (busy) Copy("Checking visit history…")
+        else Action("Check visit again") { perform { load() } }
+        return
+    }
     val edit = route.page == Page.EDIT
     val result = confirmedResult(record,evidence)
     val session = record.obj("session")

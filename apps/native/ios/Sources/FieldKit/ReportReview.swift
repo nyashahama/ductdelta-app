@@ -3,16 +3,25 @@ import Foundation
 /// Preserve the unsent version until explicit discard or a new close-out. A
 /// flagged proposal can no longer populate a fresh report or its parts list.
 func reviewRepair(_ form:[String:String],_ fingerprint:String,_ stopped:Bool) -> [String:String] {
-    guard !form.isEmpty, form["_evidence"] != fingerprint else { return form }
-    var next = form
-    let fromProposal = !form["proposal",default:""].isEmpty || form["accepted"] == "yes" || form["_fromProposal"] == "yes"
-    if stopped && fromProposal { next = form.filter { ["symptom","notes"].contains($0.key) } }
-    if fromProposal && !stopped { next["_fromProposal"] = "yes" }
+    guard !form.isEmpty else { return form }
+    let fromProposal = guidedRepair(form)
+    // Ending a visit need not increment the parent job's version. Never
+    // turn guidance from that visit into a manual repair for its successor.
+    let visit = fingerprint.prefix { $0 != "\n" }
+    let source = (form["_evidence"] ?? "").prefix { $0 != "\n" }
+    let retired = fromProposal && (stopped || visit.isEmpty || source != visit)
+    guard retired || form["_evidence"] != fingerprint else { return form }
+    var next = retired ? form.filter { ["symptom","notes"].contains($0.key) } : form
+    if fromProposal && !retired { next["_fromProposal"] = "yes" }
     for key in ["after","previousAfter","confirmAfter","result","accepted","proposal"] { next.removeValue(forKey:key) }
     next["_evidence"] = fingerprint
     let original = (try? JSONSerialization.data(withJSONObject:form,options:.sortedKeys))?.base64EncodedString()
     next["_original"] = form["_original"] ?? original
     return next
+}
+
+func guidedRepair(_ draft:Record) -> Bool {
+    !draft.str("proposal").isEmpty || draft.str("accepted") == "yes" || draft.str("_fromProposal") == "yes"
 }
 
 extension FieldModel {
@@ -24,6 +33,7 @@ extension FieldModel {
 
     func prepareReport(acceptedVisit:Record? = nil) async throws {
         let closing = route.page == .repair
+        if closing { repairReady = false }
         if !closing {
             let shown = route, original = record
             reportEquipment = [:]
@@ -64,6 +74,7 @@ extension FieldModel {
                 try workspace.saveDraft(route.draft,fields:reviewed)
             }
         }
+        if closing { repairReady = true }
         if !closing { editDeadline = workspace.editAccess(record,route).deadline }
         if route.page == .edit && record.int("version") == route.version && record.str("asset_id") == route.context {
             let saved = fields

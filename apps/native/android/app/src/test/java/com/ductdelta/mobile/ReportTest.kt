@@ -7,9 +7,9 @@ class ReportTest {
     @Test fun freshDecisionWhenStoppedOrEvidenceChanges() {
         val draft = mapOf("proposal" to "Disputed cause","root_cause" to "Disputed cause","accepted" to "yes",
             "part0" to "suggested","parts" to "1","result" to "restored","action" to "Suggested work","notes" to "My observations",
-            "after" to "44","_evidence" to "a")
-        assertEquals(draft,reviewRepair(draft,"a",false))
-        val changed = reviewRepair(draft,"b",false)
+            "after" to "44","_evidence" to "visit\nclear\na\n")
+        assertEquals(draft,reviewRepair(draft,"visit\nclear\na\n",false))
+        val changed = reviewRepair(draft,"visit\nclear\nb\n",false)
         assertEquals(draft["action"],changed["action"])
         assertNull(changed["result"])
         assertNull(changed["after"])

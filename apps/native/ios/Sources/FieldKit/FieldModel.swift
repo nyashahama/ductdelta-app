@@ -119,6 +119,7 @@ final class FieldModel {
     }
     var showDiscard = false
     var reviewDraft = false
+    var repairReady = false
     var editingPlan = false
     var checkingPlan = false
     var copyResult = ""
@@ -362,6 +363,7 @@ final class FieldModel {
     }
 
     func refresh() async throws {
+        if route.page == .repair { repairReady = false }
         refreshNumber += 1
         do { try await workspace.refreshAccount(); try await workspace.sync() }
         catch { if !workspace.offline { throw error } }
@@ -490,6 +492,7 @@ final class FieldModel {
         }
         if next != route { editingResult = nil }
         if !next.id.isEmpty || ![Page.day,.library,.profile].contains(next.page) { selectDay([:]) }
+        repairReady = false
         route = next
         correction = next.page == .correct ? workspace.correction(next.id,job:next.context) : nil
         correctionEpoch = workspace.epoch
@@ -573,6 +576,7 @@ final class FieldModel {
     }
 
     func load() async throws {
+        if route.page == .repair { repairReady = false }
         if route.page == .day {
             searchPath = ""
             try await loadDay(append:false,prepare:prepare)

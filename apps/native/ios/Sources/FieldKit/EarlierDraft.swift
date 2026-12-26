@@ -57,13 +57,21 @@ extension EarlierWork {
 struct EarlierNote {
     let title:String
     let text:String
+    let canCopy:Bool
     init(_ item:Record) {
         let name = item.str("name")
         let category = name.components(separatedBy:":").first ?? ""
         title = ["new-job":"New job","repair":"Repair notes","site":"Site","lead-question":"Question",
                  "lead-reply":"Reply","follow-up":"Follow-up","reading":"Reading"][category] ?? "Earlier draft"
         let raw = item.str("original")
-        guard let data = try? JSONSerialization.jsonObject(with:Data(raw.utf8)) as? Record else { text = raw; return }
+        let decoded = try? JSONSerialization.jsonObject(with:Data(raw.utf8)) as? Record
+        let guided = name.hasPrefix("repair:session:") && (!(decoded?["proposal"] is NSNull) || decoded?.flag("technicianStopped") == true)
+        canCopy = !guided
+        if guided {
+            text = "Check the original visit before using this repair draft."
+            return
+        }
+        guard let data = decoded else { text = raw; return }
         func values(_ node:Any,_ label:String = "") -> [String] {
             if let record = node as? Record {
                 return record.keys.sorted().filter { !["key","evidence"].contains($0) }.flatMap { key in
@@ -79,4 +87,12 @@ struct EarlierNote {
         }
         text = values(data).joinedNonEmpty("\n").fallback(raw)
     }
+}
+
+func draftPreview(_ target:Route,_ draft:Record) -> String {
+    if [Page.help,.reply].contains(target.page) { return "Unsent · " + String(target.id.suffix(8)) }
+    if target.page == .repair && guidedRepair(draft) { return "Review the original visit" }
+    let text = ["fault","symptom","root_cause","summary","note","site","reading"]
+        .map { draft.str($0) }.first { !$0.isEmpty } ?? ""
+    return String(text.prefix(120))
 }
