@@ -43,6 +43,10 @@ class LiveTest {
                 manualReport(field,asset.id)
                 return@runBlocking
             }
+            if (System.getenv("FIELD_SCENARIO") == "reopen") {
+                reopenJob(field,asset.id)
+                return@runBlocking
+            }
             val unitManual = requireNotNull(manualUnit(asset))
             field.manuals.fetch(unitManual,field)
             val saved = field.manuals.state

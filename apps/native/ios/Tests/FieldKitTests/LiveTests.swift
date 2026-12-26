@@ -51,6 +51,10 @@ final class LiveTests: XCTestCase {
             try await manualReport(field,asset.id)
             return
         }
+        if ProcessInfo.processInfo.environment["FIELD_SCENARIO"] == "reopen" {
+            try await reopenJob(field,asset.id)
+            return
+        }
         let unitManual = try XCTUnwrap(ManualUnit(asset))
         try await field.manuals.fetch(unitManual,field)
         let saved = field.manuals.state
