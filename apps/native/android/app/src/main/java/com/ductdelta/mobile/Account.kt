@@ -235,9 +235,12 @@ private val CheckCorrection.assignmentLabel: String
             Heading("Sign out of DuctDelta?")
             Copy(pending)
             PreviousWork()
-            if (changes.isNotEmpty() || drafts.isNotEmpty()) {
-                Alert("Signing out removes unsent work and drafts from this phone. Sync or finish them first.")
-                Action("Check sync") { go(Page.SYNC) }
+            workspace.counts.signOutWarning?.let { risk ->
+                Alert(risk)
+                if (changes.isNotEmpty()) Action("Check sync") { perform { open(Route(Page.SYNC),replace = true) } }
+                if (drafts.isNotEmpty()) Action("Saved drafts",primary = changes.isEmpty()) {
+                    perform { open(Route(Page.DRAFTS),replace = true) }
+                }
             }
             Confirm("Sign out","Remove this account’s saved data and unsent changes from this phone?",true) { logout() }
         }

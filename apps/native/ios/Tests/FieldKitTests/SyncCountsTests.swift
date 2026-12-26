@@ -2,6 +2,13 @@ import XCTest
 @testable import FieldKit
 
 final class SyncCountsTests:XCTestCase {
+    func testSignOutExplainsWhatWillBeLostAndWhichReviewWillHelp() {
+        XCTAssertNil(SyncCounts([],0).signOutWarning)
+        XCTAssertEqual(SyncCounts([],1).signOutWarning,"Signing out removes your drafts from this phone. Finish them first. Drafts don’t sync automatically.")
+        XCTAssertEqual(SyncCounts([["error":"Denied"]],0).signOutWarning,"Signing out removes unsent changes from this phone. Check sync first.")
+        XCTAssertEqual(SyncCounts([["id":"one"]],1).signOutWarning,"Signing out removes unsent changes and drafts from this phone. Sync changes and finish your drafts first.")
+    }
+
     func testWaitingAndRefusedAreDisjointAndDraftsAreSeparate() {
         let rows:[Record] = [["id":"one","error":"Denied"],["id":"two"],["id":"three","speech_after":2]]
         let counts = SyncCounts(rows,1)

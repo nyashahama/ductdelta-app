@@ -38,6 +38,10 @@ source paths, schema and web checks describe the earlier client.
   Retain the selected time during an offline review. A rate limit requires
   another tap. Confirm removal, including after a lost response, by reading
   a fresh list with the same current session.
+- Warn separately about local drafts and changes waiting to sync before
+  sign-out. Offer Saved drafts or Check sync for the work on this phone.
+  Choosing either cancels the sign-out review. Start over on New job
+  requires a second choice between Keep draft and Discard draft.
 - Use the current authenticated visit and verified evidence for a step.
   Preserve local safety stops even after a failed send or discard. Keep
   unsent observations out of read-only logs. Bind corrections to the

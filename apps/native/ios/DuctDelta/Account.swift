@@ -111,9 +111,14 @@ extension FieldScreen {
             heading("Sign out of DuctDelta?")
             copy(pending)
             previousWork
-            if !workspace.queue.isEmpty || !workspace.drafts.isEmpty {
-                warning("Signing out removes unsent work and drafts from this phone. Sync or finish them first.")
-                action("Check sync") { m.go(.sync) }
+            if let risk = workspace.counts.signOutWarning {
+                warning(risk)
+                if !workspace.queue.isEmpty {
+                    action("Check sync") { m.perform { try await m.open(Route(.sync),replace:true) } }
+                }
+                if !workspace.drafts.isEmpty {
+                    action("Saved drafts",primary:workspace.queue.isEmpty) { m.perform { try await m.open(Route(.drafts),replace:true) } }
+                }
             }
             Confirm("Sign out","Remove this account’s saved data and unsent changes from this phone?",danger:true,m.logout)
         case .devices:

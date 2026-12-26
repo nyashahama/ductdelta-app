@@ -119,7 +119,7 @@ private struct RestartNewJob: View {
                     }
                 }
             }
-            Button("Keep editing",role:.cancel) {}
+            Button("Keep draft",role:.cancel) {}
         } message: { _ in Text("This removes the site choice and reported issue from this phone.") }
     }
 }

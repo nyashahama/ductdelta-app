@@ -128,5 +128,5 @@ private data class RestartRequest(val fields:Map<String,String>,val epoch:Long,v
                 }
             }
         }) { Copy("Discard draft",Red,bold = true) } },
-        dismissButton = { TextButton({ request = null }) { Copy("Keep editing",Blue,bold = true) } })
+        dismissButton = { TextButton({ request = null }) { Copy("Keep draft",Blue,bold = true) } })
 }
