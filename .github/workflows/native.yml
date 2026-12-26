@@ -49,9 +49,19 @@ jobs:
           path: apps/native/android-shots
           retention-days: 7
   ios:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            device: apple
+            artifact: ios-screens
+          - runner: macos-15-intel
+            device: compact
+            artifact: ios-compact-screens
+    runs-on: ${{ matrix.runner }}
     concurrency:
-      group: native-ios-apple-${{ github.ref }}
+      group: native-ios-${{ matrix.device }}-${{ github.ref }}
       cancel-in-progress: false
     timeout-minutes: 40
     steps:
@@ -59,6 +69,7 @@ jobs:
       - working-directory: apps/native/ios
         run: swift test
       - name: Use a stable Xcode 26 toolchain when installed
+        if: matrix.device == 'apple'
         run: |
           python3 - <<'PY'
           import glob, os, re
@@ -114,6 +125,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ios-screens
+          name: ${{ matrix.artifact }}
           path: apps/native/ios/build/screens/
           retention-days: 7
