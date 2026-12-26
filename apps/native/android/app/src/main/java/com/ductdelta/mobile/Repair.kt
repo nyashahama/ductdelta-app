@@ -8,12 +8,6 @@ import java.time.Instant
 import org.json.JSONArray
 
 val serviceResults = listOf("restored" to "Repaired and checked","unverified" to "Unable to verify")
-fun verificationAllowed(result: String, text: String): Boolean {
-    val clean = text.lowercase().trim().replace(Regex("\\s+")," ")
-    if (clean.isEmpty() || clean.matches(Regex("""[. ]*(n[/.]a|[-–—])[. ]*"""))) return false
-    if (result == "unverified") return true
-    return result == "restored" && !Regex("""\b(no test|not (tested|verified|checked|restored|working|heating|cooling)|(test|verification) (failed|did not pass|unsuccessful)|(unable to|not able to|cannot|can not|could not|did not|didn['’]t|couldn['’]t|can['’]t) (test|verify|check))\b""").containsMatchIn(clean)
-}
 
 private fun FieldModel.reportBody(edit: Boolean): Record {
     val result = field("result")

@@ -2,14 +2,6 @@ import Foundation
 
 let serviceResults = [("restored","Repaired and checked"),("unverified","Unable to verify")]
 
-func verificationAllowed(_ result:String, _ text:String) -> Bool {
-    let clean = text.trimmed.lowercased().replacingOccurrences(of:#"\s+"#,with:" ",options:.regularExpression)
-    if clean.isEmpty || clean.range(of:#"^[. ]*(n[/.]a|[-–—])[. ]*$"#,options:.regularExpression) != nil { return false }
-    if result == "unverified" { return true }
-    let negative = #"\b(no test|not (tested|verified|checked|restored|working|heating|cooling)|(test|verification) (failed|did not pass|unsuccessful)|(unable to|not able to|cannot|can not|could not|did not|didn['’]t|couldn['’]t|can['’]t) (test|verify|check))\b"#
-    return result == "restored" && clean.range(of:negative,options:.regularExpression) == nil
-}
-
 extension FieldModel {
     func reportBody(edit:Bool) throws -> Record {
         let result = field("result")
