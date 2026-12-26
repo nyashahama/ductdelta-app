@@ -2,6 +2,11 @@ import XCTest
 @testable import FieldKit
 
 final class CodeLayoutTests:XCTestCase {
+    func testAllowWelcomeWithSpaceAboveTheKeyboard() {
+        XCTAssertTrue(CodeLayout(typing:false,compact:true,digits:0,wait:0).showWelcome)
+        XCTAssertTrue(CodeLayout(typing:true,compact:false,digits:0,wait:0).showWelcome)
+        XCTAssertFalse(CodeLayout(typing:true,compact:true,digits:0,wait:0).showWelcome)
+    }
     func testKeepTheCodeAndRecoveryInReachWithTheKeypadOpen() {
         let rejected = LoginFailure(ServiceError("Invalid",status:401),verifying:true).message
         let short = CodeLayout(typing:true,compact:true,digits:0,wait:0)

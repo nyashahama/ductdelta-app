@@ -212,16 +212,18 @@ class MainActivity : ComponentActivity() {
     val compactCode = height - WindowInsets.ime.getBottom(LocalDensity.current) / LocalDensity.current.density < 470 ||
         LocalDensity.current.fontScale >= 1.3f
     val layout = CodeLayout(typing,compactCode,field("code").length,verifySeconds)
-    if (!typing) {
+    if (!typing || !codeSent && layout.showWelcome) {
         Logo()
-        if (!codeSent && !workspace.serverChanged && error.isEmpty() && height >= 600 && !compactCode)
+        if (!typing && !codeSent && !workspace.serverChanged && error.isEmpty() && height >= 600 && !compactCode)
             StudioPhoto(height = (height-485).coerceIn(128,300).dp)
     }
     if (!codeSent) {
-        if (!typing && workspace.serverChanged) {
-            Heading("Server changed",30)
-            Copy("Keep this app installed. Ask your lead to restore the original server connection to finish earlier work.",Ink,17)
-        } else if (!typing) {
+        if (workspace.serverChanged) {
+            if (layout.showWelcome) {
+                Heading("Server changed",30)
+                Copy("Keep this app installed. Ask your lead to restore the original server connection to finish earlier work.",Ink,17)
+            } else Alert("Server changed. Earlier work needs the original server.")
+        } else if (layout.showWelcome) {
             Heading("Welcome back",34)
             Copy("Enter your work email to receive a sign-in code.",size = 17)
         }

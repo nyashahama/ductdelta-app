@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CodeLayoutTests {
+    @Test fun allowWelcomeWithSpaceAboveTheKeyboard() {
+        assertTrue(CodeLayout(typing = false,compact = true,digits = 0,wait = 0).showWelcome)
+        assertTrue(CodeLayout(typing = true,compact = false,digits = 0,wait = 0).showWelcome)
+        assertFalse(CodeLayout(typing = true,compact = true,digits = 0,wait = 0).showWelcome)
+    }
+
     @Test fun showUsefulActionsWithTheKeypadOpen() {
         val rejected = LoginFailure(ServiceError(401,"Invalid"),true).message
         val short = CodeLayout(typing = true,compact = true,digits = 0,wait = 0)

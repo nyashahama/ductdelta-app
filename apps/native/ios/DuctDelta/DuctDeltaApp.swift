@@ -278,9 +278,9 @@ struct FieldScreen: View {
         let typing = focus != nil
         let narrow = height < 470 || textSize >= .xxLarge
         let layout = CodeLayout(typing:typing,compact:narrow,digits:field("code").count,wait:m.verifySeconds)
-        if !typing {
+        if !typing || (!m.codeSent && layout.showWelcome) {
             logo
-            if !m.codeSent && !workspace.serverChanged && height > 560 && !narrow && m.error.isEmpty {
+            if !typing && !m.codeSent && !workspace.serverChanged && height > 560 && !narrow && m.error.isEmpty {
                 StudioPhoto(height:min(290,max(120,height-480)))
             }
         }
@@ -304,10 +304,12 @@ struct FieldScreen: View {
             else { link("Send a new code","envelope") { m.login(resend:true) } }
             if !typing { link("Change email","pencil") { m.back() } }
         } else {
-            if !typing && workspace.serverChanged {
-                heading("Server changed",30)
-                copy("Keep this app installed. Ask your lead to restore the original server connection to finish earlier work.",.ink,17)
-            } else if !typing {
+            if workspace.serverChanged {
+                if layout.showWelcome {
+                    heading("Server changed",30)
+                    copy("Keep this app installed. Ask your lead to restore the original server connection to finish earlier work.",.ink,17)
+                } else { warning("Server changed. Earlier work needs the original server.") }
+            } else if layout.showWelcome {
                 heading("Welcome back",34)
                 copy("Enter your work email to receive a sign-in code.",.muted,17)
             }

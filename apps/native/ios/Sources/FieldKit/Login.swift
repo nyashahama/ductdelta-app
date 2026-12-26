@@ -52,6 +52,7 @@ struct CodeLayout {
     let compact:Bool
     let digits:Int
     let wait:Int
+    var showWelcome:Bool { !typing || !compact }
     var showVerify:Bool { !typing || digits == 6 || wait > 0 }
     var expiry:String { typing && compact ? "Use within 10 min" : "Enter the six digits within 10 minutes." }
     func feedback(_ message:String) -> String {
