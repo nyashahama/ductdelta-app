@@ -5,7 +5,7 @@
 ```
  ┌──────────────┐  HTTPS JSON + SSE   ┌───────────────────────────────┐
  │ Mobile app   │ ──────────────────▶ │ server (cmd/server)            │
- │ Expo / TS    │ ◀────────────────── │  /v1 API · /admin (templ+htmx) │
+ │ Swift/Kotlin │ ◀────────────────── │  /v1 API · /admin (templ+htmx) │
  │ SQLite outbox│                     │  runs the brain for live steps │
  └──────────────┘   phone browser ──▶ └──────┬────────────┬───────────┘
                     (I1 web pages)           │ pgx        │ presigned URLs
@@ -29,7 +29,7 @@
 | worker | Everything slow or retryable | River jobs in Postgres | Separately; scaled by queue depth |
 | PostgreSQL 18 | All records, vectors, the job queue, cross-instance notifications | SQL, LISTEN/NOTIFY | Managed, single primary + PITR |
 | Object store | PDFs, page images, photos, audio | S3 API, presigned URLs | Managed |
-| Mobile app | Capture, offline outbox, page cache | HTTPS/SSE to server; direct PUT to object store | App stores / EAS updates |
+| Mobile app | Capture, offline outbox, page cache | HTTPS/SSE to server; direct PUT to object store | App Store and Google Play |
 | Marketing site (`apps/site`) | Public landing pages and pilot inquiry form (Astro) | Static HTML/CSS + Resend for pilot inquiries | Decoupled static/edge deploy; no DB access |
 | bench | Eval runs | Calls the brain packages directly | Run on demand, never deployed |
 
@@ -71,6 +71,7 @@ Expensive-to-reverse choices. New ones are appended with a date.
 | 13 | Static Astro marketing site (`apps/site`) decoupled from the Go backend | Serving marketing pages from `cmd/server` | Zero coupling to application database or deploys; fast static edge delivery | L |
 | 14 | Single dedicated `LISTEN` multiplexer connection per server instance (`18-runtime.md`) | One Postgres connection per SSE client; Redis Pub/Sub | Supports 300+ concurrent SSE streams with 1 DB connection per server and zero extra infrastructure | L |
 | 15 | Per-instance token-bucket API rate limiting + PostgreSQL-backed auth rate limits (`16-web.md`) | Redis rate limiter | Zero external dependency; strict cross-instance cap on sign-in codes where abuse risk sits | L |
+| 16 | 2026-12-26 · SwiftUI on iPhone and Kotlin with Jetpack Compose on Android for the native field clients | Continue shipping one Expo application | Platform ownership of camera and audio lifecycles, secure storage, accessibility and navigation. Keep ADR 6 for the previous client and web harness during migration. Both clients use the same API. See [mobile design](17-mobile.md). | H |
 
 ## Technology
 
@@ -91,7 +92,8 @@ Expensive-to-reverse choices. New ones are appended with a date.
 | Logging | `log/slog` (JSON in production) | stdlib |
 | IDs | google/uuid (`NewV7`) | BSD-3 |
 | Lint | golangci-lint (incl. staticcheck, govet, depguard for package rules) | GPL-3 tool, not shipped |
-| Mobile | Expo SDK, expo-router, expo-camera, expo-audio, expo-sqlite, TanStack Query, zod | MIT |
+| Native mobile | SwiftUI, Foundation, Security, AndroidX, Jetpack Compose, Kotlin coroutines and SQLite migration readers | Platform SDKs and open source |
+| Earlier mobile client | Expo SDK, expo-router, expo-camera, expo-audio, expo-sqlite, TanStack Query, zod | MIT |
 | Local object store | MinIO | AGPL-3, local development only, never shipped |
 
 Dependency policy: add one only for a concrete capability; prefer the standard
@@ -104,7 +106,7 @@ library; Dependabot weekly; `govulncheck` and `pnpm audit` in CI.
 | Local | Developer machine: Unix-socket Postgres 18 cluster, MinIO, fakes or real providers | Development, bench |
 | Test | Disposable Unix-socket clusters created per test package by `internal/testkit` | Automated tests; never another database |
 | Staging | Same host as production, separate app, database and bucket; synthetic data only | Pre-release checks, restore drills |
-| Production | One container image carrying `cmd/server`, `cmd/worker` and `cmd/admin` binaries on a container host (Fly.io or similar) in the region nearest the pilot; managed PostgreSQL 18 with pgvector and PITR (provider confirmed in M13: must support PG 18 + pgvector); Cloudflare R2; Expo EAS for builds; decoupled deploy for `apps/site` | Pilot |
+| Production | One container image carrying `cmd/server`, `cmd/worker` and `cmd/admin` binaries on a container host (Fly.io or similar) in the region nearest the pilot; managed PostgreSQL 18 with pgvector and PITR (provider confirmed in M13: must support PG 18 + pgvector); Cloudflare R2; Xcode and Gradle for native builds; decoupled deploy for `apps/site` | Pilot |
 
 **Who operates it:** the product owner, with alerts to their phone (11). Managed
 services are chosen to keep operations work under ~2 hours a week.

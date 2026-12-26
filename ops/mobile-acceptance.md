@@ -5,7 +5,26 @@ codes, customer records, equipment photos and provider credentials out of the
 repository and test reports. Record the app version, source revision, API
 revision, device, OS, network conditions and result of each run.
 
-## Build and server
+## Native release candidate
+
+1. Follow [the native build guide](../apps/native/README.md#prepare-a-release).
+   Keep `com.ductdelta.mobile`, its signing identity and the same API origin.
+   Record the exact version and build number and verify both exceed the
+   previous store build. Check the merged permissions on the signed binaries.
+2. Run `just native-check` and `just native-live`. Run `just native-ios-ui`
+   on a clean simulator and `just native-android-ui` on a disposable emulator.
+   Check the login, Day, unit, guided reading, report edit, manual, photo and
+   upgrade captures. Inspect compact and enlarged text at actual size.
+3. Rehearse a signed in-place upgrade with a synthetic offline draft and an
+   unsent change belonging to a second user. Review and move work from Sync.
+   Interrupt the move once. Confirm one copy after retry, verify the second
+   account separately and check attachments. Repeat the phone walkthrough
+   with permission denial, a call interruption, airplane mode and relaunch.
+4. Confirm the API continues to accept the preceding build during rollout.
+   Keep that build available until the device checks and office handoff pass.
+   A side-by-side Debug installation cannot prove store upgrade behavior.
+
+## Build and server for the earlier Expo app
 
 1. Release the matching API first. In particular the phone uses the detailed
    jobs list and search, in-progress jobs first on Day, history by completion

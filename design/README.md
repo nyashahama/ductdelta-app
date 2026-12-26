@@ -86,7 +86,7 @@ These do not block implementation of M1–M7; each has an owner and a slot in th
 | 14 | [14-domain.md](14-domain.md) | Pure domain contract: ID types, sentinel errors, unit algebra & bounds, verbatim safety/bypass rules, transitions, FSM summary |
 | 15 | [15-jobs.md](15-jobs.md) | All 17 River jobs (queues, unique keys, retries), PDFium/EXIF pipelines, CSV import, streaming export archive, email templates |
 | 16 | [16-web.md](16-web.md) | HTTP middleware order, security headers/CSP, rate limiting, complete `/app/*` and `/admin/*` HTMX/SSE route maps |
-| 17 | [17-mobile.md](17-mobile.md) | Expo Router tree, on-device SQLite DDL, sync engine state machine, SSE client, sunlight ≥ 7:1 design tokens |
+| 17 | [17-mobile.md](17-mobile.md) | Native field apps, migration from Expo, offline sync, visit streaming and sunlight-readable design |
 | 18 | [18-runtime.md](18-runtime.md) | Complete env catalog, PG connection pool & `LISTEN` multiplexer, `cmd/admin` CLI, Dockerfile, k6 load tests, OEM seed catalogue |
 | — | [schema.sql](schema.sql) | The complete PostgreSQL 18 schema (tables, constraints, RLS, functions, grants) |
 | — | [schema_test.sql](schema_test.sql) | Assertions about the schema, run as the runtime role |

@@ -1,6 +1,6 @@
 # Repository layout
 
-One Go module for the backend, plus the Expo app under `apps/`. Packages are small,
+One Go module for the backend, plus the field clients and site under `apps/`. Packages are small,
 named after a domain idea, and depend downward only (enforced by `depguard`).
 
 ```
@@ -78,7 +78,12 @@ ductdelta/
 ├── loadtest/                      k6 scripts for the targets in 03
 │
 ├── apps/
-│   ├── mobile/                    Expo app
+│   ├── native/                    Native field apps
+│   │   ├── ios/                   SwiftUI, FieldKit, XCTest and XcodeGen spec
+│   │   ├── android/               Kotlin, Compose and Gradle wrapper
+│   │   ├── checks/                Synthetic UI, database upgrade and API exercises
+│   │   └── shared/                Unit catalog
+│   ├── mobile/                    Earlier Expo app and shared artwork
 │   │   ├── src/app/               expo-router screens (Expo convention: routes under src/app)
 │   │   │   ├── (auth)/sign-in.tsx
 │   │   │   ├── (tabs)/jobs.tsx  (tabs)/library.tsx  (tabs)/me.tsx
@@ -127,7 +132,8 @@ testkit: imported only from _test.go files and cmd/bench
 - API JSON: `snake_case`; timestamps RFC 3339 UTC.
 - Prompts: Markdown in `internal/brain/prompts/`, embedded with `go:embed`, reviewed
   like code.
-- Mobile: routes in `src/app/`; components `PascalCase.tsx`; hooks `useThing.ts`.
+- The native apps keep navigation in `FieldModel`. Pair contract changes and
+  tests across Swift and Kotlin. The earlier client uses Expo Router in `src/app/`.
 - Branches: `v2/<topic>` off `rewrite`.
 
 ## Commands (justfile)
@@ -139,6 +145,10 @@ just gen                 sqlc generate && templ generate
 just dev                 server + worker with reload (air)
 just check               gofmt check, go vet, golangci-lint, go test ./..., govulncheck
 just bench [--cases p]   run the eval benchmark
+just native-check        Swift and Android tests, Android assemble and lint
+just native-live         native clients against a disposable API and database
+just native-ios-ui       XCUITest on a disposable simulator
+just native-android-ui   Android walkthrough on a disposable emulator
 just mobile              expo start (apps/mobile)
 just mobile-check        pnpm typecheck && pnpm lint
 just site                Astro marketing site dev server (apps/site)

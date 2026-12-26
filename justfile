@@ -98,6 +98,27 @@ mobile-e2e:
     cd apps/mobile && pnpm exec expo export --platform web --output-dir dist
     MOBILE_WEB_DIST="$PWD/apps/mobile/dist" DUCTDELTA_REQUIRE_POSTGRES=1 go test -tags browser ./cmd/server -run '^Test(MobileFieldFlow|FieldToOfficeFlow)$' -count=1 -v -timeout 18m
 
+# Run native Python, Swift and Android tests, build the debug APK and run Android lint.
+native-check:
+    python3 -m unittest discover -s apps/native/checks
+    cd apps/native/ios && swift test
+    cd apps/native/android && ./gradlew testDebugUnitTest assembleDebug lintDebug
+
+# Run all or selected native cases (e.g. ios-help android-report) against a disposable local API.
+[positional-arguments]
+native-live *cases:
+    python3 apps/native/checks/live.py "$@"
+
+# Test the iPhone field tour and upgrade on a clean, disposable simulator.
+native-ios-ui:
+    apps/native/checks/ios.sh
+
+# Build and test on one disposable Android emulator. Clears preview data and changes display settings.
+native-android-ui:
+    cd apps/native/android && ./gradlew assembleDebug
+    serial=$(adb get-serialno) && adb -s "$serial" emu avd name && \
+        ANDROID_SERIAL="$serial" apps/native/checks/android.sh
+
 # Run the marketing site at http://127.0.0.1:4321.
 site:
     cd apps/site && pnpm dev

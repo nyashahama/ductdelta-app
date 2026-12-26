@@ -1,6 +1,64 @@
-# 17 Mobile client, offline SQLite and design system (`apps/mobile`)
+# 17 Mobile clients, offline work and design system
 
-The field app is built with **Expo (React Native, TypeScript)** under `apps/mobile/`,
+## Native field apps
+
+The release targets in [`apps/native`](../apps/native/README.md) use SwiftUI
+on iPhone and Kotlin with Jetpack Compose on Android. Each target owns its
+screens, device integrations, validation and transport. The apps share the
+unit catalog and branded artwork. The [API contract](openapi.yaml), safety
+rules and field workflows below apply to both targets. The Expo-specific
+source paths, schema and web checks describe the earlier client.
+
+### State and access
+
+- `FieldModel` owns the navigation stack and forms. `Workspace` owns the
+  authenticated account, durable changes, read copies and server receipts.
+  Scope work to the API origin, tenant and user. Reject callbacks from an
+  earlier login. On expiry, lock local work for the same owner. Explicit
+  sign-out warns about unsent work and removes it.
+- On iPhone keep login material in Keychain, bound to an installation marker.
+  Store private files under protected Application Support, excluded from
+  backup. On Android keep encrypted records in the no-backup directory with
+  a key held by Android Keystore. Drop denied records and their dependent
+  views. Rebuild visible search rows from the authorized directory on Back.
+- A link names a destination. Resolve its parent and obtain current access
+  before showing detail. Ignore unrecognized actions, mismatched records
+  and preview links in Release. A technician must review the active unit,
+  assignment, step and any conflicting work before a write.
+- Each platform writes the draft and outbox changes for a local operation
+  together. Stage media privately before referencing it in this journal.
+  Keep the original request ID until a matching receipt arrives. Retry
+  after reconnect and on return to the foreground. Keep unconfirmed work
+  visible in Sync, with explicit recovery for conflicts.
+- Use the current authenticated visit and verified evidence for a step.
+  Preserve local safety stops even after a failed send or discard. Keep
+  unsent observations out of read-only logs. Bind corrections to the
+  original result. Recheck accepted causes when a delayed decision lands
+  and before the technician closes a repair.
+- Keep a photo review in memory until the user discards it or local storage
+  succeeds. The review belongs to the account, route, purpose and inspection
+  step that opened the camera or picker. A cancelled picker or older callback
+  cannot replace another preview. Only committed captures survive process exit.
+
+### Moving an installed app
+
+Use the existing signing identity and application ID for an upgrade. The
+separate Debug ID allows side-by-side preview. The native readers inspect the
+earlier SQLite outbox for the signed-in owner and offer an explicit move in
+Sync. Preserve the original request IDs and attachment bytes. Remove only
+the matching earlier records after durable import. Leave other accounts and
+edits made after review alone. Refresh server read copies and manuals for the
+new app. Require an in-place signed device rehearsal before publishing.
+
+Run [native checks](../apps/native/README.md#verify) with synthetic data.
+The host tests cover the contracts and recovery. The live cases use the Go
+server with disposable PostgreSQL. Simulator and emulator walkthroughs check
+the screens and a seeded upgrade. The [phone walkthrough](../ops/mobile-acceptance.md#phone-walkthrough)
+covers device-only behavior.
+
+## Earlier Expo client
+
+The earlier field app is built with **Expo (React Native, TypeScript)** under `apps/mobile/`,
 following Continuous Native Generation (CNG — never hand-editing `ios/` or `android/`)
 and `apps/mobile/AGENTS.md`. All API types and runtime validation schemas are derived
 from [openapi.yaml](openapi.yaml) (`zod`).
