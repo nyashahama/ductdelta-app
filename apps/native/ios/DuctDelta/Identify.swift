@@ -41,6 +41,10 @@ extension FieldScreen {
         heading("This serial is already on file")
         copy("Compare the site and equipment before linking this job to the existing unit.")
         if m.results.flag("saved") { copy("Showing a match saved on this phone.",.cobalt,15,true) }
+        if !field("site").isEmpty && (!siteChosen || field("siteId") != unit.str("site_id")) {
+            let location = [field("site"),field("address")].joinedNonEmpty()
+            warning("You entered " + location + ". Linking uses the site on file.")
+        }
         if m.results.flag("model_changed") {
             warning("The model on file differs from " + field("model") + ". Check the nameplate.")
         }

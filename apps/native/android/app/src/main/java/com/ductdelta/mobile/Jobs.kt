@@ -332,6 +332,9 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     Heading("This serial is already on file")
     Copy("Compare the site and equipment before linking this job to the existing unit.")
     if (results.flag("saved")) Copy("Showing a match saved on this phone.",Blue,15,true)
+    if (field("site").isNotBlank() && (field("site") != field("selectedSite") || field("siteId") != unit.str("site_id"))) {
+        Alert("You entered " + joined(field("site"),field("address")) + ". Linking uses the site on file.")
+    }
     if (results.flag("model_changed")) Alert("The model on file differs from " + field("model") + ". Check the nameplate.")
     if (plateFlag("manufacturer") != null || plateFlag("serial") != null || plateFlag("model") != null)
         Alert("Check the manufacturer, model and serial against the original photo.")
