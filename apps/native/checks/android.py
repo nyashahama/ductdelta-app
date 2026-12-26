@@ -1,4 +1,5 @@
 """Exercise a fresh Android install through TalkBack-visible UI, keeping synthetic screenshots."""
+import os
 import pathlib
 import re
 import subprocess
@@ -301,6 +302,50 @@ def lost_note_receipt():
     find("Continue diagnosis",True)
 
 
+def compact_issue_photos():
+    import picker
+    picker.album(adb,shell)
+    try:
+        shell("wm size 640x1136")
+        shell("wm density 320")
+        time.sleep(2)
+        # Verify the preview before any subsequent swipe for Choose photo.
+        for number,index in enumerate((0,1,0),start=1):
+            tap("Choose photo",True)
+            picker.pick(index,screen,tap_node,shot)
+            find("Review issue photo")
+            tap("Use photo",True)
+            label = "Open Issue photo" + ("" if number == 1 else f" {number} of {number}")
+            find(label,action=True)
+            remove = f"Remove photo {number}"
+            find(remove,action=True)
+            shot(f"{51+number}-issue-preview")
+            picker.verify_preview(screen,[label,remove,"Start diagnosis"])
+        tap("Open Issue photo 3 of 3")
+        find("Issue photo 3 of 3")
+        tap("Zoom in")
+        shot("55-issue-zoom")
+        tap("Previous")
+        find("Issue photo 2 of 3")
+        find("Zoom in")
+        tap("Next")
+        find("Issue photo 3 of 3")
+        tap("Done")
+        tap("Remove photo 3")
+        find("Open Issue photo 2 of 2",action=True)
+        shot("56-issue-removed")
+        tap("Remove photo 2")
+        find("Open Issue photo",action=True)
+        tap("Remove photo 1")
+    finally:
+        shell("wm size reset")
+        shell("wm density reset")
+        time.sleep(2)
+    sizes = re.findall(r"(\d+)x(\d+)",shell("wm size"))
+    width,height = map(int,sizes[-1])
+    shell("input swipe",width//2,height//3,width//2,height*3//4,380)
+
+
 def save_report_edit(suffix):
     tap("Edit report",True)
     find("Confirmed cause",True)
@@ -533,6 +578,8 @@ tap("Start diagnosis",True)
 find("Confirm the symptom",True)
 shot("21-issue")
 tap("Use reported issue",True)
+if os.getenv("GITHUB_ACTIONS") == "true" and int(shell("getprop ro.build.version.sdk").strip()) == 35:
+    compact_issue_photos()
 previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
 try:
     shell("settings put secure show_ime_with_hard_keyboard 1")
