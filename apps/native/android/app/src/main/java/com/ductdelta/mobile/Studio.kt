@@ -77,7 +77,14 @@ val rounded = RoundedCornerShape(16.dp)
 @Composable fun Action(label: String, primary: Boolean = true, icon: ImageVector? = null,
                         danger: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val focus = LocalFocusManager.current
-    Button({ focus.clearFocus(); onClick() }, Modifier.fillMaxWidth().heightIn(min = if (primary || danger) 60.dp else 50.dp),
+    val keyboard = LocalSoftwareKeyboardController.current
+    Button({
+        // On Android 8 an input can keep the soft keyboard visible after
+        // a clear and refocus. Leave the results area open on submission.
+        keyboard?.hide()
+        focus.clearFocus()
+        onClick()
+    }, Modifier.fillMaxWidth().heightIn(min = if (primary || danger) 60.dp else 50.dp),
         shape = rounded, enabled = enabled,
         colors = ButtonDefaults.buttonColors(
             containerColor = if (danger) Red else if (primary) Blue else Sky,
@@ -120,8 +127,8 @@ val rounded = RoundedCornerShape(16.dp)
     val focus = LocalFocusManager.current
     val target = remember { androidx.compose.ui.focus.FocusRequester() }
     val problem = supplyWarnings.firstOrNull { it.field == name }?.message
+    val controller = LocalSoftwareKeyboardController.current
     if (!busy && focusRequest == name) {
-        val controller = LocalSoftwareKeyboardController.current
         val visible = WindowInsets.isImeVisible
         LaunchedEffect(route,name) {
             withFrameNanos { }
@@ -177,8 +184,8 @@ val rounded = RoundedCornerShape(16.dp)
                     lines == 1 -> ImeAction.Next
                     else -> ImeAction.Default
                 }),
-            keyboardActions = KeyboardActions(onDone = { focus.clearFocus(); onDone?.invoke() },
-                onSearch = { focus.clearFocus(); onSearch?.invoke() }))
+            keyboardActions = KeyboardActions(onDone = { controller?.hide(); focus.clearFocus(); onDone?.invoke() },
+                onSearch = { controller?.hide(); focus.clearFocus(); onSearch?.invoke() }))
         if (problem != null) Alert(problem,true)
     }
 }

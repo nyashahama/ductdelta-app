@@ -96,21 +96,25 @@ def type_field(value, *, append=False):
         shell("input keyevent KEYCODE_MOVE_END")
     shell("input text",value)
     time.sleep(0.6)
-    if "mInputShown=true" in shell("dumpsys input_method"):
-        shell("input keyevent 4")
+    if keyboard_shown():
+        shell("input keyevent KEYCODE_BACK")
+        wait_keyboard(False)
+
+
+def keyboard_shown():
+    # InputMethodService reports the visible decor on recent Android and
+    # the input view + window on API 26. Focus alone survives Back.
+    state = shell("dumpsys input_method")
+    if "mDecorViewVisible=" in state:
+        return "mDecorViewVisible=true" in state
+    if "mIsInputViewShown=" in state and "mWindowVisible=" in state:
+        return "mWindowVisible=true" in state and "mIsInputViewShown=true" in state
+    return "mInputShown=true" in state if "mInputShown=" in state else None
 
 
 def wait_keyboard(visible):
-    # InputMethodService reports the visible decor on recent Android and
-    # the input view + window on API 26. Focus alone survives Back.
     for _ in range(30):
-        state = shell("dumpsys input_method")
-        if "mDecorViewVisible=" in state:
-            shown = "mDecorViewVisible=true" in state
-        elif "mIsInputViewShown=" in state and "mWindowVisible=" in state:
-            shown = "mWindowVisible=true" in state and "mIsInputViewShown=true" in state
-        else:
-            shown = "mInputShown=true" in state if "mInputShown=" in state else None
+        shown = keyboard_shown()
         if shown == visible:
             return
         time.sleep(0.2)
@@ -118,7 +122,7 @@ def wait_keyboard(visible):
     raise AssertionError(f"Expected keyboard visible={visible}")
 
 
-def reopen_field(partial, *, clear=False):
+def reopen_field(partial, *, replacement=None):
     # A connected hardware keyboard can otherwise suppress the software IME.
     previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
     try:
@@ -135,14 +139,16 @@ def reopen_field(partial, *, clear=False):
         assert field.get("focused") == "true" and field.get("text") in expected
         shell("input keyevent KEYCODE_BACK")
         wait_keyboard(False)
-        if clear:
+        if replacement:
             button = find("Clear search",action=True)
             assert button.get("content-desc") == "Clear search"  # Inline icon, not the results footer.
             tap_node(button)
             wait_keyboard(True)
             field = find("android.widget.EditText",action=True)
             assert field.get("focused") == "true" and field.get("text") in ("","Fault code, part or keyword")
-            shell("input keyevent KEYCODE_BACK")
+            # Submit with the keyboard open, just as a technician does.
+            shell("input text",replacement)
+            tap("Search")
             wait_keyboard(False)
     finally:
         if previous == "null":
@@ -305,9 +311,7 @@ find("AR-48 operating limits",True)
 shot("26-open-manual")
 shell("input keyevent 4")
 find("Search manuals",True)
-reopen_field("fan",clear=True)
-type_field("E7")
-tap("Search",True)
+reopen_field("fan",replacement="E7")
 tap("Outdoor fan overload",True)
 find("Check the unit model before using this table.",True)
 shot("17-manual")
