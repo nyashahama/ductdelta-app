@@ -615,6 +615,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         foreground = true
         if (!signedIn) refreshLoginTime()
         if (signedIn) {
+            refreshDeadlines()
             if (busy) resuming = true else perform { refresh() }
         }
         followLink()
@@ -638,12 +639,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (codeSent && changed && code.length == 6 && verifySeconds == 0) login()
     }
 
-    fun tick() {
-        if (workspace.cleanupRequired) locked = true
-        if (!workspace.signedIn) {
-            refreshLoginTime()
-            return
-        }
+    private fun refreshDeadlines() {
         editDeadline?.let {
             if (it <= Instant.now()) {
                 editDeadline = null
@@ -657,6 +653,15 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                     .coerceIn(0L, Int.MAX_VALUE.toLong())
                     .toInt()
         retrySeconds = workspace.retryIn()
+    }
+
+    fun tick() {
+        if (workspace.cleanupRequired) locked = true
+        if (!workspace.signedIn) {
+            refreshLoginTime()
+            return
+        }
+        refreshDeadlines()
         if (!validSession(origin, workspace.profile)) {
             runCatching { workspace.expireIfNeeded() }
             signedIn = false

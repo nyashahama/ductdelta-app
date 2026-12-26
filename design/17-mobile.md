@@ -44,7 +44,9 @@ source paths, schema and web checks describe the earlier client.
   for ties. Never offer the current phone as a remote sign-out target.
   Retain the selected time during an offline review. A rate limit requires
   another tap. Confirm removal, including after a lost response, by reading
-  a fresh list with the same current session.
+  a fresh list with the same current session. Restart the countdown clock
+  whenever the phone becomes active, including a cold launch. Recalculate
+  the remaining time from each deadline before refreshing the screen.
 - Warn separately about local drafts and changes waiting to sync before
   sign-out. Offer Saved drafts or Check sync for the work on this phone.
   Choosing either cancels the sign-out review. Start over on New job

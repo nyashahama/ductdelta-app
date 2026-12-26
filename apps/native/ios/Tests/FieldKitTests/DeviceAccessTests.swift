@@ -100,6 +100,20 @@ final class DeviceAccessTests: XCTestCase {
         }
     }
 
+    @MainActor func testForegroundRechecksAnElapsedWaitWhileRefreshing() async throws {
+        let model = FieldModel(workspace: try ServiceStub().restore(), specs: [:])
+        model.signedIn = true
+        model.devices.review = try XCTUnwrap(model.workspace.deviceReview(list, target.id))
+        let original = model.devices.review
+        model.devices.pause(5, now: Date().addingTimeInterval(-7))
+        model.busy = true
+        model.pause()
+        XCTAssertEqual(model.devices.wait, 5)
+        model.resume()
+        XCTAssertEqual(model.devices.wait, 0)
+        XCTAssertEqual(model.devices.review, original)
+    }
+
     @MainActor func testCancelDuringWaitAndOfflineRefreshDoNotRemoveAnyDevice() async throws {
         let api = ServiceStub()
         let model = FieldModel(workspace: try api.restore(), specs: [:])

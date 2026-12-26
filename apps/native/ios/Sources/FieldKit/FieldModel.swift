@@ -494,6 +494,7 @@ final class FieldModel {
         defer { followLink() }
         if !signedIn { refreshLoginTime() }
         if signedIn {
+            refreshDeadlines()
             if busy { resuming = true } else { perform { try await self.refresh() } }
         }
     }
@@ -516,12 +517,7 @@ final class FieldModel {
         if codeSent && changed && code.count == 6 && verifySeconds == 0 { login() }
     }
 
-    func tick(_ seconds: Int) {
-        if workspace.cleanupRequired { locked = true }
-        guard workspace.signedIn else {
-            refreshLoginTime()
-            return
-        }
+    private func refreshDeadlines() {
         if let deadline = editDeadline, deadline <= Date() {
             editDeadline = nil
             revision += 1
@@ -529,6 +525,15 @@ final class FieldModel {
         if devices.wait > 0 { devices.tick() }
         if actionWait > 0 { actionWait = max(0, actionRetryUntil - Int(Date().timeIntervalSince1970)) }
         retrySeconds = workspace.retryIn()
+    }
+
+    func tick(_ seconds: Int) {
+        if workspace.cleanupRequired { locked = true }
+        guard workspace.signedIn else {
+            refreshLoginTime()
+            return
+        }
+        refreshDeadlines()
         if !validSession(workspace.origin, workspace.profile) {
             try? workspace.expireIfNeeded()
             signedIn = false

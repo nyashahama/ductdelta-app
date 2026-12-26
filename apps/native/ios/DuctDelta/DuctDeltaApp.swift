@@ -261,13 +261,18 @@ struct FieldScreen: View {
         }
         .onChange(of: phase) { _, phase in
             if phase == .active { m.resume() } else { m.pause() }
-        }.task {
-            m.start()
+        }
+        .task { m.start() }
+        // A cold launch can create this view while the scene is inactive.
+        // Bind the clock to the scene, and restore the account only once.
+        .task(id: phase) {
+            guard phase == .active else { return }
             var seconds = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
                 seconds += 1
-                if phase == .active { m.tick(seconds) }
+                m.tick(seconds)
             }
         }
     }
