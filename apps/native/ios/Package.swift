@@ -6,7 +6,8 @@ let package = Package(
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [.library(name: "FieldKit", targets: ["FieldKit"])],
     targets: [
-        .target(name: "FieldKit"),
-        .testTarget(name: "FieldKitTests", dependencies: ["FieldKit"])
+        .systemLibrary(name:"CSQLite",pkgConfig:"sqlite3",providers:[.apt(["libsqlite3-dev"])]),
+        .target(name: "FieldKit", dependencies: [.target(name:"CSQLite",condition:.when(platforms:[.linux]))]),
+        .testTarget(name: "FieldKitTests", dependencies: ["FieldKit", .target(name:"CSQLite",condition:.when(platforms:[.linux]))])
     ]
 )

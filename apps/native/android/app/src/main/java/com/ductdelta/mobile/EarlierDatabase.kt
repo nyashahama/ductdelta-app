@@ -1,0 +1,100 @@
+package com.ductdelta.mobile
+
+import android.database.sqlite.SQLiteDatabase
+import java.io.File
+
+interface EarlierSource {
+    fun read(owner:String):EarlierWork
+    fun bytes(file:EarlierFile):ByteArray?
+    fun finish(owner:String,work:EarlierWork)
+}
+
+/** Read-only until the approved move has been committed to native storage.
+ * Never let Android's default corruption handler delete the previous database. */
+class EarlierDatabase(private val directory:File) : EarlierSource {
+    private fun checked(relative:String):File {
+        val file = File(directory.canonicalFile,relative)
+        check(file.canonicalFile == file)
+        return file
+    }
+
+    override fun bytes(file:EarlierFile):ByteArray? {
+        val path = checked("pending/" + file.name)
+        if (!path.exists()) return null
+        check(path.isFile && path.length() == file.size.toLong())
+        return path.readBytes().also { check(it.size == file.size) }
+    }
+
+    private fun connection(write:Boolean = false):SQLiteDatabase? {
+        val file = checked("SQLite/ductdelta.db")
+        if (!file.exists()) return null
+        val flags = if (write) SQLiteDatabase.OPEN_READWRITE else SQLiteDatabase.OPEN_READONLY
+        return SQLiteDatabase.openDatabase(file.path,null,flags or SQLiteDatabase.NO_LOCALIZED_COLLATORS) { /* Preserve the original. */ }
+    }
+
+    override fun read(owner:String):EarlierWork =
+        connection()?.use { it.snapshot(owner) } ?: EarlierWork(emptyList(),emptyList(),owner)
+
+    override fun finish(owner:String,work:EarlierWork) {
+        require(owner.isNotEmpty() && owner == work.owner)
+        connection(true)?.use { db ->
+            db.beginTransaction()
+            try {
+                val current = db.snapshot(owner)
+                if (!current.isEmpty) {
+                    check(equal(current.rows,work.rows) && equal(current.notes,work.notes))
+                    db.delete("local_attachments","mutation_id IN (SELECT id FROM outbox_mutations WHERE user_id=?)",arrayOf(owner))
+                    db.delete("outbox_mutations","user_id=?",arrayOf(owner))
+                    val prefix = "draft:$owner:"
+                    db.delete("sync_meta","substr(key,1,length(?))=?",arrayOf(prefix,prefix))
+                }
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
+            for (file in work.files.values) {
+                if (db.references(file.name) != 0) continue
+                val path = checked("pending/" + file.name)
+                if (path.exists()) check(path.delete())
+            }
+        }
+    }
+
+    private fun equal(first:List<Record>,second:List<Record>):Boolean =
+        first.size == second.size && first.zip(second).all { (a,b) ->
+            a.length() == b.length() && a.keys().asSequence().all { key -> b.opt(key) == a.get(key) }
+        }
+
+    private fun SQLiteDatabase.rows(sql:String,vararg parameters:String):List<Record> =
+        rawQuery(sql,parameters).use { cursor ->
+            val names = cursor.columnNames
+            buildList {
+                while (cursor.moveToNext()) {
+                    val row = obj()
+                    for ((index,name) in names.withIndex()) if (!cursor.isNull(index)) row.put(name,cursor.getString(index))
+                    add(row)
+                }
+            }
+        }
+
+    private fun SQLiteDatabase.references(name:String):Int =
+        rows("SELECT count(*) AS n FROM local_attachments WHERE lower(substr(local_uri,-41)) = lower(?)","/$name").single().str("n").toInt()
+
+    private fun SQLiteDatabase.snapshot(owner:String):EarlierWork {
+        val schema = version
+        check(schema in 3..5)
+        val preview = if (schema >= 4) "m.unit_preview_json" else "NULL AS unit_preview_json"
+        val rows = rows("""
+            SELECT m.seq,m.id,m.resource_id,m.method,m.path,m.if_match,m.idempotency_key,m.body_json,
+                   m.status,m.last_status_code,$preview,a.local_uri,a.local_ref,a.kind,a.content_type,a.bytes,a.uploaded_key
+            FROM outbox_mutations m LEFT JOIN local_attachments a ON a.mutation_id=m.id
+            WHERE m.user_id=? ORDER BY m.seq
+        """,owner)
+        val prefix = "draft:$owner:"
+        val drafts = rows("""
+            SELECT substr(key,length(?)+1) AS key,value FROM sync_meta
+            WHERE substr(key,1,length(?))=? ORDER BY key
+        """,prefix,prefix,prefix)
+        val work = EarlierWork(rows,drafts,owner)
+        for (file in work.files.values) check(references(file.name) == 1)
+        return work
+    }
+}

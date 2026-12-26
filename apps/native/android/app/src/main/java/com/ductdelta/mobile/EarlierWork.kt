@@ -26,7 +26,7 @@ class EarlierFile(row:Record, change:Record) {
     }
 }
 
-class EarlierWork(val rows:List<Record>, val notes:List<Record>) {
+class EarlierWork(val rows:List<Record>, val notes:List<Record>,val owner:String = "") {
     val files = mutableMapOf<String,EarlierFile>()
     val changes:List<Record>
     val isEmpty get() = changes.isEmpty() && notes.isEmpty()

@@ -37,11 +37,13 @@ let earlierFailure = ServiceError("Couldn’t verify earlier work. Keep this ins
 struct EarlierWork {
     var changes:[Record] = []
     var files:[String:EarlierFile] = [:]
+    let owner:String
     let notes:[Record]
     let rows:[Record]
     var isEmpty:Bool { changes.isEmpty && notes.isEmpty }
 
-    init(_ rows:[Record],_ drafts:[Record]) throws {
+    init(_ rows:[Record],_ drafts:[Record],owner:String = "") throws {
+        self.owner = owner
         self.rows = rows
         notes = drafts
         guard Set(rows.map(\.id)).count == rows.count else { throw earlierFailure }
