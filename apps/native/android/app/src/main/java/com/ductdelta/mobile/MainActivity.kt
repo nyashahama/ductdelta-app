@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
                 tick++
                 if (!model.busy && model.signedIn) {
                     if (tick % 20 == 0 && model.waitingForReply) model.perform { load() }
-                    else if (tick % 45 == 0 && (model.workspace.offline || sendable(model.workspace.queue).isNotEmpty()))
+                    else if (tick % 45 == 0 && model.workspace.canPoll && (model.workspace.offline || sendable(model.workspace.queue).isNotEmpty()))
                         model.resume()
                 }
             }

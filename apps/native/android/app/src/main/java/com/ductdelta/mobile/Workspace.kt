@@ -34,10 +34,12 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         private set
     var updateRequired by mutableStateOf(false)
         private set
-    private var retryAt = 0L
+    private var replay = ReplaySchedule()
     var lastSync by mutableStateOf("")
         private set
-    fun retryIn():Int = (retryAt - java.time.Instant.now().epochSecond).coerceIn(0L,Int.MAX_VALUE.toLong()).toInt()
+    fun retryIn():Int = replay.retryIn(System.currentTimeMillis())
+    val replayDue get() = !syncLock.isLocked && signedIn && !updateRequired && replay.isDue(System.currentTimeMillis()) && sendable(queue).isNotEmpty()
+    val canPoll get() = !syncLock.isLocked && !updateRequired && replay.mayStart(System.currentTimeMillis())
     private var reads:ReadCache? = null
     var manuals by mutableStateOf(ManualShelf())
         private set
@@ -71,7 +73,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val state = storage.record(profileScope(origin, account) + "\nwork")
         storage.save("credentials", account)
         epoch++
-        retryAt = state.optLong("retry_at",0)
+        replay = ReplaySchedule(state.optLong("retry_at_ms",0),state.optLong("retry_at",0))
         lastSync = state.str("last_sync")
         queue = state.rows("queue")
         holds = state.strings("safety_holds").toSet()
@@ -98,7 +100,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         manuals = ManualShelf()
         profile = obj()
         updateRequired = false
-        retryAt = 0
+        replay.reset()
         lastSync = ""
         queue = emptyList()
         holds = emptySet()
@@ -326,7 +328,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val edits = newWorkDrafts(queue,changes,proposed)
         check(signedIn)
         val next = holds + changes.filter { safetyStop(it.obj("body")) }.map { it.str("resource_id") }
-        storage.save(work, obj("queue" to JSONArray(changes), "drafts" to edits,"retry_at" to retryAt,"last_sync" to lastSync,
+        storage.save(work, obj("queue" to JSONArray(changes), "drafts" to edits,"retry_at_ms" to replay.serverUntilMs,"last_sync" to lastSync,
             "safety_holds" to JSONArray(next),"retiring" to retiring))
         val removed = draftFiles(drafts) - draftFiles(edits)
         holds = next
@@ -567,20 +569,33 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         persist(queue.map { json(it.toString()).apply { remove("speech_after") } },drafts)
     }
 
-    suspend fun sync() = syncLock.withLock {
-        if (!signedIn || updateRequired || retryIn() > 0) return@withLock
+    suspend fun sync(interrupt:Boolean = true) = syncLock.withLock {
+        if (!signedIn || updateRequired || !replay.mayStart(System.currentTimeMillis(),interrupt)) return@withLock
         val session = epoch
         try {
             while (signedIn && session == epoch && !updateRequired) {
                 val batch = sendable(queue)
-                if (batch.isEmpty()) break
+                if (batch.isEmpty()) {
+                    replay.reset()
+                    break
+                }
                 syncBatch(batch)
-                if (queue.any { row -> row.int("speech_after") <= java.time.Instant.now().epochSecond && !row.has("error") && batch.any { it.id == row.id } }) break
+                if (epoch != session) return@withLock
+                val ids = batch.map { it.id }.toSet()
+                // Only unconfirmed, eligible rows count as a transient failure.
+                if (sendable(queue).any { it.id in ids }) {
+                    replay.recordFailure(System.currentTimeMillis())
+                    break
+                }
+                replay.reset()
             }
-        } catch (issue:ServiceError) {
-            if (session == epoch && signedIn && issue.retryAfter > 0) {
-                retryAt = java.time.Instant.now().epochSecond + issue.retryAfter
-                persist(queue,drafts)
+        } catch (cancelled:CancellationException) {
+            throw cancelled
+        } catch (issue:Exception) {
+            if (session == epoch && signedIn && !updateRequired) {
+                val wait = (issue as? ServiceError)?.retryAfter ?: 0
+                replay.recordFailure(System.currentTimeMillis(),wait)
+                if (wait > 0) persist(queue,drafts)
             }
             throw issue
         }

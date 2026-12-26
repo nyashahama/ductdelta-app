@@ -353,18 +353,36 @@ final class FieldModel {
             return
         }
         if actionWait > 0 { actionWait = max(0,actionRetryUntil - Int(Date().timeIntervalSince1970)) }
-        let previous = retrySeconds
         retrySeconds = workspace.retryIn()
-        if previous > 0 && retrySeconds == 0 && !workspace.queue.isEmpty { resume() }
         if !validSession(workspace.origin, workspace.profile) {
             try? workspace.expireIfNeeded()
             signedIn = false
             reset()
             error = refusal(401,[:])
+        } else if foreground && !busy && workspace.replayDue {
+            replayWaitingWork()
         } else if seconds % 20 == 0 && waitingForReply {
             perform { try await self.load() }
-        } else if seconds % 45 == 0 && (workspace.offline || !sendable(workspace.queue).isEmpty) {
+        } else if seconds % 45 == 0 && workspace.canPoll && (workspace.offline || !sendable(workspace.queue).isEmpty) {
             resume()
+        }
+    }
+
+    // Automatic retries must not disable the form while a slow request is in flight.
+    private func replayWaitingWork() {
+        let epoch = workspace.epoch, before = workspace.queue.map(\.id)
+        Task { [self] in
+            guard foreground,!busy,epoch == workspace.epoch else { return }
+            do { try await workspace.sync(interrupt:false) }
+            catch {
+                if !workspace.signedIn && signedIn { streamFailed(error) }
+            }
+            guard epoch == workspace.epoch else { return }
+            retrySeconds = workspace.retryIn()
+            if foreground && !busy && before != workspace.queue.map(\.id) &&
+                [.day,.job,.visit,.sync].contains(route.page) && !workspace.updateRequired {
+                perform { try await self.load() }
+            }
         }
     }
 
@@ -563,7 +581,7 @@ final class FieldModel {
     }
 
     func finishSave(_ rows: [Record], _ destination: Route) async throws {
-        do { try await workspace.sync() }
+        do { try await workspace.sync(interrupt:false) }
         catch { if !workspace.signedIn || workspace.updateRequired { throw error } }
         let ids = Set(rows.map(\.id))
         let waiting = workspace.queue.filter { ids.contains($0.id) }

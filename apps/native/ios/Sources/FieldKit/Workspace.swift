@@ -23,9 +23,14 @@ final class Workspace {
     private(set) var drafts: Record = [:]
     private(set) var offline = false
     private(set) var updateRequired = false
-    private var retryAt = 0
+    private var replay = ReplaySchedule()
+    private var nowMs:Int { Int(Date().timeIntervalSince1970 * 1000) }
     private(set) var lastSync = ""
-    func retryIn() -> Int { max(0,retryAt - Int(Date().timeIntervalSince1970)) }
+    func retryIn() -> Int { replay.retryIn(nowMs:nowMs) }
+    var replayDue:Bool {
+        !syncing && signedIn && !updateRequired && replay.isDue(nowMs:nowMs) && !sendable(queue).isEmpty
+    }
+    var canPoll:Bool { !syncing && !updateRequired && replay.mayStart(nowMs:nowMs) }
     private var reads:ReadCache?
     private(set) var manuals = ManualShelf()
     private(set) var epoch = 0
@@ -64,7 +69,7 @@ final class Workspace {
         let state = try storage.record(directory + "\nwork")
         try storage.save("credentials", account)
         epoch += 1
-        retryAt = state.int("retry_at")
+        replay = ReplaySchedule(serverUntilMs:state.int("retry_at_ms"),legacyUntilSeconds:state.int("retry_at"))
         lastSync = state.str("last_sync")
         queue = state.rows("queue")
         holds = Set(state.strings("safety_holds"))
@@ -91,7 +96,7 @@ final class Workspace {
         manuals = ManualShelf()
         profile = [:]
         updateRequired = false
-        retryAt = 0
+        replay.reset()
         lastSync = ""
         queue = []
         holds = []
@@ -256,7 +261,7 @@ final class Workspace {
         guard signedIn else { throw ServiceError("Sign in again.") }
         let stops = changes.filter { safetyStop($0.obj("body")) }.map { $0.str("resource_id") }
         let next = holds.union(stops)
-        try storage.save(work, ["queue": changes, "drafts": edits, "retry_at":retryAt,"last_sync":lastSync,"safety_holds":Array(next),"retiring":retiring])
+        try storage.save(work, ["queue": changes, "drafts": edits, "retry_at_ms":replay.serverUntilMs,"last_sync":lastSync,"safety_holds":Array(next),"retiring":retiring])
         let removed = draftFiles(drafts).subtracting(draftFiles(edits))
         holds = next
         drafts = edits
@@ -523,24 +528,33 @@ final class Workspace {
         },drafts)
     }
 
-    func sync() async throws {
-        guard signedIn, !updateRequired, retryIn() == 0, !syncing else { return }
+    func sync(interrupt:Bool = true) async throws {
+        guard signedIn,!updateRequired,!syncing,replay.mayStart(nowMs:nowMs,interrupt:interrupt) else { return }
         syncing = true
         defer { syncing = false }
         let session = epoch
         do {
             while signedIn && session == epoch && !updateRequired {
                 let batch = sendable(queue)
-                if batch.isEmpty { break }
+                if batch.isEmpty { replay.reset(); break }
                 try await syncBatch(batch)
-                if queue.contains(where:{ row in row.int("speech_after") <= Int(Date().timeIntervalSince1970) && row["error"] == nil && batch.contains { $0.id == row.id } }) { break }
+                guard session == epoch else { return }
+                let ids = Set(batch.map(\.id))
+                // Retry unconfirmed rows, excluding a rejected resource's dependants
+                // and recordings that are waiting for speech service recovery.
+                if sendable(queue).contains(where:{ ids.contains($0.id) }) {
+                    replay.recordFailure(nowMs:nowMs)
+                    break
+                }
+                replay.reset()
             }
-        } catch let issue as ServiceError {
-            if session == epoch && signedIn && issue.retryAfter > 0 {
-                retryAt = Int(Date().timeIntervalSince1970) + issue.retryAfter
-                try persist(queue,drafts)
+        } catch {
+            if session == epoch && signedIn && !updateRequired && !Task.isCancelled {
+                let wait = (error as? ServiceError)?.retryAfter ?? 0
+                replay.recordFailure(nowMs:nowMs,retryAfter:wait)
+                if wait > 0 { try persist(queue,drafts) }
             }
-            throw issue
+            throw error
         }
     }
 

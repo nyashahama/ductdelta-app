@@ -321,14 +321,30 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (actionWait > 0) actionWait = (actionRetryUntil - Instant.now().epochSecond).coerceIn(0L,Int.MAX_VALUE.toLong()).toInt()
-        val previous = retrySeconds
         retrySeconds = workspace.retryIn()
-        if (previous > 0 && retrySeconds == 0 && workspace.queue.isNotEmpty()) resume()
         if (!validSession(origin, workspace.profile)) {
             runCatching { workspace.expireIfNeeded() }
             signedIn = false
             reset()
             error = refusal(401, obj())
+        } else if (foreground && !busy && workspace.replayDue) replayWaitingWork()
+    }
+
+    // Keep controls available during a scheduled network retry.
+    private fun replayWaitingWork() {
+        val epoch = workspace.epoch
+        val before = workspace.queue.map { it.id }
+        viewModelScope.launch {
+            if (!foreground || busy || epoch != workspace.epoch) return@launch
+            try { workspace.sync(interrupt = false) }
+            catch (cancelled:CancellationException) { throw cancelled }
+            catch (error:Exception) {
+                if (!workspace.signedIn && signedIn) streamFailed(error)
+            }
+            if (epoch != workspace.epoch) return@launch
+            retrySeconds = workspace.retryIn()
+            if (foreground && !busy && before != workspace.queue.map { it.id } &&
+                route.page in listOf(Page.DAY,Page.JOB,Page.VISIT,Page.SYNC) && !workspace.updateRequired) perform { load() }
         }
     }
 
@@ -527,7 +543,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun finishSave(rows: List<Record>, destination: Route) {
-        try { workspace.sync() } catch (e: IOException) {
+        try { workspace.sync(interrupt = false) } catch (e: IOException) {
             if (!workspace.signedIn || workspace.updateRequired) throw e
         }
         val waiting = workspace.queue.filter { item -> rows.any { it.id == item.id } }
