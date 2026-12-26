@@ -131,6 +131,13 @@ func validReceipt(_ row:Record,_ body:Record,user:String? = nil) -> Bool {
               ["active","concluded","closed","abandoned"].contains(session.str("status")) else { return false }
         let received = body.obj("event"), payload = received.obj("payload")
         if action.isEmpty { return session.str("job_id") == sent.str("job_id") }
+        if action == "abandon" {
+            guard row.str("method") == "POST", row.str("resource_id") == target, session.str("status") == "abandoned",
+                  !sent.str("event_id").trimmed.isEmpty, ["fixed_without_app","wrong_asset","escalated","other"].contains(sent.str("reason"))
+            else { return false }
+            // Legacy replies omit the event. A present but unreadable event is not a receipt.
+            if body["event"] == nil { return true }
+        }
         guard received.int("seq") >= 2, !received.id.isEmpty, received.str("actor") == "tech",
               received.int("seq") != body.obj("card").int("seq") else { return false }
         if let user, let owner = received["actor_user_id"], !(owner is NSNull), owner as? String != user { return false }
@@ -149,7 +156,9 @@ func validReceipt(_ row:Record,_ body:Record,user:String? = nil) -> Bool {
                 received.str("kind") == (decision == "accept" ? "conclusion_accepted" : "conclusion_rejected")
         case "abandon":
             return received.id == sent.str("event_id") && received.str("kind") == "abandoned" &&
-                session.str("status") == "abandoned" && payload.str("reason") == sent.str("reason") && payload.str("note") == sent.str("note")
+                reportTime(received.str("created_at")) != nil && payload.int("v") == 1 &&
+                payload.str("reason") == sent.str("reason") && (payload["note"] == nil || payload["note"] is String) &&
+                payload.str("note") == sent.str("note")
         default: return false
         }
     }
@@ -188,6 +197,64 @@ extension Workspace {
         }
     }
 
+    private func rememberSession(_ row:Record,_ body:Record,_ action:String) throws -> Bool {
+        let summary = action == "abandon" ? body : body.obj("session")
+        let target = "/sessions/" + summary.id, jobPath = "/jobs/" + summary.str("job_id")
+        let old = try cached(target)
+        guard old.isEmpty || old.str("job_id") == summary.str("job_id"),
+              let access = reportContext(summary.str("job_id")) else { return false }
+        // A delayed success does not restore access or create a shortcut to a refused log.
+        if access.blocked.contains(target) || access.blocked.contains(jobPath) { return true }
+        var job = try cached(jobPath)
+        let link = access.job.obj("session"), logs = job.rows("ended_diagnoses")
+        let known = logs.first { $0.id == summary.id && $0.str("job_id") == job.id }
+        let event = body.obj("event")
+        var events = old.rows("events")
+        if !event.id.isEmpty {
+            if events.contains(where:{ ($0.id == event.id) != ($0.int("seq") == event.int("seq")) }) { return false }
+            if !events.contains(where:{ $0.id == event.id }) { events.append(event) }
+        }
+        let terminal = ["closed","abandoned"]
+        var next = keepingSteps(keepingSteps(old.adding(summary),old),link)
+        next.removeValue(forKey:"event")
+        next["events"] = events.sorted { $0.int("seq") < $1.int("seq") }
+        if !old.obj("equipment_at_start").id.isEmpty { next["equipment_at_start"] = old["equipment_at_start"] }
+        if let ended = [old,link].first(where:{ $0.id == summary.id && terminal.contains($0.str("status")) }) {
+            if action == "abandon", ended.str("status") != "abandoned" { return false }
+            next["status"] = ended.str("status")
+        } else if known != nil { next["status"] = "abandoned" }
+        if action != "abandon" { try rememberSafetyHold(summary.id,body.obj("card")) }
+        try store(target,next)
+        guard !job.isEmpty else { return true }
+
+        // History belongs to this visit even if a later diagnosis is already current.
+        // Keep notes and original equipment in the private visit file only.
+        let ending = events.first { $0.str("kind") == "abandoned" }
+        let index = next.str("status") == "abandoned" && (action == "abandon" || ending != nil || known != nil)
+        if index {
+            let reason = ending?.obj("payload").str("reason") ?? known?.str("reason") ?? row.obj("body").str("reason")
+            var log:Record = ["id":summary.id,"job_id":job.id,"reason":reason]
+            log["ended_at"] = ending?["created_at"] ?? known?["ended_at"]
+            if known?.flag("safety_reported") == true || displayVisit(next,readOnly:true).rows("events").contains(where:safetyStop) {
+                log["safety_reported"] = true
+            }
+            job["ended_diagnoses"] = (logs.filter { $0.id != summary.id } + [log]).sorted {
+                (reportTime($0.str("ended_at")) ?? .distantPast,$0.id) > (reportTime($1.str("ended_at")) ?? .distantPast,$1.id)
+            }
+        }
+        let later = reportTime(link.str("created_at")).map { (reportTime(next.str("created_at")) ?? .distantPast) > $0 } ?? true
+        let restart = action.isEmpty && !terminal.contains(next.str("status")) &&
+            job.str("asset_id") == row.obj("body").str("expected_asset_id") &&
+            (link.id.isEmpty || link.id == summary.id || terminal.contains(link.str("status")) && later)
+        let update = ["open","in_progress"].contains(job.str("status")) && (link.id == summary.id || restart)
+        if update {
+            job["session"] = next.filter { ["id","job_id","status","created_at","step_count"].contains($0.key) }
+            if restart { job["status"] = "in_progress" }
+        }
+        if index || update { try rememberJob(job) }
+        return true
+    }
+
     // Write through the cache first. A failed write leaves the original queue
     // item and idempotency key available for replay after a restart.
     func rememberReceipt(_ row:Record,_ body:Record) throws -> Bool {
@@ -218,28 +285,7 @@ extension Workspace {
         } else if path[2] == "jobs" {
             try rememberJob(body)
         } else if path[2] == "sessions" {
-            let summary = action == "abandon" ? body : body.obj("session")
-            let target = "/sessions/" + summary.id
-            let old = try cached(target)
-            guard old.isEmpty || old.str("job_id") == summary.str("job_id") else { return false }
-            let event = body.obj("event")
-            var events = old.rows("events")
-            if !event.id.isEmpty {
-                if events.contains(where:{ ($0.id == event.id) != ($0.int("seq") == event.int("seq")) }) { return false }
-                if !events.contains(where:{ $0.id == event.id }) { events.append(event) }
-            }
-            var next = old.adding(summary)
-            next.removeValue(forKey:"event")
-            next["events"] = events.sorted { $0.int("seq") < $1.int("seq") }
-            if ["closed","abandoned"].contains(old.str("status")) { next["status"] = old.str("status") }
-            try store(target,next)
-            var job = try cached("/jobs/" + summary.str("job_id"))
-            if !job.isEmpty, !["cancelled","closed"].contains(job.str("status")),
-               job.obj("session").id == summary.id || (action.isEmpty && job.str("asset_id") == row.obj("body").str("expected_asset_id")) {
-                job["session"] = summary
-                if action.isEmpty { job["status"] = "in_progress" }
-                try rememberJob(job)
-            }
+            return try rememberSession(row,body,action)
         } else if ["assets","sites"].contains(path[2]) {
             let target = "/" + path[2] + "/" + body.id
             let old = try cached(target)

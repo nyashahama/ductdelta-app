@@ -450,6 +450,15 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         queue = changes
     }
 
+    // A verified receipt can report another phone's stop without its event.
+    // Keep the hold in memory even if the journal fails, and retry the write
+    // before publishing the receipt or removing the original mutation.
+    internal fun rememberSafetyHold(session:String,card:Record) {
+        if (session.isEmpty() || !card.flag("technician_stopped")) return
+        holds = holds + session
+        persist(queue,drafts)
+    }
+
     // Removing an unsent mutation cannot make the disputed instruction safe again.
     fun displayVisit(record:Record,readOnly:Boolean = false): Record {
         val view = if (readOnly) record else sessionView(record,queue)

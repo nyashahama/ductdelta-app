@@ -365,6 +365,15 @@ final class Workspace {
         queue = changes
     }
 
+    // A verified receipt can report another phone's stop without its event.
+    // Keep the hold in memory even if the journal fails, and retry the write
+    // before publishing the receipt or removing the original mutation.
+    func rememberSafetyHold(_ session:String,_ card:Record) throws {
+        guard !session.isEmpty, card.flag("technician_stopped") else { return }
+        holds.insert(session)
+        try persist(queue,drafts)
+    }
+
     // Removing an unsent mutation cannot make the disputed instruction safe again.
     func displayVisit(_ record:Record,readOnly:Bool = false) -> Record {
         let view = readOnly ? record : sessionView(record,queue)

@@ -137,6 +137,12 @@ fun validReceipt(row: Record, body: Record,user:String? = null): Boolean {
         val received = body.obj("event")
         val payload = received.obj("payload")
         if (action.isEmpty()) return session.str("job_id") == sent.str("job_id")
+        if (action == "abandon") {
+            if (row.str("method") != "POST" || row.str("resource_id") != target || session.str("status") != "abandoned" ||
+                sent.str("event_id").isBlank() || sent.str("reason") !in listOf("fixed_without_app","wrong_asset","escalated","other")) return false
+            // Legacy replies omit the event. A present but unreadable event is not a receipt.
+            if (!body.has("event")) return true
+        }
         if (received.int("seq") < 2 || received.id.isEmpty() || received.str("actor") != "tech" ||
             received.int("seq") == body.obj("card").int("seq")) return false
         if (user != null && !received.isNull("actor_user_id") && received.str("actor_user_id") != user) return false
@@ -156,7 +162,9 @@ fun validReceipt(row: Record, body: Record,user:String? = null): Boolean {
                     received.str("kind") == (if (decision == "accept") "conclusion_accepted" else "conclusion_rejected")
             }
             "abandon" -> received.id == sent.str("event_id") && received.str("kind") == "abandoned" &&
-                session.str("status") == "abandoned" && payload.str("reason") == sent.str("reason") && payload.str("note") == sent.str("note")
+                reportTime(received.str("created_at")) != null && payload.int("v") == 1 &&
+                payload.str("reason") == sent.str("reason") && (!payload.has("note") || payload.opt("note") is String) &&
+                payload.str("note") == sent.str("note")
             else -> false
         }
     }
@@ -190,6 +198,68 @@ private fun Workspace.rememberJob(job:Record) {
     }
 }
 
+private fun Workspace.rememberSession(row:Record,body:Record,action:String):Boolean {
+    val summary = if (action == "abandon") body else body.obj("session")
+    val target = "/sessions/" + summary.id
+    val jobPath = "/jobs/" + summary.str("job_id")
+    val old = cached(target)
+    if (old.length() > 0 && old.str("job_id") != summary.str("job_id")) return false
+    val (current,blocked) = reportContext(summary.str("job_id")) ?: return false
+    // A delayed success does not restore access or create a shortcut to a refused log.
+    if (target in blocked || jobPath in blocked) return true
+    val job = cached(jobPath)
+    val link = current.obj("session")
+    val logs = job.rows("ended_diagnoses")
+    val known = logs.firstOrNull { it.id == summary.id && it.str("job_id") == job.id }
+    val event = body.obj("event")
+    val events = old.rows("events").toMutableList()
+    if (event.id.isNotEmpty()) {
+        if (events.any { (it.id == event.id) != (it.int("seq") == event.int("seq")) }) return false
+        if (events.none { it.id == event.id }) events.add(event)
+    }
+    val terminal = listOf("closed","abandoned")
+    val next = keepingSteps(keepingSteps(old.adding(summary),old),link)
+    next.remove("event")
+    next.put("events",JSONArray(events.sortedBy { it.int("seq") }))
+    if (old.obj("equipment_at_start").id.isNotEmpty()) next.put("equipment_at_start",old.obj("equipment_at_start"))
+    val ended = listOf(old,link).firstOrNull { it.id == summary.id && it.str("status") in terminal }
+    if (ended != null) {
+        if (action == "abandon" && ended.str("status") != "abandoned") return false
+        next.put("status",ended.str("status"))
+    } else if (known != null) next.put("status","abandoned")
+    if (action != "abandon") rememberSafetyHold(summary.id,body.obj("card"))
+    store(target,next)
+    if (job.length() == 0) return true
+
+    // History belongs to this visit even if a later diagnosis is already current.
+    // Keep notes and original equipment in the private visit file only.
+    val ending = events.firstOrNull { it.str("kind") == "abandoned" }
+    val index = next.str("status") == "abandoned" && (action == "abandon" || ending != null || known != null)
+    if (index) {
+        val reason = ending?.obj("payload")?.str("reason") ?: known?.str("reason") ?: row.obj("body").str("reason")
+        val log = obj("id" to summary.id,"job_id" to job.id,"reason" to reason,
+            "ended_at" to (ending?.opt("created_at") ?: known?.opt("ended_at")))
+        if (known?.flag("safety_reported") == true || displayVisit(next,readOnly = true).rows("events").any(::safetyStop))
+            log.put("safety_reported",true)
+        val ordered = (logs.filterNot { it.id == summary.id } + log).sortedWith(
+            compareByDescending<Record> { reportTime(it.str("ended_at")) }.thenByDescending { it.id })
+        job.put("ended_diagnoses",JSONArray(ordered))
+    }
+    val later = reportTime(link.str("created_at"))?.let { reportTime(next.str("created_at"))?.isAfter(it) == true } ?: true
+    val restart = action.isEmpty() && next.str("status") !in terminal &&
+        job.str("asset_id") == row.obj("body").str("expected_asset_id") &&
+        (link.id.isEmpty() || link.id == summary.id || link.str("status") in terminal && later)
+    val update = job.str("status") in listOf("open","in_progress") && (link.id == summary.id || restart)
+    if (update) {
+        val header = obj()
+        for (key in listOf("id","job_id","status","created_at","step_count")) header.put(key,next.opt(key))
+        job.put("session",header)
+        if (restart) job.put("status","in_progress")
+    }
+    if (index || update) rememberJob(job)
+    return true
+}
+
 // These writes are replay-safe and happen before dropping a durable queue item.
 // A failed disk write leaves its idempotency key available on the next launch.
 fun Workspace.rememberReceipt(row:Record, body:Record): Boolean {
@@ -217,30 +287,7 @@ fun Workspace.rememberReceipt(row:Record, body:Record): Boolean {
             }
         }
         path[2] == "jobs" -> rememberJob(body)
-        path[2] == "sessions" -> {
-            val summary = if (action == "abandon") body else body.obj("session")
-            val target = "/sessions/" + summary.id
-            val old = cached(target)
-            if (old.length() > 0 && old.str("job_id") != summary.str("job_id")) return false
-            val event = body.obj("event")
-            val events = old.rows("events").toMutableList()
-            if (event.id.isNotEmpty()) {
-                if (events.any { (it.id == event.id) != (it.int("seq") == event.int("seq")) }) return false
-                if (events.none { it.id == event.id }) events.add(event)
-            }
-            val next = old.adding(summary)
-            next.remove("event")
-            next.put("events",JSONArray(events.sortedBy { it.int("seq") }))
-            if (old.str("status") in listOf("closed","abandoned")) next.put("status",old.str("status"))
-            store(target,next)
-            val job = cached("/jobs/" + summary.str("job_id"))
-            if (job.length() > 0 && job.str("status") !in listOf("cancelled","closed") &&
-                (job.obj("session").id == summary.id || action.isEmpty() && job.str("asset_id") == row.obj("body").str("expected_asset_id"))) {
-                val updated = job.adding(obj("session" to summary))
-                if (action.isEmpty()) updated.put("status","in_progress")
-                rememberJob(updated)
-            }
-        }
+        path[2] == "sessions" -> return rememberSession(row,body,action)
         path[2] in listOf("assets","sites") -> {
             val target = "/" + path[2] + "/" + body.id
             val old = cached(target)
