@@ -50,6 +50,10 @@ source paths, schema and web checks describe the earlier client.
 
 ### Field interactions
 
+- When a short Android screen has enlarged text, first reduce the sign-in
+  margins, then the padding inside the email field. Preserve the chosen
+  type size and the native cursor. Keep a short error and Send code visible
+  while typing. On dismissal restore the full error above the action.
 - Day highlights one active visit and gives the technician a job picker.
   Distinguish similar calls with equipment, serial, site and precise opening
   time. Keep the continuation action available from the top-level screens.

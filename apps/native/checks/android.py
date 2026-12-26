@@ -71,7 +71,10 @@ def find(text, scroll=False, action=False, *, contains=False):
             return node
         # The repair editor extends past several screens of readings and parts.
         if scroll and attempt in (1,3,5,7,9,11,13):
-            shell("input swipe 400 1400 400 580 380")
+            # Use the active display bounds, including a compact override.
+            sizes = re.findall(r"(\d+)x(\d+)",shell("wm size"))
+            width, height = map(int,sizes[-1])
+            shell("input swipe",width//2,height*3//4,width//2,height//3,380)
         time.sleep(0.5)
     shot("failed")
     print("Visible labels", [n.get("text") for n in nodes if n.get("text") and not n.get("text").isdigit()])
@@ -160,6 +163,58 @@ def reopen_field(partial, *, replacement=None):
             shell("settings delete secure show_ime_with_hard_keyboard")
         else:
             shell("settings put secure show_ime_with_hard_keyboard",previous)
+
+
+def compact_sign_in():
+    previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
+    scale = shell("settings get system font_scale").strip()
+    address = "alex@example.test"
+    adb("reverse","--remove","tcp:8787")
+    try:
+        shell("settings put secure show_ime_with_hard_keyboard 1")
+        shell("wm size 640x1136")
+        shell("wm density 320")
+        shell("settings put system font_scale 2.0")
+        time.sleep(2)
+        shell("pm clear",package)
+        shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
+        tap("android.widget.EditText",True)
+        wait_keyboard(True)
+        shell("input text",address)
+        tap("Send code")
+        wait_keyboard(False)
+        find("No connection. Check your network and try again.")
+        tap("android.widget.EditText")
+        wait_keyboard(True)
+        # Do not scroll between checks. All three elements must be on screen.
+        for key, name in (("HOME","41-compact-email"),("END","42-compact-email-end")):
+            shell("input keyevent KEYCODE_MOVE_"+key)
+            assert find("android.widget.EditText",action=True).get("text") == address
+            find("No connection.")
+            find("Send code",action=True)
+            shot(name)
+        # Moving through a longer address should preserve all of the text.
+        shell("input keyevent KEYCODE_MOVE_HOME")
+        prefix = "regional.service."
+        shell("input text",prefix)
+        for key, name in (("HOME","43-long-email"),("END","44-long-email-end")):
+            shell("input keyevent KEYCODE_MOVE_"+key)
+            assert find("android.widget.EditText",action=True).get("text") == prefix+address
+            shot(name)
+    finally:
+        shell("am force-stop",package)
+        shell("wm size reset")
+        shell("wm density reset")
+        if previous == "null":
+            shell("settings delete secure show_ime_with_hard_keyboard")
+        else:
+            shell("settings put secure show_ime_with_hard_keyboard",previous)
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale",scale)
+        adb("reverse","tcp:8787","tcp:8787")
+        time.sleep(2)
 
 
 def compact_meter():
@@ -258,6 +313,8 @@ def save_report_edit(suffix):
 adb("reverse","tcp:8787","tcp:8787")
 shell("input keyevent KEYCODE_WAKEUP")
 shell("wm dismiss-keyguard")
+if int(shell("getprop ro.build.version.sdk").strip()) == 35:
+    compact_sign_in()
 shell("pm clear",package)
 shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
 find("Send code")

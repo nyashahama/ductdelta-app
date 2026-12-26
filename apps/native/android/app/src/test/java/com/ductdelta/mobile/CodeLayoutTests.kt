@@ -4,6 +4,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CodeLayoutTests {
+    @Test fun makeRoomForAShortAddressWithoutShrinkingTheText() {
+        val large = SignInInsets(width = 320f,em = 34f,compact = true)
+        val available = 320f - 2 * (large.page + large.email)
+        assertTrue(available >= 8.7f * 34f + 4f)
+        assertTrue(large.page >= 4f)
+        assertTrue(large.email >= 5f)
+        val narrow = SignInInsets(width = 320f,em = 17f,compact = true)
+        assertEquals(10f,narrow.page,0.01f)
+        assertEquals(16f,narrow.email,0.01f)
+        val normal = SignInInsets(width = 393f,em = 17f,compact = false)
+        assertEquals(20f,normal.page,0.01f)
+        assertEquals(16f,normal.email,0.01f)
+    }
+
+    @Test fun putTheFormBeforeTheGreetingAfterAFailureOnAShortScreen() {
+        val short = CodeLayout(typing = false,compact = true,digits = 0,wait = 0)
+        assertTrue(short.welcomeForEmail(problem = false))
+        assertFalse(short.welcomeForEmail(problem = true))
+        assertTrue(CodeLayout(false,false,0,0).welcomeForEmail(problem = true))
+        assertFalse(CodeLayout(true,true,0,0).welcomeForEmail(problem = false))
+    }
+
     @Test fun retryMessageRespectsSingularAndKeepsUnthrottledDetails() {
         assertEquals("Try again in 1 second.",ServiceError(429,"reason",retryAfter=1).message)
         assertEquals("Try again in 2 seconds.",ServiceError(429,"reason",retryAfter=2).message)

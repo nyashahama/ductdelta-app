@@ -150,9 +150,8 @@ val rounded = RoundedCornerShape(16.dp)
             }
         }
     }
-    val type = when (name) { "email" -> KeyboardType.Email; "code" -> KeyboardType.NumberPassword; else -> keyboard }
+    val type = when (name) { "code" -> KeyboardType.NumberPassword; else -> keyboard }
     val semantic = when (name) {
-        "email" -> Modifier.semantics { contentType = ContentType.EmailAddress }
         "code" -> Modifier.semantics { contentType = ContentType.SmsOtpCode }
         else -> Modifier
     }

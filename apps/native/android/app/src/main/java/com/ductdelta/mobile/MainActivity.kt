@@ -20,6 +20,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.*
@@ -86,6 +87,10 @@ class MainActivity : ComponentActivity() {
     val tabs = signedIn && !nested && !workspace.updateRequired
     val compact = LocalWindowInfo.current.containerSize.width < with(LocalDensity.current) { 360.dp.roundToPx() }
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val window = LocalWindowInfo.current.containerSize
+    val signIn = with(LocalDensity.current) {
+        SignInInsets(window.width.toDp().value,17.sp.toDp().value,compact || fontScale >= 1.3f)
+    }
     val meter = if (signedIn && page == Page.READING) meterLayout() else null
     BackHandler(nested || codeSent || busy) { back() }
     if (transferProgress.isNotEmpty() && !photo.hasPreview) AlertDialog(
@@ -154,7 +159,7 @@ class MainActivity : ComponentActivity() {
             if (editFailure.isNotEmpty() || (error.isNotEmpty() || notice.isNotEmpty()) && focusRequest.isEmpty()) scroll.scrollTo(0)
         }
         Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth().verticalScroll(scroll)
-            .padding(horizontal = if (!signedIn && (compact || LocalDensity.current.fontScale >= 1.3f)) 10.dp else if (compact) 14.dp else 20.dp)
+            .padding(horizontal = if (!signedIn) signIn.page.dp else if (compact) 14.dp else 20.dp)
             .padding(top = if (typing || page == Page.READING) 4.dp else 12.dp, bottom = meter?.bottom?.dp ?: 24.dp),
             verticalArrangement = Arrangement.spacedBy(if (!signedIn && typing) 8.dp else if (meter != null) meter.sectionGap.dp else if (compact) 12.dp else 16.dp)) {
             if (error.isNotEmpty() && (signedIn || locked || workspace.updateRequired || origin.isEmpty())) Alert(error, true)
@@ -173,7 +178,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 locked -> if (!busy) Action("Retry") { start() }
-                !signedIn -> Login(typing)
+                !signedIn -> Login(typing,signIn)
                 else -> Content(page, revision)
             }
         }
@@ -211,7 +216,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable private fun FieldModel.Login(typing: Boolean) {
+@Composable private fun FieldModel.Login(typing: Boolean,insets: SignInInsets) {
     val height = (LocalWindowInfo.current.containerSize.height / LocalDensity.current.density).toInt()
     val context = LocalContext.current
     var help by remember { mutableStateOf(false) }
@@ -229,12 +234,15 @@ class MainActivity : ComponentActivity() {
                 Heading("Server changed",30)
                 Copy("Keep this app installed. Ask your lead to restore the original server connection to finish earlier work.",Ink,17)
             } else Alert("Server changed. Earlier work needs the original server.")
-        } else if (layout.showWelcome) {
+        } else if (layout.welcomeForEmail(error.isNotEmpty())) {
             Heading("Welcome back",34)
             Copy("Enter your work email to receive a sign-in code.",size = 17)
         }
-        Input("email","Work email",if (compactCode) "me@work.test" else "you@company.com") { login() }
-        if (error.isNotEmpty()) Alert(layout.feedback(error),true)
+        WorkEmail(insets,layout.brief,if (compactCode) "me@work.test" else "you@company.com")
+        if (error.isNotEmpty()) {
+            if (layout.brief) Copy(layout.feedback(error),Red,15,true,Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            else Alert(error,true)
+        }
         Action(if (resendSeconds > 0) "Retry in $resendSeconds s" else "Send code",
             enabled = !busy && resendSeconds == 0 && field("email").isNotBlank()) { login() }
     } else {

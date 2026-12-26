@@ -41,9 +41,10 @@ class LoginLimits {
 }
 
 // Automatic submission still leaves an explicit retry after a lost reply.
-class CodeLayout(typing:Boolean,compact:Boolean,digits:Int,wait:Int) {
-    private val brief = typing && compact
+class CodeLayout(typing:Boolean,private val compact:Boolean,digits:Int,wait:Int) {
+    val brief = typing && compact
     val showWelcome = !brief
+    fun welcomeForEmail(problem:Boolean) = showWelcome && !(compact && problem)
     val showVerify = !typing || digits == 6 || wait > 0
     val expiry = if (brief) "Use within 10 min" else "Enter the six digits within 10 minutes."
     fun feedback(message:String) = if (!brief) message else when(message) {
@@ -52,4 +53,12 @@ class CodeLayout(typing:Boolean,compact:Boolean,digits:Int,wait:Int) {
         "No connection. Check your network and try again." -> "No connection."
         else -> message
     }
+}
+
+// Leave room for about 9 em of text and the cursor before allowing the
+// native single-line editor to scroll. Keep the user's actual type size.
+class SignInInsets(width:Float,em:Float,compact:Boolean) {
+    private val budget = ((width - 8.75f * em - 4f) / 2).coerceAtLeast(9f)
+    val page = (budget - 16f).coerceIn(4f, if (compact) 10f else 20f)
+    val email = (budget - page).coerceIn(5f,16f)
 }
