@@ -25,9 +25,16 @@ private fun Workspace.photoJob(scope:PhotoScope,route:Route):Record {
 
 private fun changed():Nothing = throw ServiceError(0,"This job or step changed. Discard the photo and review the work order.")
 
-fun Workspace.commitPhoto(photo:PhotoReview,route:Route,fields:Map<String,String>):PhotoCommit {
+fun validVisitCaption(text:String) =
+    text.isNotBlank() && text.codePointCount(0,text.length) <= 500 && '\u0000' !in text
+
+fun Workspace.commitPhoto(photo:PhotoReview,route:Route,fields:Map<String,String>,caption:String? = null):PhotoCommit {
     val scope = photo.scope ?: changed()
     val token = photo.token ?: changed()
+    if (caption != null && (scope.purpose != PhotoPurpose.VisitNote ||
+        !validVisitCaption(caption) || caption != fields["note"]?.trim())) {
+        throw ServiceError(0,"Review the note before using it as a caption.")
+    }
     val job = photoJob(scope,route)
     val user = profile.obj("user").id
     return when (val purpose = scope.purpose) {
@@ -43,7 +50,7 @@ fun Workspace.commitPhoto(photo:PhotoReview,route:Route,fields:Map<String,String
             if (visit.id != route.id || !visitWritable(job,visit,user,queue)) changed()
             val bytes = photo.bytesForUse(token,scope,if (missingStep(visit)) null else currentCard(visit)) ?: changed()
             val details = if (purpose is PhotoPurpose.Inspect) obj("for_card_seq" to purpose.seq)
-                else obj("caption" to fields["note"]?.trim()?.ifBlank { null })
+                else if (caption != null) obj("caption" to caption) else obj()
             attach(route.id,bytes,"photo",details,route.draft,fields)
             PhotoCommit(emptyMap(),queue.last())
         }
@@ -56,7 +63,7 @@ fun FieldModel.discardPhoto() {
     error = ""
 }
 
-fun FieldModel.usePhoto() {
+fun FieldModel.usePhoto(caption:String? = null) {
     val token = photo.token ?: return
     if (!photo.hasPreview) return
     perform {
@@ -66,7 +73,7 @@ fun FieldModel.usePhoto() {
             readPlate(photo)
             return@perform
         }
-        val commit = workspace.commitPhoto(photo,route,fields)
+        val commit = workspace.commitPhoto(photo,route,fields,caption)
         photo = PhotoReview()
         clearForm()
         fields = commit.fields

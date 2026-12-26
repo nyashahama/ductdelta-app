@@ -1,5 +1,9 @@
 import Foundation
 
+func validVisitCaption(_ text:String) -> Bool {
+    !text.trimmed.isEmpty && text.unicodeScalars.count <= 500 && !text.utf8.contains(0)
+}
+
 struct PhotoCommit {
     let fields:[String:String]
     let row:Record?
@@ -23,9 +27,14 @@ extension Workspace {
         return job
     }
 
-    func commitPhoto(_ photo:PhotoReview,_ route:Route,_ fields:[String:String]) throws -> PhotoCommit {
+    func commitPhoto(_ photo:PhotoReview,_ route:Route,_ fields:[String:String],caption:String? = nil) throws -> PhotoCommit {
         let changed = ServiceError("This job or step changed. Discard the photo and review the work order.")
         guard let scope = photo.scope,let token = photo.token else { throw changed }
+        if let caption {
+            guard scope.purpose == .visitNote,validVisitCaption(caption),caption == fields["note"]?.trimmed else {
+                throw ServiceError("Review the note before using it as a caption.")
+            }
+        }
         let job = try photoJob(scope,route), user = profile.obj("user").id
         switch scope.purpose {
         case .nameplate:
@@ -42,7 +51,7 @@ extension Workspace {
                   let bytes = photo.bytesForUse(token,scope,missingStep(visit) ? nil : currentCard(visit)) else { throw changed }
             var details:Record = [:]
             if case .inspect(let seq) = scope.purpose { details["for_card_seq"] = seq }
-            else if let note = fields["note"]?.trimmed,!note.isEmpty { details["caption"] = note }
+            else if let caption { details["caption"] = caption }
             try attach(route.id,bytes:bytes,kind:"photo",details:details,draft:route.draft,fields:fields)
             return PhotoCommit(fields:[:],row:queue.last)
         }
@@ -56,7 +65,7 @@ extension FieldModel {
         error = ""
     }
 
-    func usePhoto() {
+    func usePhoto(caption:String? = nil) {
         guard let token = photo.token,photo.hasPreview else { return }
         perform { [self] in
             guard photo.token == token else { return }
@@ -65,7 +74,7 @@ extension FieldModel {
                 try await readPlate(photo)
                 return
             }
-            let commit = try workspace.commitPhoto(photo,route,fields)
+            let commit = try workspace.commitPhoto(photo,route,fields,caption:caption)
             photo = PhotoReview()
             clearForm()
             fields = commit.fields

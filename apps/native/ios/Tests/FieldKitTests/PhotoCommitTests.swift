@@ -56,6 +56,27 @@ final class PhotoCommitTests:XCTestCase {
         XCTAssertEqual(try again.stagedMedia(saved["_issuePhoto0"] ?? ""),bytes)
     }
 
+    @MainActor func testPhotoWithoutExplicitCaptionNeverConsumesTheDraftNote() async throws {
+        for text in ["For the lead",String(repeating:"🔧",count:501)] {
+            let api = ServiceStub(), work = try api.restore()
+            let visit:Record = ["id":"v","job_id":"job","status":"active","events":[Record]()]
+            try work.store("/jobs/job",job.adding(["status":"in_progress","session":visit]))
+            try work.store("/sessions/v",visit)
+            let route = Route(.visit,"v","job")
+            let scope = PhotoScope(epoch:work.epoch,route:route,purpose:.visitNote)
+            let picking = PhotoReview().begin(scope)
+            let review = picking.complete(try XCTUnwrap(picking.token),scope,bytes)
+            let fields = ["note":text,"answer-1":"Unsent answer"]
+            try work.saveDraft(route.draft,fields:fields)
+            let row = try XCTUnwrap(work.commitPhoto(review,route,fields).row)
+            XCTAssertNil(row.obj("body").obj("payload")["caption"])
+            let stored = try api.restore()
+            XCTAssertEqual(stored.drafts.obj(route.draft).str("note"),text)
+            XCTAssertEqual(stored.drafts.obj(route.draft).str("answer-1"),"Unsent answer")
+            XCTAssertEqual(stored.queue.map(\.id),[row.id])
+        }
+    }
+
     @MainActor func testVisitPhotoRechecksTheSavedAssignmentAndPreservesTheNoteUntilCommit() async throws {
         let api = ServiceStub()
         let visit:Record = ["id":"v","job_id":"job","status":"active","events":[Record]()]
@@ -83,7 +104,14 @@ final class PhotoCommitTests:XCTestCase {
         XCTAssertThrowsError(try work.commitPhoto(review,route,fields))
         XCTAssertTrue(work.queue.isEmpty)
         try work.store("/jobs/job",active.adding(["version":3]))
-        let commit = try work.commitPhoto(review,route,fields)
+        let oversized = String(repeating:"🔧",count:501)
+        XCTAssertTrue(validVisitCaption(String(oversized.dropLast())))
+        XCTAssertFalse(validVisitCaption(oversized))
+        XCTAssertThrowsError(try work.commitPhoto(review,route,["note":oversized],caption:oversized))
+        XCTAssertThrowsError(try work.commitPhoto(review,route,fields,caption:"Earlier note"))
+        XCTAssertTrue(work.queue.isEmpty)
+        let commit = try work.commitPhoto(review,route,fields,caption:fields["note"])
+        XCTAssertTrue(work.drafts.obj(route.draft).str("note").isEmpty)
         let row = try XCTUnwrap(commit.row)
         XCTAssertEqual(row.obj("body").obj("payload").str("caption"),"Fan stopped")
         XCTAssertEqual(work.queue.map(\.id),[row.id])

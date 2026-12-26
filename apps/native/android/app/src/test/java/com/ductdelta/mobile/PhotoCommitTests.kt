@@ -46,6 +46,28 @@ class PhotoCommitTests {
         assertArrayEquals(bytes,again.stagedMedia(saved["_issuePhoto0"].orEmpty()))
     }
 
+    @Test fun photoWithoutExplicitCaptionNeverConsumesTheDraftNote() {
+        for (text in listOf("For the lead","🔧".repeat(501))) {
+            val api = ServiceStub()
+            val work = api.restore()
+            val visit = obj("id" to "v","job_id" to "job","status" to "active","events" to JSONArray())
+            work.store("/jobs/job",job.adding(obj("status" to "in_progress","session" to visit)))
+            work.store("/sessions/v",visit)
+            val route = Route(Page.VISIT,"v","job")
+            val scope = PhotoScope(work.epoch,route,PhotoPurpose.VisitNote)
+            val picking = PhotoReview().begin(scope)
+            val review = picking.complete(checkNotNull(picking.token),scope,bytes)
+            val fields = mapOf("note" to text,"answer-1" to "Unsent answer")
+            work.saveDraft(route.draft,Record(fields))
+            val row = requireNotNull(work.commitPhoto(review,route,fields).row)
+            assertFalse(row.obj("body").obj("payload").has("caption"))
+            val stored = api.restore()
+            assertEquals(text,stored.drafts.obj(route.draft).str("note"))
+            assertEquals("Unsent answer",stored.drafts.obj(route.draft).str("answer-1"))
+            assertEquals(listOf(row.id),stored.queue.map { it.id })
+        }
+    }
+
     @Test fun visitPhotoRechecksTheSavedAssignmentAndPreservesTheNoteUntilCommit() {
         val api = ServiceStub()
         val visit = obj("id" to "v","job_id" to "job","status" to "active","events" to JSONArray())
@@ -73,7 +95,14 @@ class PhotoCommitTests {
         assertTrue(runCatching { work.commitPhoto(review,route,fields) }.isFailure)
         assertTrue(work.queue.isEmpty())
         work.store("/jobs/job",active.adding(obj("version" to 3)))
-        val row = requireNotNull(work.commitPhoto(review,route,fields).row)
+        val oversized = "🔧".repeat(501)
+        assertTrue(validVisitCaption("🔧".repeat(500)))
+        assertFalse(validVisitCaption(oversized))
+        assertTrue(runCatching { work.commitPhoto(review,route,mapOf("note" to oversized),oversized) }.isFailure)
+        assertTrue(runCatching { work.commitPhoto(review,route,fields,"Earlier note") }.isFailure)
+        assertTrue(work.queue.isEmpty())
+        val row = requireNotNull(work.commitPhoto(review,route,fields,fields["note"]).row)
+        assertTrue(work.drafts.obj(route.draft).str("note").isEmpty())
         assertEquals("Fan stopped",row.obj("body").obj("payload").str("caption"))
         assertEquals(listOf(row.id),work.queue.map { it.id })
         assertArrayEquals(bytes,work.capture(row))

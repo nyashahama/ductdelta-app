@@ -238,7 +238,21 @@ private val LocalPhotoLaunchers = staticCompositionLocalOf<PhotoLaunchers> { err
                     Copy(transferProgress,Ink,16,true)
                     Action("Cancel scan",false) { stopTransfer() }
                 }
-                Action("Use photo",enabled = !busy) {
+                val note = if (scope.purpose == PhotoPurpose.VisitNote) field("note") else ""
+                val offer = validVisitCaption(note)
+                if (offer) {
+                    Panel {
+                        Kicker("Draft note")
+                        Copy(note,Ink)
+                        Copy("Using this as the caption will clear the separate draft.")
+                        Action("Use photo with caption",false,enabled = !busy) {
+                            if (!busy && currentPhotoScope(scope) && photo.matches(token,scope)) usePhoto(note)
+                        }
+                    }
+                } else if (note.isNotEmpty()) {
+                    Copy("Your note will stay in drafts. Photo captions can have up to 500 characters.")
+                }
+                Action(if (offer) "Use photo only" else "Use photo",enabled = !busy) {
                     if (!busy && currentPhotoScope(scope) && photo.matches(token,scope)) usePhoto()
                 }
             }

@@ -268,7 +268,21 @@ private struct PhotoPreview:View {
                     action("Cancel scan",primary:false) { m.stopTransfer() }
                 } else if m.busy { ProgressView("Please wait") }
                 else if stale { warning("The check changed. This photo cannot answer a different check.") }
-                action("Use photo",enabled:image != nil && !m.busy && !stale) {
+                let note = request.scope.purpose == .visitNote ? m.field("note") : ""
+                let offer = validVisitCaption(note)
+                if offer {
+                    panel {
+                        kicker("Draft note")
+                        copy(note,.ink)
+                        copy("Using this as the caption will clear the separate draft.")
+                        action("Use photo with caption",primary:false,enabled:image != nil && !m.busy) {
+                            if request.current(m) { m.usePhoto(caption:note) }
+                        }
+                    }
+                } else if !note.isEmpty {
+                    copy("Your note will stay in drafts. Photo captions can have up to 500 characters.")
+                }
+                action(offer ? "Use photo only" : "Use photo",enabled:image != nil && !m.busy && !stale) {
                     if request.current(m) { m.usePhoto() }
                 }
                 action("Discard photo",primary:false,enabled:!m.busy) {
