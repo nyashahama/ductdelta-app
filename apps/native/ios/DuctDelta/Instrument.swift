@@ -112,7 +112,14 @@ struct ReadingInstrument: View {
     private func controls(_ number:Double?) -> some View {
         HStack(spacing:2) {
             if compatible.count > 1 {
-                options(compatible.keys.sorted().map { ($0,compatible[$0]?.label ?? $0) },unit) { m.set("unit",$0) }
+                ForEach(compatible.keys.sorted(),id:\.self) { key in
+                    Button { m.set("unit",key) } label: {
+                        Text(compatible[key]?.label ?? key).font(.custom("Geist-SemiBold",size:15))
+                            .frame(minWidth:48,minHeight:48).padding(.horizontal,2)
+                            .foregroundStyle(unit == key ? Color.white : .ink)
+                            .background(unit == key ? Color.cobalt : .mist,in:Capsule())
+                    }.buttonStyle(.plain).accessibilityAddTraits(unit == key ? .isSelected : [])
+                }
             } else { copy(compatible[unit]?.label ?? unit,.cobalt,16,true) }
             Spacer(minLength:0)
             ForEach([-1,1],id:\.self) { direction in

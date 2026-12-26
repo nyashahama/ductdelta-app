@@ -4,7 +4,7 @@ final class FieldUITests: XCTestCase {
     let app = XCUIApplication()
 
     private func capture(_ name:String) {
-        let image = XCTAttachment(screenshot:XCUIScreen.main.screenshot())
+        let image = XCTAttachment(data:XCUIScreen.main.screenshot().pngRepresentation,uniformTypeIdentifier:"public.png")
         image.name = name
         image.lifetime = .keepAlways
         add(image)
@@ -14,13 +14,16 @@ final class FieldUITests: XCTestCase {
         let button = app.buttons[label].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout:12), "Missing " + label)
         if !button.isHittable { app.swipeUp() }
-        let usable = XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true AND hittable == true"), object: button)
+        let usable = XCTNSPredicateExpectation(predicate:NSPredicate { object,_ in
+            guard let element = object as? XCUIElement else { return false }
+            return element.exists && element.isEnabled && element.isHittable
+        }, object: button)
         XCTAssertEqual(XCTWaiter.wait(for:[usable], timeout:10), .completed, "Unavailable " + label)
         button.tap()
     }
 
     private func type(_ field:String, _ text:String) {
-        let input = app.textFields[field].firstMatch
+        let input = app.descendants(matching:.any).matching(identifier:field).firstMatch
         XCTAssertTrue(input.waitForExistence(timeout:12))
         input.tap()
         input.typeText(text)
@@ -30,13 +33,14 @@ final class FieldUITests: XCTestCase {
     func testFieldScreens() {
         continueAfterFailure = false
         app.launch()
-        if app.textFields["email"].waitForExistence(timeout:5) {
-            capture("01-login")
-            type("email","alex@example.test")
-            tap("Send code")
-            type("code","123456")
-            tap("Verify & sign in")
-        }
+        let login = app.buttons["Send code"].firstMatch.waitForExistence(timeout:20)
+        capture("01-login")
+        if !login { print("Initial screen",app.debugDescription) }
+        XCTAssertTrue(login,"A fresh simulator must show the sign-in form")
+        type("email","alex@example.test")
+        tap("Send code")
+        type("code","123456")
+        tap("Verify & sign in")
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:12))
         capture("02-day")
         tap("job-job")
@@ -54,7 +58,7 @@ final class FieldUITests: XCTestCase {
         tap("Back")
         tap("Back")
         tap("Library")
-        XCTAssertTrue(app.textFields["q"].waitForExistence(timeout:12))
+        XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"q").firstMatch.waitForExistence(timeout:12))
         capture("06-library")
         tap("Profile")
         XCTAssertTrue(app.buttons.containing(.staticText,identifier:"Saved drafts").firstMatch.exists ||
