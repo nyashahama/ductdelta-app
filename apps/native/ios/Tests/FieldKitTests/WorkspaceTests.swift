@@ -60,6 +60,22 @@ final class WorkspaceTests:XCTestCase {
         XCTAssertEqual(attempts,2)
     }
 
+    @MainActor func testUnrelatedReceiptsNeverClearOrPublishNotes() async throws {
+        let service = ServiceStub(), workspace = try service.restore()
+        let note = event("v","note",["text":"Check panel"])
+        try workspace.enqueue([note])
+        let answer = note.obj("body").adding(["seq":2,"actor":"tech","actor_user_id":"tech"])
+        for response:Record in [answer.adding(["actor":"system"]),answer.adding(["actor_user_id":"another"]),answer] {
+            service.request = { [self] _,_ in
+                let body:Record = ["session":visit,"event":response,"card":["seq":response.str("actor_user_id") == "tech" && response.str("actor") == "tech" ? 2 : 3]]
+                return ["results":[["id":note.id,"status":201,"body":body] as Record]]
+            }
+            try await workspace.sync()
+            XCTAssertEqual(workspace.queue.first?.id,note.id)
+            XCTAssertTrue(try workspace.cached("/sessions/v").isEmpty)
+        }
+    }
+
     @MainActor func testDeferredSpeechCannotStarveAnotherChange() async throws {
         let service = ServiceStub(), rows = (0..<101).map { _ in event("v","audio",["key":"test","duration_ms":1000]) }
         let w = try service.restore()
@@ -73,7 +89,7 @@ final class WorkspaceTests:XCTestCase {
             XCTAssertFalse(sent.contains { $0["speech_after"] != nil })
             let results:[Record] = sent.map { item in
                 if item.id == note.id {
-                    return ["id":note.id,"status":201,"body":["session":visit,"event":note.obj("body").adding(["seq":103])]]
+                    return ["id":note.id,"status":201,"body":["session":visit,"event":note.obj("body").adding(["seq":103,"actor":"tech"])]]
                 }
                 return ["id":item.id,"status":503,"problem":["code":"degraded","degraded_features":["typed_input"]] as Record]
             }
@@ -164,7 +180,7 @@ final class WorkspaceTests:XCTestCase {
         try w.store("/sessions/v",visit)
         let row = event("v","skip",["for_card_seq":2,"reason":"unsafe"])
         try w.enqueue([row])
-        let answer = row.obj("body").adding(["seq":3])
+        let answer = row.obj("body").adding(["seq":3,"actor":"tech"])
         service.request = { [self] path,_ in
             XCTAssertEqual(path,"/sync")
             let body:Record = ["session":visit,"event":answer]

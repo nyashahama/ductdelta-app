@@ -71,6 +71,23 @@ class WorkspaceTest {
         assertEquals(2,attempts)
     }
 
+    @Test fun unrelatedReceiptsNeverClearOrPublishNotes() = runBlocking {
+        val service = ServiceStub()
+        val workspace = service.restore()
+        val note = event("v","note",obj("text" to "Check panel"))
+        workspace.enqueue(listOf(note))
+        val answer = note.obj("body").adding(obj("seq" to 2,"actor" to "tech","actor_user_id" to "tech"))
+        for (response in listOf(answer.adding(obj("actor" to "system")),answer.adding(obj("actor_user_id" to "another")),answer)) {
+            service.request = { _,_ ->
+                val body = obj("session" to visit,"event" to response,"card" to obj("seq" to (if (response === answer) 2 else 3)))
+                obj("results" to JSONArray().put(obj("id" to note.id,"status" to 201,"body" to body)))
+            }
+            workspace.sync()
+            assertEquals(note.id,workspace.queue.firstOrNull()?.id)
+            assertEquals(0,workspace.cached("/sessions/v").length())
+        }
+    }
+
     @Test fun deferredSpeechCannotStarveAnotherChange() = runBlocking {
         val service = ServiceStub()
         val rows = List(101) { event("v","audio",obj("key" to "test","duration_ms" to 1000)) }
@@ -84,7 +101,7 @@ class WorkspaceTest {
             assertFalse(sent.any { it.has("speech_after") })
             val results = sent.map {
                 if (it.id == note.id) obj("id" to note.id,"status" to 201,"body" to obj("session" to visit,
-                    "event" to note.obj("body").adding(obj("seq" to 103))))
+                    "event" to note.obj("body").adding(obj("seq" to 103,"actor" to "tech"))))
                 else obj("id" to it.id,"status" to 503,"problem" to obj("code" to "degraded","degraded_features" to JSONArray().put("typed_input")))
             }
             obj("results" to JSONArray(results))
@@ -169,7 +186,7 @@ class WorkspaceTest {
         w.store("/sessions/v",visit)
         val row = event("v","skip",obj("for_card_seq" to 2,"reason" to "unsafe"))
         w.enqueue(listOf(row))
-        val answer = row.obj("body").adding(obj("seq" to 3))
+        val answer = row.obj("body").adding(obj("seq" to 3,"actor" to "tech"))
         service.request = { path, _ ->
             assertEquals("/sync",path)
             val body = obj("session" to visit, "event" to answer)

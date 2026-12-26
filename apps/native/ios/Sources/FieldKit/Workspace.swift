@@ -500,7 +500,7 @@ final class Workspace {
         let confirmed = try results.filter { receipt -> Bool in
             guard (200...299).contains(receipt.int("status")) else { return true }
             guard let row = batch.first(where:{ $0.id == receipt.id }),
-                  results.filter({ $0.id == receipt.id }).count == 1, validReceipt(row,receipt.obj("body")) else { return false }
+                  results.filter({ $0.id == receipt.id }).count == 1, validReceipt(row,receipt.obj("body"),user:profile.obj("user").id) else { return false }
             return try rememberReceipt(row,receipt.obj("body"))
         }
         let remaining: [Record] = reconcile(queue, confirmed).map { row in

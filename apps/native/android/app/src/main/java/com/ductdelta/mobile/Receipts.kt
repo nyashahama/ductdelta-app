@@ -3,7 +3,7 @@ package com.ductdelta.mobile
 import org.json.JSONArray
 
 /** A 2xx response is only a receipt for the same resource and operation. */
-fun validReceipt(row: Record, body: Record): Boolean {
+fun validReceipt(row: Record, body: Record,user:String? = null): Boolean {
     val path = row.str("path").split("/")
     if (path.size !in 3..5 || path[1] != "v1") return false
     val resource = path[2]
@@ -30,7 +30,9 @@ fun validReceipt(row: Record, body: Record): Boolean {
         val received = body.obj("event")
         val payload = received.obj("payload")
         if (action.isEmpty()) return session.str("job_id") == sent.str("job_id")
-        if (received.int("seq") < 2 || received.id.isEmpty()) return false
+        if (received.int("seq") < 2 || received.id.isEmpty() || received.str("actor") != "tech" ||
+            received.int("seq") == body.obj("card").int("seq")) return false
+        if (user != null && !received.isNull("actor_user_id") && received.str("actor_user_id") != user) return false
         return when (action) {
             "events" -> received.id == sent.id && received.str("kind") == sent.str("kind") &&
                 payload.int("for_card_seq") == sent.obj("payload").int("for_card_seq") &&
@@ -38,7 +40,7 @@ fun validReceipt(row: Record, body: Record): Boolean {
             "conclusion" -> received.id == sent.str("event_id") && payload.int("card_seq") == sent.int("card_seq") &&
                 received.str("kind") == (if (sent.str("decision") == "accept") "conclusion_accepted" else "conclusion_rejected")
             "abandon" -> received.id == sent.str("event_id") && received.str("kind") == "abandoned" &&
-                session.str("status") == "abandoned" && payload.str("reason") == sent.str("reason")
+                session.str("status") == "abandoned" && payload.str("reason") == sent.str("reason") && payload.str("note") == sent.str("note")
             else -> false
         }
     }

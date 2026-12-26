@@ -105,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
                     if reading["for_card_seq"] != 2 or reading["quantity"] != {"unit": "degF", "value": 54}:
                         return self.respond({}, 422)
                     if len(events) == 2:
-                        events.append(dict(sent, seq=3, created_at="2026-07-01T12:10:00Z"))
+                        events.append(dict(sent, seq=3, actor="tech", actor_user_id="tech", created_at="2026-07-01T12:10:00Z"))
                         follow = dict(kind="ask", title="Is the fan running?", instruction="Use the status display.",
                                       safety=[], choices=["Yes", "No"], citations=[], hypotheses=[])
                         events.append(dict(id="c2", seq=4, kind="step_card", payload=dict(v=1, step_number=2,

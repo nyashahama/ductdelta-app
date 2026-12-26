@@ -548,7 +548,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val confirmed = results.filter { receipt ->
             if (receipt.int("status") !in 200..299) return@filter true
             val row = batch.single { it.id == receipt.id }
-            results.count { it.id == receipt.id } == 1 && validReceipt(row,receipt.obj("body")) &&
+            results.count { it.id == receipt.id } == 1 && validReceipt(row,receipt.obj("body"),profile.obj("user").id) &&
                 rememberReceipt(row,receipt.obj("body"))
         }
         val remaining = reconcile(queue, confirmed).map { row ->

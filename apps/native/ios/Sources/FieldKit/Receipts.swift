@@ -1,7 +1,7 @@
 import Foundation
 
 /// A 2xx response is only a receipt for the same resource and operation.
-func validReceipt(_ row:Record,_ body:Record) -> Bool {
+func validReceipt(_ row:Record,_ body:Record,user:String? = nil) -> Bool {
     let path = row.str("path").components(separatedBy:"/")
     guard (3...5).contains(path.count), path[1] == "v1" else { return false }
     let resource = path[2], sent = row.obj("body")
@@ -27,7 +27,9 @@ func validReceipt(_ row:Record,_ body:Record) -> Bool {
               ["active","concluded","closed","abandoned"].contains(session.str("status")) else { return false }
         let received = body.obj("event"), payload = received.obj("payload")
         if action.isEmpty { return session.str("job_id") == sent.str("job_id") }
-        guard received.int("seq") >= 2, !received.id.isEmpty else { return false }
+        guard received.int("seq") >= 2, !received.id.isEmpty, received.str("actor") == "tech",
+              received.int("seq") != body.obj("card").int("seq") else { return false }
+        if let user, let owner = received["actor_user_id"], !(owner is NSNull), owner as? String != user { return false }
         switch action {
         case "events":
             return received.id == sent.id && received.str("kind") == sent.str("kind") &&
@@ -37,7 +39,7 @@ func validReceipt(_ row:Record,_ body:Record) -> Bool {
                 received.str("kind") == (sent.str("decision") == "accept" ? "conclusion_accepted" : "conclusion_rejected")
         case "abandon":
             return received.id == sent.str("event_id") && received.str("kind") == "abandoned" &&
-                session.str("status") == "abandoned" && payload.str("reason") == sent.str("reason")
+                session.str("status") == "abandoned" && payload.str("reason") == sent.str("reason") && payload.str("note") == sent.str("note")
         default: return false
         }
     }
