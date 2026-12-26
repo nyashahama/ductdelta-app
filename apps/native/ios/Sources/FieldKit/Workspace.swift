@@ -348,12 +348,24 @@ final class Workspace {
     }
 
     func attach(_ session: String, bytes: Data, kind: String, details: Record, draft:String = "", fields:[String:String] = [:]) throws {
-        let row = event(session, kind, details).adding(["blob": kind])
-        let file = scope + "\nfiles\n" + row.id
+        let row = event(session, kind, details)
         let remaining = remainingVisitFields(fields,row)
+        try enqueueWithCapture([row],row:row.id,bytes:bytes,kind:kind,draft:draft,retaining:remaining.isEmpty ? nil : remaining)
+    }
+
+    func capture(_ row:Record) throws -> Data? {
+        guard signedIn, !updateRequired, queue.contains(where:{ $0.id == row.id && $0["blob"] != nil }) else { return nil }
+        return try storage.read(scope + "\nfiles\n" + row.id)
+    }
+
+    func enqueueWithCapture(_ changes:[Record],row:String,bytes:Data,kind:String,draft:String = "",retaining:Record? = nil) throws {
+        guard signedIn, !bytes.isEmpty, ["photo","audio"].contains(kind), changes.contains(where:{ $0.id == row }),
+              !queue.contains(where:{ $0.id == row }) else { throw ServiceError("Couldn’t save this attachment.") }
+        let file = scope + "\nfiles\n" + row
         try storage.write(file,bytes)
-        do { try enqueue([row],draft:draft,retaining:remaining.isEmpty ? nil : remaining) }
-        catch { try? storage.write(file,nil); throw error }
+        do {
+            try enqueue(changes.map { $0.id == row ? $0.adding(["blob":kind]) : $0 },draft:draft,retaining:retaining)
+        } catch { try? storage.write(file,nil); throw error }
     }
 
     var waitingOnSpeech:Bool { !queue.isEmpty && queue.allSatisfy { $0["speech_after"] != nil && $0["error"] == nil } }
@@ -389,26 +401,25 @@ final class Workspace {
 
     private func syncBatch(_ batch:[Record]) async throws {
         var wire: [Record] = []
-        for row in batch {
-            var copy = row
-            copy.removeValue(forKey:"input")
-            copy.removeValue(forKey: "blob")
-            copy.removeValue(forKey:"speech_after")
-            copy.removeValue(forKey:"status")
-            copy.removeValue(forKey: "unit_preview")
-            let body = row.obj("body"), payload = body.obj("payload")
-            if row["blob"] != nil && payload["key"] == nil {
-                guard let bytes = try storage.read(scope + "\nfiles\n" + row.id) else {
-                    throw ServiceError("Attachment unavailable.")
+        var blocked = Set<String>()
+        for row in batch where !blocked.contains(row.str("resource_id")) {
+            var next = row
+            if row["blob"] != nil && captureKey(row).isEmpty {
+                guard let bytes = try capture(row), !bytes.isEmpty else {
+                    blocked.insert(row.str("resource_id"))
+                    let failed = row.adding(["error":"Attachment unavailable. Check the original or discard this change."])
+                    try persist(queue.map { $0.id == row.id ? failed : $0 },drafts)
+                    continue
                 }
                 let key = try await upload(bytes, kind: row.str("blob"))
-                copy["body"] = body.adding(["payload": payload.adding(["key": key])])
-                try persist(queue.map { $0.id == row.id ? copy.adding(["blob": row.str("blob")]) : $0 }, drafts)
+                next = replacingCaptureKey(row,key)
+                try persist(queue.map { $0.id == row.id ? next : $0 },drafts)
             }
-            wire.append(copy)
+            wire.append(wireMutation(next))
         }
+        if wire.isEmpty { return }
         let response = try await request("/sync", method: "POST", body: ["mutations": wire])
-        let ids = Set(batch.map(\.id))
+        let ids = Set(wire.map(\.id))
         let results = response.rows("results").filter { ids.contains($0.id) }
         let confirmed = try results.filter { receipt -> Bool in
             guard (200...299).contains(receipt.int("status")) else { return true }
@@ -420,10 +431,9 @@ final class Workspace {
             let receipts = results.filter { $0.id == row.id }
             if row["blob"] != nil, receipts.count == 1, let receipt = receipts.first,
                receipt.int("status") == 404, receipt.obj("problem").str("code") == "upload_not_found" {
-                var copy = row, payload = row.obj("body").obj("payload")
-                copy.removeValue(forKey: "error")
-                payload.removeValue(forKey: "key")
-                copy["body"] = row.obj("body").adding(["payload": payload])
+                var copy = replacingCaptureKey(row,nil)
+                copy.removeValue(forKey:"error")
+                copy.removeValue(forKey:"status")
                 return copy
             }
             return row

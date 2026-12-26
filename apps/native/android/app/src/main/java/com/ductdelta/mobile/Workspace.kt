@@ -343,12 +343,24 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     }
 
     fun attach(session: String, bytes: ByteArray, kind: String, details: Record,draft:String = "",fields:Map<String,String> = emptyMap()) {
-        val row = event(session, kind, details).put("blob", kind)
-        val file = "$scope\nfiles\n" + row.id
+        val row = event(session, kind, details)
         val remaining = remainingVisitFields(fields,row)
+        enqueueWithCapture(listOf(row),row.id,bytes,kind,draft,if (remaining.isEmpty()) null else Record(remaining))
+    }
+
+    fun capture(row:Record):ByteArray? {
+        if (!signedIn || updateRequired || queue.none { it.id == row.id && it.has("blob") }) return null
+        return storage.read("$scope\nfiles\n" + row.id)
+    }
+
+    fun enqueueWithCapture(changes:List<Record>,row:String,bytes:ByteArray,kind:String,draft:String = "",retaining:Record? = null) {
+        require(signedIn && bytes.isNotEmpty() && kind in listOf("photo","audio") &&
+            changes.any { it.id == row } && queue.none { it.id == row })
+        val file = "$scope\nfiles\n$row"
         storage.write(file,bytes)
-        try { enqueue(listOf(row),draft,if (remaining.isEmpty()) null else Record(remaining)) }
-        catch (e:Exception) { runCatching { storage.write(file,null) }; throw e }
+        try {
+            enqueue(changes.map { if (it.id == row) it.adding(obj("blob" to kind)) else it },draft,retaining)
+        } catch (e:Exception) { runCatching { storage.write(file,null) }; throw e }
     }
 
     val waitingOnSpeech get() = queue.isNotEmpty() && queue.all { it.has("speech_after") && !it.has("error") }
@@ -377,23 +389,28 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     }
 
     private suspend fun syncBatch(batch:List<Record>) {
-        val wire = batch.map { row ->
-            val copy = json(row.toString())
-            copy.remove("input")
-            copy.remove("blob")
-            copy.remove("speech_after")
-            copy.remove("status")
-            copy.remove("unit_preview")
-            if (row.has("blob") && !row.obj("body").obj("payload").has("key")) {
-                val bytes = storage.read("$scope\nfiles\n${row.id}") ?: throw IOException("Attachment unavailable")
-                val key = upload(bytes, row.str("blob"))
-                copy.obj("body").obj("payload").put("key", key)
-                persist(queue.map { if (it.id == row.id) copy.adding(obj("blob" to row.str("blob"))) else it }, drafts)
+        val wire = mutableListOf<Record>()
+        val blocked = mutableSetOf<String>()
+        for (row in batch) {
+            if (row.str("resource_id") in blocked) continue
+            var next = row
+            if (row.has("blob") && captureKey(row).isEmpty()) {
+                val bytes = capture(row)
+                if (bytes == null || bytes.isEmpty()) {
+                    blocked.add(row.str("resource_id"))
+                    val failed = row.adding(obj("error" to "Attachment unavailable. Check the original or discard this change."))
+                    persist(queue.map { if (it.id == row.id) failed else it },drafts)
+                    continue
+                }
+                val key = upload(bytes,row.str("blob"))
+                next = replacingCaptureKey(row,key)
+                persist(queue.map { if (it.id == row.id) next else it },drafts)
             }
-            copy
+            wire.add(wireMutation(next))
         }
+        if (wire.isEmpty()) return
         val results = request("/sync", "POST", obj("mutations" to JSONArray(wire))).rows("results")
-            .filter { receipt -> batch.any { it.id == receipt.id } }
+            .filter { receipt -> wire.any { it.id == receipt.id } }
         val confirmed = results.filter { receipt ->
             if (receipt.int("status") !in 200..299) return@filter true
             val row = batch.single { it.id == receipt.id }
@@ -403,7 +420,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val remaining = reconcile(queue, confirmed).map { row ->
             val result = results.singleOrNull { it.id == row.id }
             if (row.has("blob") && result?.int("status") == 404 && result.obj("problem").str("code") == "upload_not_found") {
-                json(row.toString()).apply { remove("error"); obj("body").obj("payload").remove("key") }
+                replacingCaptureKey(row,null).apply { remove("error"); remove("status") }
             } else row
         }
         if (remaining.size < queue.size) lastSync = java.time.Instant.now().toString()

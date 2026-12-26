@@ -15,7 +15,8 @@ final class ServiceStub:Transport {
         return try await request(path,body)
     }
     func download(_ address:String,token:String) async throws -> Data { throw URLError(.unsupportedURL) }
-    func upload(_ data:Data,slot:Record) async throws { throw URLError(.unsupportedURL) }
+    var put:(Data,Record) throws -> Void = { _,_ in throw URLError(.unsupportedURL) }
+    func upload(_ data:Data,slot:Record) async throws { try put(data,slot) }
     @MainActor func restore(_ user:String = "tech",role:String = "tech") throws -> Workspace {
         try storage.save("credentials",["origin":origin,"token":"test","expires_at":"2099-01-01T00:00:00Z",
             "tenant":["id":"team"],"user":["id":user,"role":role,"active":true] as Record])

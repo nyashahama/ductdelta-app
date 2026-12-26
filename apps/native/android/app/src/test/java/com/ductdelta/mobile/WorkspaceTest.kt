@@ -29,7 +29,8 @@ internal class ServiceStub : Transport {
         return request(path,body)
     }
     override suspend fun download(address:String,token:String): ByteArray = error("Unexpected download")
-    override suspend fun upload(bytes:ByteArray,slot:Record): Unit = error("Unexpected upload")
+    var put:(ByteArray,Record)->Unit = { _,_ -> error("Unexpected upload") }
+    override suspend fun upload(bytes:ByteArray,slot:Record) = put(bytes,slot)
     fun restore(user:String = "tech", role:String = "tech"):Workspace {
         storage.save("credentials",obj("origin" to origin,"token" to "test","expires_at" to "2099-01-01T00:00:00Z",
             "tenant" to obj("id" to "team"),"user" to obj("id" to user,"role" to role,"active" to true)))
