@@ -589,13 +589,19 @@ final class FieldModel {
             if [.visit,.reading].contains(route.page) {
                 // Preserve the mounted recorder and its unsent take during a
                 // same-visit refresh. A new route already cleared currentWork.
-                let job = try await workspace.get("/jobs/"+route.context)
-                guard job.id == route.context else {
+                do {
+                    let job = try await workspace.get("/jobs/"+route.context)
+                    guard !job.id.isEmpty, job.id == route.context else {
+                        throw ServiceError("Return to the current work order.")
+                    }
+                    currentWork = job
+                    // Lock a superseded check even if the subsequent visit read fails.
+                    record = keepingSteps(record,job.obj("session"))
+                } catch {
                     currentWork = [:]
                     record = [:]
-                    throw ServiceError("Return to the current work order.")
+                    throw error
                 }
-                currentWork = job
             }
             if pending { fromServer = ["id":route.id] }
             else if route.page == .help { fromServer = try await workspace.loadHelp(route.id) }

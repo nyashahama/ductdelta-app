@@ -47,6 +47,21 @@ data class Route(val page: Page, val id: String = "", val context: String = "", 
     }
 }
 
+internal suspend fun Workspace.loadVisit(route:Route,shown:() -> Record,publish:(Record,Record) -> Unit):Record {
+    // Keep the recorder mounted while the same assignment is being checked.
+    val job = try {
+        val order = get("/jobs/"+route.context)
+        if (order.id.isEmpty() || order.id != route.context) throw ServiceError(0,"Return to the current work order.")
+        order
+    } catch (error:Exception) {
+        publish(obj(),obj())
+        throw error
+    }
+    // Lock a superseded check even if the subsequent visit read fails.
+    publish(job,keepingSteps(shown(),job.obj("session")))
+    return get(route.path)
+}
+
 class FieldModel(app: Application) : AndroidViewModel(app) {
     val origin = canonicalOrigin(BuildConfig.ORIGIN.ifEmpty { if (BuildConfig.DEBUG) "http://127.0.0.1:8787" else "" },BuildConfig.DEBUG).orEmpty()
     val workspace = Workspace(origin, API(origin, BuildConfig.DEBUG), PrivateStorage(app), EarlierDatabase(app.filesDir))
@@ -555,17 +570,11 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         val pendingJob = isJob && workspace.queue.any { it.str("path") == "/v1/jobs" && it.obj("body").id == route.id }
         val fromServer = try {
             if (route.page in listOf(Page.VISIT,Page.READING)) {
-                // A same-visit refresh must not unmount the recorder while
-                // its owner is being revalidated. open() clears it on navigation.
-                val job = workspace.get("/jobs/"+route.context)
-                if (job.id != route.context) {
-                    currentWork = obj()
-                    record = obj()
-                    throw ServiceError(0,"Return to the current work order.")
+                workspace.loadVisit(route,{ record }) { job,shown ->
+                    currentWork = job
+                    record = shown
                 }
-                currentWork = job
-            }
-            if (pendingJob) obj("id" to route.id)
+            } else if (pendingJob) obj("id" to route.id)
             else if (route.page == Page.HELP) workspace.loadHelp(route.id)
             else workspace.get(path, save = cacheable)
         } catch (e:IOException) {
