@@ -13,7 +13,7 @@ final class ReadCache: @unchecked Sendable {
     private var closed = false
     private var clock = 0
     private var barrier = 0
-    private var writes = [String:Int]()
+    private var writes = [String:(committed:Int,authorized:Int)]()
     private var refusedPages = [String:Int]()
     private var refusedTerms = [String:Set<String>]()
     private var pending:String?
@@ -31,6 +31,12 @@ final class ReadCache: @unchecked Sendable {
         defer { lock.unlock() }
         clock += 1
         return clock
+    }
+    // Commit order protects same-version data. Access follows request starts
+    // or a direct local receipt. Rewriting a saved list grants no new access.
+    private func written(_ path:String,_ start:Int?) {
+        let authorized = max(writes[path]?.authorized ?? 0,start ?? 0)
+        writes[path] = (begin(),authorized)
     }
     private func file(_ path:String) -> String {
         root + (helpVisit(path) == nil ? "\nrecords\n" : "\nreplies\n") + path
@@ -72,7 +78,7 @@ final class ReadCache: @unchecked Sendable {
             refusedTerms[path,default:[]].insert(filter.term.lowercased())
             return
         }
-        if (writes[path] ?? 0) > ticket { return }
+        if (writes[path]?.authorized ?? 0) > ticket { return }
         if path.hasPrefix("/help") { try storage.clear(root+"\nreplies"); return }
         guard filter.directory || helpVisit(path) != nil || Self.record(path) else { return }
         barrier = begin()
@@ -223,7 +229,7 @@ final class ReadCache: @unchecked Sendable {
                 if next.blocked.contains(key) { continue }
                 let item = try path == "/jobs" ? checkedJob(raw) : raw
                 try locations.check(path == "/assets" ? item : item.obj("asset"))
-                let used = Self.upsert(&next,key,item,start,writes[key] ?? 0,now)
+                let used = Self.upsert(&next,key,item,start,writes[key]?.committed ?? 0,now)
                 if used { touched.append(key) }
                 let best = next.current(key)
                 if path != "/jobs" || filter.allows(best,user) { ids.append(raw.id) }
@@ -235,8 +241,11 @@ final class ReadCache: @unchecked Sendable {
             let normalized = ids.map { next.current(path+"/"+$0) }.filter { !$0.isEmpty }
             next.trimDirectory()
             try commit(next)
-            if ticket != nil { refusedTerms[filter.key]?.remove(filter.term.lowercased()) }
-            for key in touched { writes[key] = begin() }
+            if let ticket {
+                refusedTerms[filter.key]?.remove(filter.term.lowercased())
+                if filter.term.isEmpty { written(filter.key,ticket) }
+            }
+            for key in touched { written(key,ticket) }
             return response.adding(["items":normalized,"_saved_at":now])
         }
 
@@ -244,6 +253,7 @@ final class ReadCache: @unchecked Sendable {
             if next.blocked.contains("/sessions/"+visit) { return [:] }
             try storage.save(file(path),response)
             if directory.blocked.contains(path) { try commit(next) }
+            written(path,start)
             return response
         }
         guard Self.record(path) else { return response }
@@ -252,10 +262,10 @@ final class ReadCache: @unchecked Sendable {
         }
         if path.hasPrefix("/jobs/") || path.hasPrefix("/assets/") || path.hasPrefix("/sites/") {
             let item = try path.hasPrefix("/jobs/") ? checkedJob(response) : response
-            let used = Self.upsert(&next,path,item,start,writes[path] ?? 0,now)
+            let used = Self.upsert(&next,path,item,start,writes[path]?.committed ?? 0,now)
             next.trimDirectory()
             try commit(next)
-            if used { writes[path] = begin() }
+            if used { written(path,start) }
             return next.current(path)
         }
 
@@ -269,7 +279,7 @@ final class ReadCache: @unchecked Sendable {
             resolved = keepingSteps(try mergeVisit(old,response),next.current("/jobs/"+job).obj("session"))
         }
         else if old.int("version") > response.int("version") ||
-            (writes[path] ?? 0) > start && old.int("version") == response.int("version") { return old }
+            (writes[path]?.committed ?? 0) > start && old.int("version") == response.int("version") { return old }
         else { resolved = response }
         resolved["_saved_at"] = now
         if next.parents[path] == nil || directory.blocked.contains(path) {
@@ -277,7 +287,7 @@ final class ReadCache: @unchecked Sendable {
             try commit(next)
         }
         try storage.save(file(path),resolved)
-        writes[path] = begin()
+        written(path,start)
         return resolved
     }
 

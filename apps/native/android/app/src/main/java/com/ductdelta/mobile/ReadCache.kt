@@ -12,7 +12,8 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
     private var closed = false
     private var clock = 0L
     private var barrier = 0L
-    private val writes = mutableMapOf<String,Long>()
+    private data class Write(val committed:Long,val authorized:Long)
+    private val writes = mutableMapOf<String,Write>()
     private val refusedPages = mutableMapOf<String,Long>()
     private val refusedTerms = mutableMapOf<String,MutableSet<String>>()
     private var pending:String? = null
@@ -20,6 +21,12 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
     private val marker = "$root\ncleanup"
     @Synchronized fun close() { closed = true }
     @Synchronized fun begin() = ++clock
+    // Commit order protects same-version data. Access follows request starts
+    // or a direct local receipt. Rewriting a saved list grants no new access.
+    private fun written(path:String,start:Long?) {
+        val authorized = maxOf(writes[path]?.authorized ?: 0L,start ?: 0L)
+        writes[path] = Write(begin(),authorized)
+    }
     private fun file(path:String) = if (helpVisit(path) == null) "$root\nrecords\n$path" else "$root\nreplies\n$path"
     private fun check() {
         if (closed) throw CancellationException()
@@ -54,7 +61,7 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
             refusedTerms.getOrPut(path) { mutableSetOf() }.add(filter.term.lowercase())
             return
         }
-        if ((writes[path] ?: 0L) > ticket) return
+        if ((writes[path]?.authorized ?: 0L) > ticket) return
         if (path.startsWith("/help")) { storage.clear("$root\nreplies"); return }
         if (!filter.directory && helpVisit(path) == null && !isRecord(path)) return
         barrier = begin()
@@ -192,14 +199,18 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
             val normalized = ids.map { next.current("$path/$it") }.filter { it.length() > 0 }
             next.trimDirectory()
             commit(next)
-            if (ticket != null) refusedTerms[filter.key]?.remove(filter.term.lowercase())
-            for (key in touched) writes[key] = begin()
+            if (ticket != null) {
+                refusedTerms[filter.key]?.remove(filter.term.lowercase())
+                if (filter.term.isEmpty()) written(filter.key,ticket)
+            }
+            for (key in touched) written(key,ticket)
             return response.adding(obj("items" to JSONArray(normalized),"_saved_at" to now))
         }
         helpVisit(path)?.let { visit ->
             if ("/sessions/$visit" in next.blocked) return obj()
             storage.save(file(path),response)
             if (path in directory.blocked) commit(next)
+            written(path,start)
             return response
         }
         if (!isRecord(path)) return response
@@ -209,7 +220,7 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
             val used = upsert(next,path,item,start,now)
             next.trimDirectory()
             commit(next)
-            if (used) writes[path] = begin()
+            if (used) written(path,start)
             return next.current(path)
         }
         val job = response.str("job_id")
@@ -218,7 +229,7 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
         val old = storage.record(file(path))
         val resolved = if (path.startsWith("/sessions/")) keepingSteps(mergeVisit(old,response),next.current("/jobs/$job").obj("session"))
         else if (old.int("version") > response.int("version") ||
-            (writes[path] ?: 0L) > start && old.int("version") == response.int("version")) return old
+            (writes[path]?.committed ?: 0L) > start && old.int("version") == response.int("version")) return old
         else response
         val saved = resolved.adding(obj("_saved_at" to now))
         if (next.parents[path] == null || path in directory.blocked) {
@@ -226,14 +237,14 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
             commit(next)
         }
         storage.save(file(path),saved)
-        writes[path] = begin()
+        written(path,start)
         return saved
     }
 
     private fun upsert(next:FieldDirectory,key:String,row:Record,started:Long,now:String):Boolean {
         val old = next.items[key] ?: obj()
         val same = old.int("version") == row.int("version")
-        if (old.int("version") > row.int("version") || same && (writes[key] ?: 0L) > started) return false
+        if (old.int("version") > row.int("version") || same && (writes[key]?.committed ?: 0L) > started) return false
         val item = row.adding(obj("_saved_at" to now))
         if (key.startsWith("/jobs/")) {
             if (same && old.str("status") in listOf("closed","cancelled") && old.str("status") != row.str("status")) return false
