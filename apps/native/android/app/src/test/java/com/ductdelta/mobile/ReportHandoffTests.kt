@@ -1,0 +1,60 @@
+package com.ductdelta.mobile
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+
+class ReportHandoffTests {
+    private val report = obj("id" to "fix","job_id" to "job","asset_id" to "unit","version" to 2,
+        "current_for_job" to true,"action" to "Replaced filter","fsm_summary" to "Office notes")
+
+    @Test fun customerRequiresOnlineAndExplicitlyCurrentReport() {
+        assertNotNull(ReportHandoff(report).text(customer = true,offline = false))
+        assertNull(ReportHandoff(report).text(customer = true,offline = true))
+        for (value in listOf(false,"true",1,null)) {
+            val earlier = ReportHandoff(json(report.toString()).put("current_for_job",value))
+            assertNull(earlier.text(customer = true,offline = false))
+            assertEquals("Office notes",earlier.text(customer = false,offline = true))
+        }
+    }
+
+    @Test fun unverifiedLegacySummaryDropsOnlyTheRestorationLine() {
+        val summary = "Action taken: Inspected fan\nService at visit: Repaired and checked\nNotes: Power off"
+        val legacy = report.adding(obj("fsm_summary" to summary,"service_result" to "restored"))
+        assertEquals("Action taken: Inspected fan\nNotes: Power off",ReportHandoff(legacy).office)
+        assertEquals(summary,ReportHandoff(legacy.adding(obj("notes" to "Verification: Fan started"))).office)
+    }
+
+    @Test fun reopenOrEitherMessageChangingRequiresAnotherTap() {
+        val shown = ReportHandoff(report)
+        for (change in listOf(obj("version" to 3),obj("current_for_job" to false),obj("action" to "Cleaned filter"),
+            obj("fsm_summary" to "New office notes"),obj("session_id" to "another"))) {
+            assertNotEquals(shown,ReportHandoff(report.adding(change)))
+        }
+        val earlier = ReportHandoff(report.adding(obj("current_for_job" to false)))
+        assertNotEquals(earlier,ReportHandoff(report.adding(obj("current_for_job" to "false"))))
+        assertEquals("Office notes",earlier.text(customer = false,offline = false))
+        assertEquals(shown,ReportHandoff(report.adding(obj("team_note" to "Private"))))
+    }
+
+    @Test fun rejectsWrongVisitOrOlderResponse() {
+        val shown = ReportHandoff(report)
+        for (change in listOf(obj("asset_id" to "other"),obj("job_id" to "other"),obj("id" to "other"),obj("version" to 1))) {
+            assertFalse(ReportHandoff(report.adding(change)).verifies(shown))
+        }
+        val newer = ReportHandoff(report.adding(obj("version" to 3)))
+        assertTrue(newer.verifies(shown))
+        assertFalse(shown.verifies(newer))
+    }
+
+    @Test fun goneClearsTheSavedReportOnCopy() = runBlocking {
+        val service = ServiceStub()
+        val work = service.restore()
+        val path = "/fix-records/fix"
+        work.store(path,report)
+        service.request = { _,_ -> throw ServiceError(410,"Gone") }
+        val issue = runCatching { work.get(path,false) }.exceptionOrNull() as ServiceError
+        assertTrue(reportRefused(issue.status))
+        assertEquals(0,work.cached(path).length())
+    }
+}

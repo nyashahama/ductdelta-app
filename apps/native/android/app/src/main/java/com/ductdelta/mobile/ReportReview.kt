@@ -68,32 +68,53 @@ fun FieldModel.leaveEditor() = perform {
 fun FieldModel.copyReport(customer:Boolean,copy:(String)->Boolean) {
     val shown = route
     val foreground = activity
-    val previous = record
-    val text = if (customer) customerReport(previous,evidence) else previous.str("fsm_summary")
+    val previous = ReportHandoff(record,evidence)
+    if (shown.page != Page.REPORT || shown.id != previous.id) return
+    val text = previous.text(customer,workspace.offline) ?: return
     perform {
+        if (activity != foreground || route != shown) return@perform
         copyResult = ""
         val marker = if (customer) "Customer" else "Office"
-        if (workspace.offline && !customer) {
+        if (workspace.offline) {
+            if (customer) return@perform
             copyResult = marker + if (copy(text)) " notes copied" else " notes available to select"
             return@perform
         }
         val latest = try { workspace.get(shown.path,false) } catch (error:ServiceError) {
-            if (error.status in listOf(403,404)) { record = obj(); results = obj() }
+            if (route == shown && reportRefused(error.status)) {
+                record = obj()
+                results = obj()
+            }
             throw error
         }
-        if (activity != foreground || route != shown) return@perform
-        if (latest.id.isBlank() || latest.id != previous.id || latest.str("job_id") != previous.str("job_id") ||
-            latest.str("asset_id") != previous.str("asset_id") || latest.str("asset_id").isBlank() ||
-            latest.int("version") < previous.int("version")) throw ServiceError(0,"Couldn’t verify this report.")
-        workspace.store(shown.path,latest)
-        record = latest
-        val current = if (customer) customerReport(latest,evidence) else latest.str("fsm_summary")
-        if (latest.int("version") != previous.int("version") || current != text ||
-            latest.str("session_id") != previous.str("session_id") || text.isEmpty()) {
-            notice = "The report changed. Review the update before copying."
+        if (activity != foreground || route != shown || previous != ReportHandoff(record,evidence)) return@perform
+        val fresh = ReportHandoff(latest,evidence)
+        if (!fresh.verifies(previous)) throw ServiceError(0,"Couldn’t verify this report.")
+        // A later receipt may have arrived while the request was in flight.
+        val saved = workspace.cached(shown.path)
+        val local = ReportHandoff(saved,evidence)
+        if (!local.verifies(previous)) {
+            record = obj()
+            results = obj()
+            throw ServiceError(0,"Couldn’t verify this report.")
+        }
+        if (local != previous) {
+            record = saved
+            notice = "The saved report changed. Review it before copying."
             prepareReport()
             return@perform
         }
-        copyResult = marker + if (copy(current)) " text copied" else " text available to select"
+        workspace.store(shown.path,latest)
+        record = latest
+        if (fresh != previous) {
+            notice = when {
+                customer && fresh.current == false -> "Nothing copied. This is an earlier visit."
+                customer && fresh.current == null -> "Nothing copied. Couldn’t confirm this visit."
+                else -> "The report changed. Review the update before copying."
+            }
+            prepareReport()
+            return@perform
+        }
+        copyResult = marker + if (copy(text)) " text copied" else " text available to select"
     }
 }

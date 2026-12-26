@@ -77,35 +77,54 @@ extension FieldModel {
     /// Only perform the clipboard write on the same foreground screen. A
     /// different revision is displayed for review and needs a second tap.
     func copyReport(customer:Bool,copy:@escaping @MainActor (String)->Bool) {
-        let shown = route, foreground = activity, previous = record
-        let text = customer ? customerReport(previous,evidence) : previous.str("fsm_summary")
+        let shown = route, foreground = activity, previous = ReportHandoff(record,evidence)
+        guard shown.page == .report, shown.id == previous.id,
+              let text = previous.text(customer:customer,offline:workspace.offline) else { return }
         perform { [self] in
+            guard activity == foreground, route == shown else { return }
             copyResult = ""
             let marker = customer ? "Customer" : "Office"
-            if workspace.offline && !customer {
+            if workspace.offline {
+                guard !customer else { return }
                 copyResult = marker + (copy(text) ? " notes copied" : " notes available to select")
                 return
             }
             let latest:Record
             do { latest = try await workspace.get(shown.path,save:false) }
             catch {
-                if let issue = error as? ServiceError,[403,404].contains(issue.status) { record = [:]; results = [:] }
+                if route == shown, let issue = error as? ServiceError, [403,404,410].contains(issue.status) {
+                    record = [:]
+                    results = [:]
+                }
                 throw error
             }
-            guard activity == foreground,route == shown else { return }
-            guard !latest.id.isEmpty, latest.id == previous.id, latest.str("job_id") == previous.str("job_id"),
-                  latest.str("asset_id") == previous.str("asset_id"), !latest.str("asset_id").isEmpty,
-                  latest.int("version") >= previous.int("version") else { throw ServiceError("Couldn’t verify this report.") }
-            try workspace.store(shown.path,latest)
-            record = latest
-            let current = customer ? customerReport(latest,evidence) : latest.str("fsm_summary")
-            guard latest.int("version") == previous.int("version"), current == text,
-                  latest.str("session_id") == previous.str("session_id"), !text.isEmpty else {
-                notice = "The report changed. Review the update before copying."
+            guard activity == foreground, route == shown, previous == ReportHandoff(record,evidence) else { return }
+            let fresh = ReportHandoff(latest,evidence)
+            guard fresh.verifies(previous) else { throw ServiceError("Couldn’t verify this report.") }
+            // A later receipt may have arrived while the request was in flight.
+            let saved = try workspace.cached(shown.path)
+            let local = ReportHandoff(saved,evidence)
+            guard local.verifies(previous) else {
+                record = [:]
+                results = [:]
+                throw ServiceError("Couldn’t verify this report.")
+            }
+            if local != previous {
+                record = saved
+                notice = "The saved report changed. Review it before copying."
                 try await prepareReport()
                 return
             }
-            copyResult = marker + (copy(current) ? " text copied" : " text available to select")
+            try workspace.store(shown.path,latest)
+            record = latest
+            guard fresh == previous else {
+                if customer && fresh.current != true {
+                    notice = fresh.current == false ? "Nothing copied. This is an earlier visit." : "Nothing copied. Couldn’t confirm this visit."
+                } else { notice = "The report changed. Review the update before copying." }
+                try await prepareReport()
+                return
+            }
+            copyResult = marker + (copy(text) ? " text copied" : " text available to select")
         }
     }
 }

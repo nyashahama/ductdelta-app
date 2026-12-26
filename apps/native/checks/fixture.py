@@ -54,7 +54,7 @@ routes = {
         events=[dict(events[0], payload=dict(v=1, text="Poor cooling in the lobby")), events[1],
                 dict(id="before", seq=3, kind="reading", payload=dict(v=1, for_card_seq=2,
                      quantity=dict(unit="degF", value=72), confirmed_out_of_range=False))]),
-    "/fix-records/report": dict(id="report", job_id="prior", asset_id="unit", session_id="archive", version=1,
+    "/fix-records/report": dict(id="report", job_id="prior", asset_id="unit", session_id="archive", version=1, current_for_job=True,
         confirmed_at="2026-04-16T14:15:00Z", confirmed_by="tech", editable_until="2099-01-01T00:00:00Z",
         root_cause="Restricted airflow", symptom="Poor cooling in the lobby", action="Replaced the return air filter.",
         service_result="restored", parts_used=[dict(part_number="FL-12", quantity=1)],

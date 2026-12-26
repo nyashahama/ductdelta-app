@@ -44,3 +44,29 @@ fun FieldModel.reconcileMessages(data:Record) {
         notice = "Delivery confirmed"
     }
 }
+
+// Reopening a job can retire a report without changing its version. Compare
+// the status and both displayed messages before copying either one.
+data class ReportHandoff(
+    val id:String, val job:String, val asset:String, val session:String, val version:Int,
+    val current:Boolean?, val office:String, private val customerText:String
+) {
+    constructor(report:Record,evidence:RepairEvidence? = null) : this(
+        report.id,report.str("job_id"),report.str("asset_id"),report.str("session_id"),report.int("version"),
+        report.opt("current_for_job") as? Boolean,
+        if (confirmedResult(report,evidence) == "restored") report.str("fsm_summary")
+        else report.str("fsm_summary").split('\n').filterNot { it.startsWith("Service at visit: Repaired and checked") }.joinToString("\n"),
+        if (report.str("action").isBlank()) "" else customerReport(report,evidence)
+    )
+
+    fun text(customer:Boolean,offline:Boolean):String? {
+        if (id.isBlank() || job.isBlank() || asset.isBlank() || version <= 0) return null
+        if (customer && (offline || current != true)) return null
+        return (if (customer) customerText else office).takeIf { it.isNotBlank() }
+    }
+
+    fun verifies(previous:ReportHandoff):Boolean =
+        id == previous.id && job == previous.job && asset == previous.asset && version >= previous.version
+}
+
+fun reportRefused(status:Int) = status in listOf(403,404,410)

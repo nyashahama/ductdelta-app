@@ -57,9 +57,9 @@ extension FieldScreen {
     }
 
     @ViewBuilder var reportActions: some View {
-        let office = data.str("fsm_summary")
+        let messages = ReportHandoff(data,m.evidence)
         heading("Office notes")
-        if !office.isEmpty {
+        if let office = messages.text(customer:false,offline:workspace.offline) {
             copy(office).textSelection(.enabled)
             action("Copy office notes",primary:false,symbol:"doc.on.doc") {
                 m.copyReport(customer:false) { copyLocally($0) }
@@ -67,13 +67,14 @@ extension FieldScreen {
             if m.copyResult.hasPrefix("Office") { copy(m.copyResult,.cobalt,16,true) }
         } else { copy("The office summary is unavailable.") }
         heading("Customer update")
-        if workspace.offline { copy("Reconnect to confirm the customer update.") }
-        else {
-            copy(customerReport(data,m.evidence)).textSelection(.enabled)
+        if let update = messages.text(customer:true,offline:workspace.offline) {
+            copy(update).textSelection(.enabled)
             action("Copy customer update",primary:false,symbol:"doc.on.doc") {
                 m.copyReport(customer:true) { copyLocally($0) }
             }
             if m.copyResult.hasPrefix("Customer") { copy(m.copyResult,.cobalt,16,true) }
-        }
+        } else if messages.current == false { copy("This report is from an earlier visit.") }
+        else if workspace.offline { copy("Reconnect to confirm the customer update.") }
+        else { copy("Couldn’t confirm the current visit. Refresh the report before sharing.") }
     }
 }

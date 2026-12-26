@@ -49,3 +49,37 @@ extension FieldModel {
         }
     }
 }
+
+// Reopening a job can retire a report without changing its version. Compare
+// the status and both displayed messages before copying either one.
+struct ReportHandoff: Equatable {
+    let id, job, asset, session: String
+    let version: Int
+    let current: Bool?
+    let office: String
+    private let customerText: String
+
+    init(_ report:Record,_ evidence:RepairEvidence? = nil) {
+        id = report.id
+        job = report.str("job_id")
+        asset = report.str("asset_id")
+        session = report.str("session_id")
+        version = report.int("version")
+        current = report.bool("current_for_job")
+        let summary = report.str("fsm_summary")
+        office = confirmedResult(report,evidence) == "restored" ? summary : summary.components(separatedBy:"\n")
+            .filter { !$0.hasPrefix("Service at visit: Repaired and checked") }.joined(separator:"\n")
+        customerText = report.str("action").trimmed.isEmpty ? "" : customerReport(report,evidence)
+    }
+
+    func text(customer:Bool,offline:Bool) -> String? {
+        guard !id.trimmed.isEmpty, !job.trimmed.isEmpty, !asset.trimmed.isEmpty, version > 0,
+              !customer || (!offline && current == true) else { return nil }
+        let message = customer ? customerText : office
+        return message.trimmed.isEmpty ? nil : message
+    }
+
+    func verifies(_ previous:ReportHandoff) -> Bool {
+        id == previous.id && job == previous.job && asset == previous.asset && version >= previous.version
+    }
+}
