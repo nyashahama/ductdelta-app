@@ -92,7 +92,10 @@ cases or append any of `ios`, `android`, `ios-help`, `android-help`,
 `PG_BINDIR` if `pg_config --bindir` selects another version. Run as a
 non-root user. Each case starts a disposable Unix-socket database, a local
 Go API, scripted model and in-memory object store. The harness exercises
-native transports without a browser, phone or provider credentials.
+native clients without a browser, phone or provider credentials. On the JVM,
+only the report PATCH uses the JDK HTTP client because the host version of
+`HttpURLConnection` rejects that method. The Android emulators exercise
+the production transport for successful and conflicting edits.
 
 **UI and upgrade** — Free port 8787 first. Each script starts its own
 fixture. Run them separately on disposable devices.
@@ -103,7 +106,7 @@ fixture. Run them separately on disposable devices.
   on the same simulator. Move previous `apps/native/ios/build/*.xcresult`
   bundles aside before rerunning.
 - `apps/native/checks/android.sh` needs the debug APK from `assembleDebug`.
-  CI uses Pixel 4 emulators on API 35 and 36 with animations disabled.
+  CI uses Pixel 4 emulators on API 26, 35 and 36 with animations disabled.
   The script clears the preview app, changes display and font settings and
   saves screenshots in `apps/native/android-shots/`. API 36+ also runs the
   earlier database check.

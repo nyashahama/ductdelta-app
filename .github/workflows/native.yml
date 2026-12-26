@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [35, 36]
+        api: [26, 35, 36]
     runs-on: ubuntu-24.04
     concurrency:
       group: native-android-${{ matrix.api }}-${{ github.ref }}

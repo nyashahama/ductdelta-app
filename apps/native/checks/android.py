@@ -19,6 +19,9 @@ def shell(*args):
 
 
 def screen():
+    # On older Android versions a dump can exit successfully without writing
+    # when the UI is busy. Never act on a node from a previous screen.
+    shell("rm","-f","/sdcard/field.xml")
     shell("uiautomator","dump","/sdcard/field.xml")
     return ET.fromstring(adb("exec-out","cat","/sdcard/field.xml"))
 
