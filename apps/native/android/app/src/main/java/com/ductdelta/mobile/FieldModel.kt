@@ -496,6 +496,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (photo.pending) return
         if (busy) { stopTransfer(); return }
         if (closeCorrection()) return
+        if (route.page == Page.IDENTIFY && results.flag("unit_match")) { results = obj(); return }
         if (route.page == Page.START && issueChanged) { showLeaveIssue = true; return }
         if (editChanged) { showDiscard = true; return }
         if (!signedIn && codeSent) {

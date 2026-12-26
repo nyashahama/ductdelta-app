@@ -530,6 +530,7 @@ final class FieldModel {
         if photo.pending { return }
         if busy { stopTransfer(); return }
         if closeCorrection() { return }
+        if route.page == .identify && results.flag("unit_match") { results = [:]; return }
         if route.page == .start, issueChanged { showLeaveIssue = true; return }
         if editChanged { showDiscard = true; return }
         if codeSent {

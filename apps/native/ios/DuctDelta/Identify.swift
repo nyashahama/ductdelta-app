@@ -5,6 +5,8 @@ extension FieldScreen {
         let id = route.id
         if data.int("version") != route.version || (data.flag("pending") && !data.flag("can_identify")) {
             warning("This job changed. Review it before selecting equipment.")
+        } else if m.results.flag("unit_match"),let unit = m.results.rows("items").first {
+            matchReview(unit)
         } else {
             let mode = identifyMode
             options([("existing","Find unit"),("new","Add unit")],mode) { set("mode",$0); m.results = [:] }
@@ -35,6 +37,31 @@ extension FieldScreen {
         }
     }
 
+    @ViewBuilder private func matchReview(_ unit:Record) -> some View {
+        heading("This serial is already on file")
+        copy("Compare the site and equipment before linking this job to the existing unit.")
+        if m.results.flag("saved") { copy("Showing a match saved on this phone.",.cobalt,15,true) }
+        if m.results.flag("model_changed") {
+            warning("The model on file differs from " + field("model") + ". Check the nameplate.")
+        }
+        if m.plateFlag("manufacturer") != nil || m.plateFlag("serial") != nil || m.plateFlag("model") != nil {
+            warning("Check the manufacturer, model and serial against the original photo.")
+        }
+        panel {
+            kicker("Unit on file")
+            heading(unit.site,21)
+            copy(unit.str("site_address"))
+            copy(unit.equipment,.ink,18,true).textSelection(.enabled)
+            copy([unit.str("refrigerant"),unit.str("voltage")].joinedNonEmpty())
+        }
+        if !field("_plate").isEmpty {
+            kicker("Your nameplate photo")
+            MediaImage(workspace:workspace,id:field("_plate"),address:"",local:true).id(field("_plate"))
+        }
+        action("Link this unit") { m.confirmUnitMatch(unit) }
+        action("Check my entries",primary:false) { m.results = [:] }
+    }
+
     private var identifyMode: String {
         field("mode").fallback(workspace.offline || !field("_plate").isEmpty ? "new" : "existing")
     }
@@ -52,7 +79,7 @@ extension FieldScreen {
 
     @ViewBuilder var newUnit: some View {
         if !field("_plate").isEmpty {
-            MediaImage(workspace:workspace,id:field("_plate"),address:"",local:true)
+            MediaImage(workspace:workspace,id:field("_plate"),address:"",local:true).id(field("_plate"))
             copy("Photo saved with this unit. Check the label and correct any details.")
             requestAction("Read nameplate",primary:false) { m.perform { try await m.readPlate() } }
             Confirm("Remove photo","Remove this label and its equipment details? The selected site stays.",danger:true) { m.removePlate() }
@@ -96,6 +123,7 @@ extension FieldScreen {
     }
 
     func createUnit() async throws {
+        if try await m.reviewUnitMatch() { return }
         let site = siteChosen ? field("siteId") : uuid7()
         let asset = uuid7(), id = route.id
         var rows: [Record] = []

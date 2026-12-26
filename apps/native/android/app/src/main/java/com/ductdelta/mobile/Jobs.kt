@@ -328,9 +328,35 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     }
 }
 
+@Composable private fun FieldModel.MatchReview(unit:Record) {
+    Heading("This serial is already on file")
+    Copy("Compare the site and equipment before linking this job to the existing unit.")
+    if (results.flag("saved")) Copy("Showing a match saved on this phone.",Blue,15,true)
+    if (results.flag("model_changed")) Alert("The model on file differs from " + field("model") + ". Check the nameplate.")
+    if (plateFlag("manufacturer") != null || plateFlag("serial") != null || plateFlag("model") != null)
+        Alert("Check the manufacturer, model and serial against the original photo.")
+    Panel {
+        Kicker("Unit on file")
+        Heading(unit.title(),21)
+        Copy(unit.str("site_address"))
+        androidx.compose.foundation.text.selection.SelectionContainer { Copy(unit.equipment,Ink,18,true) }
+        Copy(joined(unit.str("refrigerant"),unit.str("voltage")))
+    }
+    if (field("_plate").isNotEmpty()) {
+        Kicker("Your nameplate photo")
+        MediaImage(field("_plate"),"",local = true)
+    }
+    Action("Link this unit") { confirmUnitMatch(unit) }
+    Action("Check my entries",false) { results = obj() }
+}
+
 @Composable private fun FieldModel.Identify() {
     val id = route.id
     if (record.int("version") != route.version || (record.flag("pending") && !record.flag("can_identify"))) { Alert("This job changed. Review it before selecting equipment."); return }
+    if (results.flag("unit_match")) {
+        results.rows("items").firstOrNull()?.let { MatchReview(it) }
+        return
+    }
     val mode = field("mode").ifEmpty { if (workspace.offline || field("_plate").isNotEmpty()) "new" else "existing" }
     Options(listOf("existing" to "Find unit","new" to "Add unit"),mode) { set("mode",it); results = obj() }
     fun identifySearch(path: String) {
@@ -396,6 +422,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         plateFlag("voltage")?.let { Alert(it) }
         Confirm("Confirm equipment","Check the site, model and serial on the unit before linking it.") {
             perform {
+                if (reviewUnitMatch()) return@perform
                 val site = if (existing) field("siteId") else uuid7()
                 val asset = uuid7()
                 val rows = mutableListOf<Record>()
