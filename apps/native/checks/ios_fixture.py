@@ -4,10 +4,10 @@ import subprocess
 import sys
 from uuid import UUID
 
-from fixture import Handler, ThreadingHTTPServer
+from device_fixture import DeviceHandler, DeviceServer
 
 
-class Simulator(Handler):
+class Simulator(DeviceHandler):
     def do_GET(self):
         if self.path != "/__simulator/open-about":
             return super().do_GET()
@@ -19,6 +19,6 @@ class Simulator(Handler):
 
 
 if __name__ == "__main__":
-    with ThreadingHTTPServer(("127.0.0.1", 8787), Simulator) as server:
+    with DeviceServer(("127.0.0.1", 8787), Simulator) as server:
         server.device = str(UUID(sys.argv[1])).upper()
         server.serve_forever()

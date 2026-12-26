@@ -3,6 +3,7 @@ import pathlib
 import re
 import subprocess
 import time
+from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
 out = pathlib.Path("android-shots")
@@ -157,6 +158,45 @@ def reopen_field(partial, *, replacement=None):
             shell("settings put secure show_ime_with_hard_keyboard",previous)
 
 
+def lost_note_receipt():
+    # The host commits this observation but drops the response and goes
+    # offline. The app must journal it and recover the original request.
+    tap("Observation",True)
+    shell("input text","Vent%schecked")
+    if keyboard_shown():
+        shell("input keyevent KEYCODE_BACK")
+        wait_keyboard(False)
+    tap("Save note",True)
+    banner = "Offline · 1 waiting"
+    find(banner)
+    shell("am force-stop",package)
+    shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
+    find(banner)
+    find("Your day")
+    shot("33-offline-day")
+    tap("Library")
+    tap("Open manual",True)
+    find("Showing the last saved copy. Reconnect to check for updates.",True)
+    find("AR-48 operating limits",True)
+    shot("34-saved-page")
+    shell("input keyevent KEYCODE_BACK")
+    find("Search manuals")
+    tap(banner)
+    find("Vent checked",True)
+    shot("35-pending-note")
+    with urlopen("http://127.0.0.1:8787/__field/reconnect",timeout=5) as response:
+        assert response.status == 200
+    tap("Sync now")
+    find("All changes sent")
+    with urlopen("http://127.0.0.1:8787/__field/result",timeout=5) as response:
+        assert response.status == 200
+    shot("36-replayed")
+    shell("input keyevent KEYCODE_BACK")
+    tap("Day")
+    tap("Civic Center",True)
+    find("Continue diagnosis",True)
+
+
 def save_report_edit(suffix):
     tap("Edit report",True)
     find("Confirmed cause",True)
@@ -238,7 +278,7 @@ find("Choose a lead")
 shot("07-help")
 shell("input keyevent 4")
 find("Is the fan running?",True)
-shell("input keyevent 4")
+lost_note_receipt()
 tap("Leave a follow-up",True)
 find("Why is this open?",True)
 shot("08-follow-up")

@@ -78,6 +78,42 @@ final class FieldUITests: XCTestCase {
         tap("dismiss-keyboard")
     }
 
+    private func lostNoteReceipt() throws {
+        // Simulate a lost acknowledgement and an offline cold start.
+        type("note","Vent checked")
+        tap("Save note")
+        let banner = "Offline · 1 waiting"
+        XCTAssertTrue(app.buttons[banner].firstMatch.waitForExistence(timeout:30))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons[banner].firstMatch.waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:30))
+        capture("33-offline-day")
+        tap("Library")
+        tap("Open manual")
+        let saved = "Showing the last saved copy. Reconnect to check for updates."
+        XCTAssertTrue(app.staticTexts[saved].firstMatch.waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["AR-48 operating limits"].firstMatch.waitForExistence(timeout:30))
+        capture("34-saved-page")
+        tap("Back")
+        XCTAssertTrue(app.buttons["Open manual"].firstMatch.waitForExistence(timeout:30))
+        tap(banner)
+        XCTAssertTrue(reveal(app.staticTexts["Vent checked"].firstMatch).waitForExistence(timeout:30))
+        capture("35-pending-note")
+        let host = URL(string:"http://127.0.0.1:8787/__field/")!
+        _ = try Data(contentsOf:host.appendingPathComponent("reconnect"))
+        tap("Sync now")
+        XCTAssertTrue(app.staticTexts["All changes sent"].firstMatch.waitForExistence(timeout:30))
+        let data = try Data(contentsOf:host.appendingPathComponent("result"))
+        let result = try JSONDecoder().decode([String:Bool].self,from:data)
+        XCTAssertEqual(result["replayed"],true)
+        capture("36-replayed")
+        tap("Back")
+        tap("Day")
+        tap("job-job")
+        XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout:30))
+    }
+
     private func saveReportEdit(_ suffix:String) {
         tap("Edit report")
         let cause = app.descendants(matching:.any).matching(identifier:"root_cause").firstMatch
@@ -91,7 +127,7 @@ final class FieldUITests: XCTestCase {
         alert.buttons["Save edits"].tap()
     }
 
-    func testFieldScreens() {
+    func testFieldScreens() throws {
         continueAfterFailure = false
         app.launch()
         let login = app.buttons["Send code"].firstMatch.waitForExistence(timeout:20)
@@ -150,7 +186,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Choose a lead"].waitForExistence(timeout:30))
         capture("07-help")
         tap("Back")
-        tap("Back")
+        try lostNoteReceipt()
         tap("Leave a follow-up")
         XCTAssertTrue(app.staticTexts["Why is this open?"].waitForExistence(timeout:30))
         capture("08-follow-up")
