@@ -1,5 +1,33 @@
 import SwiftUI
 
+private let pageTypes = [("","All page types"),("fault_table","Codes"),("wiring","Wiring"),("parts","Parts"),
+                         ("procedure","Procedure"),("spec","Specs"),("other","Other")]
+
+private extension ManualState {
+    func coverage(_ pages:[Record]) -> (summary:String,needsDownload:Bool) {
+        let count = pages.count
+        guard count > 0 else { return ("",true) }
+        let text = pages.lazy.filter { $0.str("text").contains { !$0.isWhitespace } }.count
+        let scans = pages.filter { $0.flag("scan") }
+        let saved = scans.filter { available.contains($0.id) }.count
+        let textStatus = text == 0 ? "No text saved" : text == count ? "Text saved" : "Text saved for \(text) of \(count)"
+        let scanStatus:String
+        switch scans.count {
+        case 0: scanStatus = ""
+        case 1: scanStatus = saved == 1 ? "Scan saved" : "Scan needs a connection"
+        default: scanStatus = "\(saved) of \(scans.count) scans saved"
+        }
+        let summary = [count == 1 ? "1 page" : "\(count) pages",textStatus,scanStatus].joinedNonEmpty()
+        return (summary,saved < scans.count)
+    }
+    func pageStatus(_ id:String) -> String {
+        guard let page = index.byID[id] else { return "" }
+        if available.contains(id) { return "Scan saved" }
+        if page.str("text").contains(where:{ !$0.isWhitespace }) { return "Text saved" }
+        return page.flag("scan") ? "Scan needs a connection" : ""
+    }
+}
+
 extension FieldScreen {
     private var shelf:ManualShelf { workspace.manuals }
     private var catalog:ManualIndex { shelf.state.index }
@@ -10,18 +38,16 @@ extension FieldScreen {
     }
 
     @ViewBuilder var library:some View {
-        if route.page == .document { manualPage }
-        else {
+        if route.page == .document {
+            if !route.id.isEmpty && data.id == route.id { manualPage }
+        } else {
             if route.id.isEmpty { heading("Library",34); unsentReports }
             else if modelID.isEmpty { warning("No model linked. Searching the company library.") }
             if route.context.isEmpty { modelPicker }
             else { heading(modelTitle.fallback("Unit references"),24) }
             if !modelID.isEmpty { downloadStatus }
             input("q","Search manuals","Fault code, part or keyword",done:searchLibrary)
-            options([("","All"),("fault_table","Codes"),("wiring","Wiring"),("parts","Parts"),
-                     ("procedure","Procedure"),("spec","Specs"),("other","Other")],field("kind")) {
-                set("kind",$0)
-            }
+            libraryMenu("Page type",pageTypes,field("kind")) { set("kind",$0) }
             if !field("q").isEmpty { action("Search",symbol:"magnifyingglass",searchLibrary) }
             if m.deniedSearch.contains(m.libraryRequest) {
                 warning("Reconnect and retry to check access to these references.")
@@ -47,6 +73,22 @@ extension FieldScreen {
         }
     }
 
+    private func libraryMenu(_ label:String,_ choices:[(String,String)],_ selection:String,
+                             _ select:@escaping (String)->Void) -> some View {
+        let current = choices.first { $0.0 == selection }?.1 ?? label
+        return Menu {
+            Picker(label,selection:Binding(get:{ selection },set:{ if $0 != selection { select($0) } })) {
+                ForEach(choices,id:\.0) { key,name in Text(name).tag(key) }
+            }
+        } label: {
+            HStack(spacing:8) {
+                copy(current,.onSecondary,16,true)
+                Image(systemName:"chevron.down").foregroundStyle(Color.onSecondary).accessibilityHidden(true)
+            }.padding(.horizontal,15).padding(.vertical,8).frame(minHeight:48)
+                .background(Color.sky,in:RoundedRectangle(cornerRadius:16))
+        }.accessibilityLabel(label).accessibilityValue(current)
+    }
+
     private func searchLibrary() {
         if field("q").isEmpty { m.results = [:] }
         else { m.search(m.libraryRequest) }
@@ -55,7 +97,7 @@ extension FieldScreen {
     @ViewBuilder private var manualPage:some View {
         let saved = shelf.state.available.contains(route.id)
         let page = "Page " + String(data.int("number"))
-        kicker([page,data.str("kind").words,saved ? "Available offline" : ""].joinedNonEmpty())
+        kicker([page,data.str("kind").words,shelf.state.pageStatus(route.id)].joinedNonEmpty())
         heading(data.str("document_title"))
         ForEach(Array(data.strings("warnings").enumerated()),id:\.offset) { _,text in warning(text) }
         if data.flag("saved") { copy("Showing the last saved copy. Reconnect to check for updates.") }
@@ -75,18 +117,16 @@ extension FieldScreen {
 
     @ViewBuilder private var downloadStatus:some View {
         let ids = catalog.model(modelID).strings("ids")
-        let scans = ids.filter { shelf.state.available.contains($0) }.count
+        let coverage = shelf.state.coverage(ids.compactMap { catalog.byID[$0] })
         let active = shelf.downloads[modelID] != nil
         let stale = shelf.stale.contains(modelID)
         if stale && !active { warning("Couldn’t refresh these manuals. Saved copies may be out of date.") }
-        if !ids.isEmpty {
-            copy(scans == ids.count ? "\(ids.count) pages available offline" : "\(scans) of \(ids.count) scans on this phone. Other diagrams need a connection.")
-        }
+        if !ids.isEmpty { copy(coverage.summary) }
         let unit = route.id.isEmpty ? shelf.assigned.first(where:{ $0.model == modelID }) :
             ManualUnit(id:route.id,model:modelID,name:modelTitle)
         if active { copy("Updating unit references…",.cobalt,15,true) }
         else if let unit {
-            action(ids.isEmpty || stale || scans < ids.count ? "Retry download" : "Update references",primary:false) { m.saveManuals(unit) }
+            action(stale || coverage.needsDownload ? "Retry download" : "Update references",primary:false) { m.saveManuals(unit) }
         }
     }
 
@@ -94,6 +134,7 @@ extension FieldScreen {
         set("filter",id)
         set("filterName",name)
         set("document","")
+        set("jump","")
         set("selectModel","")
         set("modelQuery","")
     }
@@ -115,38 +156,48 @@ extension FieldScreen {
             if !modelID.isEmpty { link("All models") { selectModel("","") } }
             input("modelQuery","Make or model","Manufacturer and family",done:m.otherModels)
             action("Find model",primary:false,enabled:!field("modelQuery").isEmpty,m.otherModels)
-            let choices = availableModels
-            ForEach(choices.indices,id:\.self) { index in
-                link(choices[index].1) { selectModel(choices[index].0,choices[index].1) }
+            ForEach(availableModels,id:\.0) { id,name in
+                link(name) { selectModel(id,name) }
             }
         }
     }
 
     @ViewBuilder private var savedManuals:some View {
-        let pages = catalog.pages(modelID)
+        let model = modelID
+        let pages = catalog.pages(model)
         let documents = books(pages)
-        kicker("Saved on this phone")
         if let book = documents.first(where:{ $0.str("document_id") == field("document") }) ?? documents.first {
             let document = book.str("document_id")
             let rows = pages.filter { $0.str("document_id") == document }
+            let summary = shelf.state.coverage(rows).summary
+            Button {
+                openSavedPage(model,document,book.int("number"),expected:book.id)
+            } label: {
+                panel(.navy) {
+                    heading(book.str("document_title"),22,.white)
+                    copy(summary,.sky,15)
+                    HStack {
+                        copy("Open manual",.accentMint,16,true)
+                        Image(systemName:"chevron.right").foregroundStyle(Color.accentMint).accessibilityHidden(true)
+                    }
+                }
+            }.buttonStyle(.plain).accessibilityLabel("Open manual")
+                .accessibilityValue([book.str("document_title"),summary].joinedNonEmpty())
             if documents.count > 1 {
-                options(documents.map { ($0.str("document_id"),$0.str("document_title")) },document) {
+                libraryMenu("Manual",documents.map { ($0.str("document_id"),$0.str("document_title")) },document) {
                     set("document",$0)
                     set("jump","")
                     set("pageCount","")
                 }
             }
-            panel(.navy) {
-                heading(book.str("document_title"),22,.white)
-                let scans = rows.filter { shelf.state.available.contains($0.id) }.count
-                copy("\(rows.count) pages · \(scans) scans saved",.sky,15)
-            }
             if rows.count > 6 {
-                input("jump","Go to page","Page number",done:{ jump(document) })
-                if !field("jump").isEmpty { action("Open page",primary:false) { jump(document) } }
+                let jump = { openSavedPage(model,document,Int(field("jump"))) }
+                input("jump","Go to page","Page number",done:jump)
+                if !field("jump").isEmpty { action("Open page",primary:false,jump) }
             }
             referenceRows(rows)
         } else {
+            kicker("Saved on this phone")
             copy(shelf.downloads.isEmpty ? "No saved manual yet. Open a unit with a linked model to download its references." : "Downloading unit references…")
         }
     }
@@ -155,17 +206,18 @@ extension FieldScreen {
         var seen = Set<String>()
         return pages.filter { seen.insert($0.str("document_id")).inserted }
     }
-    private func jump(_ document:String) {
-        if let number = Int(field("jump")), let page = catalog.exact(modelID,document,number) {
-            m.go(.document,page.id,modelID)
+    private func openSavedPage(_ model:String,_ document:String,_ number:Int?,expected:String? = nil) {
+        guard route.page == .library, model == modelID, !m.deniedSearch.contains(m.libraryRequest) else { return }
+        if let number, let page = catalog.exact(model,document,number), expected == nil || expected == page.id {
+            m.go(.document,page.id,model)
         } else { m.error = "That page is not saved in this manual." }
     }
 
     @ViewBuilder func referenceRows(_ matches:[Record]) -> some View {
         let count = max(1,min(Int(field("pageCount")) ?? 12,matches.count))
         LazyVStack(alignment:.leading,spacing:12) {
-            ForEach(matches.indices.prefix(count),id:\.self) { index in
-                reference(matches[index])
+            ForEach(Array(matches.prefix(count).enumerated()),id:\.offset) { _,item in
+                reference(item)
             }
         }
         if matches.count > count { action("Show more",primary:false) { set("pageCount",String(count+12)) } }
@@ -173,10 +225,10 @@ extension FieldScreen {
     private func reference(_ item:Record) -> some View {
         let id = item.str("page_id").fallback(item.id)
         let page = max(item.int("number"),item.int("page_number"))
-        let saved = shelf.state.available.contains(id)
+        let status = shelf.state.pageStatus(id)
         return Button { m.go(.document,id,modelID) } label: {
             panel {
-                kicker(["Page \(page)",item.str("kind").words,saved ? "Offline" : ""].joinedNonEmpty())
+                kicker(["Page \(page)",item.str("kind").words,status].joinedNonEmpty())
                 heading([item.str("code"),item.str("part_number"),item.str("document_title")].joinedNonEmpty(),18)
                 copy([item.str("meaning"),item.str("description"),item.str("snippet"),String(item.str("text").prefix(140))].joinedNonEmpty())
                 ForEach(item.strings("probable_causes"),id:\.self) { copy($0) }
