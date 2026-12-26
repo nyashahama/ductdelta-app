@@ -64,4 +64,5 @@ val brand = tasks.register<Copy>("prepareBrand") {
     }
     into(layout.buildDirectory.dir("generated/brand"))
 }
-android.sourceSets["main"].res.srcDir(brand)
+android.sourceSets["main"].res.srcDir(layout.buildDirectory.dir("generated/brand"))
+tasks.named("preBuild") { dependsOn(brand) }
