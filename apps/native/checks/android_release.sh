@@ -21,11 +21,12 @@ reject_release 'Supply -PductDeltaOrigin=' "$@" -PductDeltaOrigin=
 DUCTDELTA_BUILD_NUMBER=invalid reject_release 'DUCTDELTA_BUILD_NUMBER must be' "$@" -PductDeltaOrigin="$origin"
 ./gradlew "$@" -PductDeltaOrigin="$origin" :app:assembleRelease :app:bundleRelease
 
-python3 - "$origin" <<'PY'
+PYTHONPATH=../checks python3 - "$origin" <<'PY'
 import os, re, subprocess, sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
+from release_assets import verify_android_assets
 
 sdk = os.getenv("ANDROID_HOME") or os.getenv("ANDROID_SDK_ROOT")
 if not sdk and Path("local.properties").exists():
@@ -45,6 +46,7 @@ with TemporaryDirectory() as tmp:
     for path in (apk, bundle):
         manifest = path
         with ZipFile(path) as archive:
+            verify_android_assets(archive, path == bundle)
             if path == bundle:
                 # aapt2 reads protobuf manifests in a proto APK's root layout.
                 manifest = Path(tmp) / "base.apk"

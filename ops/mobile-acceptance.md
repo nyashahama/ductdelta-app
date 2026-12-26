@@ -23,6 +23,18 @@ revision, device, OS, network conditions and result of each run.
 4. Confirm the API continues to accept the preceding build during rollout.
    Keep that build available until the device checks and office handoff pass.
    A side-by-side Debug installation cannot prove store upgrade behavior.
+5. In a diagnosis, start a note in the toolbar and continue it from the visit
+   menu. Save a photo without attaching the note. Check the note survives and
+   the photo has no caption. Try again with 501 characters in the draft and
+   confirm the app keeps the full note. With a shorter note, explicitly add it
+   as a caption and check the activity log.
+6. Save a note and interrupt the connection after the server commits it.
+   Quit, relaunch offline and open a saved manual page. Reconnect and retry.
+   Confirm one entry in the visit log, one server event and no waiting copy.
+7. Open two browser sessions on the same device type in the same minute.
+   From Profile, cancel a sign-out, then revoke the intended session. Confirm
+   the other session and the phone still work. Check a 429 response keeps
+   both cancellation and the retry countdown visible.
 
 ## Build and server for the earlier Expo app
 

@@ -10,17 +10,21 @@ xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -configuration Release
   -destination 'generic/platform=iOS' -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO \
   DUCTDELTA_ORIGIN="$DUCTDELTA_ORIGIN" DUCTDELTA_BUILD_NUMBER="$DUCTDELTA_BUILD_NUMBER" build
 
-python3 - "$derived/Build/Products/Release-iphoneos/DuctDelta.app" <<'PY'
+PYTHONPATH=../checks python3 - "$derived/Build/Products/Release-iphoneos/DuctDelta.app" <<'PY'
 import os, plistlib, sys
 from pathlib import Path
+from release_assets import verify_ios_assets
 
 app = Path(sys.argv[1])
 if (app / "_CodeSignature").exists():
     sys.exit(f"{app} unexpectedly signed")
 info = plistlib.loads((app / "Info.plist").read_bytes())
+verify_ios_assets(app, info)
 bundle_id = "com.ductdelta.mobile"
 expected = {
     "UIDeviceFamily": [1],
+    "UIUserInterfaceStyle": "Light",
+    "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
     "CFBundleIdentifier": bundle_id,
     "CFBundleURLTypes": [{"CFBundleURLName": bundle_id, "CFBundleURLSchemes": ["ductdelta"]}],
     "CFBundleShortVersionString": "2.0.0",

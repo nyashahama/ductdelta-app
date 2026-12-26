@@ -109,19 +109,27 @@ fixture. Run them separately on disposable devices.
   on the same simulator. Move previous `apps/native/ios/build/*.xcresult`
   bundles aside before rerunning.
 - `apps/native/checks/android.sh` needs the debug APK from `assembleDebug`.
-  CI uses Pixel 4 emulators on API 26, 35 and 36 with animations disabled.
+  CI builds a single debug APK and installs that same artifact on Pixel 4
+  emulators running API 26, 35 and 36 with animations disabled.
   The script clears the preview app, changes display and font settings and
   saves screenshots in `apps/native/android-shots/`. API 36+ also runs the
   earlier database check.
+
+On both platforms the walkthrough saves a visit note, loses the server reply
+and relaunches offline. It opens a saved manual, restores connectivity and
+checks for one saved note after retry. The signed-in device check distinguishes
+two similar sessions and retries a rate-limited sign-out.
 
 ### Validate an unsigned build
 
 Run `just native-android-release-check` and, on macOS, `just native-ios-release-check`.
 Both scripts build against the reserved test origin `https://field.example.test`
 with build number 8712. They inspect the packaged identifiers, version, URL
-scheme and fonts. The Android script checks the APK and App Bundle, including
+scheme, fonts and byte-for-byte contents of the reading unit catalog.
+The Android script checks the APK and App Bundle, including
 rejection of missing origin and invalid build numbers. The iPhone script
-checks the device build and its supported device family. These builds are
+checks the device family, orientation, appearance, camera and microphone
+explanations and transport exceptions in the compiled app. These builds are
 for verification only. The checks use no store credentials and upload nothing.
 
 ## Prepare a release
