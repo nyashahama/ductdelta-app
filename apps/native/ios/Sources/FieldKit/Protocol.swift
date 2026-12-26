@@ -143,7 +143,13 @@ func sessionView(_ session: Record, _ queue: [Record]) -> Record {
                 events.append(body.adding(["seq": seq, "pending": true]))
             }
         } else if ["/conclusion", "/abandon"].contains(where: { row.str("path").hasSuffix($0) }) {
-            events.append(["seq": seq, "kind": "pending"])
+            let decision = body.str("event_id")
+            if !decision.isEmpty, events.contains(where: { $0.id == decision }) { continue }
+            if row.str("path") == "/v1/sessions/" + session.id + "/conclusion",row.str("method") == "POST",
+               row["error"] == nil,body.str("decision") == "accept",!decision.isEmpty,body.int("card_seq") > 0 {
+                events.append(["id":decision,"seq":seq,"kind":"conclusion_accepted","pending":true,
+                               "payload":["card_seq":body.int("card_seq"),"v":1]])
+            } else { events.append(["seq": seq, "kind": "pending"]) }
         }
     }
     return session.adding(["events": events])

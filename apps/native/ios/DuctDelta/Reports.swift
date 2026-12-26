@@ -54,7 +54,7 @@ extension FieldScreen {
     }
 
     @ViewBuilder var supplies: some View {
-        let parts = Int(field("parts")) ?? 0
+        let parts = min(max(0,Int(field("parts")) ?? 0),max(30,m.fields.count))
         ForEach(0..<parts,id:\.self) { i in
             if field("removePart\(i)") != "yes" {
                 panel {
@@ -68,7 +68,7 @@ extension FieldScreen {
         if parts < 30 {
             action("Add part",primary:false,symbol:"plus") { set("parts",String(parts+1)); set("qty\(parts)","1") }
         }
-        let gas = Int(field("gas")) ?? 0
+        let gas = min(max(0,Int(field("gas")) ?? 0),max(5,m.fields.count))
         ForEach(0..<gas,id:\.self) { i in
             if field("removeGas\(i)") != "yes" {
                 panel {

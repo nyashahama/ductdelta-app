@@ -212,7 +212,7 @@ internal suspend fun Workspace.recoverNote(note:NoteRecovery,specs:Map<String,Un
                     decision?.obj("payload")?.int("card_seq") != data.int("proposal")) changedNote()
                 fields.put("proposal",cause)
             }
-            fields.put("_evidence",listOf(visit.id,if (stopped) "held" else "clear",cause.orEmpty(),evidence?.identity.orEmpty()).joinToString("\n"))
+            fields.put("_evidence",listOf(visit.id,if (stopped) "held" else "clear",acceptedIdentity(visit),evidence?.identity.orEmpty()).joinToString("\n"))
             if (!stopped && !data.flag("technicianStopped") && sameEvidence(data,evidence)) {
                 data.decimal("after")?.let { after ->
                     if (evidence?.spec?.parse(plainNumber(after)) != after) changedNote()

@@ -24,6 +24,14 @@ private fun FieldModel.reportBody(edit: Boolean): Record {
     }
     if (!verificationAllowed(result,check,lines.isNotEmpty())) throw ServiceError(0,if (result == "unverified")
         "Explain why service could not be checked." else "Choose a service result and enter a successful check or a follow-up reading.")
+    val original = record.str("service_result")
+    if (edit && original.isNotEmpty() && original != result) {
+        val old = record.str("notes")
+        val previous = singleLine(serviceCheck(old,evidence).verification)
+        val freshReading = result == "restored" && lines.isNotEmpty() && lines.first() != old.substringBefore('\n')
+        if (!freshReading && (check.isEmpty() || previous.equals(check,ignoreCase = true)))
+            throw ServiceError(0,"Record new evidence for the changed service result.")
+    }
     if (check.isNotEmpty()) lines.add("Verification: $check")
     val notes = (lines + field("notes")).filter { it.isNotEmpty() }.joinToString("\n")
     fun size(text:String) = text.codePointCount(0,text.length)
@@ -31,18 +39,22 @@ private fun FieldModel.reportBody(edit: Boolean): Record {
         size(field("root_cause")) > 2000 || size(field("action")) > 4000) throw ServiceError(0,"Shorten the verification, notes or repair details.")
     val parts = JSONArray()
     val gas = JSONArray()
-    val codes = field("codes").split(",").map { it.trim().uppercase() }.filter { it.isNotEmpty() }.distinct()
+    val codes = field("codes").split(",").map { it.trim().uppercase() }.filter { it.isNotEmpty() }
     if (codes.size > 20 || codes.any { size(it) > 40 }) throw ServiceError(0,"Use up to 20 fault codes of 40 characters each.")
     fun number(name: String) = amount(field(name))?.takeIf { it <= (if (name.startsWith("qty")) 99_999_999.99 else 999_999.99) }
         ?: throw ServiceError(0,"Enter a valid quantity with up to two decimal places.")
-    for (i in 0 until (field("parts").toIntOrNull() ?: 0)) {
+    val partCount = field("parts").ifBlank { "0" }.toIntOrNull()
+    val gasCount = field("gas").ifBlank { "0" }.toIntOrNull()
+    if (partCount == null || gasCount == null || partCount !in 0..maxOf(30,fields.size) || gasCount !in 0..maxOf(5,fields.size))
+        throw ServiceError(0,"Check the number of supplies in this report.")
+    for (i in 0 until partCount) {
         if (field("removePart$i") == "yes") continue
         val quantity = number("qty$i")
         if (quantity == 0.0) throw ServiceError(0,"Part quantity must be positive.")
         if (size(field("part$i")) > 60 || size(field("desc$i")) > 200) throw ServiceError(0,"Use up to 60 characters for a part number and 200 for its description.")
         parts.put(obj("part_number" to required("part$i","a part number"),"description" to field("desc$i").ifEmpty { null },"quantity" to quantity))
     }
-    for (i in 0 until (field("gas").toIntOrNull() ?: 0)) {
+    for (i in 0 until gasCount) {
         if (field("removeGas$i") == "yes") continue
         val type = required("type$i","the refrigerant").uppercase()
         val charged = number("charged$i")
@@ -51,12 +63,13 @@ private fun FieldModel.reportBody(edit: Boolean): Record {
             throw ServiceError(0,"Enter the refrigerant type and a charged or recovered amount.")
         gas.put(obj("refrigerant" to type,"charged_lb" to charged,"recovered_lb" to recovered))
     }
+    if (parts.length() > 30 || gas.length() > 5) throw ServiceError(0,"Use up to 30 parts and 5 refrigerant entries.")
     val body = obj("root_cause" to required("root_cause","the confirmed cause"), "action" to required("action","the completed work"),
         "notes" to notes,"service_result" to result,"parts_used" to parts,"refrigerant" to gas,"fault_codes" to JSONArray(codes))
     if (!edit) {
         body.put("id",uuid7()).put("accepted_brain_conclusion",field("accepted") == "yes" && field("root_cause") == acceptedCause(results) && field("proposal") == field("root_cause"))
         if (field("symptom").isNotBlank()) body.put("symptom",field("symptom"))
-        else if (record.str("reported_fault").isBlank() && record.obj("session").id.isEmpty()) throw ServiceError(0,"Enter the symptom.")
+        else if (record.str("reported_fault").isBlank() && record.obj("session").str("status") !in listOf("active","concluded")) throw ServiceError(0,"Enter the symptom.")
     }
     return body
 }
@@ -66,7 +79,8 @@ fun FieldModel.prefill(report: Record) {
     val result = report.str("service_result")
     fields = buildMap {
         put("result",result)
-        if (result.isNotEmpty()) put(result,check.verification)
+        if (result in listOf("restored","unverified")) put(result,check.verification)
+        else if (check.verification.isNotEmpty()) put("_previousVerification",check.verification)
         if (check.after != null) {
             put("after",plainNumber(check.after))
             put("confirmAfter",plainNumber(check.after))
@@ -77,12 +91,12 @@ fun FieldModel.prefill(report: Record) {
         put("action",report.str("action"))
         put("parts",report.rows("parts_used").size.toString())
         report.rows("parts_used").forEachIndexed { i,p ->
-            put("part$i",p.str("part_number")); put("desc$i",p.str("description")); put("qty$i",p.optDouble("quantity").toString())
+            put("part$i",p.str("part_number")); put("desc$i",p.str("description")); put("qty$i",plainNumber(p.optDouble("quantity")))
         }
         put("gas",report.rows("refrigerant").size.toString())
         report.rows("refrigerant").forEachIndexed { i,g ->
-            put("type$i",g.str("refrigerant")); put("charged$i",g.optDouble("charged_lb").toString())
-            put("recovered$i",g.optDouble("recovered_lb").toString())
+            put("type$i",g.str("refrigerant")); put("charged$i",plainNumber(g.optDouble("charged_lb")))
+            put("recovered$i",plainNumber(g.optDouble("recovered_lb")))
         }
     }
 }
@@ -152,7 +166,7 @@ fun FieldModel.prefill(report: Record) {
     if (field("result") == "restored") Input("restored","How did you verify service?","Test performed and result",2)
     if (field("result") == "unverified") Input("unverified","Why couldn’t you verify service?",lines = 2)
     Input("codes","Fault codes","Separate codes with commas")
-    val parts = field("parts").toIntOrNull() ?: 0
+    val parts = (field("parts").toIntOrNull() ?: 0).coerceIn(0,maxOf(30,fields.size))
     for (i in 0 until parts) if (field("removePart$i") != "yes") Panel {
         Input("part$i","Part number")
         Input("desc$i","Description")
@@ -160,7 +174,7 @@ fun FieldModel.prefill(report: Record) {
         Link("Remove part",danger = true) { set("removePart$i","yes") }
     }
     if (parts < 30) Action("Add part",false,Icons.Default.Add) { set("parts",(parts+1).toString()); set("qty$parts","1") }
-    val gas = field("gas").toIntOrNull() ?: 0
+    val gas = (field("gas").toIntOrNull() ?: 0).coerceIn(0,maxOf(5,fields.size))
     for (i in 0 until gas) if (field("removeGas$i") != "yes") Panel {
         Input("type$i","Refrigerant","R-410A")
         Input("charged$i","Charged (lb)")

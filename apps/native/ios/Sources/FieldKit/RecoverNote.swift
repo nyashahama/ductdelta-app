@@ -199,7 +199,7 @@ extension Workspace {
                       decision?.obj("payload").int("card_seq") == data.int("proposal") else { throw changedNote }
                 fields["proposal"] = cause
             }
-            fields["_evidence"] = [visit.id,stopped ? "held" : "clear",cause ?? "",evidence?.identity ?? ""].joined(separator:"\n")
+            fields["_evidence"] = [visit.id,stopped ? "held" : "clear",acceptedIdentity(visit),evidence?.identity ?? ""].joined(separator:"\n")
             if !stopped,!data.flag("technicianStopped"),sameEvidence(data,evidence) {
                 if let after = data.number("after")?.doubleValue {
                     guard evidence?.spec.parse(plainNumber(after)) == after else { throw changedNote }

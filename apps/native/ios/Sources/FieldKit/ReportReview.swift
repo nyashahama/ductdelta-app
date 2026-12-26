@@ -5,9 +5,10 @@ import Foundation
 func reviewRepair(_ form:[String:String],_ fingerprint:String,_ stopped:Bool) -> [String:String] {
     guard !form.isEmpty, form["_evidence"] != fingerprint else { return form }
     var next = form
-    let fromProposal = !form["proposal",default:""].isEmpty || form["accepted"] == "yes"
+    let fromProposal = !form["proposal",default:""].isEmpty || form["accepted"] == "yes" || form["_fromProposal"] == "yes"
     if stopped && fromProposal { next = form.filter { ["symptom","notes"].contains($0.key) } }
-    for key in ["after","confirmAfter","result","accepted","proposal","restored","unverified"] { next.removeValue(forKey:key) }
+    if fromProposal && !stopped { next["_fromProposal"] = "yes" }
+    for key in ["after","previousAfter","confirmAfter","result","accepted","proposal"] { next.removeValue(forKey:key) }
     next["_evidence"] = fingerprint
     let original = (try? JSONSerialization.data(withJSONObject:form,options:.sortedKeys))?.base64EncodedString()
     next["_original"] = form["_original"] ?? original
@@ -18,7 +19,7 @@ extension FieldModel {
     var stopped:Bool { results.rows("events").contains(where:safetyStop) }
     var evidence:RepairEvidence? { repairReading(results,specs) }
     var evidenceKey:String {
-        [results.id,stopped ? "held" : "clear",acceptedCause(results) ?? "",evidence?.identity ?? ""].joined(separator:"\n")
+        [results.id,stopped ? "held" : "clear",acceptedIdentity(results),evidence?.identity ?? ""].joined(separator:"\n")
     }
 
     func prepareReport() async throws {

@@ -124,8 +124,15 @@ fun sessionView(session: Record, queue: List<Record>): Record {
     for (change in queue.filter { it.str("resource_id") == session.id }) {
         val body = change.obj("body")
         if (!change.str("path").endsWith("/events")) {
-            if (change.str("path").endsWith("/conclusion") || change.str("path").endsWith("/abandon"))
-                events.add(obj("seq" to ++seq, "kind" to "pending"))
+            if (change.str("path").endsWith("/conclusion") || change.str("path").endsWith("/abandon")) {
+                val decision = body.str("event_id")
+                if (decision.isNotEmpty() && events.any { it.id == decision }) continue
+                if (change.str("path") == "/v1/sessions/" + session.id + "/conclusion" && change.str("method") == "POST" &&
+                    !change.has("error") && body.str("decision") == "accept" && decision.isNotEmpty() && body.int("card_seq") > 0) {
+                    events.add(obj("id" to decision,"seq" to ++seq,"kind" to "conclusion_accepted","pending" to true,
+                        "payload" to obj("card_seq" to body.int("card_seq"),"v" to 1)))
+                } else events.add(obj("seq" to ++seq, "kind" to "pending"))
+            }
         } else if (events.none { it.id == body.id }) {
             events.add(body.adding(obj("seq" to ++seq, "pending" to true)))
         }

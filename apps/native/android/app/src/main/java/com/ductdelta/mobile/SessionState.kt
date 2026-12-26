@@ -49,17 +49,23 @@ fun awaitingCheck(visit: Record): Boolean {
     return !last.flag("pending") && triggersCheck(last,events)
 }
 
-fun acceptedCause(visit: Record): String? {
+fun acceptedProposal(visit: Record): Record? {
     val events = visit.rows("events")
     if (visit.str("status") != "concluded" || events.any(::safetyStop)) return null
-    val last = events.lastOrNull { it.str("kind") !in listOf("note","audio","photo","transcript") } ?: return null
+    val last = events.lastOrNull { it.str("kind") !in listOf("note","audio","photo","transcript","feedback") || triggersCheck(it,events) } ?: return null
     if (last.str("kind") != "conclusion_accepted") return null
     val before = visit.adding(obj("events" to JSONArray(events.takeWhile { it !== last })))
     val proposal = currentCard(before) ?: return null
     val target = last.obj("payload").int("card_seq")
     if (target <= 0 || target != proposal.int("seq") || proposal.str("kind") != "conclude") return null
-    return proposal.obj("conclusion").str("cause").takeIf { it.isNotBlank() }
+    return proposal.takeIf { it.obj("conclusion").str("cause").isNotBlank() }
 }
+
+fun acceptedCause(visit:Record) = acceptedProposal(visit)?.obj("conclusion")?.str("cause")
+
+fun acceptedIdentity(visit:Record) = acceptedProposal(visit)?.let {
+    it.int("seq").toString() + ":" + it.obj("conclusion").str("cause")
+}.orEmpty()
 
 fun progressLabel(stage: String) = when (stage) {
     "looking_up_fault_code" -> "Looking up the fault code…"

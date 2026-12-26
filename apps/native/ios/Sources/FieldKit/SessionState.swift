@@ -45,16 +45,25 @@ func awaitingCheck(_ visit:Record) -> Bool {
     return triggersCheck(last,events)
 }
 
-func acceptedCause(_ visit:Record) -> String? {
+func acceptedProposal(_ visit:Record) -> Record? {
     let events = visit.rows("events")
     guard visit.str("status") == "concluded", !events.contains(where:safetyStop),
-          let index = events.lastIndex(where:{ !["note","audio","photo","transcript"].contains($0.str("kind")) }),
+          let index = events.lastIndex(where:{ !["note","audio","photo","transcript","feedback"].contains($0.str("kind")) || triggersCheck($0,events) }),
           events[index].str("kind") == "conclusion_accepted",
           let proposal = currentCard(visit.adding(["events":Array(events.prefix(index))])) else { return nil }
     let target = events[index].obj("payload").int("card_seq")
     guard target > 0, target == proposal.int("seq"), proposal.str("kind") == "conclude" else { return nil }
     let cause = proposal.obj("conclusion").str("cause")
-    return cause.isEmpty ? nil : cause
+    return cause.trimmed.isEmpty ? nil : proposal
+}
+
+func acceptedCause(_ visit:Record) -> String? {
+    acceptedProposal(visit)?.obj("conclusion").str("cause")
+}
+
+func acceptedIdentity(_ visit:Record) -> String {
+    guard let card = acceptedProposal(visit) else { return "" }
+    return String(card.int("seq")) + ":" + card.obj("conclusion").str("cause")
 }
 
 func progressLabel(_ stage:String) -> String {

@@ -7,9 +7,10 @@ import java.util.Base64
 // version for this account until explicit discard or a new close-out.
 fun reviewRepair(form:Map<String,String>,fingerprint:String,stopped:Boolean):Map<String,String> {
     if (form.isEmpty() || form["_evidence"] == fingerprint) return form
-    val fromProposal = !form["proposal"].isNullOrEmpty() || form["accepted"] == "yes"
+    val fromProposal = !form["proposal"].isNullOrEmpty() || form["accepted"] == "yes" || form["_fromProposal"] == "yes"
     val next = (if (stopped && fromProposal) form.filterKeys { it in listOf("symptom","notes") } else form).toMutableMap()
-    for (key in listOf("after","confirmAfter","result","accepted","proposal","restored","unverified")) next.remove(key)
+    if (fromProposal && !stopped) next["_fromProposal"] = "yes"
+    for (key in listOf("after","previousAfter","confirmAfter","result","accepted","proposal")) next.remove(key)
     next["_evidence"] = fingerprint
     next["_original"] = form["_original"] ?: Base64.getEncoder().encodeToString(Record(form).toString().toByteArray())
     return next
@@ -17,7 +18,7 @@ fun reviewRepair(form:Map<String,String>,fingerprint:String,stopped:Boolean):Map
 
 val FieldModel.stopped get() = results.rows("events").any(::safetyStop)
 val FieldModel.evidence get() = repairReading(results,specs)
-val FieldModel.evidenceKey get() = listOf(results.id,if (stopped) "held" else "clear",acceptedCause(results).orEmpty(),evidence?.identity.orEmpty()).joinToString("\n")
+val FieldModel.evidenceKey get() = listOf(results.id,if (stopped) "held" else "clear",acceptedIdentity(results),evidence?.identity.orEmpty()).joinToString("\n")
 
 suspend fun FieldModel.prepareReport() {
     val closing = route.page == Page.REPAIR
