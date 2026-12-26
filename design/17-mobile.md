@@ -43,6 +43,10 @@ source paths, schema and web checks describe the earlier client.
   unsent observations out of read-only logs. Bind corrections to the
   original result. Recheck accepted causes when a delayed decision lands
   and before the technician closes a repair.
+- Keep Start diagnosis accessible above the keyboard. Hide it while
+  reviewing a recording, after a reassignment or when a visit already
+  exists. Only an active, loaded comparison may offer Add new observations.
+  Keep discarding or closing without diagnosis separate from the footer.
 - After attaching an issue photo, show its position and bring the new
   preview into view. Open it at full size with zoom and previous / next
   controls. Read draft images from local storage only. Recheck ownership,

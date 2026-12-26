@@ -269,6 +269,24 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     }
 }
 
+@Composable fun FieldModel.StartFooter() {
+    fun choice() = startAction(route,record,results,user.id,workspace.queue,fields)
+    val action = choice()
+    if (action == StartAction.HIDDEN) return
+    androidx.compose.material3.HorizontalDivider(color = Border)
+    Box(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(12.dp,6.dp)) {
+        when (action) {
+            StartAction.BEGIN -> RequestAction("Start diagnosis",enabled = issueText.isNotBlank()) {
+                if (choice() == StartAction.BEGIN) startDiagnosis()
+            }
+            StartAction.ADD -> RequestAction("Add new observations to visit") {
+                if (choice() == StartAction.ADD) addToCurrent()
+            }
+            StartAction.HIDDEN -> Unit
+        }
+    }
+}
+
 @Composable private fun FieldModel.StartVisit() {
     val asset = record.obj("asset")
     if (route.context != asset.id || record.str("status") !in listOf("open","in_progress")) {
@@ -358,13 +376,10 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         Photo(PhotoPurpose.Issue)
     }
     if (comparing) {
-        if (results.str("status") == "active" && visitWritable(record,results,user.id,workspace.queue))
-            RequestAction("Add new observations to visit") { addToCurrent() }
         Confirm("Continue without adding","Discard this unsent issue and its photos?",true) {
             perform { finishStart(existing.id) }
         }
     } else {
-        RequestAction("Start diagnosis",enabled = issueText.isNotBlank()) { startDiagnosis() }
         val report = workspace.drafts.obj(manualRepair.draft).str("symptom")
         if (photos.isNotEmpty() || field("issueAudio").isNotBlank())
             Copy("A repair without diagnosis uses the text only. Your photos and recording stay in this draft.")

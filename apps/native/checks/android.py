@@ -519,7 +519,20 @@ tap("Start diagnosis",True)
 find("Confirm the symptom",True)
 shot("21-issue")
 tap("Use reported issue",True)
-tap("Start diagnosis",True)
+previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
+try:
+    shell("settings put secure show_ime_with_hard_keyboard 1")
+    tap("android.widget.EditText")
+    wait_keyboard(True)
+    find("Start diagnosis",action=True)
+    shot("49-issue-keyboard")
+    tap("Start diagnosis")
+    wait_keyboard(False)
+finally:
+    if previous == "null":
+        shell("settings delete secure show_ime_with_hard_keyboard")
+    else:
+        shell("settings put secure show_ime_with_hard_keyboard",previous)
 find("Is the freezer display lit?",True)
 shot("22-started")
 shell("input keyevent 4")

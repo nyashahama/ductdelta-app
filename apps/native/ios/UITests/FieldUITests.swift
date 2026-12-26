@@ -302,6 +302,10 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Confirm the symptom"].waitForExistence(timeout:30))
         capture("21-issue")
         tap("Use reported issue")
+        let symptom = app.descendants(matching:.any).matching(identifier:"symptom").firstMatch
+        focus(symptom,"Confirm the symptom")
+        XCTAssertTrue(app.buttons["Start diagnosis"].firstMatch.isHittable)
+        capture("49-issue-keyboard")
         tap("Start diagnosis")
         XCTAssertTrue(app.staticTexts["Is the freezer display lit?"].waitForExistence(timeout:30))
         capture("22-started")

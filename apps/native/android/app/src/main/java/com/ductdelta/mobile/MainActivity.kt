@@ -204,6 +204,7 @@ class MainActivity : ComponentActivity() {
                     Action("Retry saving draft",enabled = !busy) { flush() }
                 }
             } else if (page == Page.EDIT || page == Page.REPAIR) ReportFooter(typing)
+            else if (page == Page.START) StartFooter()
         }
         if (tabs) DayDock(typing)
         if (tabs && !typing) {

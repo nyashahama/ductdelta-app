@@ -151,6 +151,8 @@ struct FieldScreen: View {
                     reportFooter
                 } else if m.signedIn && !workspace.updateRequired && !m.locked && route.page == .new {
                     newJobFooter
+                } else if m.signedIn && !workspace.updateRequired && !m.locked && route.page == .start && diagnosisAction != .hidden {
+                    startFooter
                 } else if focus != nil {
                     HStack {
                         Spacer()

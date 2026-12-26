@@ -268,6 +268,28 @@ extension FieldScreen {
         }
     }
 
+    var diagnosisAction:StartAction {
+        startAction(route,data,m.results,m.user.id,workspace.queue,m.fields)
+    }
+
+    @ViewBuilder var startFooter:some View {
+        Divider()
+        HStack(spacing:8) {
+            switch diagnosisAction {
+            case .begin:
+                requestAction("Start diagnosis",enabled:!m.issueText.trimmed.isEmpty) {
+                    if diagnosisAction == .begin { m.startDiagnosis() }
+                }
+            case .add:
+                requestAction("Add new observations to visit") {
+                    if diagnosisAction == .add { m.addToCurrent() }
+                }
+            case .hidden: EmptyView()
+            }
+            formKeyboardButton
+        }.padding(.horizontal,12).padding(.vertical,6)
+    }
+
     @ViewBuilder var startCheck: some View {
         earlierSafety
         let unit = data.obj("asset"), existing = data.obj("session")
@@ -358,14 +380,10 @@ extension FieldScreen {
             Photo(m:m,purpose:.issue)
         }
         if comparing {
-            if m.results.str("status") == "active" && visitWritable(data,m.results,m.user.id,workspace.queue) {
-                requestAction("Add new observations to visit") { m.addToCurrent() }
-            }
             Confirm("Continue without adding","Discard this unsent issue and its photos?",danger:true) {
                 m.perform { try await m.finishStart(m.results.id) }
             }
         } else {
-            requestAction("Start diagnosis",enabled:!m.issueText.isEmpty) { m.startDiagnosis() }
             let report = workspace.drafts.obj(m.manualRepair.draft).str("symptom")
             if !photos.isEmpty || !field("issueAudio").isEmpty {
                 copy("A repair without diagnosis uses the text only. Your photos and recording stay in this draft.")
