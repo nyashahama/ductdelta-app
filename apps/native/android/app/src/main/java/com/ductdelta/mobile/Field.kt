@@ -43,7 +43,7 @@ fun safetyStop(event: Record): Boolean {
 // Never expose old instructions while waiting for a replacement or a safety review.
 fun currentCard(session: Record): Record? {
     val events = session.rows("events").sortedBy { it.int("seq") }
-    if (session.str("status") != "active" || events.any(::safetyStop)) return null
+    if (session.str("status") !in listOf("active","concluded") || events.any(::safetyStop)) return null
     var current: Record? = null
     for (event in events) {
         val p = event.obj("payload")

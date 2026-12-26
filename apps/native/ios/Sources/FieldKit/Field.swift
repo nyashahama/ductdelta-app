@@ -40,7 +40,7 @@ func safetyStop(_ event: Record) -> Bool {
 // Never expose old instructions while waiting for a replacement or a safety review.
 func currentCard(_ session: Record) -> Record? {
     let events = session.rows("events").sorted { $0.int("seq") < $1.int("seq") }
-    guard session.str("status") == "active", !events.contains(where: safetyStop) else { return nil }
+    guard ["active","concluded"].contains(session.str("status")), !events.contains(where: safetyStop) else { return nil }
     var current: Record?
     for event in events {
         let payload = event.obj("payload")
