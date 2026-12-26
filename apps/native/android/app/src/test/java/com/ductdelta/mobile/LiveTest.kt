@@ -103,15 +103,24 @@ class LiveTest {
             val decision = restored.get(path)
             assertNull(currentCard(decision))
             assertEquals(proposal.obj("conclusion").str("cause"), acceptedCause(decision))
+            val units = json(java.io.File("../../shared/units.json").readText())
+            val specs = units.keys().asSequence().associateWith { UnitSpec(units.obj(it)) }
+            val evidence = requireNotNull(repairReading(decision,specs))
+            assertEquals(3.5,evidence.before,0.0)
+            val repairLine = evidence.line(4.9)
             val fixID = uuid7()
             val fix = obj("id" to fixID,"root_cause" to proposal.obj("conclusion").str("cause"),
-                "accepted_brain_conclusion" to true,"action" to "Replaced capacitor","notes" to "Verification: Fan restarted and cooling restored",
+                "accepted_brain_conclusion" to true,"action" to "Replaced capacitor","notes" to "$repairLine\nVerification: Fan restarted and cooling restored",
                 "service_result" to "restored","parts_used" to JSONArray().put(obj("part_number" to "CAP-4505","quantity" to 1)),
                 "fault_codes" to JSONArray(),"refrigerant" to JSONArray())
             submit(change(visit,"$path/close",obj("fix_record" to fix)))
             val report = restored.get("/fix-records/$fixID")
             assertEquals(diagnosis,report.str("job_id"))
             assertEquals("restored",report.str("service_result"))
+            val source = restored.get(path)
+            val reopened = requireNotNull(repairReading(source,specs))
+            assertEquals(4.9,reopened.read(report.str("notes")))
+            assertTrue(customerReport(report,reopened).contains("working"))
             assertTrue(restored.signOut())
             assertFalse(restored.signedIn)
             assertNull(storage.read("credentials"))

@@ -5,34 +5,58 @@ let serviceResults = [("restored","Repaired and checked"),("unverified","Unable 
 extension FieldModel {
     func reportBody(edit:Bool) throws -> Record {
         let result = field("result")
-        let check = field(result).replacingOccurrences(of:#"\s+"#,with:" ",options:.regularExpression)
-        guard verificationAllowed(result,check) else { throw ServiceError("Choose a service result and enter the check or reason.") }
-        let notes = ["Verification: " + check,field("notes")].joinedNonEmpty("\n")
-        guard check.count <= 500,notes.count <= 4000 else { throw ServiceError("Shorten the verification or notes.") }
+        let check = singleLine(field(result))
+        var lines:[String] = []
+        if !field("after").isEmpty {
+            guard let evidence, !stopped, let after = evidence.spec.parse(field("after")) else {
+                throw ServiceError("Review the follow-up reading and original unit.")
+            }
+            if evidence.spec.unusual(after), field("confirmAfter") != field("after") {
+                throw ServiceError("Confirm the unusual follow-up reading.")
+            }
+            lines.append(evidence.line(after,original:edit ? record.str("notes") : ""))
+        }
+        guard verificationAllowed(result,check,measured:!lines.isEmpty) else {
+            throw ServiceError(result == "unverified" ? "Explain why service could not be checked." : "Choose a service result and enter a successful check or a follow-up reading.")
+        }
+        if !check.isEmpty { lines.append("Verification: " + check) }
+        let notes = (lines + [field("notes")]).joinedNonEmpty("\n")
+        guard check.unicodeScalars.count <= 500, notes.unicodeScalars.count <= 4000,
+              field("symptom").unicodeScalars.count <= 4000,field("root_cause").unicodeScalars.count <= 2000,
+              field("action").unicodeScalars.count <= 4000 else { throw ServiceError("Shorten the verification, notes or repair details.") }
         var parts: [Record] = [], gas: [Record] = []
-        let codes = field("codes").components(separatedBy:",").map(\.trimmed).filter { !$0.isEmpty }
+        var distinct = Set<String>()
+        let codes = field("codes").components(separatedBy:",").map { $0.trimmed.uppercased() }.filter { !$0.isEmpty && distinct.insert($0).inserted }
+        guard codes.count <= 20,codes.allSatisfy({ $0.unicodeScalars.count <= 40 }) else { throw ServiceError("Use up to 20 fault codes of 40 characters each.") }
         func number(_ name:String) throws -> Double {
-            guard let value = Double(field(name).replacingOccurrences(of:",",with:".")),value.isFinite,value >= 0 else {
-                throw ServiceError("Enter a valid quantity.")
+            guard let value = amount(field(name)),value <= (name.hasPrefix("qty") ? 99_999_999.99 : 999_999.99) else {
+                throw ServiceError("Enter a valid quantity with up to two decimal places.")
             }
             return value
         }
         for i in 0..<(Int(field("parts")) ?? 0) where field("removePart\(i)") != "yes" {
             let quantity = try number("qty\(i)")
             guard quantity > 0 else { throw ServiceError("Part quantity must be positive.") }
+            guard field("part\(i)").unicodeScalars.count <= 60, field("desc\(i)").unicodeScalars.count <= 200 else {
+                throw ServiceError("Use up to 60 characters for a part number and 200 for its description.")
+            }
             var part:Record = ["part_number":try required("part\(i)","a part number"),"quantity":quantity]
             if !field("desc\(i)").isEmpty { part["description"] = field("desc\(i)") }
             parts.append(part)
         }
         for i in 0..<(Int(field("gas")) ?? 0) where field("removeGas\(i)") != "yes" {
-            gas.append(["refrigerant":try required("type\(i)","the refrigerant").uppercased(),
-                        "charged_lb":try number("charged\(i)"),"recovered_lb":try number("recovered\(i)")])
+            let type = try required("type\(i)","the refrigerant").uppercased()
+            let charged = try number("charged\(i)"), recovered = try number("recovered\(i)")
+            guard type.range(of:#"^R-?[0-9A-Z]+$"#,options:.regularExpression) != nil, type.count <= 20, charged + recovered > 0 else {
+                throw ServiceError("Enter the refrigerant type and a charged or recovered amount.")
+            }
+            gas.append(["refrigerant":type,"charged_lb":charged,"recovered_lb":recovered])
         }
         var body:Record = ["root_cause":try required("root_cause","the confirmed cause"),"action":try required("action","the completed work"),
             "notes":notes,"service_result":result,"parts_used":parts,"refrigerant":gas,"fault_codes":codes]
         if !edit {
             body["id"] = uuid7()
-            body["accepted_brain_conclusion"] = field("accepted") == "yes" && field("root_cause") == field("proposal")
+            body["accepted_brain_conclusion"] = field("accepted") == "yes" && field("root_cause") == acceptedCause(results) && field("proposal") == field("root_cause")
             if !field("symptom").isEmpty { body["symptom"] = field("symptom") }
             else if record.str("reported_fault").isEmpty && record.obj("session").id.isEmpty { throw ServiceError("Enter the symptom.") }
         }
@@ -40,13 +64,16 @@ extension FieldModel {
     }
 
     func prefill(_ report:Record) {
-        let lines = report.str("notes").components(separatedBy:"\n")
+        let check = serviceCheck(report.str("notes"),evidence)
         let result = report.str("service_result")
-        let verification = lines.first { $0.hasPrefix("Verification: ") }
-        var form = ["result":result,"notes":lines.filter { $0 != verification }.joined(separator:"\n"),
+        var form = ["result":result,"notes":check.notes,
             "codes":report.strings("fault_codes").joined(separator:", "),"root_cause":report.str("root_cause"),
             "action":report.str("action"),"parts":String(report.rows("parts_used").count),"gas":String(report.rows("refrigerant").count)]
-        if let verification,!result.isEmpty { form[result] = String(verification.dropFirst("Verification: ".count)) }
+        if !result.isEmpty { form[result] = check.verification }
+        if let after = check.after {
+            form["after"] = plainNumber(after)
+            form["confirmAfter"] = plainNumber(after)
+        }
         for (i,part) in report.rows("parts_used").enumerated() {
             form["part\(i)"] = part.str("part_number")
             form["desc\(i)"] = part.str("description")
@@ -62,6 +89,11 @@ extension FieldModel {
 
     func closeOut() async throws {
         let edit = route.page == .edit
+        if edit && !editChanged { try await open(Route(.report,route.id),replace:true); return }
+        guard record.id == route.id,record.str("asset_id") == route.context,record.int("version") == route.version else {
+            throw ServiceError("Review the updated work order before saving.")
+        }
+        if !edit { try workspace.checkJob(record,route.id,route.context) }
         let fix = try reportBody(edit:edit), session = record.obj("session")
         let row:Record
         if edit { row = change(route.id,"/fix-records/" + route.id,fix,method:"PATCH",version:route.version) }

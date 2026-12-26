@@ -4,6 +4,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReportTest {
+    @Test fun freshDecisionWhenStoppedOrEvidenceChanges() {
+        val draft = mapOf("proposal" to "Disputed cause","root_cause" to "Disputed cause","accepted" to "yes",
+            "part0" to "suggested","parts" to "1","result" to "restored","action" to "Suggested work","notes" to "My observations",
+            "after" to "44","_evidence" to "a")
+        assertEquals(draft,reviewRepair(draft,"a",false))
+        val changed = reviewRepair(draft,"b",false)
+        assertEquals(draft["action"],changed["action"])
+        assertNull(changed["result"])
+        assertNull(changed["after"])
+        val held = reviewRepair(draft,"c",true)
+        assertNull(held["root_cause"])
+        assertNull(held["part0"])
+        assertNull(held["action"])
+        assertEquals(draft["notes"],held["notes"])
+        assertNotNull(held["_original"])
+        assertEquals(held,reviewRepair(held,"c",true))
+    }
+
     @Test fun serviceStatementsMatchOfficeRules() {
         for (invalid in listOf("", "...", "n/a", "Not tested", "We couldn't test because power was off.", "The unit isn’t working",
             "No test done", "Replaced fan. Final test failed.", "System hasn't been checked")) {

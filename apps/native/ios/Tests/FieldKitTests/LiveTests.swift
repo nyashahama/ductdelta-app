@@ -116,9 +116,14 @@ final class LiveTests: XCTestCase {
         let updated = try await restored.get(visitPath)
         XCTAssertNil(currentCard(updated))
         XCTAssertEqual(acceptedCause(updated), proposal.obj("conclusion").str("cause"))
+        let specPath = URL(fileURLWithPath:#filePath).deletingLastPathComponent().appendingPathComponent("../../../shared/units.json")
+        let specs = try JSONDecoder().decode([String:UnitSpec].self,from:Data(contentsOf:specPath))
+        let evidence = try XCTUnwrap(repairReading(updated,specs))
+        XCTAssertEqual(evidence.before,3.5)
+        let repairLine = evidence.line(4.9)
         let fixID = uuid7()
         let fix: Record = ["id":fixID,"root_cause":proposal.obj("conclusion").str("cause"),
-            "accepted_brain_conclusion":true,"action":"Replaced capacitor","notes":"Verification: Fan restarted and cooling restored",
+            "accepted_brain_conclusion":true,"action":"Replaced capacitor","notes":repairLine + "\nVerification: Fan restarted and cooling restored",
             "service_result":"restored","parts_used":[["part_number":"CAP-4505","quantity":1] as Record],
             "fault_codes":[String](),"refrigerant":[Record]()]
         try restored.enqueue([change(visitID,visitPath + "/close",["fix_record":fix])])
@@ -127,6 +132,10 @@ final class LiveTests: XCTestCase {
         let report = try await restored.get("/fix-records/" + fixID)
         XCTAssertEqual(report.str("job_id"),diagnosis)
         XCTAssertEqual(report.str("service_result"),"restored")
+        let source = try await restored.get(visitPath)
+        let reopened = try XCTUnwrap(repairReading(source,specs))
+        XCTAssertEqual(reopened.read(report.str("notes")),4.9)
+        XCTAssertTrue(customerReport(report,reopened).contains("working"))
         let revoked = try await restored.signOut()
         XCTAssertTrue(revoked)
         XCTAssertFalse(restored.signedIn)

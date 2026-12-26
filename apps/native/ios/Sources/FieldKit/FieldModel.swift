@@ -84,6 +84,8 @@ final class FieldModel {
     private(set) var retrySeconds = 0
     private var codeSeconds = 0
     var resendSeconds:Int { field("email").lowercased() == resendAddress ? codeSeconds : 0 }
+    var originalEdit:[String:String] = [:]
+    var showDiscard = false
     var reviewDraft = false
     var editingPlan = false
     var checkingPlan = false
@@ -167,6 +169,7 @@ final class FieldModel {
         return field(key)
     }
     func set(_ name: String, _ value: String) {
+        if route.page == .repair && fields["_evidence"] == nil { fields["_evidence"] = evidenceKey }
         fields[name] = value
         if signedIn && !route.draft.isEmpty {
             dirty = true
@@ -299,6 +302,7 @@ final class FieldModel {
             stack.append(next)
         }
         route = next
+        originalEdit = [:]
         editingPlan = false
         copyResult = ""
         record = [:]
@@ -309,6 +313,7 @@ final class FieldModel {
     }
 
     func back() {
+        if editChanged { showDiscard = true; return }
         if codeSent {
             codeSent = false
             fields = ["email":field("email")]
@@ -365,6 +370,10 @@ final class FieldModel {
         if data.flag("pending") && ![Page.job,.identify].contains(route.page) {
             record = [:]
             throw ServiceError("Sync the outstanding changes before continuing this job.")
+        }
+        if [.edit,.report,.repair].contains(route.page) {
+            copyResult = ""
+            try await prepareReport()
         }
         if route.page == .start {
             results = [:]

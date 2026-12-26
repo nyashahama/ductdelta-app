@@ -71,6 +71,8 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         private set
     private var codeSeconds by mutableIntStateOf(0)
     val resendSeconds get() = if (field("email").lowercase() == resendAddress) codeSeconds else 0
+    var originalEdit by mutableStateOf<Map<String,String>>(emptyMap())
+    var showDiscard by mutableStateOf(false)
     var reviewDraft by mutableStateOf(false)
     var editingPlan by mutableStateOf(false)
     var checkingPlan by mutableStateOf(false)
@@ -142,6 +144,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
 
     fun field(key: String) = fields[key].orEmpty().trim()
     fun set(name: String, value: String) {
+        if (route.page == Page.REPAIR && fields["_evidence"] == null) fields = fields + ("_evidence" to evidenceKey)
         fields = fields + (name to value)
         if (signedIn && route.draft.isNotEmpty()) {
             dirty = true
@@ -266,6 +269,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             else -> stack + next
         }
         route = next
+        originalEdit = emptyMap()
         editingPlan = false
         copyResult = ""
         record = obj()
@@ -278,6 +282,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
 
     val canBack get() = stack.size > 1
     fun back() {
+        if (editChanged) { showDiscard = true; return }
         if (!signedIn && codeSent) {
             codeSent = false
             fields = mapOf("email" to field("email"))
@@ -337,6 +342,10 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (data.flag("pending") && route.page !in listOf(Page.JOB,Page.IDENTIFY)) {
             record = obj()
             throw ServiceError(0,"Sync the outstanding changes before continuing this job.")
+        }
+        if (route.page in listOf(Page.EDIT,Page.REPORT,Page.REPAIR)) {
+            copyResult = ""
+            prepareReport()
         }
         if (route.page == Page.START) {
             results = obj()

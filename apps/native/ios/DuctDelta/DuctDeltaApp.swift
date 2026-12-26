@@ -99,6 +99,10 @@ struct FieldScreen: View {
                 } else if m.signedIn && !nested && !workspace.updateRequired { tabBar }
             }.background(Color.white).disabled(m.busy)
         }.overlay { if phase != .active { Color.white.ignoresSafeArea() } }
+            .alert("Discard report edits?",isPresented:Binding(get:{m.showDiscard},set:{m.showDiscard = $0})) {
+                Button("Keep editing",role:.cancel) {}
+                Button("Discard edits",role:.destructive) { m.leaveEditor() }
+            } message: { Text("Your changes have not been sent.") }
             .onChange(of:phase) { _,phase in
                 if phase == .active { m.resume() } else { m.pause() }
             }.task {

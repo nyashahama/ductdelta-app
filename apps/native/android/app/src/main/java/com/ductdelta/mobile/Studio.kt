@@ -118,7 +118,7 @@ val rounded = RoundedCornerShape(16.dp)
         OutlinedTextField(fields[name].orEmpty(), { input ->
             set(name, if (name == "code") input.filter { it in '0'..'9' }.take(6) else input)
         }, Modifier.fillMaxWidth().then(semantic).semantics { contentDescription = label },
-            singleLine = lines == 1, minLines = lines, maxLines = if (lines > 1) 8 else 1,
+            enabled = !busy, singleLine = lines == 1, minLines = lines, maxLines = if (lines > 1) 8 else 1,
             textStyle = TextStyle(fontFamily = Face, fontSize = 17.sp, lineHeight = 23.sp, color = Ink),
             shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Blue, unfocusedBorderColor = Color(0xFF707A8B),

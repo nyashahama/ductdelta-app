@@ -62,6 +62,12 @@ class MainActivity : ComponentActivity() {
     val compact = LocalConfiguration.current.screenWidthDp < 360
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     BackHandler(nested || codeSent || busy) { if (!busy) back() }
+    if (showDiscard) AlertDialog(
+        onDismissRequest = { showDiscard = false },
+        title = { Heading("Discard report edits?") },
+        text = { Copy("Your changes have not been sent.") },
+        confirmButton = { TextButton({ showDiscard = false; leaveEditor() }) { Copy("Discard edits",Red,16,true) } },
+        dismissButton = { TextButton({ showDiscard = false }) { Copy("Keep editing",Blue,16,true) } })
     revision // recompose the shell after a workspace transaction
     Column(Modifier.fillMaxSize().background(White).safeDrawingPadding().imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally) {

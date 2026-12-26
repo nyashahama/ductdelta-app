@@ -13,18 +13,23 @@ extension FieldScreen {
                 heading(data.obj("asset").equipment)
                 copy(data.str("reported_fault"))
                 if !["active","concluded"].contains(session.str("status")) { input("symptom","Symptom",data.str("reported_fault")) }
-                if session.str("status") == "concluded" {
+                if m.stopped { warning("Safety concern reported. Do not perform the disputed check. Record only your own findings.",danger:true) }
+                if !field("_original").isEmpty { warning("The evidence changed. Review your own work and choose the service result again.") }
+                if m.results.flag("missing") { warning("Visit evidence is unavailable. Only your own findings can be used.") }
+                link("Plan a follow-up","calendar") { m.go(.plan,route.id,route.context,route.version) }
+                if let accepted = acceptedCause(m.results), !m.stopped {
                     action("Check accepted cause",primary:false) { m.perform {
                         let draft = try await workspace.request("/sessions/\(session.id)/fix-draft")
                         let cause = draft.str("root_cause")
-                        guard !cause.isEmpty else { throw ServiceError("No reviewed cause has been accepted.") }
+                        guard !cause.isEmpty, accepted == cause else { throw ServiceError("No reviewed cause has been accepted.") }
                         set("root_cause",cause); set("proposal",cause); set("accepted","yes")
                     } }
                 }
             }
             input("root_cause","Confirmed cause","What did you find?",lines:2)
-                .onAppear { if edit && m.fields.isEmpty { m.prefill(data) } }
             input("action","Work performed","What did you do?",lines:3)
+            copy("This can appear in the customer update. Put technical details in private service notes.",.muted,15)
+            if let evidence = m.evidence { readingCheck(evidence) }
             heading("Service at visit",21)
             options(serviceResults,field("result")) { set("result",$0) }
             if field("result") == "restored" { input("restored","How did you verify service?","Test performed and result",lines:2) }
@@ -32,8 +37,12 @@ extension FieldScreen {
             input("codes","Fault codes","Separate codes with commas")
             supplies
             input("notes","Private service notes",lines:3)
-            Confirm(edit ? "Save edits" : "Confirm and close","Check the equipment, work and service result before submitting.") {
-                m.perform { try await m.closeOut() }
+            copy("Visible to your team. Excluded from the customer update.",.muted,15)
+            if edit && !m.editChanged { action("Done") { m.leaveEditor() } }
+            else {
+                Confirm(edit ? "Save edits" : "Confirm and close","Check the equipment, work and service result before submitting.") {
+                    m.perform { try await m.closeOut() }
+                }
             }
         }
     }
@@ -71,26 +80,19 @@ extension FieldScreen {
         }
     }
 
-    var customerUpdate: String {
-        let check = data.str("notes").components(separatedBy:"\n").first { $0.hasPrefix("Verification: ") }
-        let work = "Work performed: " + data.str("action")
-        let result = data.str("service_result")
-        if result == "restored", let check, verificationAllowed(result,String(check.dropFirst("Verification: ".count))) {
-            return work + "\nService was working when we checked it during this visit."
-        }
-        if result == "unverified" { return work + "\nWe were unable to verify service during this visit." }
-        return work
-    }
-
     @ViewBuilder var report: some View {
+        let evidence = m.evidence
+        let check = serviceCheck(data.str("notes"),evidence)
         kicker(["Confirmed",m.format(data.str("confirmed_at"))].joinedNonEmpty())
         heading(data.str("root_cause"),27)
         copy(data.str("symptom"))
+        if let evidence { RepairChart(source:evidence,after:check.after) }
         panel {
             kicker("Work performed")
             copy(data.str("action"),.ink,18,true)
-            if let label = serviceResults.first(where:{ $0.0 == data.str("service_result") })?.1 { copy(label,.cobalt,16,true) }
-            if !data.str("notes").isEmpty { copy(data.str("notes")) }
+            if let label = serviceResults.first(where:{ $0.0 == confirmedResult(data,evidence) })?.1 { copy(label,.cobalt,16,true) }
+            if !check.verification.isEmpty { copy("Verification: " + check.verification,.ink) }
+            if !check.notes.isEmpty { copy(check.notes) }
             if !data.str("team_note").isEmpty { copy(data.str("team_note")) }
             if !data.strings("fault_codes").isEmpty { copy(data.strings("fault_codes").joined(separator:", ")) }
             ForEach(data.rows("parts_used").indices,id:\.self) { index in
@@ -105,12 +107,7 @@ extension FieldScreen {
                 copy("\(gas.str("refrigerant")) · recovered \(recovered) lb · charged \(charged) lb")
             }
         }
-        heading("Office notes")
-        copy(data.str("fsm_summary")).textSelection(.enabled)
-        CopyButton("Copy office notes",data.str("fsm_summary"))
-        heading("Customer update")
-        copy(customerUpdate)
-        CopyButton("Copy customer update",customerUpdate)
+        reportActions
         let editable = data.str("confirmed_by") == m.user.id && data.str("reviewed_at").isEmpty &&
             (timestamp(data.str("editable_until")) ?? .distantPast) > Date()
         if m.lead || editable { link("Edit report","pencil") { m.go(.edit,route.id,data.str("asset_id"),data.int("version")) } }

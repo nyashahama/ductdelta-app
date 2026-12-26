@@ -2,6 +2,23 @@ import XCTest
 @testable import FieldKit
 
 final class ReportTests: XCTestCase {
+    func testFreshDecisionWhenStoppedOrEvidenceChanges() {
+        let draft = ["proposal":"Disputed cause","root_cause":"Disputed cause","accepted":"yes","part0":"suggested","parts":"1",
+                     "result":"restored","action":"Suggested work","notes":"My observations","after":"44","_evidence":"a"]
+        XCTAssertEqual(reviewRepair(draft,"a",false),draft)
+        let changed = reviewRepair(draft,"b",false)
+        XCTAssertEqual(changed["action"],draft["action"])
+        XCTAssertNil(changed["result"])
+        XCTAssertNil(changed["after"])
+        let held = reviewRepair(draft,"c",true)
+        XCTAssertNil(held["root_cause"])
+        XCTAssertNil(held["part0"])
+        XCTAssertNil(held["action"])
+        XCTAssertEqual(held["notes"],draft["notes"])
+        XCTAssertNotNil(held["_original"])
+        XCTAssertEqual(reviewRepair(held,"c",true),held)
+    }
+
     func testServiceStatementsMatchOfficeRules() {
         for invalid in ["", "...", "n/a", "Not tested", "We couldn't test because power was off.", "The unit isn’t working",
                         "No test done", "Replaced fan. Final test failed.", "System hasn't been checked"] {
