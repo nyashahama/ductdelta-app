@@ -296,6 +296,37 @@ final class Workspace {
         try persist(queue + changes, edits)
     }
 
+    // Recheck reassignment and document versions before replacing a rejected
+    // request. The outbox and the editable draft must survive or move together.
+    func recoverChange(_ row:Record,generation:Int) async throws -> Route {
+        let changed = ServiceError("The work changed or already has a draft. Review the latest details before editing.")
+        func check() throws {
+            try expireIfNeeded()
+            guard signedIn,!updateRequired,!syncing,epoch == generation else { throw changed }
+        }
+        try check()
+        guard let review = conflictReview(row),review.canRecover,queue.contains(where:{ $0.id == row.id }) else { throw changed }
+        func current(_ base:String,_ id:String) async throws -> Record {
+            if id.isEmpty { return [:] }
+            try check()
+            guard id.range(of:#"^[A-Za-z0-9_-]{1,100}\z"#,options:.regularExpression) != nil else { throw changed }
+            let record = try await get(base + id,save:false)
+            guard record.id == id,!record.flag("saved"),try cached(base + id).int("version") <= record.int("version") else { throw changed }
+            return record
+        }
+        let visit = try await current("/sessions/",review.session)
+        let report = try await current("/fix-records/",review.report)
+        let jobID = review.job.fallback(visit.str("job_id")).fallback(report.str("job_id"))
+        let job = try await current("/jobs/",jobID)
+        try check()
+        guard let plan = conflictDraft(row,queue,drafts,profile.obj("user").id,job,visit,report) else { throw changed }
+        var edits = drafts
+        if !plan.removeDraft.isEmpty { edits.removeValue(forKey:plan.removeDraft) }
+        edits[plan.route.draft] = plan.fields
+        try persist(queue.filter { !plan.removeIDs.contains($0.id) },edits)
+        return plan.route
+    }
+
     func discard(_ resource: String) throws {
         guard !syncing else { throw ServiceError("Please wait for sync to finish.") }
         let removed = queue.filter { $0.str("resource_id") == resource }

@@ -366,6 +366,37 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         persist(queue + changes, edits)
     }
 
+    // Move only a reviewed refusal into a draft, in a single journal write.
+    suspend fun recoverChange(row:Record,generation:Long):Route {
+        fun changed():Nothing = throw ServiceError(0,"The work changed or already has a draft. Review the latest details before editing.")
+        fun checkCurrent() {
+            expireIfNeeded()
+            if (!signedIn || updateRequired || syncLock.isLocked || epoch != generation) changed()
+        }
+        checkCurrent()
+        val review = conflictReview(row) ?: changed()
+        if (!review.canRecover || queue.none { it.id == row.id }) changed()
+        suspend fun current(base:String,id:String):Record {
+            if (id.isEmpty()) return obj()
+            checkCurrent()
+            if (!id.matches(Regex("[A-Za-z0-9_-]{1,100}"))) changed()
+            val record = get(base + id,false)
+            if (record.id != id || record.flag("saved") || cached(base + id).int("version") > record.int("version")) changed()
+            return record
+        }
+        val visit = current("/sessions/",review.session)
+        val report = current("/fix-records/",review.report)
+        val jobID = review.job.ifEmpty { visit.str("job_id") }.ifEmpty { report.str("job_id") }
+        val job = current("/jobs/",jobID)
+        checkCurrent()
+        val plan = conflictDraft(row,queue,drafts,profile.obj("user").id,job,visit,report) ?: changed()
+        val edits = json(drafts.toString())
+        if (plan.removeDraft.isNotEmpty()) edits.remove(plan.removeDraft)
+        edits.put(plan.route.draft,Record(plan.fields))
+        persist(queue.filterNot { it.id in plan.removeIDs },edits)
+        return plan.route
+    }
+
     fun discard(resource: String) {
         check(!syncLock.isLocked)
         val removed = queue.filter { it.str("resource_id") == resource }
