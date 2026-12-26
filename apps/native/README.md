@@ -1,0 +1,144 @@
+# DuctDelta native field apps
+
+Run commands from the repository root. Both apps bundle
+[`shared/units.json`](shared/units.json) and resources from
+[`apps/mobile/assets`](../mobile/assets).
+
+| Client | Tools |
+| --- | --- |
+| SwiftUI for iPhone, iOS 17+ | Use macOS with Xcode, an iPhone simulator runtime and XcodeGen 2.44.1. [CI](../../.github/workflows/native.yml) prefers stable Xcode 26 on Apple silicon and uses the Intel host default for a compact phone. |
+| Jetpack Compose, Android 8+ (API 26) | Use JDK 17, Android SDK platform 36 (compile and target), platform tools and the Gradle 8.11.1 wrapper. Export `ANDROID_HOME` or set `sdk.dir` in `apps/native/android/local.properties`. |
+
+## Run a preview
+
+Debug defaults to `http://127.0.0.1:8787`. Leave the Xcode build setting
+`DUCTDELTA_ORIGIN` and Gradle property `ductDeltaOrigin` unset for loopback.
+Gradle requires HTTPS for any explicit origin, including Debug.
+Start the synthetic server in a separate terminal with Python 3.9+.
+
+```sh
+python3 apps/native/checks/fixture.py
+```
+
+**iPhone** — Generate the project from [project.yml](ios/project.yml).
+Choose the DuctDelta scheme and an iPhone simulator in Xcode, then press Run.
+Regenerate after changing the spec or adding source files.
+
+```sh
+(cd apps/native/ios && xcodegen generate && open DuctDelta.xcodeproj)
+```
+
+**Android** — Boot one emulator with `adb` on your path. Forward the device's
+loopback port to the host, install the debug APK and launch it.
+
+```sh
+adb reverse tcp:8787 tcp:8787
+(cd apps/native/android && ./gradlew installDebug)
+adb shell am start -W -n com.ductdelta.mobile.nativepreview/com.ductdelta.mobile.MainActivity
+```
+
+Enter `alex@example.test`, tap **Send code** and enter `123456`. Continue
+the Civic Center visit and save a reading of 54 °F. Look for
+**Is the fan running?** The fixture supports a limited walkthrough and
+resets on restart.
+
+### Use the local Go API
+
+Stop the fixture and use a fresh simulator or emulator to isolate saved sessions.
+Follow [local setup](../../README.md#develop) through `just migrate`. Quote both
+database URLs in `.env` and set `HTTP_ADDR=127.0.0.1:8787`,
+`BASE_URL=http://127.0.0.1:8787` and `EMAIL_PROVIDER=log` before loading it.
+Provision a synthetic company once on a new development database.
+
+```sh
+go run ./cmd/admin provision-tenant -name 'Field Lab' -admin-name 'Test Admin' \
+  -admin-email admin@example.test
+just dev
+```
+
+In a second terminal with the same environment run
+`METRICS_ADDR=127.0.0.1:9091 just worker`. Launch Debug as above and use the
+code in the worker terminal for the provisioned account. See the
+[field pilot guide](../../ops/field-pilot.md#rehearse-with-a-clean-company)
+to invite a technician and assign synthetic work. On physical iPhones,
+loopback reaches the phone itself. Set `DUCTDELTA_ORIGIN` to a reachable
+HTTPS origin when building for a phone.
+
+## Verify
+
+Use `just native-check` for the three host commands below. Use
+`just native-live` for the full API run or pass case names, for example
+`just native-live ios-reopen android-reopen`. From the same checkout,
+`just native-ios-ui` and `just native-android-ui` run the respective device
+walkthroughs. The Android recipe builds the APK and checks for an emulator.
+
+```sh
+python3 -m unittest discover -s apps/native/checks
+(cd apps/native/ios && swift test)
+(cd apps/native/android && ./gradlew testDebugUnitTest assembleDebug lintDebug)
+```
+
+Python checks the upgrade helper and theme. SwiftPM tests FieldKit on
+macOS 14+ or Linux (Swift tools 5.9+, plus `pkg-config` and `libsqlite3-dev`
+on Linux). Linux excludes SwiftUI and the Apple event stream implementation.
+Android unit tests run on the JVM. Both suites skip live cases outside the harness.
+`just mobile-check` covers the separate Expo app.
+
+**API integration** — Run `python3 apps/native/checks/live.py` for all eight
+cases or append any of `ios`, `android`, `ios-help`, `android-help`,
+`ios-report`, `android-report`, `ios-reopen` or `android-reopen`. Install the selected host toolchains,
+[Go 1.26.12](../../go.mod), PostgreSQL 18 server binaries and
+[pgvector 0.8.7 or 0.8.1](../../design/setup.md#3-local-tools). Set
+`PG_BINDIR` if `pg_config --bindir` selects another version. Run as a
+non-root user. Each case starts a disposable Unix-socket database, a local
+Go API, scripted model and in-memory object store. The harness exercises
+native transports without a browser, phone or provider credentials.
+
+**UI and upgrade** — Free port 8787 first. Each script starts its own
+fixture. Run them separately on disposable devices.
+
+- `apps/native/checks/ios.sh` selects an iPhone simulator. Start with an
+  empty Keychain and app container. Keep simulator signing enabled. The
+  script runs the field tour, seeds an earlier database and checks the move
+  on the same simulator. Move previous `apps/native/ios/build/*.xcresult`
+  bundles aside before rerunning.
+- `apps/native/checks/android.sh` needs the debug APK from `assembleDebug`.
+  CI uses Pixel 4 emulators on API 35 and 36 with animations disabled.
+  The script clears the preview app, changes display and font settings and
+  saves screenshots in `apps/native/android-shots/`. API 36+ also runs the
+  earlier database check.
+
+## Prepare a release
+
+| Build | Bundle or application ID | URL scheme |
+| --- | --- | --- |
+| Debug | `com.ductdelta.mobile.nativepreview` | `ductdelta-preview` |
+| Release | `com.ductdelta.mobile` | `ductdelta` |
+
+Deploy the matching API first. Set `API_ORIGIN` in your shell to its HTTPS
+origin. Both release builds reject missing or loopback origins. Omit
+credentials, paths, query and fragment. The clients append `/v1`.
+Keep the same origin across upgrades
+because credentials and pending work are scoped to it. Set `APPLE_TEAM_ID`
+to the existing signing team and configure the matching provisioning profile.
+
+```sh
+(cd apps/native/ios && xcodegen generate && \
+  xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -configuration Release \
+  -destination 'generic/platform=iOS' -archivePath build/DuctDelta.xcarchive \
+  DEVELOPMENT_TEAM="$APPLE_TEAM_ID" DUCTDELTA_ORIGIN="$API_ORIGIN" archive)
+(cd apps/native/android && ./gradlew -PductDeltaOrigin="$API_ORIGIN" bundleRelease)
+```
+
+Validate and export the archive in Xcode Organizer. Gradle produces an
+unsigned bundle. Sign with the existing Android upload key and preserve
+the app signing identity. Keep keys outside the checkout. Both projects
+specify version 2.0.0, build 2. Check that each build number exceeds the
+last published one.
+
+The simulator checks seed synthetic SQLite records. Verify a signed in-place
+upgrade from the earlier app on physical phones using the
+[phone walkthrough](../../ops/mobile-acceptance.md#phone-walkthrough).
+Include camera and microphone interruptions, VoiceOver and TalkBack,
+offline restart, reboot, reconnect and account isolation. Record the build,
+API revision, device, OS and results before release.
