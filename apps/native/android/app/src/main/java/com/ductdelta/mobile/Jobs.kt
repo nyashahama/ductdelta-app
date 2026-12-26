@@ -1,0 +1,263 @@
+package com.ductdelta.mobile
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.unit.dp
+import java.time.Instant
+
+fun Record.title() = str("site_name").ifBlank { str("manufacturer_text").ifBlank { "Unit to identify" } }
+fun String.words() = replace("_", " ").replaceFirstChar { it.uppercase() }
+fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw ServiceError(0, "Enter $label.") }
+
+@Composable fun FieldModel.Jobs() {
+    val today = route.page == Page.DAY
+    val find = route.page == Page.FIND
+    val filter = field("q")
+    val scope = field("assigned").ifBlank { "me" }
+    val search = { search(query("/jobs", "assigned" to scope, "q" to filter, "include" to "details", "limit" to "50",
+        "view" to if (today) "day" else if (find) "" else "history")) }
+    if (today) {
+        Kicker(format(Instant.now().toString(), "EEEE, d MMMM"))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Heading("Your day", 35)
+            androidx.compose.material3.TextButton({ go(Page.HISTORY) }) { Copy("History", Blue, 16, true) }
+        }
+        if (lead) Link("Lead inbox", Icons.Default.Email) { go(Page.INBOX) }
+    }
+    if (lead) Options(listOf("me" to "My work", "anyone" to "All jobs"), scope) {
+        set("assigned",it)
+        results = obj()
+        search()
+    }
+    if (find) {
+        Input("q","Site, unit, reference or issue","Search work orders",onDone = search)
+        Action("Search", icon = Icons.Default.Search, onClick = search)
+    }
+    val source = if (results.has("items")) results else record
+    val pending = if (today || find) workspace.queue.filter { it.str("path") == "/v1/jobs" && !it.has("error") }
+        .map { it.obj("body").adding(obj("status" to "waiting_to_sync")) } else emptyList()
+    val jobs = (pending + source.rows("items")).distinctBy { it.id }.map { it.adding(it.obj("details")) }.filter {
+        !find || results.has("items") || filter.isEmpty() ||
+            joined(it.str("reported_fault"),it.str("external_ref"),it.obj("asset").title(),it.obj("asset").equipment).contains(filter,true)
+    }
+    if (jobs.isEmpty() && !busy) {
+        if (today) StudioPhoto(1,1,150.dp)
+        Heading(if (today) "No visits scheduled" else "No matching jobs")
+        Copy(if (today) "Refresh to check for assignments or start a new job." else "Try another search or check your connection.")
+        if (today) Action("New job", icon = Icons.Default.Add) { go(Page.NEW) }
+    }
+    if (today) {
+        val active = jobs.filter { it.str("status") == "in_progress" }
+        val waiting = jobs.filter { it.str("status") !in listOf("closed","cancelled","in_progress") }
+        val recent = jobs.filter { it.str("status") in listOf("closed","cancelled") }
+        if (active.isNotEmpty()) Kicker("In progress   /   ${active.size}", Muted)
+        active.forEach { JobTile(it,true) }
+        if (waiting.isNotEmpty()) Kicker("Up next   /   ${waiting.size}", Muted)
+        waiting.forEach { JobTile(it) }
+        if (recent.isNotEmpty()) Kicker("Recently finished", Muted)
+        recent.forEach { JobTile(it) }
+    } else jobs.forEach { JobTile(it) }
+    if (source.str("next_cursor").isNotBlank())
+        Action("Show more", false) { if (results.has("items")) search("",true) else more() }
+}
+
+@Composable fun FieldModel.JobTile(job: Record, active: Boolean = false) {
+    val asset = job.obj("asset")
+    Panel(if (active) Navy else Mist, { go(Page.JOB,job.id) }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { Kicker(joined(job.str("external_ref"), job.str("status").words()), if (active) Mint else Blue) }
+            Icon(Icons.Default.KeyboardArrowRight,null,tint = if (active) White else Ink)
+        }
+        Heading(asset.title(), if (active) 26 else 21, if (active) White else Ink)
+        Copy(job.str("reported_fault"), if (active) White else Ink, 17)
+        Copy(asset.equipment, if (active) Sky else Muted, 15)
+        Copy(joined(if (job.str("assigned_to") == user.id) "" else job.obj("assignee").str("name"),
+            format(job.str("closed_at").ifBlank { job.str("opened_at") })), if (active) Sky else Muted,14)
+        if (active) Action("Continue visit") { go(Page.JOB,job.id) }
+    }
+}
+
+@Composable fun FieldModel.WorkOrder() {
+    val job = record
+    val id = route.id
+    val asset = job.obj("asset")
+    val session = job.obj("session")
+    val version = job.int("version")
+    val active = session.str("status") in listOf("active","concluded")
+    when (route.page) {
+        Page.NEW -> {
+            Heading("What’s the issue?",30)
+            Copy("Describe the fault as reported. You can identify the unit next.")
+            Input("fault","Reported issue","What did the customer notice?",3)
+            Options(listOf("No cooling","No heat","Water leak","Unusual noise").map { it to it },field("fault")) { set("fault",it) }
+            Action("Create job") {
+                perform {
+                    val newId = uuid7()
+                    val row = change(newId,"/jobs",obj("id" to newId, "reported_fault" to required("fault","the reported issue")))
+                    save(listOf(row),Route(Page.JOB,newId))
+                }
+            }
+        }
+        Page.JOB -> {
+            Kicker(joined(job.str("external_ref"), job.str("status").words()))
+            Heading(asset.title(), 29)
+            Copy(asset.str("site_address"))
+            Panel {
+                Kicker("Reported issue")
+                Copy(job.str("reported_fault").ifBlank { "No issue recorded" }, Ink, 19, true)
+                Copy(joined(job.obj("assignee").str("name"),format(job.str("opened_at"))), size = 15)
+                if (asset.id.isNotBlank()) Link(asset.equipment, Icons.Default.Build,"Unit details and history") { go(Page.UNIT,asset.id) }
+            }
+            if (job.flag("pending")) Alert("Saved on this phone. Sync to continue.")
+            if (results.obj("pending").has("result")) PlanSummary(results.obj("pending"))
+            if (job.str("status") in listOf("open","in_progress") && !job.flag("pending")) {
+                if (asset.id.isEmpty()) Action("Identify unit") { go(Page.IDENTIFY,id,version = version) }
+                else {
+                    if (active) Action(if (session.str("status") == "concluded") "Review diagnosis" else "Continue diagnosis") {
+                        go(Page.VISIT,session.id,id)
+                    } else Action("Start diagnosis") { go(Page.START,id,asset.id,version) }
+                    Action("Record repair", false) { go(Page.REPAIR,id,asset.id,version) }
+                    Link("Leave a follow-up",Icons.Default.DateRange) { go(Page.PLAN,id,asset.id,version) }
+                    Link("Unit manuals",Icons.Default.List) { go(Page.LIBRARY,asset.id,asset.str("equipment_model_id")) }
+                    if (!active) Link("Change unit", Icons.Default.Edit) { go(Page.IDENTIFY,id,version = version) }
+                }
+            }
+            val reports = job.strings("fix_record_ids").ifEmpty { listOfNotNull(job.str("fix_record_id").ifEmpty { null }) }
+            reports.forEachIndexed { index, report ->
+                Link(if (index == 0) "Service report" else "Earlier report",Icons.Default.CheckCircle) { go(Page.REPORT,report) }
+            }
+            if (!active && session.id.isNotEmpty()) Link("Diagnosis log",Icons.Default.List) { go(Page.VISIT,session.id,id) }
+            job.rows("ended_diagnoses").filter { it.id != session.id }.forEach {
+                Link("Earlier diagnosis", Icons.Default.List, joined(it.str("reason").words(),format(it.str("ended_at")))) { go(Page.VISIT,it.id,id) }
+            }
+            if (job.str("status") == "open" && !active && !job.flag("pending"))
+                Confirm("Cancel job","This removes the job from active work.",true) {
+                    submit(change(id,"/jobs/$id/cancel",obj(),version = version),Route(Page.DAY))
+                }
+        }
+        Page.UNIT -> {
+            Kicker(job.title())
+            Heading(job.equipment,27)
+            Copy(job.str("site_address"))
+            Copy(joined(job.str("refrigerant"),job.str("voltage"),job.str("installed_on")))
+            if (job.str("nameplate_photo_key").isNotEmpty()) MediaImage("plate-$id","/v1/assets/$id/nameplate")
+            Link("Unit manuals",Icons.Default.List) { go(Page.LIBRARY,id,job.str("equipment_model_id")) }
+            Heading("Service history")
+            if (job.rows("history").isEmpty()) Copy("No previous visits.")
+            job.rows("history").forEach { item ->
+                Panel {
+                    Kicker(joined(format(item.str("opened_at")),item.str("status").words()))
+                    Copy(item.str("reported_fault"),Ink,17,true)
+                    Copy(item.str("root_cause"))
+                    if (item.flag("can_open_job")) Link("View job") { go(Page.JOB,item.str("job_id")) }
+                    if (item.str("fix_record_id").isNotEmpty()) Link("View report") { go(Page.REPORT,item.str("fix_record_id")) }
+                }
+            }
+        }
+        Page.START -> {
+            if (route.context != asset.id) { Alert("The unit has changed. Return to the job and review it."); return }
+            Heading(asset.title())
+            Copy(asset.equipment)
+            Input("symptom","Confirm the symptom",job.str("reported_fault"),3)
+            if (job.str("reported_fault").isNotBlank()) Action("Use reported issue",false) { set("symptom",job.str("reported_fault")) }
+            Voice { bytes, _ -> perform {
+                val key = workspace.upload(bytes,"audio")
+                val text = workspace.request("/jobs/$id/symptom-transcript","POST",obj("audio_key" to key,"expected_asset_id" to asset.id))
+                set("symptom",text.str("text"))
+            } }
+            Photo { bytes -> perform { set("faultPhoto",workspace.upload(bytes,"photo")) } }
+            if (field("faultPhoto").isNotBlank()) Copy("Fault photo attached",Blue)
+            Action("Start diagnosis") {
+                perform {
+                    val sessionId = uuid7()
+                    val issue = field("symptom").ifBlank { job.str("reported_fault") }
+                    if (issue.isBlank()) throw ServiceError(0,"Enter a symptom.")
+                    val body = obj("id" to sessionId,"job_id" to id,"expected_asset_id" to asset.id,"symptom" to issue,"source" to "typed")
+                    if (field("faultPhoto").isNotBlank()) body.put("photo_keys", org.json.JSONArray().put(field("faultPhoto")))
+                    val started = workspace.request("/sessions","POST",body)
+                    open(Route(Page.VISIT,started.obj("session").id,id),true)
+                }
+            }
+        }
+        Page.IDENTIFY -> Identify()
+        else -> Unit
+    }
+}
+
+@Composable private fun FieldModel.Identify() {
+    val id = route.id
+    if (record.int("version") != route.version) { Alert("This job changed. Review it before selecting equipment."); return }
+    val mode = field("mode").ifEmpty { "existing" }
+    Options(listOf("existing" to "Find unit","new" to "Add unit"),mode) { set("mode",it); results = obj() }
+    if (mode == "existing") {
+        val find = { search(query("/assets","q" to field("unit"),"limit" to "50")) }
+        Input("unit","Site, model or serial",onDone = find)
+        Action("Find units",icon = Icons.Default.Search,onClick = find)
+        results.rows("items").forEach { asset ->
+            Panel {
+                Heading(asset.title(),20)
+                Copy(asset.equipment)
+                Copy(asset.str("site_address"))
+                Action("Use this unit",false) {
+                    submit(change(id,"/jobs/$id",obj("asset_id" to asset.id),"PATCH",route.version),Route(Page.JOB,id))
+                }
+            }
+        }
+    } else {
+        Photo { bytes -> perform {
+            val key = workspace.upload(bytes,"photo")
+            set("plate",key)
+            val response = workspace.request("/assets/identify","POST",obj("photo_key" to key,"site_id" to field("siteId").ifBlank { null }))
+            for (name in listOf("manufacturer","model","serial","voltage","refrigerant")) set(name,response.obj("fields").obj(name).str("value"))
+            set("modelId",response.obj("equipment_model").id)
+            set("matched",field("manufacturer") + "|" + field("model"))
+            if (response.obj("existing_asset").id.isNotBlank()) {
+                set("mode","existing")
+                results = obj("items" to org.json.JSONArray().put(response.obj("existing_asset")))
+            } else notice = "Review every field against the nameplate."
+        } }
+        Input("site","Site name")
+        Action("Find existing sites", false) { search(query("/sites","q" to field("site"),"limit" to "50")) }
+        results.rows("items").filter { it.has("name") }.forEach { site ->
+            Link(site.str("name"),Icons.Default.Place,site.str("address")) {
+                set("site",site.str("name")); set("siteId",site.id); set("selectedSite",site.str("name")); results = obj()
+            }
+        }
+        val existing = field("siteId").isNotBlank() && field("selectedSite") == field("site")
+        if (existing) Copy("Existing site selected",Blue) else Input("address","New site address")
+        Input("manufacturer","Manufacturer")
+        Input("model","Model")
+        Action("Match model to manuals",false) { search(query("/equipment-models","q" to "${field("manufacturer")} ${field("model")}".trim())) }
+        results.rows("items").filter { it.has("family") }.forEach { model ->
+            Link(joined(model.str("manufacturer"),model.str("family"))) {
+                set("modelId",model.id); set("matched",field("manufacturer") + "|" + field("model")); results = obj()
+            }
+        }
+        val matched = field("matched") == field("manufacturer") + "|" + field("model") && field("modelId").isNotBlank()
+        if (matched) Copy("Model matched",Blue)
+        Input("serial","Serial number")
+        Input("refrigerant","Refrigerant")
+        Input("voltage","Voltage")
+        Confirm("Confirm equipment","Check the site, model and serial on the unit before linking it.") {
+            perform {
+                val site = if (existing) field("siteId") else uuid7()
+                val asset = uuid7()
+                val rows = mutableListOf<Record>()
+                if (!existing) rows.add(change(id,"/sites",obj("id" to site,"name" to required("site","the site"),"address" to field("address"))))
+                rows.add(change(id,"/assets",obj("id" to asset,"site_id" to site,
+                    "manufacturer_text" to required("manufacturer","the manufacturer"),"model_text" to required("model","the model"),
+                    "serial" to field("serial").ifBlank { null }, "voltage" to field("voltage").ifBlank { null },
+                    "nameplate_photo_key" to field("plate").ifBlank { null },"equipment_model_id" to if (matched) field("modelId") else null,
+                    "refrigerant" to field("refrigerant").ifBlank { null })))
+                rows.add(change(id,"/jobs/$id",obj("asset_id" to asset),"PATCH",route.version))
+                save(rows,Route(Page.JOB,id))
+            }
+        }
+    }
+    if (results.has("items") && results.rows("items").isEmpty()) Copy("No matches found.")
+    if (results.str("next_cursor").isNotEmpty()) Action("More results",false) { search("",true) }
+}
