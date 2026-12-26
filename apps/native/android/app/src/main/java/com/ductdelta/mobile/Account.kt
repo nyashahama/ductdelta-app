@@ -1,6 +1,17 @@
 package com.ductdelta.mobile
 
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -90,21 +101,61 @@ private val CheckCorrection.assignmentLabel: String
     }
 }
 
+@Composable fun FieldModel.TechnicianBadge() {
+    val initials = technicianInitials(user.str("name"))
+    val density = LocalDensity.current
+    Box(Modifier.size(48.dp).background(Sky,CircleShape).clearAndSetSemantics { },
+        contentAlignment = Alignment.Center) {
+        if (initials.isEmpty()) Icon(Icons.Default.Person,null,tint = OnSecondary)
+        else Text(initials,fontFamily = Face,fontSize = (17f / density.fontScale.coerceAtLeast(1f)).sp,
+            fontWeight = FontWeight.SemiBold,color = OnSecondary,maxLines = 1)
+    }
+}
+
+@Composable private fun RowScope.SyncNumber(title:String,count:Int,danger:Boolean = false) {
+    Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Heading(count.toString(),23,if (danger) Red else Ink)
+        Copy(title,if (danger) Red else Muted,14,true)
+    }
+}
+
+@Composable private fun FieldModel.SyncStatus() {
+    val counts = workspace.counts
+    Panel(Mist,{ go(Page.SYNC) }) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { Kicker(if (workspace.offline) "Sync · Offline" else "Sync") }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null,tint = Ink)
+        }
+        Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = counts.summary },
+            horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            SyncNumber("Waiting",counts.waiting)
+            SyncNumber("Needs attention",counts.attention,counts.attention > 0)
+            SyncNumber("Drafts",counts.drafts)
+        }
+    }
+}
+
 @Composable fun FieldModel.Profile() {
     val changes = workspace.queue
     val drafts = workspace.drafts.keys().asSequence().toList()
-    val pending = "${changes.size} waiting · " + if (drafts.size == 1) "1 draft" else "${drafts.size} drafts"
+    val pending = workspace.counts.summary
     when (route.page) {
         Page.PROFILE -> {
-            Heading("Profile",34)
+            Heading("Profile",30)
             Panel(Navy) {
-                Kicker(company.str("name"),Mint)
-                Heading(user.str("name"),25,White)
+                Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TechnicianBadge()
+                    Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Kicker(company.str("name"),Mint)
+                        Heading(user.str("name"),23,White)
+                    }
+                }
                 Copy(joined(user.str("email"),user.str("role").words()),White)
             }
             PreviousWork()
             UnsentReports()
-            Link("Sync",Icons.Default.Refresh,pending) { go(Page.SYNC) }
+            SyncStatus()
             Link("Saved drafts", Icons.Default.Edit) { go(Page.DRAFTS) }
             Link("Job history",Icons.Default.DateRange) { go(Page.HISTORY) }
             if (lead) Link("Lead inbox",Icons.Default.Email) { go(Page.INBOX) }

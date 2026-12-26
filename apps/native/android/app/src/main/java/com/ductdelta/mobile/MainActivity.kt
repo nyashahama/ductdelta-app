@@ -125,11 +125,9 @@ class MainActivity : ComponentActivity() {
                 if (page != Page.READING) IconButton({ perform { refresh() } }) { Icon(Icons.Default.Refresh,"Refresh", tint = Blue) }
             }
             if (page != Page.SYNC && (workspace.offline || workspace.queue.isNotEmpty())) {
-                val count = workspace.queue.size
-                val label = if (workspace.queue.any { it.has("error") }) "Needs attention" else if (workspace.offline) "Offline" else "Sync"
                 Box(Modifier.fillMaxWidth().background(Navy).clickable { go(Page.SYNC) }.heightIn(min = 48.dp),
                     contentAlignment = Alignment.Center) {
-                    Copy(joined(label, if (count > 0) "$count waiting" else "Viewing saved work"), White, 15, true)
+                    Copy(workspace.counts.status(workspace.offline), White, 15, true)
                 }
             }
         }

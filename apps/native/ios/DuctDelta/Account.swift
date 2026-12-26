@@ -9,19 +9,23 @@ private extension CheckCorrection {
 
 extension FieldScreen {
     @ViewBuilder var profile: some View {
-        let draftCount = workspace.drafts.count == 1 ? "1 draft" : "\(workspace.drafts.count) drafts"
-        let pending = "\(workspace.queue.count) waiting · " + draftCount
+        let pending = workspace.counts.summary
         switch route.page {
         case .profile:
-            heading("Profile",34)
+            heading("Profile",30)
             panel(.navy) {
-                kicker(m.company.str("name"),.accentMint)
-                heading(m.user.str("name"),25,.white)
+                HStack(spacing:12) {
+                    technicianBadge.accessibilityHidden(true)
+                    VStack(alignment:.leading,spacing:4) {
+                        kicker(m.company.str("name"),.accentMint)
+                        heading(m.user.str("name"),23,.white)
+                    }
+                }
                 copy([m.user.str("email"),m.user.str("role").words].joinedNonEmpty(),.white)
             }
             previousWork
             unsentReports
-            link("Sync","arrow.triangle.2.circlepath",pending) { m.go(.sync) }
+            syncStatus
             link("Saved drafts","pencil") { m.go(.drafts) }
             link("Job history","calendar") { m.go(.history) }
             if m.lead { link("Lead inbox","envelope") { m.go(.inbox) } }
@@ -143,6 +147,44 @@ extension FieldScreen {
             link("Check sync","arrow.triangle.2.circlepath") { m.go(.sync) }
         }
         action("Cancel",primary:false) { m.back() }
+    }
+
+    var technicianBadge:some View {
+        let initials = technicianInitials(m.user.str("name"))
+        return ZStack {
+            Circle().fill(Color.sky)
+            if initials.isEmpty { Image(systemName:"person").foregroundStyle(Color.onSecondary) }
+            else {
+                Text(initials).font(.custom("Geist-SemiBold",size:18))
+                    .lineLimit(1).minimumScaleFactor(0.55).foregroundStyle(Color.onSecondary)
+                    .padding(3).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            }
+        }.frame(width:48,height:48)
+    }
+
+    private func syncNumber(_ title:String,_ count:Int,danger:Bool = false) -> some View {
+        VStack(alignment:.leading,spacing:3) {
+            heading(String(count),23,danger ? .danger : .ink)
+            copy(title,danger ? .danger : .muted,14,true)
+        }.frame(maxWidth:.infinity,alignment:.leading)
+    }
+
+    var syncStatus:some View {
+        let counts = workspace.counts
+        return Button { m.go(.sync) } label: {
+            panel(.mist) {
+                HStack {
+                    kicker(workspace.offline ? "Sync · Offline" : "Sync")
+                    Image(systemName:"chevron.right").foregroundStyle(Color.ink)
+                }
+                HStack(alignment:.top,spacing:9) {
+                    syncNumber("Waiting",counts.waiting)
+                    syncNumber("Needs attention",counts.attention,danger:counts.attention > 0)
+                    syncNumber("Drafts",counts.drafts)
+                }
+            }
+        }.buttonStyle(.plain).accessibilityLabel(workspace.offline ? "Sync status, offline" : "Sync status")
+            .accessibilityValue(counts.summary)
     }
 
     @ViewBuilder var previousWork:some View {

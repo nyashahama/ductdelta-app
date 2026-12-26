@@ -72,7 +72,7 @@ final class UpgradeUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:30))
         XCTAssertFalse(app.buttons["Review earlier work"].exists)
-        ready("Needs attention · 1 waiting").tap()
+        ready("1 needs attention").tap()
         checkQueue()
         ready("Saved drafts").tap()
         let draft = ready("New job",value:note)

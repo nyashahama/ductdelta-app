@@ -206,10 +206,8 @@ struct FieldScreen: View {
             }
         }.padding(.horizontal,8).frame(minHeight:54)
         if route.page != .sync && (workspace.offline || !workspace.queue.isEmpty) {
-            let count = workspace.queue.count
-            let label = workspace.queue.contains { $0["error"] != nil } ? "Needs attention" : workspace.offline ? "Offline" : "Sync"
             Button { m.go(.sync) } label: {
-                Text(label + (count > 0 ? " · \(count) waiting" : " · Viewing saved work")).foregroundStyle(.white)
+                Text(workspace.counts.status(workspace.offline)).foregroundStyle(.white)
                     .font(.custom("Geist-SemiBold",size:15)).frame(maxWidth:.infinity,minHeight:48).background(Color.navy)
             }
         }
