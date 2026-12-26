@@ -49,9 +49,9 @@ jobs:
           path: apps/native/android-shots
           retention-days: 7
   ios:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     concurrency:
-      group: native-ios-intel-${{ github.ref }}
+      group: native-ios-apple-${{ github.ref }}
       cancel-in-progress: false
     timeout-minutes: 40
     steps:
@@ -76,6 +76,7 @@ jobs:
         timeout-minutes: 5
         run: |
           mkdir -p build/screens
+          tail -n 80 "$RUNNER_TEMP/ios.log" | cut -c 1-500 >build/screens/latest.log || true
           grep -Ei 'error:|warning:|failure|test case|test suite|driver exited|destination|Xcode [0-9]' "$RUNNER_TEMP/ios.log" \
             | cut -c 1-500 >build/screens/diagnostics.log || true
           if [ -d build/Field.xcresult ]; then
