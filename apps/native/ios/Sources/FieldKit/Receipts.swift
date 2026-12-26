@@ -4,6 +4,26 @@ private func confirmsUpload(_ key:String,_ received:String) -> Bool {
     !key.trimmed.isEmpty && !key.hasPrefix("local://") && key == received
 }
 
+private func matchesJobReceipt(_ row:Record,_ body:Record) -> Bool {
+    let sent = row.obj("body"), status = body.str("status"), path = row.str("path")
+    let method = row.str("method"), version = body.int("version")
+    // Create replays return the current job. Versioned edits replay the
+    // original result of a single UPDATE against the submitted If-Match.
+    if path == "/v1/jobs" {
+        return method == "POST" && ["open","in_progress","closed","cancelled"].contains(status) &&
+            (sent["asset_id"] == nil || sent.str("asset_id") == body.str("asset_id"))
+    }
+    guard version > 1, row.str("if_match") == "\"\(version - 1)\"" else { return false }
+    let target = "/v1/jobs/" + body.id
+    if method == "POST" {
+        return (path == target + "/cancel" && status == "cancelled") ||
+            (path == target + "/reopen" && status == "in_progress")
+    }
+    guard method == "PATCH", path == target, ["open","in_progress"].contains(status) else { return false }
+    let edits = ["asset_id","assigned_to","reported_fault"].filter { sent[$0] != nil && !(sent[$0] is NSNull) }
+    return !edits.isEmpty && edits.allSatisfy { sent[$0] is String && sent.str($0) == body[$0] as? String }
+}
+
 // Go stores these observations verbatim. Check the submitted fields before
 // retiring a note or the only local copy of a recording or photo.
 private func matchesEventPayload(_ kind:String,_ sent:Record,_ received:Record) -> Bool {
@@ -63,8 +83,14 @@ func validReceipt(_ row:Record,_ body:Record,user:String? = nil) -> Bool {
             return received.id == sent.id && received.str("kind") == sent.str("kind") &&
                 matchesEventPayload(sent.str("kind"),sent.obj("payload"),payload) && (!safetyStop(sent) || safetyStop(received))
         case "conclusion":
-            return received.id == sent.str("event_id") && payload.int("card_seq") == sent.int("card_seq") &&
-                received.str("kind") == (sent.str("decision") == "accept" ? "conclusion_accepted" : "conclusion_rejected")
+            // Go resolves an omitted legacy target under the session lock.
+            // On retry the event keeps its original target, even after a new card.
+            if let user, received.str("actor_user_id") != user { return false }
+            let card = payload.int("card_seq"), decision = sent.str("decision")
+            return received.id == sent.str("event_id") && payload.int("v") == 1 &&
+                card >= 2 && card < received.int("seq") && (sent["card_seq"] == nil || sent.int("card_seq") == card) &&
+                payload.str("reason") == sent.str("reason") && ["accept","reject"].contains(decision) &&
+                received.str("kind") == (decision == "accept" ? "conclusion_accepted" : "conclusion_rejected")
         case "abandon":
             return received.id == sent.str("event_id") && received.str("kind") == "abandoned" &&
                 session.str("status") == "abandoned" && payload.str("reason") == sent.str("reason") && payload.str("note") == sent.str("note")
@@ -73,9 +99,7 @@ func validReceipt(_ row:Record,_ body:Record,user:String? = nil) -> Bool {
     }
     guard body.id == target, body.int("version") > 0 else { return false }
     switch resource {
-    case "jobs":
-        return ["open","in_progress","closed","cancelled"].contains(body.str("status")) &&
-            (sent["asset_id"] == nil || sent.str("asset_id") == body.str("asset_id"))
+    case "jobs": return matchesJobReceipt(row,body)
     case "assets":
         return !body.str("site_id").isEmpty && !body.str("model_text").isEmpty &&
             (sent["nameplate_photo_key"] == nil || sent["nameplate_photo_key"] is NSNull ||

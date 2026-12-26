@@ -5,6 +5,29 @@ import org.json.JSONArray
 private fun confirmsUpload(key:String,received:String) =
     key.isNotBlank() && !key.startsWith("local://") && key == received
 
+private fun matchesJobReceipt(row:Record,body:Record):Boolean {
+    val sent = row.obj("body")
+    val status = body.str("status")
+    val path = row.str("path")
+    val method = row.str("method")
+    val version = body.int("version")
+    // Create replays return the current job. Versioned edits replay the
+    // original result of a single UPDATE against the submitted If-Match.
+    if (path == "/v1/jobs") {
+        return method == "POST" && status in setOf("open","in_progress","closed","cancelled") &&
+            (!sent.has("asset_id") || sent.str("asset_id") == body.str("asset_id"))
+    }
+    if (version <= 1 || row.str("if_match") != "\"${version - 1}\"") return false
+    val target = "/v1/jobs/" + body.id
+    if (method == "POST") {
+        return (path == "$target/cancel" && status == "cancelled") ||
+            (path == "$target/reopen" && status == "in_progress")
+    }
+    if (method != "PATCH" || path != target || status !in listOf("open","in_progress")) return false
+    val edits = listOf("asset_id","assigned_to","reported_fault").filterNot { sent.isNull(it) }
+    return edits.isNotEmpty() && edits.all { sent.opt(it) is String && sent.str(it) == body.opt(it) }
+}
+
 // Go stores these observations verbatim. Check the submitted fields before
 // retiring a note or the only local copy of a recording or photo.
 private fun matchesEventPayload(kind:String,sent:Record,received:Record):Boolean {
@@ -65,8 +88,17 @@ fun validReceipt(row: Record, body: Record,user:String? = null): Boolean {
             "events" -> received.id == sent.id && received.str("kind") == sent.str("kind") &&
                 matchesEventPayload(sent.str("kind"),sent.obj("payload"),payload) &&
                 (!safetyStop(sent) || safetyStop(received))
-            "conclusion" -> received.id == sent.str("event_id") && payload.int("card_seq") == sent.int("card_seq") &&
-                received.str("kind") == (if (sent.str("decision") == "accept") "conclusion_accepted" else "conclusion_rejected")
+            "conclusion" -> {
+                // Go resolves an omitted legacy target under the session lock.
+                // On retry the event keeps its original target, even after a new card.
+                if (user != null && received.str("actor_user_id") != user) return false
+                val card = payload.int("card_seq")
+                val decision = sent.str("decision")
+                received.id == sent.str("event_id") && payload.int("v") == 1 &&
+                    card in 2 until received.int("seq") && (!sent.has("card_seq") || sent.int("card_seq") == card) &&
+                    payload.str("reason") == sent.str("reason") && decision in listOf("accept","reject") &&
+                    received.str("kind") == (if (decision == "accept") "conclusion_accepted" else "conclusion_rejected")
+            }
             "abandon" -> received.id == sent.str("event_id") && received.str("kind") == "abandoned" &&
                 session.str("status") == "abandoned" && payload.str("reason") == sent.str("reason") && payload.str("note") == sent.str("note")
             else -> false
@@ -74,8 +106,7 @@ fun validReceipt(row: Record, body: Record,user:String? = null): Boolean {
     }
     if (body.id != target || body.int("version") <= 0) return false
     return when(resource) {
-        "jobs" -> body.str("status") in setOf("open","in_progress","closed","cancelled") &&
-            (!sent.has("asset_id") || sent.str("asset_id") == body.str("asset_id"))
+        "jobs" -> matchesJobReceipt(row,body)
         "assets" -> body.str("site_id").isNotBlank() && body.str("model_text").isNotBlank() &&
             (sent.isNull("nameplate_photo_key") || confirmsUpload(sent.str("nameplate_photo_key"),body.str("nameplate_photo_key")))
         "sites" -> body.str("name").isNotBlank()
