@@ -12,7 +12,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 private fun FieldModel.displayUnit(unit: String) = specs[unit]?.label ?: unit
 private fun Record.decimal(key:String) = (opt(key) as? Number)?.toString()?.removeSuffix(".0").orEmpty()
@@ -42,8 +45,17 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
 @Composable private fun VisitSymptom(text:String,inLog:Boolean) {
     var expanded by remember(text) { mutableStateOf(false) }
     val preview = remember(text) { visitSymptomPreview(text) }
-    SelectionContainer { Copy(if (expanded) text else preview,if (inLog) Ink else Muted,16,!inLog) }
-    if (text != preview) Action(if (expanded) "Show less" else "Show full symptom",false) { expanded = !expanded }
+    if (!inLog && !expanded && (text != preview || text.length > 48)) {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button,onClickLabel = "Show full symptom") { expanded = true }
+            .heightIn(min = 48.dp),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(preview,Modifier.weight(1f),color = Muted,fontFamily = Face,fontSize = 15.sp,lineHeight = 21.sp,
+                maxLines = 2,overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Default.KeyboardArrowDown,null,tint = OnSecondary)
+        }
+    } else {
+        SelectionContainer { Copy(if (expanded) text else preview,if (inLog) Ink else Muted,if (inLog) 16 else 15) }
+        if (expanded || text != preview) Action(if (expanded) "Show less" else "Show full symptom",false) { expanded = !expanded }
+    }
 }
 
 @Composable fun FieldModel.Visit() {
@@ -53,7 +65,9 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
     val events = view.rows("events")
     val status = view.str("status")
     val id = route.id
-    val active = !readOnly && visitWritable(currentWork,view,user.id,workspace.queue)
+    val unit = currentWork.obj("asset")
+    val active = !readOnly && unit.id == currentWork.str("asset_id") &&
+        visitWritable(currentWork,view,user.id,workspace.queue)
     val stopped = events.any(::safetyStop)
     val confirmed = acceptedCause(view)
     if (view.id != id || view.str("job_id") != route.context) {
@@ -67,18 +81,29 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
     }
     val symptom = events.firstOrNull { it.str("kind") == "symptom" }?.obj("payload")?.str("text").orEmpty()
     val missing = !stopped && missingStep(view)
-    if (symptom.isNotBlank()) VisitSymptom(symptom,false)
-    if (!active) {
+    if (active) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Heading(unit.str("site_name").ifBlank { "Site unavailable" },20)
+            SelectionContainer { Copy(unit.equipment,Ink,15,true) }
+            if (symptom.isNotBlank()) VisitSymptom(symptom,false)
+        }
+    } else {
+        if (symptom.isNotBlank()) VisitSymptom(symptom,false)
         Kicker(if (route.page == Page.EVIDENCE) "Latest synced evidence · Read only" else "Visit log · Read only")
-        val unit = view.obj("equipment_at_start")
-        Copy(if (unit.equipment.isEmpty()) "Original equipment details unavailable." else "At diagnosis · " + unit.equipment)
-        if (unit.id.isNotEmpty() && currentWork.length() > 0 && currentWork.str("asset_id") != unit.id) {
+        val original = view.obj("equipment_at_start")
+        Copy(if (original.equipment.isEmpty()) "Original equipment details unavailable." else "At diagnosis · " + original.equipment)
+        if (original.id.isNotEmpty() && currentWork.length() > 0 && currentWork.str("asset_id") != original.id) {
             Alert("The equipment on this job has changed since diagnosis.")
         }
     }
-    val correcting = active && editingResult != null
+    val canCorrect = active && !stopped && !missing && workspace.queue.none {
+        it.str("resource_id") == id && it.has("error")
+    }
+    val latest = if (canCorrect) latestResult(events)?.takeIf { it.unit.isEmpty() || specs[it.unit] != null } else null
+    val correcting = canCorrect && editingResult != null
+    if (!correcting && latest != null) LastResult(latest)
     if (stopped) Alert("Safety concern reported. Do not perform this check. Consult your lead.",true)
-    else if (correcting) Correction(events)
+    else if (correcting) Correction(latest)
     else if (active && missing) {
         Alert("A newer check is missing. Update this visit before following instructions.")
         Action("Update visit") { perform { load() } }
@@ -115,7 +140,7 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
             Voice("voice note") { bytes,duration -> addMedia(bytes,"audio",obj("duration_ms" to duration)) }
         }
     }
-    if (active && (!correcting || stopped)) Correction(events)
+    if (active && !correcting) UnsentCorrections(latest?.field)
     var gallery by remember { mutableStateOf<PhotoGallery?>(null) }
     gallery?.let { EvidenceViewer(it) { gallery = null } }
     Heading("Visit log",21)
@@ -244,8 +269,24 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
     if (show) card.rows("hypotheses").forEach { Copy(it.str("cause")) }
 }
 
-@Composable private fun FieldModel.Correction(events: List<Record>) {
-    val latest = latestResult(events)
+@Composable private fun FieldModel.LastResult(latest:VisitCorrection) {
+    val result = if (latest.unit.isEmpty()) "Last answer · " + singleLine(latest.text)
+        else "Last reading · ${latest.text} ${displayUnit(latest.unit)}"
+    Row(Modifier.fillMaxWidth().clip(rounded).background(Mist).clickable(role = Role.Button) {
+        editingResult = latest
+        focusRequest = latest.field
+    }.padding(horizontal = 14.dp,vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(Icons.Default.Edit,null,tint = OnSecondary)
+        Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(result,color = Ink,fontFamily = Face,fontSize = 16.sp,fontWeight = FontWeight.SemiBold,lineHeight = 22.sp,
+                maxLines = if (latest.unit.isEmpty()) 3 else Int.MAX_VALUE,overflow = TextOverflow.Ellipsis)
+            Copy("Correct last result",OnSecondary,15,true)
+        }
+    }
+}
+
+@Composable private fun FieldModel.Correction(latest:VisitCorrection?) {
     val edit = editingResult
     if (edit != null) {
         Heading("Correct last result",21)
@@ -267,18 +308,16 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
             }
         }
         Link("Back to check") { closeCorrection() }
-    } else {
-        if (latest != null) Link("Correct last result",Icons.Default.Edit) {
-            editingResult = latest
-            focusRequest = latest.field
-        }
-        val earlier = fields.keys.filter {
-            (it == "correct" || it.startsWith("correct-")) && it != latest?.field && field(it).isNotBlank()
-        }
-        for (name in earlier.sorted()) Panel(Sky) {
-            Kicker("Unsent correction · Earlier result")
-            SelectionContainer { Copy(field(name),Ink) }
-            Link("Dismiss unsent correction",danger = true) { set(name,"") }
-        }
+    }
+}
+
+@Composable private fun FieldModel.UnsentCorrections(current:String?) {
+    val earlier = fields.keys.filter {
+        (it == "correct" || it.startsWith("correct-")) && it != current && field(it).isNotBlank()
+    }
+    for (name in earlier.sorted()) Panel(Sky) {
+        Kicker("Unsent correction · Earlier result")
+        SelectionContainer { Copy(field(name),Ink) }
+        Link("Dismiss unsent correction",danger = true) { set(name,"") }
     }
 }

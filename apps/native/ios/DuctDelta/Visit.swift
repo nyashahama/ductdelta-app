@@ -7,9 +7,18 @@ private struct VisitSymptom:View {
 
     var body:some View {
         let preview = visitSymptomPreview(text)
-        copy(expanded ? text : preview,inLog ? .ink : .muted,16,!inLog).textSelection(.enabled)
-        if text != preview {
-            action(expanded ? "Show less" : "Show full symptom",primary:false) { expanded.toggle() }
+        if !inLog && !expanded && (text != preview || text.count > 48) {
+            Button { expanded = true } label: {
+                HStack {
+                    copy(preview,.muted,15).lineLimit(2)
+                    Image(systemName:"chevron.down").accessibilityHidden(true)
+                }.frame(minHeight:48).contentShape(Rectangle())
+            }.accessibilityLabel("Show full symptom").accessibilityValue(preview)
+        } else {
+            copy(expanded ? text : preview,inLog ? .ink : .muted,inLog ? 16 : 15).textSelection(.enabled)
+            if expanded || text != preview {
+                action(expanded ? "Show less" : "Show full symptom",primary:false) { expanded.toggle() }
+            }
         }
     }
 }
@@ -45,7 +54,9 @@ extension FieldScreen {
         let card = currentCard(session)
         let events = session.rows("events")
         let status = session.str("status")
-        let active = !readOnly && visitWritable(m.currentWork,session,m.user.id,workspace.queue)
+        let unit = m.currentWork.obj("asset")
+        let active = !readOnly && unit.id == m.currentWork.str("asset_id") &&
+            visitWritable(m.currentWork,session,m.user.id,workspace.queue)
         let stopped = events.contains(where:safetyStop)
         if session.id != route.id || session.str("job_id") != route.context {
             warning("This visit doesn’t match the job. Return to the work order.",danger:true)
@@ -55,18 +66,30 @@ extension FieldScreen {
         } else {
             let symptom = events.first { $0.str("kind") == "symptom" }?.obj("payload").str("text") ?? ""
             let missing = !stopped && missingStep(session)
-            if !symptom.isEmpty { VisitSymptom(text:symptom,inLog:false) }
-            if !active {
+            if active {
+                VStack(alignment:.leading,spacing:3) {
+                    heading(unit.str("site_name").fallback("Site unavailable"),20)
+                    copy(unit.equipment,.ink,15,true).textSelection(.enabled)
+                    if !symptom.isEmpty { VisitSymptom(text:symptom,inLog:false) }
+                }
+            } else {
+                if !symptom.isEmpty { VisitSymptom(text:symptom,inLog:false) }
                 kicker(route.page == .evidence ? "Latest synced evidence · Read only" : "Visit log · Read only")
-                let unit = session.obj("equipment_at_start")
-                copy(unit.equipment.isEmpty ? "Original equipment details unavailable." : "At diagnosis · " + unit.equipment)
-                if !unit.id.isEmpty && !route.context.isEmpty && !m.currentWork.isEmpty && m.currentWork.str("asset_id") != unit.id {
+                let original = session.obj("equipment_at_start")
+                copy(original.equipment.isEmpty ? "Original equipment details unavailable." : "At diagnosis · " + original.equipment)
+                if !original.id.isEmpty && !route.context.isEmpty && !m.currentWork.isEmpty && m.currentWork.str("asset_id") != original.id {
                     warning("The equipment on this job has changed since diagnosis.")
                 }
             }
-            let correcting = active && m.editingResult != nil
+            let canCorrect = active && !stopped && !missing && !workspace.queue.contains {
+                $0.str("resource_id") == route.id && $0["error"] != nil
+            }
+            let candidate = canCorrect ? latestResult(events) : nil
+            let latest:VisitCorrection? = candidate.flatMap { $0.unit.isEmpty || m.specs[$0.unit] != nil ? $0 : nil }
+            let correcting = canCorrect && m.editingResult != nil
+            if !correcting, let latest { lastResult(latest) }
             if stopped { warning("Safety concern reported. Do not perform this check. Consult your lead.",danger:true) }
-            else if correcting { correction(events) }
+            else if correcting { correction(latest) }
             else if active && missing {
                 warning("A newer check is missing. Update this visit before following instructions.")
                 action("Update visit") { m.perform { try await m.load() } }
@@ -89,7 +112,7 @@ extension FieldScreen {
             if active && !correcting, let target = proposalFeedback(session) { flagProposal(target) }
             if !readOnly && !correcting { unsentAnswers(card?.int("seq"),active) }
             if active && !correcting { tools }
-            if active && (!correcting || stopped) { correction(events) }
+            if active && !correcting { unsentCorrections(latest?.field) }
             heading("Visit log",21)
             VisitEntries(events:events) { row,transcript in
                 logRow(row,events:events,transcript:transcript,active:active,stopped:stopped || missing)
@@ -287,8 +310,26 @@ extension FieldScreen {
         }
     }
 
-    @ViewBuilder func correction(_ events:[Record]) -> some View {
-        let latest = latestResult(events)
+    private func lastResult(_ latest:VisitCorrection) -> some View {
+        let label = "Correct last result"
+        let result = latest.unit.isEmpty ? "Last answer · " + singleLine(latest.text)
+            : "Last reading · \(latest.text) \(displayUnit(latest.unit))"
+        return Button {
+            m.editingResult = latest
+            m.focusRequest = latest.field
+        } label: {
+            HStack(spacing:12) {
+                Image(systemName:"pencil").foregroundStyle(Color.onSecondary).accessibilityHidden(true)
+                VStack(alignment:.leading,spacing:3) {
+                    copy(result,.ink,16,true).lineLimit(latest.unit.isEmpty ? 3 : nil)
+                    copy(label,.onSecondary,15,true)
+                }
+            }.padding(.horizontal,14).padding(.vertical,10)
+                .background(Color.mist,in:RoundedRectangle(cornerRadius:16))
+        }.buttonStyle(.plain).accessibilityLabel(label).accessibilityValue(result)
+    }
+
+    @ViewBuilder private func correction(_ latest:VisitCorrection?) -> some View {
         if let edit = m.editingResult {
             heading("Correct last result",21)
             if let latest {
@@ -309,22 +350,18 @@ extension FieldScreen {
                 }
             }
             link("Back to check","chevron.left") { m.closeCorrection() }
-        } else {
-            if let latest {
-                link("Correct last result","pencil") {
-                    m.editingResult = latest
-                    m.focusRequest = latest.field
-                }
-            }
-            let earlier = m.fields.keys.filter {
-                ($0 == "correct" || $0.hasPrefix("correct-")) && $0 != latest?.field && !field($0).isEmpty
-            }
-            ForEach(earlier.sorted(),id:\.self) { name in
-                panel(.sky) {
-                    kicker("Unsent correction · Earlier result")
-                    copy(field(name),.ink).textSelection(.enabled)
-                    link("Dismiss unsent correction",danger:true) { set(name,"") }
-                }
+        }
+    }
+
+    @ViewBuilder private func unsentCorrections(_ current:String?) -> some View {
+        let earlier = m.fields.keys.filter {
+            ($0 == "correct" || $0.hasPrefix("correct-")) && $0 != current && !field($0).isEmpty
+        }
+        ForEach(earlier.sorted(),id:\.self) { name in
+            panel(.sky) {
+                kicker("Unsent correction · Earlier result")
+                copy(field(name),.ink).textSelection(.enabled)
+                link("Dismiss unsent correction",danger:true) { set(name,"") }
             }
         }
     }
