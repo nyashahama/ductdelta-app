@@ -1,0 +1,107 @@
+"""Exercise a fresh Android install through TalkBack-visible UI, keeping synthetic screenshots."""
+import pathlib
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+out = pathlib.Path("android-shots")
+out.mkdir(exist_ok=True)
+package = "com.ductdelta.mobile.nativepreview"
+
+
+def adb(*args):
+    return subprocess.check_output(["adb", *map(str, args)],timeout=60)
+
+
+def shell(*args):
+    return adb("shell", *args).decode()
+
+
+def screen():
+    shell("uiautomator","dump","/sdcard/field.xml")
+    return ET.fromstring(adb("exec-out","cat","/sdcard/field.xml"))
+
+
+def find(text, scroll=False):
+    for attempt in range(12):
+        try:
+            nodes = list(screen().iter("node"))
+        except (ET.ParseError,subprocess.CalledProcessError):
+            time.sleep(1)
+            continue
+        for node in nodes:
+            if text in (node.get("content-desc"),node.get("text"),node.get("class")):
+                return node
+        if scroll and attempt in (1,3,5,7):
+            shell("input swipe 200 455 200 170 320")
+        time.sleep(0.5)
+    raise AssertionError(f"Missing {text}")
+
+
+def tap(text, scroll=False):
+    left, top, right, bottom = map(int,re.findall(r"\d+",find(text,scroll).get("bounds")))
+    assert right>left and bottom>top
+    shell("input tap", (left+right)//2, (top+bottom)//2)
+
+
+def shot(name):
+    time.sleep(0.6)
+    data=adb("exec-out","screencap","-p")
+    assert data.startswith(b"\x89PNG") and len(data)>5000
+    (out/(name+".png")).write_bytes(data)
+
+
+def type_field(value):
+    tap("android.widget.EditText")
+    shell("input text",value)
+    time.sleep(0.6)
+    if "mInputShown=true" in shell("dumpsys input_method"):
+        shell("input keyevent 4")
+
+
+adb("reverse","tcp:8787","tcp:8787")
+shell("pm clear",package)
+shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
+find("Send code")
+shot("01-login")
+type_field("alex@example.test")
+tap("Send code",True)
+find("Verify & sign in")
+type_field("123456")
+tap("Verify & sign in",True)
+find("Your day")
+shot("02-day")
+tap("Continue visit",True)
+find("Continue diagnosis",True)
+shot("03-work-order")
+tap("Continue diagnosis")
+find("Enter reading",True)
+shot("04-visit")
+tap("Enter reading")
+tap("5")
+tap("4")
+find("Save reading",True)
+shot("05-reading")
+shell("input keyevent 4")
+find("Enter reading",True)
+shell("input keyevent 4")
+find("Continue diagnosis",True)
+shell("input keyevent 4")
+tap("Library")
+find("Search manuals")
+shot("06-library")
+tap("Profile")
+find("Saved drafts")
+shot("07-profile")
+tap("Day")
+find("Your day")
+shell("wm size 640x1136")
+shell("wm density 320")
+time.sleep(2)
+find("Your day")
+shot("08-compact")
+shell("settings put system font_scale 1.5")
+time.sleep(2)
+find("Your day")
+shot("09-large-text")
