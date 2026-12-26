@@ -6,9 +6,14 @@ import CSQLite
 #endif
 
 protocol EarlierSource {
+    func hasUnscopedWork(_ userID:String) throws -> Bool
     func read(_ owner:String) throws -> EarlierWork
     func bytes(_ file:EarlierFile) throws -> Data?
     func finish(_ owner:String,_ work:EarlierWork) throws
+}
+
+extension EarlierSource {
+    func hasUnscopedWork(_ userID:String) throws -> Bool { false }
 }
 
 /// Read-only until an approved move has been committed to native storage.
@@ -37,6 +42,21 @@ struct EarlierDatabase:EarlierSource {
         let file = try checked("SQLite/ductdelta.db")
         guard FileManager.default.fileExists(atPath:file.path) else { return nil }
         return try EarlierConnection(file.path,write:write)
+    }
+
+    // A bare user ID has no verified server. Only signal its presence.
+    func hasUnscopedWork(_ userID:String) throws -> Bool {
+        guard userID.utf8.count == 36, UUID(uuidString:userID) != nil,
+              userID != "00000000-0000-0000-0000-000000000000", let db = try connection() else { return false }
+        try db.run("BEGIN")
+        _ = try db.supportedSchema()
+        let prefix = "draft:" + userID + ":"
+        let rows = try db.run("""
+            SELECT EXISTS(SELECT 1 FROM outbox_mutations WHERE user_id=? COLLATE BINARY)
+                OR EXISTS(SELECT 1 FROM sync_meta WHERE substr(key,1,length(?))=?) AS found
+            """,[userID,prefix,prefix])
+        guard let found = rows.first?.str("found") else { throw earlierFailure }
+        return found == "1"
     }
 
     func read(_ owner:String) throws -> EarlierWork {
@@ -108,9 +128,14 @@ private final class EarlierConnection {
         return count
     }
 
-    func read(_ owner:String) throws -> EarlierWork {
+    func supportedSchema() throws -> Int {
         let version = try run("PRAGMA user_version").first?.str("user_version") ?? ""
         guard let schema = Int(version), (3...5).contains(schema) else { throw earlierFailure }
+        return schema
+    }
+
+    func read(_ owner:String) throws -> EarlierWork {
+        let schema = try supportedSchema()
         let preview = schema >= 4 ? "m.unit_preview_json" : "NULL AS unit_preview_json"
         let rows = try run("""
             SELECT m.seq,m.id,m.resource_id,m.method,m.path,m.if_match,m.idempotency_key,m.body_json,

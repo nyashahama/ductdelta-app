@@ -61,7 +61,7 @@ extension FieldScreen {
             }
         case .drafts:
             previousWork
-            if workspace.drafts.isEmpty { copy("No unfinished drafts on this phone.") }
+            if workspace.drafts.isEmpty && workspace.earlierClear { copy("No unfinished drafts on this phone.") }
             ForEach(workspace.drafts.keys.sorted(),id:\.self) { key in
                 if key.hasPrefix("earlier:") {
                     let note = EarlierNote(workspace.drafts.obj(key))
@@ -146,9 +146,13 @@ extension FieldScreen {
     }
 
     @ViewBuilder var previousWork:some View {
-        if !workspace.moveProblem.isEmpty {
-            warning(workspace.moveProblem)
-            action("Check earlier work",primary:false) { m.perform { try await m.refresh() } }
+        if workspace.unscopedEarlier {
+            warning("Earlier work has no confirmed server. Keep this app installed. Ask your lead to help recover it before changing phones.")
+        }
+        if !workspace.moveProblem.isEmpty { warning(workspace.moveProblem) }
+        if !workspace.earlierClear && workspace.previous == nil {
+            if workspace.moveProblem.isEmpty && !workspace.unscopedEarlier { copy("Reconnect to check for earlier work.") }
+            action("Check earlier work",primary:false) { m.perform { try await workspace.retryEarlier() } }
         }
         if let previous = workspace.previous {
             panel {
@@ -174,8 +178,8 @@ extension FieldScreen {
         let groups = Dictionary(grouping:workspace.queue) { $0.str("resource_id") }
         previousWork
         let failed = workspace.queue.filter { $0["error"] != nil }.count
-        if workspace.previous == nil {
-        heading(failed > 0 ? (failed == 1 ? "1 needs attention" : "\(failed) need attention") : workspace.waitingOnSpeech ? "Saved recordings" : workspace.queue.isEmpty ? "All changes sent" : "\(workspace.queue.count) waiting")
+        if workspace.earlierClear || !workspace.queue.isEmpty {
+            heading(failed > 0 ? (failed == 1 ? "1 needs attention" : "\(failed) need attention") : workspace.waitingOnSpeech ? "Saved recordings" : workspace.queue.isEmpty ? "All changes sent" : "\(workspace.queue.count) waiting")
         }
         if !workspace.drafts.isEmpty { link("Saved drafts","pencil",String(workspace.drafts.count)) { m.go(.drafts) } }
         copy(workspace.offline ? "Offline · Changes are saved on this phone." : "Connected to " + m.company.str("name"))

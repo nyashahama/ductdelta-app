@@ -64,9 +64,12 @@ private val CheckCorrection.assignmentLabel: String
 }
 
 @Composable private fun FieldModel.PreviousWork() {
-    if (workspace.moveProblem.isNotEmpty()) {
-        Alert(workspace.moveProblem)
-        Action("Check earlier work",false) { perform { refresh() } }
+    if (workspace.unscopedEarlier)
+        Alert("Earlier work has no confirmed server. Keep this app installed. Ask your lead to help recover it before changing phones.")
+    if (workspace.moveProblem.isNotEmpty()) Alert(workspace.moveProblem)
+    if (!workspace.earlierClear && workspace.previous == null) {
+        if (workspace.moveProblem.isEmpty() && !workspace.unscopedEarlier) Copy("Reconnect to check for earlier work.")
+        Action("Check earlier work",false) { perform { workspace.retryEarlier() } }
     }
     val previous = workspace.previous ?: return
     Panel {
@@ -138,7 +141,7 @@ private val CheckCorrection.assignmentLabel: String
         }
         Page.DRAFTS -> {
             PreviousWork()
-            if (drafts.isEmpty()) Copy("No unfinished drafts on this phone.")
+            if (drafts.isEmpty() && workspace.earlierClear) Copy("No unfinished drafts on this phone.")
             for (key in drafts) {
                 if (key.startsWith("earlier:")) {
                     val note = EarlierNote(workspace.drafts.obj(key))
@@ -178,8 +181,8 @@ private val CheckCorrection.assignmentLabel: String
         Page.SYNC -> {
             PreviousWork()
             val failed = changes.count { it.has("error") }
-            if (workspace.previous == null)
-            Heading(if (failed > 0) (if (failed == 1) "1 needs attention" else "$failed need attention") else if (workspace.waitingOnSpeech) "Saved recordings" else if (changes.isEmpty()) "All changes sent" else "${changes.size} waiting")
+            if (workspace.earlierClear || changes.isNotEmpty())
+                Heading(if (failed > 0) (if (failed == 1) "1 needs attention" else "$failed need attention") else if (workspace.waitingOnSpeech) "Saved recordings" else if (changes.isEmpty()) "All changes sent" else "${changes.size} waiting")
             if (drafts.isNotEmpty()) Link("Saved drafts",Icons.Default.Edit,drafts.size.toString()) { go(Page.DRAFTS) }
             Copy(if (workspace.offline) "Offline · Changes are saved on this phone." else "Connected to ${company.str("name")}")
             if (workspace.lastSync.isNotEmpty()) Copy("Last sent " + format(workspace.lastSync),Muted,15)

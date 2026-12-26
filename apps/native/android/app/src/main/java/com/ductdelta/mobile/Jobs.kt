@@ -29,7 +29,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
             Heading("Your day", 35)
             androidx.compose.material3.TextButton({ go(Page.HISTORY) }) { Copy("History", Blue, 16, true) }
         }
-        if (workspace.previous != null || workspace.moveProblem.isNotBlank())
+        if (!workspace.earlierClear)
             Link("Review earlier work",Icons.Default.Refresh,"Earlier version of DuctDelta") { go(Page.SYNC) }
         if (lead) Link("Lead inbox", Icons.Default.Email) { go(Page.INBOX) }
     }

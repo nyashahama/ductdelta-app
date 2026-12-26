@@ -12,6 +12,15 @@ private class OldPhone:EarlierSource {
     var removals = 0
     var fail = true
     var removed = false
+    var unscoped = false
+    var failProbe = false
+    var probes = 0
+    override fun hasUnscopedWork(userID:String):Boolean {
+        probes++
+        assertEquals("tech",userID)
+        if (failProbe) throw IOException()
+        return unscoped
+    }
     override fun read(owner:String):EarlierWork {
         reads++
         if (owner != this.owner || removed) return EarlierWork(emptyList(),emptyList(),owner)
@@ -30,6 +39,42 @@ private class OldPhone:EarlierSource {
 }
 
 class MoveTests {
+    @Test fun earlierWarningCannotInspectBeforeVerificationOrSyncOnRetry() = runBlocking {
+        val service = ServiceStub()
+        val source = OldPhone()
+        val account = service.restore().profile
+        val work = Workspace(service.origin,service,service.storage,source)
+        work.restore()
+        source.unscoped = true
+        assertEquals(0,source.probes)
+        assertFalse(work.earlierClear)
+        work.enqueue(listOf(event("visit","note",obj("text" to "Do not send"))))
+        service.request = { path,_ -> assertEquals("/me",path); account }
+        work.refreshAccount()
+        assertNotNull(work.previous)
+        assertTrue(work.unscopedEarlier)
+        assertFalse(work.earlierClear)
+        source.removed = true
+        work.retryEarlier()
+        assertNull(work.previous)
+        assertTrue(work.unscopedEarlier)
+        assertFalse(work.earlierClear)
+        source.failProbe = true
+        work.retryEarlier()
+        assertTrue(work.moveProblem.isNotEmpty())
+        assertFalse(work.earlierClear)
+        source.failProbe = false
+        source.unscoped = false
+        work.retryEarlier()
+        assertTrue(work.earlierClear)
+        assertFalse(work.unscopedEarlier)
+        assertEquals(1,work.queue.size)
+        assertEquals(0,source.removals)
+        service.request = { path,_ -> assertEquals("/auth/sign-out",path); obj() }
+        work.signOut()
+        assertFalse(work.unscopedEarlier)
+    }
+
     @Test fun onlyAfterVerificationAndConsentAndResumeInterruptedMove() = runBlocking {
         val service = ServiceStub()
         val source = OldPhone()

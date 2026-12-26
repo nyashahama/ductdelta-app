@@ -4,9 +4,16 @@ import android.database.sqlite.SQLiteDatabase
 import java.io.File
 
 interface EarlierSource {
+    fun hasUnscopedWork(userID:String):Boolean = false
     fun read(owner:String):EarlierWork
     fun bytes(file:EarlierFile):ByteArray?
     fun finish(owner:String,work:EarlierWork)
+}
+
+internal fun unscopedWorkParameters(userID:String):Array<String>? {
+    if (!identifier.matches(userID) || userID == "00000000-0000-0000-0000-000000000000") return null
+    val prefix = "draft:$userID:"
+    return arrayOf(userID,prefix,prefix)
 }
 
 /** Read-only until the approved move has been committed to native storage.
@@ -30,6 +37,20 @@ class EarlierDatabase(private val directory:File) : EarlierSource {
         if (!file.exists()) return null
         val flags = if (write) SQLiteDatabase.OPEN_READWRITE else SQLiteDatabase.OPEN_READONLY
         return SQLiteDatabase.openDatabase(file.path,null,flags or SQLiteDatabase.NO_LOCALIZED_COLLATORS) { /* Preserve the original. */ }
+    }
+
+    private fun SQLiteDatabase.supportedSchema() = version.also { check(it in 3..5) }
+
+    // A bare user ID has no verified server. Only signal its presence.
+    override fun hasUnscopedWork(userID:String):Boolean {
+        val parameters = unscopedWorkParameters(userID) ?: return false
+        return connection()?.use { db ->
+            db.supportedSchema()
+            db.rows("""
+                SELECT EXISTS(SELECT 1 FROM outbox_mutations WHERE user_id=? COLLATE BINARY)
+                    OR EXISTS(SELECT 1 FROM sync_meta WHERE substr(key,1,length(?))=?) AS found
+            """,*parameters).single().str("found") == "1"
+        } ?: false
     }
 
     override fun read(owner:String):EarlierWork =
@@ -79,8 +100,7 @@ class EarlierDatabase(private val directory:File) : EarlierSource {
         rows("SELECT count(*) AS n FROM local_attachments WHERE lower(substr(local_uri,-41)) = lower(?)","/$name").single().str("n").toInt()
 
     private fun SQLiteDatabase.snapshot(owner:String):EarlierWork {
-        val schema = version
-        check(schema in 3..5)
+        val schema = supportedSchema()
         val preview = if (schema >= 4) "m.unit_preview_json" else "NULL AS unit_preview_json"
         val rows = rows("""
             SELECT m.seq,m.id,m.resource_id,m.method,m.path,m.if_match,m.idempotency_key,m.body_json,

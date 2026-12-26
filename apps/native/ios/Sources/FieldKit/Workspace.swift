@@ -15,6 +15,10 @@ final class Workspace {
     private let earlier:EarlierSource?
     private var retiring:Record = [:]
     private var checkedEarlier = false
+    private(set) var unscopedEarlier = false
+    var earlierClear:Bool {
+        earlier == nil || checkedEarlier && previous == nil && moveProblem.isEmpty && !unscopedEarlier
+    }
     private(set) var previous:EarlierWork?
     private(set) var moveProblem = ""
     private(set) var profile: Record = [:]
@@ -106,6 +110,7 @@ final class Workspace {
         previous = nil
         moveProblem = ""
         checkedEarlier = false
+        unscopedEarlier = false
         manuals.close()
         reads?.close()
         reads = ReadCache(storage,directory+"\ncache",account.obj("user").id)
@@ -135,6 +140,7 @@ final class Workspace {
         retiring = [:]
         moveProblem = ""
         checkedEarlier = false
+        unscopedEarlier = false
         offline = false
         try clearAccount(directory)
     }
@@ -686,6 +692,14 @@ final class Workspace {
 extension Workspace {
     private var owner:String { earlierOwner(origin,profile.obj("user").id) }
 
+    // Revalidate the account and inspect the old database without sending
+    // native changes. Only the explicit move action can import earlier work.
+    func retryEarlier() async throws {
+        guard signedIn, !updateRequired else { throw earlierFailure }
+        checkedEarlier = false
+        try await refreshAccount()
+    }
+
     // The work file is the journal. A crash after commit resumes cleanup only.
     private func checkEarlier() async throws {
         guard let earlier, !checkedEarlier else { return }
@@ -701,14 +715,20 @@ extension Workspace {
                 do { try persist(queue,drafts) }
                 catch { retiring = receipt; throw error }
             }
-            let work = try await Task.detached { try earlier.read(account) }.value
+            let userID = profile.obj("user").id
+            let (work,older) = try await Task.detached {
+                (try earlier.read(account),try earlier.hasUnscopedWork(userID))
+            }.value
+            try Task.checkCancellation()
             guard session == epoch else { throw CancellationError() }
             guard work.owner == account else { throw earlierFailure }
+            unscopedEarlier = older
             previous = work.isEmpty ? nil : work
             checkedEarlier = true
             moveProblem = ""
         } catch {
             guard session == epoch else { throw CancellationError() }
+            previous = nil
             moveProblem = retiring.isEmpty ? earlierFailure.message : "Work moved. Reconnect to finish clearing the earlier copy."
         }
     }
@@ -745,6 +765,7 @@ extension Workspace {
         }
         previous = nil
         checkedEarlier = false
+        unscopedEarlier = false
         try await checkEarlier()
     }
 }

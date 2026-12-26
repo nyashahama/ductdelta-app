@@ -8,6 +8,15 @@ private final class OldPhone:EarlierSource {
     var removals = 0
     var fail = true
     var removed = false
+    var unscoped = false
+    var failProbe = false
+    var probes = 0
+    func hasUnscopedWork(_ userID:String) throws -> Bool {
+        probes += 1
+        XCTAssertEqual(userID,"tech")
+        if failProbe { throw earlierFailure }
+        return unscoped
+    }
     func read(_ owner:String) throws -> EarlierWork {
         reads += 1
         guard owner == self.owner && !removed else { return try EarlierWork([],[],owner:owner) }
@@ -26,6 +35,41 @@ private final class OldPhone:EarlierSource {
 }
 
 final class MoveTests:XCTestCase {
+    @MainActor func testEarlierWarningCannotInspectBeforeVerificationOrSyncOnRetry() async throws {
+        let service = ServiceStub(), source = OldPhone()
+        let account = try service.restore().profile
+        let work = Workspace(origin:service.origin,api:service,storage:service.storage,earlier:source)
+        try work.restore()
+        source.unscoped = true
+        XCTAssertEqual(source.probes,0)
+        XCTAssertFalse(work.earlierClear)
+        try work.enqueue([event("visit","note",["text":"Do not send"])])
+        service.request = { path,_ in XCTAssertEqual(path,"/me"); return account }
+        try await work.refreshAccount()
+        XCTAssertNotNil(work.previous)
+        XCTAssertTrue(work.unscopedEarlier)
+        XCTAssertFalse(work.earlierClear)
+        source.removed = true
+        try await work.retryEarlier()
+        XCTAssertNil(work.previous)
+        XCTAssertTrue(work.unscopedEarlier)
+        XCTAssertFalse(work.earlierClear)
+        source.failProbe = true
+        try await work.retryEarlier()
+        XCTAssertFalse(work.moveProblem.isEmpty)
+        XCTAssertFalse(work.earlierClear)
+        source.failProbe = false
+        source.unscoped = false
+        try await work.retryEarlier()
+        XCTAssertTrue(work.earlierClear)
+        XCTAssertFalse(work.unscopedEarlier)
+        XCTAssertEqual(work.queue.count,1)
+        XCTAssertEqual(source.removals,0)
+        service.request = { path,_ in XCTAssertEqual(path,"/auth/sign-out"); return [:] }
+        _ = try await work.signOut()
+        XCTAssertFalse(work.unscopedEarlier)
+    }
+
     @MainActor func testOnlyAfterVerificationAndConsentAndResumeInterruptedMove() async throws {
         let service = ServiceStub(), source = OldPhone()
         let account = try service.restore().profile

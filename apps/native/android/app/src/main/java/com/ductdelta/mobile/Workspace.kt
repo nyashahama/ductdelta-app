@@ -18,7 +18,10 @@ import org.json.JSONArray
  * belong to the current login before it can affect the UI or durable state. */
 class Workspace(val origin: String, private val api: Transport, private val storage: Storage,private val earlier:EarlierSource? = null) {
     private var retiring = obj()
-    private var checkedEarlier = false
+    private var checkedEarlier by mutableStateOf(false)
+    var unscopedEarlier by mutableStateOf(false)
+        private set
+    val earlierClear get() = earlier == null || checkedEarlier && previous == null && moveProblem.isEmpty() && !unscopedEarlier
     var previous by mutableStateOf<EarlierWork?>(null)
         private set
     var moveProblem by mutableStateOf("")
@@ -111,6 +114,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         previous = null
         moveProblem = ""
         checkedEarlier = false
+        unscopedEarlier = false
         manuals.close()
         profile = account
         reads?.close()
@@ -140,6 +144,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         retiring = obj()
         moveProblem = ""
         checkedEarlier = false
+        unscopedEarlier = false
         offline = false
         clearAccount(directory)
     }
@@ -304,6 +309,13 @@ class Workspace(val origin: String, private val api: Transport, private val stor
 
     private val owner get() = earlierOwner(origin,profile.obj("user").id)
 
+    // A retry checks the old database without sending native changes.
+    suspend fun retryEarlier() {
+        if (!signedIn || updateRequired) throw ServiceError(0,earlierFailure)
+        checkedEarlier = false
+        refreshAccount()
+    }
+
     // The work file is the journal. A crash after commit resumes cleanup only.
     private suspend fun checkEarlier() {
         if (earlier == null || checkedEarlier) return
@@ -320,15 +332,18 @@ class Workspace(val origin: String, private val api: Transport, private val stor
                 try { persist(queue,drafts) }
                 catch (e:Exception) { retiring = receipt; throw e }
             }
-            val work = withContext(Dispatchers.IO) { earlier.read(account) }
+            val userID = profile.obj("user").id
+            val (work,older) = withContext(Dispatchers.IO) { earlier.read(account) to earlier.hasUnscopedWork(userID) }
             if (session != epoch) throw CancellationException()
             check(work.owner == account)
+            unscopedEarlier = older
             previous = work.takeUnless { it.isEmpty }
             checkedEarlier = true
             moveProblem = ""
         } catch (e:CancellationException) { throw e }
         catch (_:Exception) {
             if (session != epoch) throw CancellationException()
+            previous = null
             moveProblem = if (retiring.length() == 0) earlierFailure else "Work moved. Reconnect to finish clearing the earlier copy."
         }
     }
@@ -366,6 +381,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         }
         previous = null
         checkedEarlier = false
+        unscopedEarlier = false
         checkEarlier()
     }
 

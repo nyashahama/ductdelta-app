@@ -26,7 +26,7 @@ extension FieldScreen {
                 heading("Your day",35)
                 Button("History") { m.go(.history) }.frame(minHeight:48)
             }
-            if workspace.previous != nil || !workspace.moveProblem.isEmpty {
+            if !workspace.earlierClear {
                 link("Review earlier work","arrow.triangle.2.circlepath","Earlier version of DuctDelta") { m.go(.sync) }
             }
             if m.lead { link("Lead inbox","envelope") { m.go(.inbox) } }
