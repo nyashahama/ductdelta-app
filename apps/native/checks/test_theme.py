@@ -76,6 +76,20 @@ class NativeThemeTests(unittest.TestCase):
                 self.assertIsNotNone(color)
                 self.assertEqual(color.group(1), default)
 
+    def test_android_icon_supplies_both_launcher_styles(self):
+        from xml.etree import ElementTree
+        sources = NATIVE.parent / "mobile/assets"
+        resources = NATIVE / "android/app/src/main/res"
+        attr = "{http://schemas.android.com/apk/res/android}drawable"
+        for folder in ("mipmap-anydpi", "mipmap-anydpi-v33"):
+            icon = ElementTree.parse(resources / folder / "app_icon.xml")
+            self.assertEqual(icon.find("background").get(attr), "@drawable/android_icon_background")
+            self.assertEqual(icon.find("foreground").get(attr), "@drawable/android_icon_foreground")
+        # If the brand changes to a different mask, package that file separately.
+        self.assertEqual((sources / "android-icon-monochrome.png").read_bytes(),
+                         (sources / "android-icon-foreground.png").read_bytes())
+        self.assertEqual(icon.find("monochrome").get(attr), "@drawable/android_icon_foreground")
+
     def test_ios_logo_uses_original_launch_artwork(self):
         asset = IOS / "Assets.xcassets/LaunchMark.imageset"
         images = json.loads((asset / "Contents.json").read_text())["images"]

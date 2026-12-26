@@ -1,6 +1,7 @@
 package com.ductdelta.mobile
 
 import android.database.sqlite.SQLiteDatabase
+import androidx.core.database.sqlite.transaction
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -85,8 +86,7 @@ class EarlierDatabase(private val directory:File) : EarlierSource {
     override fun finish(owner:String,work:EarlierWork) {
         require(owner.isNotEmpty() && owner == work.owner)
         connection(true)?.use { db ->
-            db.beginTransaction()
-            try {
+            db.transaction {
                 val current = db.snapshot(owner)
                 if (!current.isEmpty) {
                     check(equal(current.rows,work.rows) && equal(current.notes,work.notes))
@@ -95,8 +95,7 @@ class EarlierDatabase(private val directory:File) : EarlierSource {
                     val prefix = "draft:$owner:"
                     db.delete("sync_meta","substr(key,1,length(?))=?",arrayOf(prefix,prefix))
                 }
-                db.setTransactionSuccessful()
-            } finally { db.endTransaction() }
+            }
             for (file in work.files.values) {
                 if (db.references(file.name) != 0) continue
                 val path = checked("pending/" + file.name)
