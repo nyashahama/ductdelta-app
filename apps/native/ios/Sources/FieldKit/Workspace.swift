@@ -327,7 +327,7 @@ final class Workspace {
 
     func saveDraft(_ name: String, fields: Record?) throws {
         var edits = drafts
-        edits[name] = fields
+        edits[name] = draftForSave(name,fields,drafts)
         try persist(queue, edits)
     }
 

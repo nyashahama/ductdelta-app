@@ -74,6 +74,8 @@ extension FieldScreen {
                 let draft = m.dayDetails(overview.action,overview.visit)
                 if !draft.isEmpty { copy(draft,.white,16,true) }
                 if overview.action.route.page == .repair { copy("Repair draft",.white,16,true) }
+                let last = workspace.daySavedTime(overview)
+                if !last.isEmpty { copy("Saved " + last,.sky,14) }
             } else if m.dayFailed {
                 copy("Visit details unavailable.",.white,15)
                 action("Retry visit",primary:false) { m.dayGeneration += 1 }

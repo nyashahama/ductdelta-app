@@ -103,6 +103,8 @@ import kotlinx.coroutines.CancellationException
             }
             Copy(dayDetails(overview.action,overview.visit),White,16,true)
             if (overview.action.route.page == Page.REPAIR) Copy("Repair draft",White,16,true)
+            val last = workspace.daySavedTime(overview)
+            if (last.isNotEmpty()) Copy("Saved " + last,Sky,14)
         } else if (dayFailed) {
             Copy("Visit details unavailable.",White,15)
             Action("Retry visit",false) { dayGeneration++ }

@@ -412,7 +412,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
 
     fun saveDraft(name: String, fields: Record?) {
         val edits = json(drafts.toString())
-        if (fields == null) edits.remove(name) else edits.put(name, fields)
+        val saved = draftForSave(name,fields,drafts)
+        if (saved == null) edits.remove(name) else edits.put(name,saved)
         persist(queue, edits)
     }
 
