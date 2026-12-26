@@ -18,8 +18,22 @@ final class FieldUITests: XCTestCase {
         super.tearDown()
     }
 
-    private func tap(_ label:String) {
+    // A LazyVStack only publishes nearby rows to the accessibility tree.
+    // Start from the visible screen and reveal them like a technician would.
+    private func reveal(_ label:String) -> XCUIElement {
         let button = app.buttons[label].firstMatch
+        if !button.waitForExistence(timeout:3) {
+            for _ in 0..<6 {
+                app.swipeUp(velocity:.slow)
+                if button.waitForExistence(timeout:1) { break }
+            }
+        }
+        return button
+    }
+
+    private func tap(_ label:String) {
+        let lazyRow = label.hasPrefix("View issue photo") || label.hasPrefix("reference-")
+        let button = lazyRow ? reveal(label) : app.buttons[label].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout:30), "Missing " + label)
         for _ in 0..<6 {
             if button.isHittable { break }
@@ -154,7 +168,7 @@ final class FieldUITests: XCTestCase {
         tap("Previous page")
         XCTAssertTrue(app.staticTexts["Supply air specifications"].waitForExistence(timeout:30))
         tap("Back")
-        XCTAssertTrue(app.buttons["reference-fault"].firstMatch.waitForExistence(timeout:30))
+        XCTAssertTrue(reveal("reference-fault").waitForExistence(timeout:30))
         tap("Profile")
         XCTAssertTrue(app.buttons.containing(.staticText,identifier:"Saved drafts").firstMatch.exists ||
                       app.buttons["Saved drafts"].firstMatch.waitForExistence(timeout:5))
