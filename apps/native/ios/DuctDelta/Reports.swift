@@ -127,7 +127,8 @@ extension FieldScreen {
     @ViewBuilder var report: some View {
         let evidence = m.evidence
         let check = serviceCheck(data.str("notes"),evidence)
-        kicker(["Confirmed",m.format(data.str("confirmed_at"))].joinedNonEmpty())
+        let earlier = data.bool("current_for_job") == false
+        kicker([earlier ? "Earlier visit" : "Confirmed",m.reportLinks?.source?.label ?? "",m.format(data.str("confirmed_at"))].joinedNonEmpty())
         heading(data.str("root_cause"),27)
         copy(data.str("symptom"))
         if let evidence { RepairChart(source:evidence,after:check.after) }
@@ -152,7 +153,40 @@ extension FieldScreen {
         reportActions
         let editable = data.str("confirmed_by") == m.user.id && data.str("reviewed_at").isEmpty &&
             (timestamp(data.str("editable_until")) ?? .distantPast) > Date()
-        if m.lead || editable { link("Edit report","pencil") { m.go(.edit,route.id,data.str("asset_id"),data.int("version")) } }
-        if !data.str("session_id").isEmpty { link("Visit log","list.bullet") { m.go(.log,data.str("session_id"),data.str("job_id")) } }
+        if !earlier && !workspace.offline && !data.flag("saved") && (m.lead || editable) { link("Edit report","pencil") { m.go(.edit,route.id,data.str("asset_id"),data.int("version")) } }
+        if !data.str("session_id").isEmpty {
+            if m.results.id == data.str("session_id") && m.results.str("job_id") == data.str("job_id") {
+                link("Visit log","list.bullet") { m.go(.log,data.str("session_id"),data.str("job_id")) }
+            } else if workspace.offline {
+                copy("Reconnect to check the visit log.")
+            } else {
+                copy("The visit log is unavailable.")
+                action("Check visit log",primary:false) { m.perform { try await m.prepareReport() } }
+            }
+        }
+        historyLinks
+    }
+
+    @ViewBuilder var historyLinks: some View {
+        if let links = m.reportLinks {
+            if route.page == .job,let current = links.current {
+                link("Service report","checkmark.circle",current.label) { m.go(.report,current.id,current.job) }
+            }
+            if links.earlier.count == 1,let earlier = links.earlier.first {
+                link("Earlier report","clock.arrow.circlepath",earlier.label) { m.go(.report,earlier.id,earlier.job) }
+            } else if links.earlier.count > 1 {
+                DisclosureGroup("Earlier reports (\(links.earlier.count))") {
+                    ForEach(links.earlier,id:\.id) { earlier in
+                        link(earlier.label,"doc.text") { m.go(.report,earlier.id,earlier.job) }
+                    }
+                }.id(route).padding(.vertical,8)
+            }
+            ForEach(links.logs,id:\.id) { ended in
+                link("Earlier diagnosis","list.bullet",[ended.str("reason").words,m.format(ended.str("ended_at"))].joinedNonEmpty()) {
+                    m.go(.log,ended.id,ended.str("job_id"))
+                }
+            }
+            if links.needsConnection { copy("Reconnect to open other reports and visit logs.") }
+        }
     }
 }

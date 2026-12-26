@@ -104,7 +104,8 @@ fun FieldModel.prefill(report: Record) {
     val session = record.obj("session")
     val active = session.str("status") in listOf("active","concluded")
     if (route.page == Page.REPORT) {
-        Kicker(joined("Confirmed",format(record.str("confirmed_at"))))
+        val earlier = record.opt("current_for_job") == false
+        Kicker(joined(if (earlier) "Earlier visit" else "Confirmed",reportLinks?.source?.label.orEmpty(),format(record.str("confirmed_at"))))
         Heading(record.str("root_cause"),27)
         Copy(record.str("symptom"))
         val check = serviceCheck(record.str("notes"),evidence)
@@ -123,8 +124,17 @@ fun FieldModel.prefill(report: Record) {
         ReportActions()
         val canEdit = lead || (record.str("confirmed_by") == user.id && record.str("reviewed_at").isEmpty() &&
             runCatching { Instant.parse(record.str("editable_until")).isAfter(Instant.now()) }.getOrDefault(false))
-        if (canEdit) Link("Edit report",Icons.Default.Edit) { go(Page.EDIT,id,record.str("asset_id"),record.int("version")) }
-        if (record.str("session_id").isNotEmpty()) Link("Visit log", Icons.AutoMirrored.Filled.List) { go(Page.LOG,record.str("session_id"),record.str("job_id")) }
+        if (canEdit && !earlier && !workspace.offline && !record.flag("saved")) Link("Edit report",Icons.Default.Edit) { go(Page.EDIT,id,record.str("asset_id"),record.int("version")) }
+        if (record.str("session_id").isNotEmpty()) {
+            if (results.id == record.str("session_id") && results.str("job_id") == record.str("job_id")) {
+                Link("Visit log", Icons.AutoMirrored.Filled.List) { go(Page.LOG,record.str("session_id"),record.str("job_id")) }
+            } else if (workspace.offline) Copy("Reconnect to check the visit log.")
+            else {
+                Copy("The visit log is unavailable.")
+                Action("Check visit log",false) { perform { prepareReport() } }
+            }
+        }
+        HistoryLinks()
         return
     }
     if (record.int("version") != route.version || route.context != record.str("asset_id") || route.context.isBlank()) {
@@ -256,4 +266,28 @@ fun FieldModel.prefill(report: Record) {
         changes.forEach { (key,value) -> set(key,value) }
         focusRequest = (if (type.isBlank()) "type" else "charged") + (count - 1)
     }
+}
+
+@Composable fun FieldModel.HistoryLinks() {
+    val links = reportLinks ?: return
+    if (route.page == Page.JOB) links.current?.let { report ->
+        Link("Service report",Icons.Default.CheckCircle,report.label) { go(Page.REPORT,report.id,report.job) }
+    }
+    val older = links.earlier
+    if (older.size == 1) {
+        val report = older.single()
+        Link("Earlier report",Icons.AutoMirrored.Filled.List,report.label) { go(Page.REPORT,report.id,report.job) }
+    } else if (older.size > 1) {
+        var expanded by remember(route) { mutableStateOf(false) }
+        Link("Earlier reports (" + older.size + ")", if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown) { expanded = !expanded }
+        if (expanded) older.forEach { report ->
+            Link(report.label,Icons.AutoMirrored.Filled.List) { go(Page.REPORT,report.id,report.job) }
+        }
+    }
+    links.logs.forEach { ended ->
+        Link("Earlier diagnosis", Icons.AutoMirrored.Filled.List, joined(ended.str("reason").words(),format(ended.str("ended_at")))) {
+            go(Page.LOG,ended.id,ended.str("job_id"))
+        }
+    }
+    if (links.needsConnection) Copy("Reconnect to open other reports and visit logs.")
 }

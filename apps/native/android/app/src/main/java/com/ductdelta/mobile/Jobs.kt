@@ -148,10 +148,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
                     if (!active) Link("Change unit", Icons.Default.Edit) { go(Page.IDENTIFY,id,version = version) }
                 }
             }
-            val reports = job.strings("fix_record_ids").ifEmpty { listOfNotNull(job.str("fix_record_id").ifEmpty { null }) }
-            reports.forEachIndexed { index, report ->
-                Link(if (index == 0) "Service report" else "Earlier report",Icons.Default.CheckCircle) { go(Page.REPORT,report) }
-            }
+            HistoryLinks()
             if ((!active || !mine) && session.id.isNotEmpty()) Link("Diagnosis log",Icons.AutoMirrored.Filled.List) { go(Page.LOG,session.id,id) }
             if (!mine && asset.id.isNotEmpty()) Link("Unit manuals",Icons.AutoMirrored.Filled.List) { go(Page.LIBRARY,asset.id,asset.str("equipment_model_id")) }
             job.rows("ended_diagnoses").filter { it.id != session.id }.forEach {

@@ -163,10 +163,7 @@ extension FieldScreen {
                 if !active { link("Change unit","pencil") { m.go(.identify,id,"",version) } }
             }
         }
-        let reports = data.strings("fix_record_ids").isEmpty ? [data.str("fix_record_id")].filter { !$0.isEmpty } : data.strings("fix_record_ids")
-        ForEach(reports,id:\.self) { report in
-            link(report == reports.first ? "Service report" : "Earlier report","checkmark.circle") { m.go(.report,report) }
-        }
+        historyLinks
         if (!active || !mine) && !session.id.isEmpty { link("Diagnosis log","list.bullet") { m.go(.log,session.id,id) } }
         if !mine && !unit.id.isEmpty { link("Unit manuals","book") { m.go(.library,unit.id,unit.str("equipment_model_id")) } }
         ForEach(data.rows("ended_diagnoses").filter { $0.id != session.id },id:\.id) { ended in
