@@ -197,12 +197,14 @@ struct FieldScreen: View {
             input("code","Email code","6 digits",done:{ m.login() })
             action("Verify & sign in",enabled:field("code").count == 6) { m.login() }
             link("Change email","pencil") { focus = nil; m.back() }
-            link("Send a new code","envelope") { m.login(resend:true) }
+            if m.resendSeconds > 0 { copy("Resend in \(m.resendSeconds) s",.muted,15,true) }
+            else { link("Send a new code","envelope") { m.login(resend:true) } }
         } else {
             if focus == nil || height > 620 { heading("Welcome back",34) }
             if focus == nil { copy("Enter your work email to receive a sign-in code.",.muted,17) }
             input("email","Work email","you@company.com",done:{ m.login() })
-            action("Send code",enabled:!field("email").isEmpty) { m.login() }
+            action(m.resendSeconds > 0 ? "Retry in \(m.resendSeconds) s" : "Send code",
+                enabled:m.resendSeconds == 0 && !field("email").isEmpty) { m.login() }
         }
         if focus == nil {
             link("No invite or code?","questionmark.circle") { signInHelp.toggle() }

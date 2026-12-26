@@ -79,6 +79,11 @@ final class FieldModel {
     var signedIn = false
     var locked = false
     var codeSent = false
+    private var resendAt = 0
+    private var resendAddress = ""
+    private(set) var retrySeconds = 0
+    private var codeSeconds = 0
+    var resendSeconds:Int { field("email").lowercased() == resendAddress ? codeSeconds : 0 }
     var refreshNumber = 0
     var revision = 0
     private var searchPath = ""
@@ -114,8 +119,9 @@ final class FieldModel {
         notice = ""
         Task {
             defer {
+                if signedIn && !workspace.signedIn { reset() }
                 signedIn = workspace.signedIn
-                if !signedIn && !codeSent { reset() }
+                retrySeconds = workspace.retryIn()
                 revision += 1
                 busy = false
             }
@@ -190,9 +196,17 @@ final class FieldModel {
                 throw ServiceError("Enter a valid work email.")
             }
             if codeSent && !resend && code.count != 6 { throw ServiceError("Enter all six digits.") }
-            try await workspace.authenticate(email,code: code)
+            if code.isEmpty && resendSeconds > 0 { return }
+            do { try await workspace.authenticate(email,code: code) }
+            catch let issue as ServiceError {
+                if code.isEmpty && issue.status == 429 { cooldown(email,max(30,issue.retryAfter)) }
+                throw issue
+            }
             codeSent = code.isEmpty
-            if codeSent { fields = ["email":email] }
+            if codeSent {
+                cooldown(email,30)
+                fields = ["email":email]
+            }
             else { reset(); try await refresh() }
         }
     }
@@ -216,8 +230,20 @@ final class FieldModel {
         if signedIn { perform { try await self.refresh() } }
     }
 
+    private func cooldown(_ email:String,_ seconds:Int) {
+        resendAddress = email
+        resendAt = Int(Date().timeIntervalSince1970) + seconds
+        codeSeconds = seconds
+    }
+
     func tick(_ seconds: Int) {
-        guard workspace.signedIn else { return }
+        guard workspace.signedIn else {
+            codeSeconds = max(0,resendAt-Int(Date().timeIntervalSince1970))
+            return
+        }
+        let previous = retrySeconds
+        retrySeconds = workspace.retryIn()
+        if previous > 0 && retrySeconds == 0 && !workspace.queue.isEmpty { resume() }
         if !validSession(workspace.origin, workspace.profile) {
             try? workspace.expireIfNeeded()
             signedIn = false

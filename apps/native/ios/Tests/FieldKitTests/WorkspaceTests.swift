@@ -115,6 +115,21 @@ final class WorkspaceTests:XCTestCase {
         XCTAssertEqual(requests,1)
     }
 
+    @MainActor func testRespectServerRetryDelayEvenAfterRestore() async throws {
+        let service = ServiceStub()
+        let first = try service.restore()
+        let original = event("v","note",["text":"waiting"])
+        try first.enqueue([original])
+        var calls = 0
+        service.request = { _,_ in calls += 1; throw ServiceError("Rate limit",status:429,retryAfter:120) }
+        do { try await first.sync(); XCTFail() } catch {}
+        let restart = try service.restore()
+        try await restart.sync()
+        XCTAssertEqual(calls,1)
+        XCTAssertEqual(restart.queue.first?.id,original.id)
+        XCTAssertTrue((115...120).contains(restart.retryIn()))
+    }
+
     @MainActor func testIsolationAndRevocation() async throws {
         let service = ServiceStub()
         let w = try service.restore()

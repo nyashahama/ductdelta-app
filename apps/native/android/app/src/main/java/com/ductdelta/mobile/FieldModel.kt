@@ -65,6 +65,12 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var signedIn by mutableStateOf(false)
     var locked by mutableStateOf(false)
     var codeSent by mutableStateOf(false)
+    private var resendAt = 0L
+    private var resendAddress = ""
+    var retrySeconds by mutableIntStateOf(0)
+        private set
+    private var codeSeconds by mutableIntStateOf(0)
+    val resendSeconds get() = if (field("email").lowercase() == resendAddress) codeSeconds else 0
     var refreshNumber by mutableIntStateOf(0)
     var revision by mutableIntStateOf(0)
     var fields by mutableStateOf<Map<String,String>>(emptyMap())
@@ -106,8 +112,9 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             } catch (_: Exception) {
                 error = "Couldn’t complete this action. Check your entries and try again."
             } finally {
+                if (signedIn && !workspace.signedIn) reset()
                 signedIn = workspace.signedIn
-                if (!signedIn && !codeSent) reset()
+                retrySeconds = workspace.retryIn()
                 revision++
                 busy = false
             }
@@ -157,9 +164,18 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         val code = if (codeSent && !resend) field("code") else ""
         if (!android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()) throw ServiceError(0,"Enter a valid work email.")
         if (codeSent && !resend && !code.matches(Regex("[0-9]{6}"))) throw ServiceError(0,"Enter all six digits.")
-        workspace.authenticate(email, code)
+        if (code.isEmpty() && resendSeconds > 0) return@perform
+        try {
+            workspace.authenticate(email, code)
+        } catch (e:ServiceError) {
+            if (code.isEmpty() && e.status == 429) cooldown(email,e.retryAfter.coerceAtLeast(30))
+            throw e
+        }
         codeSent = code.isEmpty()
-        if (codeSent) fields = mapOf("email" to email)
+        if (codeSent) {
+            cooldown(email,30)
+            fields = mapOf("email" to email)
+        }
         else { reset(); refresh() }
     }
 
@@ -184,8 +200,20 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (signedIn && !busy) perform { refresh() }
     }
 
+    private fun cooldown(email:String,seconds:Int) {
+        resendAt = Instant.now().epochSecond + seconds
+        resendAddress = email
+        codeSeconds = seconds
+    }
+
     fun tick() {
-        if (!workspace.signedIn) return
+        if (!workspace.signedIn) {
+            codeSeconds = (resendAt - Instant.now().epochSecond).coerceAtLeast(0).toInt()
+            return
+        }
+        val previous = retrySeconds
+        retrySeconds = workspace.retryIn()
+        if (previous > 0 && retrySeconds == 0 && workspace.queue.isNotEmpty()) resume()
         if (!validSession(origin, workspace.profile)) {
             runCatching { workspace.expireIfNeeded() }
             signedIn = false

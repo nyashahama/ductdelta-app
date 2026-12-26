@@ -73,7 +73,9 @@ extension FieldScreen {
         let groups = Dictionary(grouping:workspace.queue) { $0.str("resource_id") }
         heading(workspace.queue.isEmpty ? "All changes sent" : "\(workspace.queue.count) waiting")
         copy(workspace.offline ? "Offline · Changes are saved on this phone." : "Connected to " + m.company.str("name"))
-        action("Sync now",symbol:"arrow.clockwise",m.resume)
+        if !workspace.lastSync.isEmpty { copy("Last sent " + m.format(workspace.lastSync),.muted,15) }
+        if m.retrySeconds > 0 { warning("The server asked us to wait. Retrying in \(m.retrySeconds) s.") }
+        action("Sync now",symbol:"arrow.clockwise",enabled:m.retrySeconds == 0,m.resume)
         ForEach(groups.keys.sorted(),id:\.self) { key in
             let group = groups[key] ?? []
             panel {

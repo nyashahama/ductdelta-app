@@ -25,6 +25,10 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         private set
     var updateRequired by mutableStateOf(false)
         private set
+    private var retryAt = 0L
+    var lastSync by mutableStateOf("")
+        private set
+    fun retryIn():Int = (retryAt - java.time.Instant.now().epochSecond).coerceIn(0L,Int.MAX_VALUE.toLong()).toInt()
     private var epoch = 0L
     private val syncLock = Mutex()
     private val scope get() = profileScope(origin, profile)
@@ -54,6 +58,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val state = storage.record(profileScope(origin, account) + "\nwork")
         storage.save("credentials", account)
         epoch++
+        retryAt = state.optLong("retry_at",0)
+        lastSync = state.str("last_sync")
         queue = state.rows("queue")
         drafts = state.obj("drafts")
         profile = account
@@ -66,6 +72,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         epoch++
         profile = obj()
         updateRequired = false
+        retryAt = 0
+        lastSync = ""
         queue = emptyList()
         drafts = obj()
         offline = false
@@ -111,7 +119,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         }
         val session = epoch
         try {
-            val data = api.send(path, method, if (anonymous) "" else token, body, key, version)
+            val data = sendWithRetry(session,path,method,if (anonymous) "" else token,body,key,version)
             if (epoch != session) throw CancellationException()
             offline = false
             return data
@@ -132,6 +140,22 @@ class Workspace(val origin: String, private val api: Transport, private val stor
             if (epoch != session) throw CancellationException()
             offline = true
             throw error
+        }
+    }
+
+    private suspend fun sendWithRetry(session:Long, path:String, method:String, bearer:String, body:Record?, key:String, version:Int):Record {
+        val replayable = method == "GET" || path == "/sessions" || (method == "PATCH" && key.isNotEmpty())
+        var attempt = 0
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            if (session != epoch) throw CancellationException()
+            try {
+                return api.send(path,method,bearer,body,key,version)
+            } catch (error:ServiceError) {
+                if (!replayable || attempt >= 2 || error.status != 429 || error.retryAfter != 1) throw error
+                delay(1000L * ++attempt)
+                expireIfNeeded()
+            }
         }
     }
 
@@ -189,7 +213,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     }
 
     private fun persist(changes: List<Record>, edits: Record) {
-        storage.save(work, obj("queue" to JSONArray(changes), "drafts" to edits))
+        check(signedIn)
+        storage.save(work, obj("queue" to JSONArray(changes), "drafts" to edits,"retry_at" to retryAt,"last_sync" to lastSync))
         drafts = edits
         queue = changes
     }
@@ -266,9 +291,25 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     }
 
     suspend fun sync() = syncLock.withLock {
-        if (!signedIn || updateRequired) return@withLock
-        val batch = sendable(queue)
-        if (batch.isEmpty()) return@withLock
+        if (!signedIn || updateRequired || retryIn() > 0) return@withLock
+        val session = epoch
+        try {
+            while (signedIn && session == epoch && !updateRequired) {
+                val batch = sendable(queue)
+                if (batch.isEmpty()) break
+                syncBatch(batch)
+                if (queue.any { row -> batch.any { it.id == row.id } }) break
+            }
+        } catch (issue:ServiceError) {
+            if (session == epoch && signedIn && issue.retryAfter > 0) {
+                retryAt = java.time.Instant.now().epochSecond + issue.retryAfter
+                persist(queue,drafts)
+            }
+            throw issue
+        }
+    }
+
+    private suspend fun syncBatch(batch:List<Record>) {
         val wire = batch.map { row ->
             val copy = json(row.toString())
             copy.remove("blob")
@@ -294,6 +335,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
                 json(row.toString()).apply { remove("error"); obj("body").obj("payload").remove("key") }
             } else row
         }
+        if (remaining.size < queue.size) lastSync = java.time.Instant.now().toString()
         persist(remaining, drafts)
         for (row in batch) {
             if (remaining.any { it.id == row.id }) continue

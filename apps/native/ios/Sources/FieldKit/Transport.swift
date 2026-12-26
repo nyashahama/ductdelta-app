@@ -9,10 +9,22 @@ struct ServiceError: LocalizedError {
     let status: Int
     let message: String
     var errorDescription: String? { message }
-    init(_ message: String, status: Int = 0) {
-        self.message = message
+    let retryAfter:Int
+    init(_ message: String, status: Int = 0, retryAfter:Int = 0) {
+        self.message = retryAfter > 0 ? "Try again in \(retryAfter) seconds." : message
         self.status = status
+        self.retryAfter = retryAfter
     }
+}
+
+private func serverDelay(_ header:String?) -> Int {
+    guard let raw = header?.trimmed else { return 0 }
+    if let delay = Int(raw) { return max(0,min(delay,Int(Int32.max))) }
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier:"en_US_POSIX")
+    formatter.timeZone = .gmt
+    formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss z"
+    return max(0,Int(ceil(formatter.date(from:raw)?.timeIntervalSinceNow ?? 0)))
 }
 
 protocol Transport {
@@ -75,7 +87,8 @@ final class API: NSObject, Transport, URLSessionTaskDelegate, @unchecked Sendabl
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let problem = (try? JSONSerialization.jsonObject(with: data)) as? Record ?? [:]
-            throw ServiceError(refusal(status, problem), status: status)
+            let wait = serverDelay((response as? HTTPURLResponse)?.value(forHTTPHeaderField:"Retry-After"))
+            throw ServiceError(refusal(status, problem), status: status,retryAfter:wait)
         }
         return data
     }

@@ -18,7 +18,18 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class ServiceError(val status: Int, message: String) : IOException(message)
+class ServiceError(val status: Int, message: String, val retryAfter:Int = 0) : IOException(
+    if (retryAfter > 0) "Try again in $retryAfter seconds." else message
+)
+
+private fun serverDelay(raw:String?):Int {
+    val header = raw?.trim() ?: return 0
+    header.toIntOrNull()?.let { return it.coerceAtLeast(0) }
+    return runCatching {
+        val date = java.time.ZonedDateTime.parse(header,java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+        (date.toEpochSecond()-java.time.Instant.now().epochSecond).coerceIn(0L,Int.MAX_VALUE.toLong()).toInt()
+    }.getOrDefault(0)
+}
 
 interface Transport {
     suspend fun follow(id: String, after: Int, token: String, progress: suspend (String) -> Unit)
@@ -92,7 +103,7 @@ class API(private val origin: String, private val debug: Boolean) : Transport {
             val status = responseCode
             if (status !in 200..299) {
                 val problem = runCatching { json(errorStream.bufferedReader().use { it.readText() }) }.getOrDefault(obj())
-                throw ServiceError(status, refusal(status, problem))
+                throw ServiceError(status, refusal(status, problem),serverDelay(getHeaderField("Retry-After")))
             }
             inputStream.use { it.readBytes() }
         } finally {

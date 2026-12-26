@@ -155,14 +155,16 @@ class MainActivity : ComponentActivity() {
         if (!typing || height > 620) Heading("Welcome back", 34)
         if (!typing) Copy("Enter your work email to receive a sign-in code.", size = 17)
         Input("email", "Work email", "you@company.com") { login() }
-        Action("Send code", enabled = !busy && field("email").isNotBlank()) { login() }
+        Action(if (resendSeconds > 0) "Retry in $resendSeconds s" else "Send code",
+            enabled = !busy && resendSeconds == 0 && field("email").isNotBlank()) { login() }
     } else {
         if (!typing) Heading("Check your email", 32)
         Copy(field("email"), Ink, 17, true)
         Input("code","Email code","6 digits") { login() }
         Action("Verify & sign in", enabled = !busy && field("code").length == 6) { login() }
         Link("Change email", Icons.Default.Edit) { back() }
-        Link("Send a new code", Icons.Default.Email) { login(true) }
+        if (resendSeconds > 0) Copy("Resend in $resendSeconds s",Muted,15,true)
+        else Link("Send a new code", Icons.Default.Email) { login(true) }
     }
     if (!typing) {
         Link("No invite or code?", Icons.Default.Info) { help = !help }

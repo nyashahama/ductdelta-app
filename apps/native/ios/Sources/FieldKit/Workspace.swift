@@ -17,6 +17,9 @@ final class Workspace {
     private(set) var drafts: Record = [:]
     private(set) var offline = false
     private(set) var updateRequired = false
+    private var retryAt = 0
+    private(set) var lastSync = ""
+    func retryIn() -> Int { max(0,retryAt - Int(Date().timeIntervalSince1970)) }
     private var epoch = 0
     private var syncing = false
     private var scope: String { profileScope(origin, profile) ?? "" }
@@ -52,6 +55,8 @@ final class Workspace {
         let state = try storage.record(directory + "\nwork")
         try storage.save("credentials", account)
         epoch += 1
+        retryAt = state.int("retry_at")
+        lastSync = state.str("last_sync")
         queue = state.rows("queue")
         drafts = state.obj("drafts")
         profile = account
@@ -64,6 +69,8 @@ final class Workspace {
         epoch += 1
         profile = [:]
         updateRequired = false
+        retryAt = 0
+        lastSync = ""
         queue = []
         drafts = [:]
         offline = false
@@ -115,8 +122,7 @@ final class Workspace {
         }
         let session = epoch
         do {
-            let data = try await api.send(path, method: method, token: anonymous ? "" : token,
-                                          body: body, key: key, version: version)
+            let data = try await sendWithRetry(session,path,method,anonymous ? "" : token,body,key,version)
             guard epoch == session else { throw CancellationError() }
             offline = false
             return data
@@ -137,6 +143,23 @@ final class Workspace {
             guard epoch == session, error.code != .cancelled else { throw CancellationError() }
             offline = true
             throw error
+        }
+    }
+
+    private func sendWithRetry(_ session:Int,_ path:String,_ method:String,_ bearer:String,_ body:Record?,_ key:String,_ version:Int) async throws -> Record {
+        let replayable = method == "GET" || path == "/sessions" || (method == "PATCH" && !key.isEmpty)
+        var attempt = 0
+        while true {
+            try Task.checkCancellation()
+            guard session == epoch else { throw CancellationError() }
+            do {
+                return try await api.send(path,method:method,token:bearer,body:body,key:key,version:version)
+            } catch let issue as ServiceError {
+                guard replayable, attempt < 2, issue.status == 429, issue.retryAfter == 1 else { throw issue }
+                attempt += 1
+                try await Task.sleep(for:.seconds(attempt))
+                try expireIfNeeded()
+            }
         }
     }
 
@@ -193,7 +216,7 @@ final class Workspace {
 
     private func persist(_ changes: [Record], _ edits: Record) throws {
         guard signedIn else { throw ServiceError("Sign in again.") }
-        try storage.save(work, ["queue": changes, "drafts": edits])
+        try storage.save(work, ["queue": changes, "drafts": edits, "retry_at":retryAt,"last_sync":lastSync])
         drafts = edits
         queue = changes
     }
@@ -284,10 +307,27 @@ final class Workspace {
     }
 
     func sync() async throws {
-        let batch = sendable(queue)
-        guard signedIn, !updateRequired, !batch.isEmpty, !syncing else { return }
+        guard signedIn, !updateRequired, retryIn() == 0, !syncing else { return }
         syncing = true
         defer { syncing = false }
+        let session = epoch
+        do {
+            while signedIn && session == epoch && !updateRequired {
+                let batch = sendable(queue)
+                if batch.isEmpty { break }
+                try await syncBatch(batch)
+                if queue.contains(where:{ row in batch.contains { $0.id == row.id } }) { break }
+            }
+        } catch let issue as ServiceError {
+            if session == epoch && signedIn && issue.retryAfter > 0 {
+                retryAt = Int(Date().timeIntervalSince1970) + issue.retryAfter
+                try persist(queue,drafts)
+            }
+            throw issue
+        }
+    }
+
+    private func syncBatch(_ batch:[Record]) async throws {
         var wire: [Record] = []
         for row in batch {
             var copy = row
@@ -324,6 +364,7 @@ final class Workspace {
             }
             return row
         }
+        if remaining.count < queue.count { lastSync = ISO8601DateFormatter().string(from:Date()) }
         try persist(remaining, drafts)
         for row in batch where !remaining.contains(where: { $0.id == row.id }) {
             if row["blob"] != nil { try storage.write(scope + "\nfiles\n" + row.id, nil) }

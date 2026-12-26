@@ -72,7 +72,9 @@ import org.json.JSONArray
         Page.SYNC -> {
             Heading(if (changes.isEmpty()) "All changes sent" else "${changes.size} waiting")
             Copy(if (workspace.offline) "Offline · Changes are saved on this phone." else "Connected to ${company.str("name")}")
-            Action("Sync now",icon = Icons.Default.Refresh) { perform { refresh() } }
+            if (workspace.lastSync.isNotEmpty()) Copy("Last sent " + format(workspace.lastSync),Muted,15)
+            if (retrySeconds > 0) Alert("The server asked us to wait. Retrying in $retrySeconds s.")
+            Action("Sync now",icon = Icons.Default.Refresh,enabled = retrySeconds == 0) { perform { refresh() } }
             for ((resource,group) in changes.groupBy { it.str("resource_id") }) {
                 Panel {
                     for (row in group) {

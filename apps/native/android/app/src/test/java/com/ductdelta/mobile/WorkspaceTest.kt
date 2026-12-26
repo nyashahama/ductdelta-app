@@ -120,6 +120,21 @@ class WorkspaceTest {
         assertEquals(1,requests)
     }
 
+    @Test fun respectServerRetryDelayEvenAfterRestore() = runBlocking {
+        val service = ServiceStub()
+        val first = service.restore()
+        val original = event("v","note",obj("text" to "waiting"))
+        first.enqueue(listOf(original))
+        var calls = 0
+        service.request = { _,_ -> calls++; throw ServiceError(429,"Rate limit",120) }
+        assertTrue(runCatching { first.sync() }.isFailure)
+        val restart = service.restore()
+        restart.sync()
+        assertEquals(1,calls)
+        assertEquals(original.id,restart.queue.single().id)
+        assertTrue(restart.retryIn() in 115..120)
+    }
+
     @Test fun unsentWorkIsIsolatedAndRevocationRemovesCachedContent() = runBlocking {
         val service = ServiceStub()
         val w = service.restore()
