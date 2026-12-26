@@ -55,6 +55,46 @@ final class Workspace {
     var beforeExpiry:(() -> Void)?
     private var pendingCleanup = ""
     var cleanupRequired:Bool { !pendingCleanup.isEmpty }
+    private(set) var serverChanged = false
+
+    // Storage hashes path components. Keep only random installation-local
+    // labels in the index so a signed-out launch never needs to open a journal
+    // or retrieve an earlier account or server address.
+    private func recoveryLabel(_ key:String) throws -> String {
+        let saved = try storage.record(key).id
+        if !saved.isEmpty { return saved }
+        let label = UUID().uuidString
+        try storage.save(key,["id":label])
+        return label
+    }
+
+    private func otherServerWork() throws -> Bool {
+        let index = try storage.record("pendingServers")
+        guard !index.isEmpty else { return false }
+        let here = try storage.record("serverLabel\n" + origin).id
+        return index.values.contains { ($0 as? String) != here }
+    }
+
+    // The cleanup marker already names the original scope. Rebuild its
+    // entry before clearing anything, including when retrying after a crash.
+    private func updateRecovery(_ directory:String) throws -> Bool {
+        let owner = String(directory.prefix { $0 != "\n" })
+        let issuer = String(owner.prefix { $0 != "|" })
+        let retaining = directory == owner + "\ncache"
+        let state = retaining ? try storage.record(owner + "\nwork") : [:]
+        let key = owner + "\nrecoveryLabel"
+        var index = try storage.record("pendingServers")
+        if !state.rows("queue").isEmpty || !state.obj("drafts").isEmpty {
+            let label = try recoveryLabel(key)
+            index[label] = try recoveryLabel("serverLabel\n" + issuer)
+            try storage.save("pendingServers",index)
+        } else if !index.isEmpty {
+            let label = try storage.record(key).id
+            if index.removeValue(forKey:label) != nil { try storage.save("pendingServers",index) }
+        }
+        if issuer != origin { try storage.write("proof",nil) }
+        return retaining && !issuer.isEmpty && issuer != origin
+    }
 
     // A failed Keychain update must not make a signed-out account current
     // on restart. On repeated failure use a separate installation-local marker.
@@ -70,10 +110,12 @@ final class Workspace {
                 catch { try? storage.write("credentials",nil); throw error }
             }
         }
+        let changed = try updateRecovery(directory)
         try storage.clear(directory)
         try storage.write("credentials",nil)
         try storage.write("removal",nil)
         pendingCleanup = ""
+        serverChanged = changed
     }
 
     func restore() throws {
@@ -87,10 +129,19 @@ final class Workspace {
             try clearAccount(saved.str("cleanup"))
             return
         }
-        guard !saved.isEmpty else { return }
+        guard !saved.isEmpty else {
+            serverChanged = try otherServerWork()
+            return
+        }
         guard validSession(origin, saved) else {
-            if let old = profileScope(saved.str("origin"), saved) { try storage.clear(old + "\ncache") }
-            try storage.write("credentials", nil)
+            let issuer = saved.str("origin").fallback(origin)
+            if let old = profileScope(issuer,saved) {
+                try clearAccount(old + "\ncache")
+            } else {
+                if issuer != origin { try storage.write("proof",nil) }
+                try storage.write("credentials",nil)
+                serverChanged = issuer != origin
+            }
             return
         }
         try activate(saved)
@@ -100,6 +151,7 @@ final class Workspace {
         guard let directory = profileScope(origin, account) else { throw ServiceError("Invalid account.") }
         let state = try storage.record(directory + "\nwork")
         try storage.save("credentials", account)
+        serverChanged = false
         epoch += 1
         replay = ReplaySchedule(serverUntilMs:state.int("retry_at_ms"),legacyUntilSeconds:state.int("retry_at"))
         lastSync = state.str("last_sync")

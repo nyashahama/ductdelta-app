@@ -58,6 +58,46 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     var beforeExpiry:(() -> Unit)? = null
     private var pendingCleanup = ""
     val cleanupRequired get() = pendingCleanup.isNotEmpty()
+    var serverChanged by mutableStateOf(false)
+        private set
+
+    // Storage hashes path components. Keep only random installation-local
+    // labels in the index so a signed-out launch never needs to open a journal
+    // or retrieve an earlier account or server address.
+    private fun recoveryLabel(key:String):String {
+        val saved = storage.record(key).id
+        if (saved.isNotEmpty()) return saved
+        val label = java.util.UUID.randomUUID().toString()
+        storage.save(key,obj("id" to label))
+        return label
+    }
+
+    private fun otherServerWork():Boolean {
+        val index = storage.record("pendingServers")
+        if (index.length() == 0) return false
+        val here = storage.record("serverLabel\n$origin").id
+        return index.keys().asSequence().any { index.str(it) != here }
+    }
+
+    // The cleanup marker already names the original scope. Rebuild its
+    // entry before clearing anything, including when retrying after a crash.
+    private fun updateRecovery(directory:String):Boolean {
+        val owner = directory.substringBefore('\n')
+        val issuer = owner.substringBefore('|')
+        val retaining = directory == "$owner\ncache"
+        val state = if (retaining) storage.record("$owner\nwork") else obj()
+        val key = "$owner\nrecoveryLabel"
+        val index = storage.record("pendingServers")
+        if (state.rows("queue").isNotEmpty() || state.obj("drafts").length() != 0) {
+            index.put(recoveryLabel(key),recoveryLabel("serverLabel\n$issuer"))
+            storage.save("pendingServers",index)
+        } else if (index.length() != 0) {
+            val label = storage.record(key).id
+            if (index.remove(label) != null) storage.save("pendingServers",index)
+        }
+        if (issuer != origin) storage.write("proof",null)
+        return retaining && issuer.isNotEmpty() && issuer != origin
+    }
 
     private fun clearAccount(directory:String) {
         if (directory.isEmpty()) return
@@ -74,10 +114,12 @@ class Workspace(val origin: String, private val api: Transport, private val stor
                 }
             }
         }
+        val changed = updateRecovery(directory)
         storage.clear(directory)
         storage.write("credentials",null)
         storage.write("removal",null)
         pendingCleanup = ""
+        serverChanged = changed
     }
 
     fun restore() {
@@ -91,11 +133,20 @@ class Workspace(val origin: String, private val api: Transport, private val stor
             clearAccount(saved.str("cleanup"))
             return
         }
-        if (saved.length() == 0) return
+        if (saved.length() == 0) {
+            serverChanged = otherServerWork()
+            return
+        }
         if (!validSession(origin, saved)) {
-            val old = runCatching { profileScope(saved.str("origin"), saved) }.getOrNull()
-            if (old != null) storage.clear("$old\ncache")
-            storage.write("credentials", null)
+            val issuer = saved.str("origin").ifEmpty { origin }
+            val old = runCatching { profileScope(issuer, saved) }.getOrNull()
+            if (old != null) {
+                clearAccount("$old\ncache")
+            } else {
+                if (issuer != origin) storage.write("proof",null)
+                storage.write("credentials",null)
+                serverChanged = issuer != origin
+            }
             return
         }
         activate(saved)
@@ -104,6 +155,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     private fun activate(account: Record) {
         val state = storage.record(profileScope(origin, account) + "\nwork")
         storage.save("credentials", account)
+        serverChanged = false
         epoch++
         replay = ReplaySchedule(state.optLong("retry_at_ms",0),state.optLong("retry_at",0))
         lastSync = state.str("last_sync")
