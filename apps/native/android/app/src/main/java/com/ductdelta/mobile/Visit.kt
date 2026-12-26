@@ -105,7 +105,8 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
         }
         Correction(events)
     }
-    var photoID by remember { mutableStateOf("") }
+    var gallery by remember { mutableStateOf<PhotoGallery?>(null) }
+    gallery?.let { EvidenceViewer(it) { gallery = null } }
     Heading("Visit log",21)
     events.asReversed().filter { it.str("kind") != "transcript" }.forEach { row ->
         val p = row.obj("payload")
@@ -125,17 +126,9 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
                 val trusted = reviewedCard(row)
                 Copy(if (stopped || missingStep(view) || trusted == null) "Guidance withheld" else trusted.str("title"),Ink,16,true)
             } else Copy(text,Ink)
-            val count = photoCount(row)
-            val change = if (row.flag("pending")) workspace.queue.firstOrNull {
-                it.obj("body").id == row.id && it.str("blob") == "photo"
-            } else null
-            if (!row.flag("pending") || change != null) for (index in 1..count) {
-                val address = "/v1/sessions/" + id + "/events/" + row.id + "/photos/" + index
-                val suffix = if (count > 1) " $index of $count" else ""
-                Link((if (photoID == address) "Hide photo" else "View photo") + suffix,Icons.Default.Search) {
-                    photoID = if (photoID == address) "" else address
-                }
-                if (photoID == address) MediaImage(row.id,address,queued = change)
+            for (number in 1..photoCount(row)) {
+                val group = photoGallery(id,events,row,number,workspace.queue) ?: continue
+                Link("View " + group.label.lowercase(),Icons.Default.Search) { gallery = group }
             }
         }
     }

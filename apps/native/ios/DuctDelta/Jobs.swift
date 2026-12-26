@@ -193,7 +193,7 @@ extension FieldScreen {
         copy(data.str("site_address"))
         copy([data.str("refrigerant"),data.str("voltage"),data.str("installed_on")].joinedNonEmpty())
         if !data.str("nameplate_photo_key").isEmpty {
-            MediaImage(workspace:workspace,id:"plate-" + route.id,address:"/v1/assets/\(route.id)/nameplate")
+            link("View nameplate","photo") { gallery = .nameplate(route.id) }
         }
         link("Unit manuals","book") { m.go(.library,route.id,data.str("equipment_model_id")) }
         heading("Service history")

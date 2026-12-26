@@ -52,6 +52,26 @@ class EvidenceTests {
         assertFalse(service.storage.records.values.any { it.contentEquals(data) })
     }
 
+    @Test fun galleryFreezesVisitOrderAndKeepsStepAndIssuePhotosSeparate() {
+        val issue = obj("id" to "symptom","kind" to "symptom","seq" to 1,"payload" to obj("photo_keys" to JSONArray(listOf("f1","f2"))))
+        val a = obj("id" to "a","kind" to "photo","seq" to 2)
+        val b = obj("id" to "b","kind" to "photo","seq" to 4,"payload" to obj("for_card_seq" to 3))
+        val c = obj("id" to "c","kind" to "photo","seq" to 5,"pending" to true)
+        val pending = listOf(obj("id" to "change","resource_id" to "visit","body" to c,"blob" to "photo"))
+        val events = listOf(issue,b,c,a)
+        val photos = requireNotNull(photoGallery("visit",events,c,1,pending))
+        assertEquals(listOf("a","c"),photos.entries.map { it.event })
+        assertEquals("change",photos.entries.last().change)
+        assertEquals("Visit photo 2 of 2",photos.label)
+        assertEquals("Step photo",photoGallery("visit",events,b,1,pending)?.label)
+        val fault = requireNotNull(photoGallery("visit",events,issue,2,pending))
+        assertEquals(listOf(photo,second),fault.entries.map { it.address })
+        assertEquals("Issue photo 2 of 2",fault.label)
+        assertNull(photoGallery("other",events,c,1,pending))
+        assertNull(photoGallery("visit",events,issue,3,pending))
+        assertNull(photoGallery("../bad",events,a,1,pending))
+    }
+
     @Test fun evidenceCountLimits() {
         fun item(kind:String,n:Int) = obj("kind" to kind,"payload" to obj("photo_keys" to JSONArray(List(n) { "one" })))
         assertEquals(1,photoCount(obj("kind" to "photo")))

@@ -144,12 +144,13 @@ private fun encode(context:Context,uri:Uri):ByteArray {
         return
     }
     Image(picture,"Open full image",Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(rounded).clickable { zoom = true })
-    if (zoom) PhotoViewer(picture) { zoom = false }
+    if (zoom) Dialog({ zoom = false },properties = viewerProperties) {
+        PhotoViewer(picture) { zoom = false }
+    }
 }
 
 @Composable private fun PhotoViewer(picture:ImageBitmap,close:()->Unit) {
-    Dialog(close,properties = DialogProperties(usePlatformDefaultWidth = false,decorFitsSystemWindows = false)) {
-        var viewport by remember { mutableStateOf(IntSize.Zero) }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
         var scale by remember(viewport) { mutableFloatStateOf(1f) }
         var offset by remember(viewport) { mutableStateOf(Offset.Zero) }
         fun adjust(next:Float,pan:Offset = Offset.Zero,anchor:Offset = Offset.Zero) {
@@ -160,7 +161,7 @@ private fun encode(context:Context,uri:Uri):ByteArray {
             offset = Offset(shifted.x.coerceIn(-x,x),shifted.y.coerceIn(-y,y))
             scale = zoom
         }
-        Column(Modifier.fillMaxSize().background(Navy).safeDrawingPadding()) {
+        Column(Modifier.fillMaxSize().background(Navy)) {
             Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton({ adjust(1f) }) { Copy("Reset",White,16,true) }
@@ -188,5 +189,75 @@ private fun encode(context:Context,uri:Uri):ByteArray {
                 })
             }
         }
+}
+
+private val viewerProperties = DialogProperties(usePlatformDefaultWidth = false)
+
+@Composable fun FieldModel.EvidenceViewer(source:PhotoGallery,close:()->Unit) {
+    var selection by remember(source) { mutableStateOf(source) }
+    val entry = selection.entries[selection.index]
+    Dialog(close,properties = viewerProperties) {
+        Column(Modifier.fillMaxSize().background(Navy).safeDrawingPadding()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                key(entry.address) { EvidencePage(entry,close) }
+            }
+            Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                if (selection.entries.size > 1) TextButton({
+                    selection = selection.copy(index = selection.index - 1)
+                },enabled = selection.index > 0) {
+                    Copy("Previous",if (selection.index > 0) White else Muted,15,true)
+                }
+                Copy(selection.label,White,16,true,Modifier.weight(1f))
+                if (selection.entries.size > 1) TextButton({
+                    selection = selection.copy(index = selection.index + 1)
+                },enabled = selection.index < selection.entries.lastIndex) {
+                    Copy("Next",if (selection.index < selection.entries.lastIndex) White else Muted,15,true)
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun FieldModel.EvidencePage(entry:PhotoEntry,close:()->Unit) {
+    var image by remember { mutableStateOf<ImageBitmap?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var failure by remember { mutableStateOf("") }
+    var wait by remember { mutableIntStateOf(0) }
+    LaunchedEffect(attempt) {
+        try {
+            val row = workspace.queue.firstOrNull { it.id == entry.change }
+            val bytes = if (row == null) workspace.image(entry.address)
+                else workspace.capture(row) ?: throw ServiceError(0,"This local photo is unavailable.")
+            image = withContext(Dispatchers.Default) {
+                decoded { options -> BitmapFactory.decodeByteArray(bytes,0,bytes.size,options) }.asImageBitmap()
+            }
+        } catch (e:CancellationException) { throw e }
+        catch (e:Exception) {
+            wait = (e as? ServiceError)?.retryAfter ?: 0
+            failure = when {
+                wait > 0 -> "The service asked us to wait."
+                e is ServiceError -> e.message.orEmpty()
+                e is java.io.IOException -> "Connect to the internet to open this photo."
+                else -> "Couldn’t open this photo."
+            }
+            val until = java.time.Instant.now().epochSecond + wait
+            while (wait > 0) {
+                delay(1000)
+                wait = (until - java.time.Instant.now().epochSecond).coerceIn(0L,Int.MAX_VALUE.toLong()).toInt()
+            }
+        }
+    }
+    val picture = image
+    if (picture != null) PhotoViewer(picture,close)
+    else Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        TextButton(close,Modifier.align(androidx.compose.ui.Alignment.End)) { Copy("Done",White,16,true) }
+        Spacer(Modifier.weight(1f))
+        if (failure.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+        else {
+            Copy(failure,White)
+            Action(if (wait > 0) "Retry in $wait s" else "Try again",false,enabled = wait == 0) { failure = ""; attempt++ }
+        }
+        Spacer(Modifier.weight(1f))
     }
 }

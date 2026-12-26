@@ -127,7 +127,6 @@ struct MediaImage: View {
     let workspace: Workspace
     let id: String
     let address: String
-    var save = true
     var manual = false
     var local = false
     var queued: Record? = nil
@@ -226,5 +225,90 @@ private struct ImageViewer:View {
                     }
             }
         }.background(Color.navy.ignoresSafeArea())
+    }
+}
+
+struct EvidenceViewer:View {
+    let workspace:Workspace
+    let source:PhotoGallery
+    let close:()->Void
+    @State private var selected:Int?
+    @Environment(\.scenePhase) private var phase
+
+    var body:some View {
+        let index = selected ?? source.index
+        let entry = source.entries[index]
+        VStack(spacing:0) {
+            EvidencePage(workspace:workspace,entry:entry,close:close)
+                .id(entry.address).frame(maxWidth:.infinity,maxHeight:.infinity)
+            HStack {
+                if source.entries.count > 1 {
+                    Button { selected = index-1 } label: { Image(systemName:"chevron.left").frame(width:52,height:52) }
+                        .accessibilityLabel("Previous photo").disabled(index == 0)
+                }
+                let label = source.entries.count > 1 ? "\(source.title) \(index+1) of \(source.entries.count)" : source.title
+                Text(label).font(.headline).frame(maxWidth:.infinity).multilineTextAlignment(.center)
+                if source.entries.count > 1 {
+                    Button { selected = index+1 } label: { Image(systemName:"chevron.right").frame(width:52,height:52) }
+                        .accessibilityLabel("Next photo").disabled(index+1 == source.entries.count)
+                }
+            }.padding(8)
+        }.foregroundStyle(.white).tint(.white).background(Color.navy.ignoresSafeArea())
+            .overlay { if phase != .active { Color.white.ignoresSafeArea() } }
+    }
+}
+
+private struct EvidencePage:View {
+    let workspace:Workspace
+    let entry:PhotoEntry
+    let close:()->Void
+    @State private var image:UIImage?
+    @State private var failure = ""
+    @State private var attempt = 0
+    @State private var wait = 0
+
+    var body:some View {
+        Group {
+            if let image { ImageViewer(image:image,close:close) }
+            else {
+                VStack(spacing:20) {
+                    HStack { Spacer(); Button("Done",action:close).frame(minWidth:70,minHeight:48) }
+                    Spacer()
+                    if failure.isEmpty { ProgressView("Opening photo").tint(.white) }
+                    else {
+                        copy(failure,.white)
+                        action(wait > 0 ? "Retry in \(wait) s" : "Try again",primary:false,enabled:wait == 0) {
+                            failure = ""
+                            attempt += 1
+                        }
+                    }
+                    Spacer()
+                }.padding(16)
+            }
+        }.task(id:attempt) {
+            do {
+                let bytes:Data
+                if !entry.change.isEmpty, let row = workspace.queue.first(where:{ $0.id == entry.change }) {
+                    guard let local = try workspace.capture(row) else { throw ServiceError("This local photo is unavailable.") }
+                    bytes = local
+                } else { bytes = try await workspace.image(entry.address) }
+                let raw = await Task.detached(priority:.userInitiated) {
+                    thumbnail(CGImageSourceCreateWithData(bytes as CFData,nil),edge:photoEdge)
+                }.value
+                try Task.checkCancellation()
+                guard let raw else { throw ServiceError("Couldn’t open this photo.") }
+                image = UIImage(cgImage:raw)
+            } catch {
+                guard !Task.isCancelled else { return }
+                let issue = error as? ServiceError
+                wait = issue?.retryAfter ?? 0
+                failure = wait > 0 ? "The service asked us to wait." : issue?.message ?? "Connect to the internet to open this photo."
+                let until = Date().addingTimeInterval(Double(wait))
+                while wait > 0 && !Task.isCancelled {
+                    try? await Task.sleep(for:.seconds(1))
+                    wait = max(0,Int(ceil(until.timeIntervalSinceNow)))
+                }
+            }
+        }
     }
 }

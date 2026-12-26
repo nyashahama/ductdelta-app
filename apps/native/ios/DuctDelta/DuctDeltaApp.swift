@@ -45,7 +45,7 @@ struct FieldScreen: View {
     @State var showSkip = false
     @State var showCauses = false
     @State var showCorrection = false
-    @State var photoID = ""
+    @State var gallery: PhotoGallery?
     @State var issueImage = 0
     var route: Route { m.route }
     var data: Record { m.record }
@@ -95,7 +95,7 @@ struct FieldScreen: View {
                             showSkip = false
                             showCauses = false
                             showCorrection = false
-                            photoID = ""
+                            gallery = nil
                             issueImage = 0
                             proxy.scrollTo("start",anchor:.top)
                         }
@@ -133,6 +133,10 @@ struct FieldScreen: View {
                 Button("Keep editing",role:.cancel) {}
                 Button("Discard edits",role:.destructive) { m.leaveEditor() }
             } message: { Text("Your changes have not been sent.") }
+            .fullScreenCover(item:$gallery) { selection in
+                EvidenceViewer(workspace:workspace,source:selection) { gallery = nil }
+            }
+            .onChange(of:workspace.epoch) { _,_ in gallery = nil }
             .modifier(Connectivity(model:m))
             .onChange(of:workspace.signedIn) { _,active in
                 if m.signedIn && !active { m.streamFailed(ServiceError(refusal(401,[:]),status:401)) }

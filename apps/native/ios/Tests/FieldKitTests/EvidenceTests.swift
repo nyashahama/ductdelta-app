@@ -51,6 +51,26 @@ final class EvidenceTests:XCTestCase {
         XCTAssertFalse(service.storage.records.values.contains(data))
     }
 
+    func testGalleryFreezesVisitOrderAndKeepsStepAndIssuePhotosSeparate() throws {
+        let issue:Record = ["id":"symptom","kind":"symptom","seq":1,"payload":["photo_keys":["f1","f2"]]]
+        let a:Record = ["id":"a","kind":"photo","seq":2]
+        let b:Record = ["id":"b","kind":"photo","seq":4,"payload":["for_card_seq":3]]
+        let c:Record = ["id":"c","kind":"photo","seq":5,"pending":true]
+        let pending:Record = ["id":"change","resource_id":"visit","body":c,"blob":"photo"]
+        let events = [issue,b,c,a]
+        let photos = try XCTUnwrap(photoGallery("visit",events,c,1,[pending]))
+        XCTAssertEqual(photos.entries.map(\.event),["a","c"])
+        XCTAssertEqual(photos.entries.last?.change,"change")
+        XCTAssertEqual(photos.label,"Visit photo 2 of 2")
+        XCTAssertEqual(photoGallery("visit",events,b,1,[pending])?.label,"Step photo")
+        let fault = try XCTUnwrap(photoGallery("visit",events,issue,2,[pending]))
+        XCTAssertEqual(fault.entries.map(\.address),[photo,second])
+        XCTAssertEqual(fault.label,"Issue photo 2 of 2")
+        XCTAssertNil(photoGallery("other",events,c,1,[pending]))
+        XCTAssertNil(photoGallery("visit",events,issue,3,[pending]))
+        XCTAssertNil(photoGallery("../bad",events,a,1,[pending]))
+    }
+
     func testEvidenceCountLimits() {
         XCTAssertEqual(photoCount(["kind":"photo"]),1)
         XCTAssertEqual(photoCount(["kind":"symptom","payload":["photo_keys":["one","two"]]]),2)
