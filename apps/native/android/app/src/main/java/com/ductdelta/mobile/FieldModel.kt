@@ -173,6 +173,14 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var supplyWarnings by mutableStateOf<List<SupplyWarning>>(emptyList())
     var focusRequest by mutableStateOf("")
     private var searchPath = ""
+    private var lookupAttempt by mutableIntStateOf(0)
+    var checkingJobs by mutableStateOf(false)
+        private set
+    var lookupFailure by mutableStateOf("")
+        private set
+    val lookup get() = workspace.jobLookup(field("q"),field("assigned"),lookupAttempt)
+    val lookupMatches get() = if (route.page == Page.FIND && searchPath == lookup.path && searchPath !in deniedSearch && lookupFailure.isEmpty())
+        workspace.lookupRows(lookup,results) else emptyList()
     private val browsing = mutableMapOf<Route,Triple<Map<String,String>,Record,String>>()
     private var preparing:Job? = null
     private var foreground = true
@@ -305,6 +313,11 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (name == "modelQuery") modelOptions = emptyList()
         if (name == "after") fields = changedReading(fields,value)
         fields = fields + (name to value)
+        if (route.page == Page.FIND && (name == "q" || name == "assigned")) {
+            results = obj()
+            searchPath = ""
+            retryLookup()
+        }
         if (supplyWarnings.isNotEmpty()) supplyWarnings = SupplyRows(fields).warnings(supplyWarnings)
         if (name.startsWith("remove")) focusRequest = ""
         if (signedIn && route.draft.isNotEmpty()) {
@@ -632,7 +645,14 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                     if (!workspace.offline) workspace.linkedManual(route)?.let { saveManuals(it) }
                     obj()
                 }
-                Page.FIND -> workspace.cached(dayPath)
+                Page.FIND -> {
+                    if (!fields.containsKey("assigned")) {
+                        fields = fields + ("assigned" to if (lead && route.context == "anyone") "anyone" else "me")
+                        focusRequest = "q"
+                    }
+                    retryLookup()
+                    obj()
+                }
                 else -> obj()
             }
             return
@@ -764,6 +784,41 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val deniedResults get() = if (route.page == Page.LIBRARY) obj() else obj("items" to JSONArray())
+
+    fun retryLookup() {
+        lookupAttempt++
+        lookupFailure = ""
+        checkingJobs = lookup.valid
+    }
+
+    suspend fun findJobs(key:JobLookup) {
+        val task = currentCoroutineContext()
+        fun showing() = task.isActive && signedIn && route.page == Page.FIND && key == lookup
+        if (!showing() || !key.valid) return
+        checkingJobs = true
+        try {
+            val page = workspace.lookupJobs(key) { saved ->
+                if (showing() && key.path !in deniedSearch && !results.has("items")) {
+                    searchPath = key.path
+                    results = saved
+                }
+            }
+            if (!showing()) return
+            searchPath = key.path
+            deniedSearch.remove(key.path)
+            results = page
+        } catch (cancelled:CancellationException) {
+            throw cancelled
+        } catch (error:Exception) {
+            if (!workspace.signedIn) { streamFailed(error); return }
+            if (!showing()) return
+            if (error is ServiceError && error.status in listOf(403,404,410) && key.path !in deniedSearch)
+                deniedSearch.add(key.path)
+            results = obj()
+            searchPath = key.path
+            lookupFailure = (error as? ServiceError)?.message ?: "Couldn’t check these jobs. Try again."
+        } finally { if (showing()) checkingJobs = false }
+    }
 
     fun search(path: String, append: Boolean = false) = perform {
         if (route.page == Page.DAY) {

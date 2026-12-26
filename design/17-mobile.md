@@ -76,6 +76,8 @@ source paths, schema and web checks describe the earlier client.
   saved directory while offline or after 400 ms without a reply. Replace
   them with the live result, including an empty page. Keep local site
   matches on unsent jobs. Refused queries never reveal a saved preview.
+  Each edit or retry supersedes earlier replies, including a repeat of
+  the same query. Keep the field editable during the network check.
 - Day highlights one active visit and gives the technician a job picker.
   Distinguish similar calls with equipment, serial, site and precise opening
   time. Keep the continuation action available from the top-level screens.

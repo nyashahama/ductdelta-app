@@ -53,6 +53,15 @@ class JobLookupTests {
         catch (_:IOException) {}
     }
 
+    @Test fun aRetryOfTheSameQueryHasADifferentKeyWithoutChangingTheNetworkRequest() {
+        val work = ServiceStub().restore()
+        val first = work.jobLookup("Fan","me",1)
+        val second = work.jobLookup("Fan","me",2)
+        assertNotEquals(first,second)
+        assertEquals(first.path,second.path)
+        assertFalse(first.path.contains("attempt"))
+    }
+
     @Test fun cancellationBeforeSettleDoesNotIssueARequest() = runBlocking {
         val service = ServiceStub()
         val work = service.restore()

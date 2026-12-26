@@ -54,6 +54,37 @@ final class JobLookupTests:XCTestCase {
         catch is URLError {}
     }
 
+    @MainActor func testAChangedQueryCannotReceiveThePreviousReplyOrRetainAClearedResult() async throws {
+        let api = ServiceStub(), work = try api.restore("tech",role:"lead")
+        let model = FieldModel(workspace:work,specs:[:])
+        model.signedIn = true
+        try await model.open(Route(.find,"","anyone"))
+        XCTAssertEqual(model.lookup.scope,"anyone")
+        XCTAssertEqual(model.focusRequest,"q")
+        model.set("q","Fan")
+        let first = model.lookup
+        api.request = { path,_ in
+            try await Task.sleep(for:.milliseconds(100))
+            let job:Record = ["version":1,"id":"first","reported_fault":"Fan","status":"open","assigned_to":"tech"]
+            return ["items":[job]]
+        }
+        let pending = Task { await model.findJobs(first) }
+        try await Task.sleep(for:.milliseconds(290))
+        model.set("q","Pump")
+        model.set("q","Fan")
+        XCTAssertNotEqual(model.lookup,first)
+        await pending.value
+        XCTAssertTrue(model.results.isEmpty)
+        await model.findJobs(model.lookup)
+        XCTAssertFalse(model.checkingJobs)
+        XCTAssertEqual(model.lookupMatches.map(\.id),["first"])
+        model.set("q","")
+        XCTAssertTrue(model.lookupMatches.isEmpty)
+        XCTAssertTrue(model.results.isEmpty)
+        try await model.open(Route(.find))
+        XCTAssertEqual(model.lookup.scope,"me")
+    }
+
     @MainActor func testCancellationBeforeSettleDoesNotIssueARequest() async throws {
         let service = ServiceStub()
         let work = try service.restore()

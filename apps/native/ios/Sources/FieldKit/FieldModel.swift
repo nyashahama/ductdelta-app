@@ -171,6 +171,14 @@ final class FieldModel {
     var refreshNumber = 0
     var revision = 0
     private var searchPath = ""
+    private var lookupAttempt = 0
+    private(set) var checkingJobs = false
+    private(set) var lookupFailure = ""
+    var lookup:JobLookup { workspace.jobLookup(field("q"),field("assigned"),lookupAttempt) }
+    var lookupMatches:[Record] {
+        guard route.page == .find,searchPath == lookup.path,!deniedSearch.contains(searchPath),lookupFailure.isEmpty else { return [] }
+        return workspace.lookupRows(lookup,results)
+    }
     private var browsing = [Route:([String:String],Record,String)]()
     private var preparing:Task<Void,Never>?
     private var foreground = true
@@ -319,6 +327,11 @@ final class FieldModel {
             fields["confirmAfter"] = nil
         }
         fields[name] = value
+        if route.page == .find && (name == "q" || name == "assigned") {
+            results = [:]
+            searchPath = ""
+            retryLookup()
+        }
         if !supplyWarnings.isEmpty { supplyWarnings = SupplyRows(fields).warnings(supplyWarnings) }
         if name.hasPrefix("remove") { focusRequest = "" }
         if signedIn && !route.draft.isEmpty {
@@ -655,7 +668,13 @@ final class FieldModel {
                 if shelf.assigned.isEmpty { prepare(try workspace.cached(dayPath)) }
                 if !workspace.offline,let unit = workspace.linkedManual(route) { saveManuals(unit) }
             }
-            else if route.page == .find { record = try workspace.cached(dayPath) }
+            else if route.page == .find {
+                if fields["assigned"] == nil {
+                    fields["assigned"] = lead && route.context == "anyone" ? "anyone" : "me"
+                    focusRequest = "q"
+                }
+                retryLookup()
+            }
             return
         }
         if route.page == .document {
@@ -801,6 +820,41 @@ final class FieldModel {
 
     private var deniedResults: Record {
         route.page == .library ? [:] : ["items":[Record]()]
+    }
+
+    func retryLookup() {
+        lookupAttempt += 1
+        lookupFailure = ""
+        checkingJobs = lookup.valid
+    }
+
+    func findJobs(_ key:JobLookup) async {
+        func showing() -> Bool {
+            !Task.isCancelled && signedIn && route.page == .find && key == lookup
+        }
+        guard showing(),key.valid else { return }
+        checkingJobs = true
+        defer { if showing() { checkingJobs = false } }
+        do {
+            let page = try await workspace.lookupJobs(key) { [self] page in
+                guard showing(),!deniedSearch.contains(key.path),results["items"] == nil else { return }
+                searchPath = key.path
+                results = page
+            }
+            guard showing() else { return }
+            searchPath = key.path
+            deniedSearch.remove(key.path)
+            results = page
+        } catch {
+            if !workspace.signedIn { streamFailed(error); return }
+            guard showing() else { return }
+            if let issue = error as? ServiceError,[403,404,410].contains(issue.status) {
+                deniedSearch.insert(key.path)
+            }
+            results = [:]
+            searchPath = key.path
+            lookupFailure = (error as? ServiceError)?.message ?? "Couldn’t check these jobs. Try again."
+        }
     }
 
     func search(_ path: String, append: Bool = false) {
