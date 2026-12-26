@@ -43,6 +43,10 @@ source paths, schema and web checks describe the earlier client.
   unsent observations out of read-only logs. Bind corrections to the
   original result. Recheck accepted causes when a delayed decision lands
   and before the technician closes a repair.
+- After attaching an issue photo, show its position and bring the new
+  preview into view. Open it at full size with zoom and previous / next
+  controls. Read draft images from local storage only. Recheck ownership,
+  job assignment, unit and slot each time the viewer loads a photo.
 - Keep a photo review in memory until the user discards it or local storage
   succeeds. The review belongs to the account, route, purpose and inspection
   step that opened the camera or picker. A cancelled picker or older callback

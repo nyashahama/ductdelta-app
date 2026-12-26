@@ -2,6 +2,10 @@ package com.ductdelta.mobile
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.material.icons.Icons
@@ -315,24 +319,38 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     val photos = issuePhotos(fields)
     var current by remember(route) { mutableIntStateOf(0) }
     var previousCount by remember(route) { mutableIntStateOf(photos.size) }
+    val newPhoto = remember(route) { BringIntoViewRequester() }
     LaunchedEffect(photos.size) {
-        if (photos.size > previousCount) current = photos.lastIndex
+        val added = photos.size > previousCount
         previousCount = photos.size
+        if (added) {
+            current = photos.lastIndex
+            withFrameNanos { }
+            newPhoto.bringIntoView()
+        }
     }
     if (photos.isNotEmpty()) {
         val index = minOf(current,photos.lastIndex)
         val slot = photos[index]
         val file = field("_" + slot)
-        Panel {
-            Kicker("Photo " + (index + 1) + " of " + photos.size)
-            if (file.isNotEmpty()) MediaImage(file,"",local = true)
-            if (photos.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f)) { Action("Previous",false,enabled = index > 0) { current = index - 1 } }
-                Box(Modifier.weight(1f)) { Action("Next",false,enabled = index < photos.lastIndex) { current = index + 1 } }
-            }
-            Link("Remove photo " + (index + 1),danger = true) {
-                saveIssueFields(removingPhoto(fields,slot))
-                current = maxOf(0,index - 1)
+        val compact = LocalWindowInfo.current.containerSize.height < with(LocalDensity.current) { 650.dp.roundToPx() }
+        val preview = workspace.draftGallery(route,file)
+        Box(Modifier.fillMaxWidth().bringIntoViewRequester(newPhoto)) {
+            Panel {
+                Kicker("Photo " + (index + 1) + " of " + photos.size)
+                if (preview != null) {
+                    Box(Modifier.fillMaxWidth().height(if (compact) 148.dp else 218.dp),contentAlignment=Alignment.Center) {
+                        MediaImage(file,"",draft=preview)
+                    }
+                } else Copy("This draft photo is unavailable. Remove it and choose another.")
+                if (photos.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f)) { Action("Previous",false,enabled = index > 0) { current = index - 1 } }
+                    Box(Modifier.weight(1f)) { Action("Next",false,enabled = index < photos.lastIndex) { current = index + 1 } }
+                }
+                Link("Remove photo " + (index + 1),danger = true) {
+                    saveIssueFields(removingPhoto(fields,slot))
+                    current = maxOf(0,index - 1)
+                }
             }
         }
     }

@@ -263,15 +263,18 @@ private val LocalPhotoLaunchers = staticCompositionLocalOf<PhotoLaunchers> { err
     }
 }
 
-@Composable fun FieldModel.MediaImage(id: String, address: String,manual:Boolean = false,local:Boolean = false,queued:Record? = null) {
+@Composable fun FieldModel.MediaImage(id: String, address: String,manual:Boolean = false,local:Boolean = false,
+                                    queued:Record? = null,draft:PhotoGallery? = null) {
     var bitmap by remember(id,address) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(id,address) { mutableStateOf(false) }
     var zoom by remember(id,address) { mutableStateOf(false) }
-    LaunchedEffect(id,address) {
+    var gallery by remember(id,address,workspace.epoch) { mutableStateOf<PhotoGallery?>(null) }
+    LaunchedEffect(id,address,workspace.epoch) {
         bitmap = null
         failed = false
         try {
             val bytes = when {
+                draft != null -> workspace.draftImage(draft.entries[draft.index])
                 local -> checkNotNull(workspace.stagedMedia(id))
                 queued != null -> checkNotNull(workspace.capture(queued))
                 manual -> workspace.manuals.image(id,address,workspace)
@@ -282,10 +285,15 @@ private val LocalPhotoLaunchers = staticCompositionLocalOf<PhotoLaunchers> { err
     }
     val picture = bitmap
     if (picture == null) {
-        if (failed) Copy("Image unavailable. Reconnect and refresh.") else LinearProgressIndicator()
+        if (failed) Copy(if (draft == null) "Image unavailable. Reconnect and refresh." else "This draft photo is no longer available.")
+        else LinearProgressIndicator()
         return
     }
-    Image(picture,"Open full image",Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(rounded).clickable { zoom = true })
+    val size = if (draft == null) Modifier.fillMaxWidth().heightIn(max = 420.dp) else Modifier.fillMaxSize()
+    Image(picture,draft?.label?.let { "Open $it" } ?: "Open full image",size.clip(rounded).clickable {
+        if (draft == null) zoom = true else gallery = draft
+    })
+    gallery?.let { source -> EvidenceViewer(source) { gallery = null } }
     if (zoom) Dialog({ zoom = false },properties = viewerProperties) {
         PhotoViewer(picture) { zoom = false }
     }
@@ -341,7 +349,7 @@ private val viewerProperties = DialogProperties(usePlatformDefaultWidth = false)
     Dialog(close,properties = viewerProperties) {
         Column(Modifier.fillMaxSize().background(Navy).safeDrawingPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                key(entry.address) { EvidencePage(entry,close) }
+                key(entry.key) { EvidencePage(entry,close) }
             }
             Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
@@ -369,8 +377,11 @@ private val viewerProperties = DialogProperties(usePlatformDefaultWidth = false)
     LaunchedEffect(attempt) {
         try {
             val row = workspace.queue.firstOrNull { it.id == entry.change }
-            val bytes = if (row == null) workspace.image(entry.address)
-                else workspace.capture(row) ?: throw ServiceError(0,"This local photo is unavailable.")
+            val bytes = when {
+                entry.draft != null -> workspace.draftImage(entry)
+                row != null -> workspace.capture(row) ?: throw ServiceError(0,"This local photo is unavailable.")
+                else -> workspace.image(entry.address)
+            }
             image = withContext(Dispatchers.Default) {
                 decoded { options -> BitmapFactory.decodeByteArray(bytes,0,bytes.size,options) }.asImageBitmap()
             }

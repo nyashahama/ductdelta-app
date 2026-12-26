@@ -308,26 +308,37 @@ struct MediaImage: View {
     var manual = false
     var local = false
     var queued: Record? = nil
+    var draft:PhotoGallery? = nil
+    @State private var selection:PhotoGallery?
     @State private var image: UIImage?
     @State private var failure = false
     @State private var open = false
     var body: some View {
         Group {
             if let image {
-                Button { open = true } label: {
-                    Image(uiImage:image).resizable().scaledToFit().frame(maxHeight:420).clipShape(RoundedRectangle(cornerRadius:16))
-                }.accessibilityLabel("Open full image")
+                Button { selection = draft; open = true } label: {
+                    Image(uiImage:image).resizable().scaledToFit().frame(maxHeight:draft == nil ? 420 : 196)
+                        .clipShape(RoundedRectangle(cornerRadius:16))
+                }.accessibilityLabel(draft.map { "Open " + $0.label } ?? "Open full image")
                 .fullScreenCover(isPresented:$open) {
-                    ImageViewer(image:image) { open = false }
+                    if let selection {
+                        EvidenceViewer(workspace:workspace,source:selection) { open = false }
+                    } else {
+                        ImageViewer(image:image) { open = false }
+                    }
                 }
-            } else if failure { copy("Image unavailable. Reconnect and refresh.") }
+            } else if failure {
+                copy(draft == nil ? "Image unavailable. Reconnect and refresh." : "This draft photo is no longer available.")
+            }
             else { ProgressView() }
         }.task(id:id+"|"+address) {
             image = nil
             failure = false
             do {
                 let bytes:Data
-                if local {
+                if let draft {
+                    bytes = try workspace.draftImage(draft.entries[draft.index])
+                } else if local {
                     guard let data = try workspace.stagedMedia(id) else { failure = true; return }
                     bytes = data
                 } else if let queued {
@@ -418,7 +429,7 @@ struct EvidenceViewer:View {
         let entry = source.entries[index]
         VStack(spacing:0) {
             EvidencePage(workspace:workspace,entry:entry,close:close)
-                .id(entry.address).frame(maxWidth:.infinity,maxHeight:.infinity)
+                .id(entry.key).frame(maxWidth:.infinity,maxHeight:.infinity)
             HStack {
                 if source.entries.count > 1 {
                     Button { selected = index-1 } label: { Image(systemName:"chevron.left").frame(width:52,height:52) }
@@ -466,7 +477,9 @@ private struct EvidencePage:View {
         }.task(id:attempt) {
             do {
                 let bytes:Data
-                if !entry.change.isEmpty, let row = workspace.queue.first(where:{ $0.id == entry.change }) {
+                if entry.draft != nil {
+                    bytes = try workspace.draftImage(entry)
+                } else if !entry.change.isEmpty, let row = workspace.queue.first(where:{ $0.id == entry.change }) {
                     guard let local = try workspace.capture(row) else { throw ServiceError("This local photo is unavailable.") }
                     bytes = local
                 } else { bytes = try await workspace.image(entry.address) }

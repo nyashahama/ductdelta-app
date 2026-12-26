@@ -91,6 +91,11 @@ struct FieldScreen: View {
                         }.padding(.horizontal,!m.signedIn && (textSize >= .xxLarge || geometry.size.width < 360) ? 10 : geometry.size.width < 360 ? 14 : 20)
                             .padding(.bottom,24).frame(maxWidth:680)
                     }.scrollDismissesKeyboard(.interactively)
+                        .onChange(of:route.page == .start ? issuePhotos(m.fields).count : 0) { old,count in
+                            guard count > old else { return }
+                            issueImage = count - 1
+                            proxy.scrollTo("issue-photos",anchor:.center)
+                        }
                         .onChange(of:m.devices.review) { _,_ in proxy.scrollTo("start",anchor:.top) }
                         .onChange(of:m.error) { _,value in
                             if route.canReviewFailedDraft && m.draftWriteFailed && focus != nil { return }

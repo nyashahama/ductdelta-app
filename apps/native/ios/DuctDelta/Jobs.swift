@@ -336,7 +336,12 @@ extension FieldScreen {
             let slot = photos[index], file = field("_" + slot)
             panel {
                 kicker("Photo \(index + 1) of \(photos.count)")
-                if !file.isEmpty { MediaImage(workspace:workspace,id:file,address:"",local:true).id(file) }
+                if let photos = workspace.draftGallery(route,file) {
+                    MediaImage(workspace:workspace,id:file,address:"",draft:photos)
+                        .id(file).frame(maxWidth:.infinity,minHeight:196)
+                } else {
+                    copy("This draft photo is unavailable. Remove it and choose another.")
+                }
                 if photos.count > 1 {
                     HStack {
                         action("Previous",primary:false,enabled:index > 0) { issueImage = index - 1 }
@@ -347,13 +352,10 @@ extension FieldScreen {
                     m.saveIssueFields(removingPhoto(m.fields,slot))
                     issueImage = max(0,index - 1)
                 }
-            }
+            }.id("issue-photos")
         }
         if photos.count < 10 && (!comparing || m.results.str("status") == "active") {
             Photo(m:m,purpose:.issue)
-                .onChange(of:photos.count) { old,count in
-                    if count > old { issueImage = count - 1 }
-                }
         }
         if comparing {
             if m.results.str("status") == "active" && visitWritable(data,m.results,m.user.id,workspace.queue) {

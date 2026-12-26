@@ -4,6 +4,42 @@ struct PhotoEntry {
     let event:String
     let address:String
     let change:String
+    var draft:DraftPhoto?
+    var key:String { draft.map { $0.slot + "-" + $0.file } ?? address }
+}
+
+struct DraftPhoto {
+    let route:Route
+    let slot:String
+    let file:String
+    let epoch:Int
+}
+
+extension Workspace {
+    func draftGallery(_ route:Route,_ file:String) -> PhotoGallery? {
+        guard signedIn,!updateRequired,route.page == .start,UUID(uuidString:file) != nil else { return nil }
+        let fields = issueFields(route)
+        let entries = issuePhotos(fields).map { slot in
+            PhotoEntry(event:"",address:"",change:"",draft:DraftPhoto(
+                route:route,slot:slot,file:fields["_" + slot] ?? "",epoch:epoch))
+        }
+        guard let selected = entries.firstIndex(where:{ $0.draft?.file == file }) else { return nil }
+        return PhotoGallery(title:"Issue photo",entries:entries,index:selected)
+    }
+
+    // A removed or renumbered file cannot silently turn into another image.
+    // A staged identifier is never sent over the network.
+    func draftImage(_ entry:PhotoEntry) throws -> Data {
+        try expireIfNeeded()
+        let missing = ServiceError("This draft photo is no longer available.")
+        guard let photo = entry.draft,signedIn,!updateRequired,photo.epoch == epoch,
+              photo.route.page == .start,photoSlots.contains(photo.slot),!photo.file.isEmpty,
+              issueFields(photo.route)["_" + photo.slot] == photo.file else { throw missing }
+        let job = jobView(try cached(photo.route.path),queue)
+        guard job.id == photo.route.id,!photo.route.context.isEmpty,job.str("asset_id") == photo.route.context,
+              assignedWork(job,profile.obj("user").id),let bytes = try stagedMedia(photo.file) else { throw missing }
+        return bytes
+    }
 }
 
 /// Capture order and selection at the time of the tap. A newly confirmed
@@ -12,7 +48,7 @@ struct PhotoGallery:Identifiable {
     let title:String
     let entries:[PhotoEntry]
     var index:Int
-    var id:String { entries[index].address }
+    var id:String { entries[index].key }
     var label:String { entries.count == 1 ? title : "\(title) \(index+1) of \(entries.count)" }
 
     static func nameplate(_ asset:String) -> PhotoGallery? {
