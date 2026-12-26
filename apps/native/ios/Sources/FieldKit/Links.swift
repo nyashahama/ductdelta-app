@@ -1,6 +1,6 @@
 import Foundation
 
-private func linkID(_ value: String) -> String? {
+func linkID(_ value: String) -> String? {
     guard value.utf8.count == 36, let id = UUID(uuidString: value),
         id.uuidString != "00000000-0000-0000-0000-000000000000"
     else { return nil }

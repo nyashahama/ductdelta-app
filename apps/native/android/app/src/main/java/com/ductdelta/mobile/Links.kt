@@ -3,7 +3,7 @@ package com.ductdelta.mobile
 // UUID.fromString also accepts shortened groups on some Android versions.
 private val linkUUID = Regex("[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
 
-private fun linkID(value: String): String? =
+internal fun linkID(value: String): String? =
     value
         .takeIf { linkUUID.matches(it) && it != "00000000-0000-0000-0000-000000000000" }
         ?.lowercase()

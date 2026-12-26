@@ -134,6 +134,7 @@ extension FieldScreen {
         case .devices:
             signedInDevices
         case .drafts:
+            let choices = workspace.draftChoices(m.zone)
             previousWork
             if workspace.drafts.isEmpty && workspace.earlierClear { copy("No unfinished drafts on this phone.") }
             ForEach(workspace.drafts.keys.sorted(), id: \.self) { key in
@@ -160,11 +161,15 @@ extension FieldScreen {
                             }
                         }
                     }
-                } else if let target = Route(draft: key) {
-                    let draft = workspace.drafts.obj(key)
-                    let text = draftPreview(target, draft)
+                } else if let choice = choices[key] {
                     panel {
-                        link(target.page.rawValue, "pencil", text) { m.perform { try await m.open(target) } }
+                        if let target = choice.route {
+                            link(target.page.rawValue, "pencil", choice.detail) {
+                                m.perform { try await m.open(target) }
+                            }
+                        } else {
+                            warning(choice.detail)
+                        }
                         Confirm("Discard draft", "Remove this draft from this phone?", danger: true) {
                             m.perform { try workspace.saveDraft(key, fields: nil) }
                         }

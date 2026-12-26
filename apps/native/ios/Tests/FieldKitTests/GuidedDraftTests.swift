@@ -36,7 +36,9 @@ final class GuidedDraftTests: XCTestCase {
         let route = Route(.repair, "job", "unit", 3)
         XCTAssertFalse(draftPreview(route, draft).contains("Disputed"))
         XCTAssertFalse(draftPreview(route, draft.filter { $0.key != "symptom" }).contains("Disputed"))
-        XCTAssertEqual(draftPreview(route, ["root_cause": "My own observation"]), "My own observation")
+        XCTAssertEqual(draftPreview(route, ["root_cause": "My own observation"]), "Check job")
+        XCTAssertEqual(draftPreview(Route(.new), ["fault": "Freezer failed"]), "No site selected")
+        XCTAssertFalse(draftPreview(Route(.reading), ["reading": "123.45"]).contains("123.45"))
         let name = "repair:session:" + uuid7()
         for raw in [
             #"{"proposal":2,"input":{"rootCause":"Disputed","parts":["Disputed"]}}"#,

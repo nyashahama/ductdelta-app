@@ -115,8 +115,6 @@ struct EarlierNote {
 func draftPreview(_ target: Route, _ draft: Record) -> String {
     if [Page.help, .reply].contains(target.page) { return "Unsent · " + String(target.id.suffix(8)) }
     if target.page == .repair && guidedRepair(draft) { return "Review the original visit" }
-    let text =
-        ["fault", "symptom", "root_cause", "summary", "note", "site", "reading"]
-        .map { draft.str($0) }.first { !$0.isEmpty } ?? ""
-    return String(text.prefix(120))
+    if target.page == .new { return singleLine(draft.str("site")).fallback("No site selected") }
+    return "Check job"
 }

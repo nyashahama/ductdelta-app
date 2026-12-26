@@ -320,6 +320,7 @@ fun FieldModel.Profile() {
         }
         Page.DEVICES -> SignedInDevices()
         Page.DRAFTS -> {
+            val choices = workspace.draftChoices(zone)
             PreviousWork()
             if (drafts.isEmpty() && workspace.earlierClear)
                 Copy("No unfinished drafts on this phone.")
@@ -354,12 +355,14 @@ fun FieldModel.Profile() {
                     }
                     continue
                 }
-                val next = Route.fromDraft(key) ?: continue
+                val choice = choices[key] ?: continue
                 Panel {
-                    val draft = workspace.drafts.obj(key)
-                    Link(next.page.title, Icons.Default.Edit, draftPreview(next, draft)) {
-                        perform { open(next) }
-                    }
+                    val next = choice.route
+                    if (next != null) {
+                        Link(next.page.title, Icons.Default.Edit, choice.detail) {
+                            perform { open(next) }
+                        }
+                    } else Alert(choice.detail)
                     Confirm("Discard draft", "Remove this draft from this phone?", true) {
                         perform { workspace.saveDraft(key, null) }
                     }

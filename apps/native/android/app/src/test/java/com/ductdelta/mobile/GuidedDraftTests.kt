@@ -63,9 +63,13 @@ class GuidedDraftTests {
         val route = Route(Page.REPAIR, "job", "unit", 3)
         assertFalse(draftPreview(route, Record(draft)).contains("Disputed"))
         assertFalse(draftPreview(route, Record(draft - "symptom")).contains("Disputed"))
+        assertEquals("Check job", draftPreview(route, obj("root_cause" to "My own observation")))
         assertEquals(
-            "My own observation",
-            draftPreview(route, obj("root_cause" to "My own observation")),
+            "No site selected",
+            draftPreview(Route(Page.NEW), obj("fault" to "Freezer failed")),
+        )
+        assertFalse(
+            draftPreview(Route(Page.READING), obj("reading" to "123.45")).contains("123.45")
         )
         val name = "repair:session:" + uuid7()
         for (raw in

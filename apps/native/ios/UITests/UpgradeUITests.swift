@@ -79,7 +79,7 @@ final class UpgradeUITests: XCTestCase {
         ready("1 needs attention").tap()
         checkQueue()
         ready("Saved drafts").tap()
-        let draft = ready("New job", value: note)
+        let draft = ready("New job", value: "No site selected")
         XCTAssertFalse(
             app.buttons.matching(NSPredicate(format: "value == %@", "Private unrelated note")).firstMatch.exists)
         capture("20-drafts")

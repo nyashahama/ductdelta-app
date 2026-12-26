@@ -120,9 +120,6 @@ fun draftPreview(target: Route, draft: Record): String {
     if (target.page in listOf(Page.HELP, Page.REPLY)) return "Unsent · " + target.id.takeLast(8)
     if (target.page == Page.REPAIR && guidedRepair { draft.str(it) })
         return "Review the original visit"
-    return listOf("fault", "symptom", "root_cause", "summary", "note", "site", "reading")
-        .map { draft.str(it) }
-        .firstOrNull { it.isNotBlank() }
-        .orEmpty()
-        .take(120)
+    if (target.page == Page.NEW) return singleLine(draft.str("site")).ifEmpty { "No site selected" }
+    return "Check job"
 }

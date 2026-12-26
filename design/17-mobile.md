@@ -49,6 +49,11 @@ source paths, schema and web checks describe the earlier client.
   sign-out. Offer Saved drafts or Check sync for the work on this phone.
   Choosing either cancels the sign-out review. Start over on New job
   requires a second choice between Keep draft and Discard draft.
+- Label a saved form from the current assignment or a pending new job.
+  Use site and work order, then serial and company-local opening time to
+  distinguish similar visits. A changed unit or assignment removes these
+  details. Keep readings, address, fault and notes inside their forms.
+  Show a damaged entry without a navigation link and preserve the others.
 - Use the current authenticated visit and verified evidence for a step.
   Preserve local safety stops even after a failed send or discard. Keep
   unsent observations out of read-only logs. Bind corrections to the

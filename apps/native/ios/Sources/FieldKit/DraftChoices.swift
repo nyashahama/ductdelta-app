@@ -1,0 +1,117 @@
+import Foundation
+
+struct DraftChoice: Equatable {
+    let route: Route?
+    let detail: String
+}
+
+private func draftRoute(_ key: String, _ draft: Record) -> Route? {
+    guard let target = Route(draft: key), target.draft == key, !key.isEmpty,
+        !draft.isEmpty, draft is [String: String]
+    else { return nil }
+    if target.page == .new { return target == Route(.new) ? target : nil }
+    guard linkID(target.id) != nil else { return nil }
+    let unit = linkID(target.context) != nil
+    switch target.page {
+    case .reading:
+        guard target.version > 0, unit, !draft.str("reading").trimmed.isEmpty, !draft.str("unit").trimmed.isEmpty
+        else { return nil }
+    case .visit:
+        guard target.version == 0, unit else { return nil }
+    case .help, .reply:
+        guard target.version == 0, target.context.isEmpty else { return nil }
+    case .identify:
+        guard target.version > 0, target.context.isEmpty else { return nil }
+    case .plan:
+        guard target.version > 0, target.context.isEmpty || unit else { return nil }
+    case .start, .repair, .edit:
+        guard target.version > 0, unit else { return nil }
+    default: return nil
+    }
+    return target
+}
+
+private struct DraftLabel {
+    let key: String
+    let route: Route
+    let heading: String
+    let serial: String
+    let opened: String
+    let note: String
+    var group: String { route.page.rawValue + "\n" + heading.lowercased() }
+}
+
+extension Workspace {
+    // Work from the same authorized job projection as Day. Never pull the
+    // serial from the old draft or use a fault or a reading as its title.
+    private func draftLabel(_ route: Route, _ draft: Record) -> DraftLabel? {
+        let visit = [.visit, .reading].contains(route.page)
+        let id = visit ? route.context : route.id
+        guard ![Page.new, .help, .reply, .edit].contains(route.page),
+            let saved = try? cached("/jobs/" + id)
+        else { return nil }
+        let job = withJobSite(jobView(saved.isEmpty ? ["id": id] : saved, queue))
+        guard job.id == id,
+            job.str("assigned_to") == profile.obj("user").id && !profile.obj("user").id.isEmpty
+                || !job.str("pending_creation").isEmpty && !job.flag("refused")
+        else { return nil }
+        let asset = job.obj("asset")
+        let unit = job.str("asset_id")
+        if visit, job.obj("session").id != route.id { return nil }
+        let expectsUnit = [.start, .repair, .plan].contains(route.page)
+        if expectsUnit, !unit.isEmpty, route.context != unit {
+            return DraftLabel(
+                key: route.draft, route: route, heading: "Unit changed", serial: "", opened: "", note: "")
+        }
+        guard asset.id == unit else { return nil }
+        let ref = singleLine(job.str("external_ref"))
+        let site = singleLine(asset.str("site_name"))
+        var note = ""
+        if expectsUnit && unit.isEmpty && !route.context.isEmpty { note = "Check unit" }
+        if route.page == .reading { note = "Check " + String(route.version) }
+        if route.page == .repair && guidedRepair(draft) {
+            note = [note, "Review the original visit"].joinedNonEmpty()
+        }
+        let heading = [ref, site].joinedNonEmpty()
+        let serial = unit.isEmpty ? "" : singleLine(asset.str("serial"))
+        return DraftLabel(
+            key: route.draft, route: route, heading: heading, serial: serial, opened: job.str("opened_at"),
+            note: note)
+    }
+
+    func draftChoices(_ zone: TimeZone) -> [String: DraftChoice] {
+        var choices = [String: DraftChoice]()
+        var labels = [DraftLabel]()
+        for key in drafts.keys where !key.hasPrefix("earlier:") {
+            let draft = drafts.obj(key)
+            guard let route = draftRoute(key, draft) else {
+                choices[key] = DraftChoice(route: nil, detail: "This draft could not be opened.")
+                continue
+            }
+            if let label = draftLabel(route, draft) {
+                labels.append(label)
+            } else {
+                let fields =
+                    route.page == .new ? refreshSiteChoice(draft as? [String: String] ?? [:]) as Record : draft
+                choices[key] = DraftChoice(route: route, detail: draftPreview(route, fields))
+            }
+        }
+        for group in Dictionary(grouping: labels, by: \.group).values {
+            for sameUnit in Dictionary(grouping: group, by: { $0.serial.lowercased() }).values {
+                let repeated = sameUnit.count > 1
+                let dates =
+                    repeated ? visitDates(sameUnit.map { ["id": $0.key, "opened_at": $0.opened] }, zone) : [:]
+                for row in sameUnit {
+                    let showSerial = group.count > 1 || row.heading.isEmpty
+                    let details = [
+                        row.heading, showSerial && !row.serial.isEmpty ? "S/N " + row.serial : "",
+                        dates[row.key] ?? "", row.note,
+                    ]
+                    choices[row.key] = DraftChoice(
+                        route: row.route, detail: details.joinedNonEmpty("\n").fallback("Check job"))
+                }
+            }
+        }
+        return choices
+    }
+}
