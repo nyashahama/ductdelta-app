@@ -1,0 +1,91 @@
+import XCTest
+@testable import FieldKit
+
+final class NewWorkTests: XCTestCase {
+    let form = Route(.new).draft
+    let site = uuid7(), job = uuid7()
+    var destination: String { Route(.identify,job,"",1).draft }
+    var fields: [String:String] {
+        ["site":"North","address":"1 Road","siteId":site,"selectedSite":"North","siteVersion":"2","fault":"  Fan stopped  "]
+    }
+
+    func testReportsToggleWholeLinesAndKeepTypingWithinLimit() throws {
+        let words = "No cooling after lunch  "
+        let one = try toggledReport(words,"No cooling")
+        XCTAssertEqual(one,words + "\nNo cooling")
+        XCTAssertEqual(try toggledReport(toggledReport(one,"No heat"),"No cooling"),words + "\nNo heat")
+        XCTAssertThrowsError(try toggledReport(String(repeating:"a",count:2000),"No heat"))
+    }
+
+    @MainActor func testOfflineJobHandsOffOnlySiteAndClearsOnlyItsOwnDraft() async throws {
+        let api = ServiceStub(), work = try api.restore()
+        try work.saveDraft("other",fields:["text":"keep"])
+        try work.saveDraft(form,fields:fields)
+        try work.queueNewJob(fields,id:job)
+        let reopened = try api.restore()
+        let row = try XCTUnwrap(reopened.queue.first)
+        XCTAssertEqual(row.str("resource_id"),job)
+        XCTAssertEqual(row.obj("body").str("reported_fault"),"Fan stopped")
+        XCTAssertEqual(Set(row.obj("body").keys),["id","reported_fault"])
+        XCTAssertNil(wireMutation(row)["site_preview"])
+        XCTAssertNil(reopened.drafts[form])
+        XCTAssertNil(reopened.drafts.obj(destination)["fault"])
+        XCTAssertEqual(reopened.drafts.obj(destination).str("siteId"),site)
+        let preview = reopened.withJobSite(jobView(["id":job],reopened.queue))
+        XCTAssertEqual(preview.obj("asset").str("site_name"),"North")
+        XCTAssertTrue(preview.obj("asset").id.isEmpty)
+        XCTAssertThrowsError(try reopened.queueNewJob(fields,id:job))
+        XCTAssertTrue(try api.restore("other").drafts.isEmpty)
+        try reopened.discard(job)
+        XCTAssertNil(reopened.drafts[destination])
+        XCTAssertEqual(reopened.drafts.obj("other").str("text"),"keep")
+    }
+
+    @MainActor func testOptionalIssueAndInvalidEntries() async throws {
+        let api = ServiceStub(), work = try api.restore()
+        for invalid in [["fault":String(repeating:"a",count:2001)],["address":"2 Road"],["site":"South","siteId":site,"selectedSite":"North"]] {
+            XCTAssertThrowsError(try work.queueNewJob(invalid,id:job))
+        }
+        XCTAssertTrue(work.queue.isEmpty)
+        try work.queueNewJob(["fault":" \n "],id:job)
+        XCTAssertEqual(work.queue.first?.obj("body").count,1)
+        XCTAssertNil(work.drafts[destination])
+    }
+
+    @MainActor func testRestartRechecksDraftAccountAndLatestSite() async throws {
+        let api = ServiceStub(), work = try api.restore()
+        try work.saveDraft(form,fields:fields)
+        var changed = fields
+        changed["fault"] = "Rattle"
+        try work.saveDraft(form,fields:changed)
+        XCTAssertEqual(try work.restartNewWork(fields,epoch:work.epoch),changed)
+        XCTAssertThrowsError(try work.restartNewWork(changed,epoch:work.epoch + 1))
+        try work.store("/sites/"+site,["id":site,"version":3,"name":"Annex"])
+        let latest = try XCTUnwrap(work.restartNewWork(changed,epoch:work.epoch))
+        XCTAssertEqual(latest["site"],"Annex")
+        XCTAssertEqual(latest["address"],"")
+        XCTAssertEqual(latest["selectedSite"],"Annex")
+        XCTAssertNotNil(work.drafts[form])
+        XCTAssertNil(try work.restartNewWork(latest,epoch:work.epoch))
+        XCTAssertNil(work.drafts[form])
+    }
+
+    @MainActor func testSiteStaysUntilConfirmedCancellation() async throws {
+        let api = ServiceStub(), work = try api.restore()
+        try work.queueNewJob(["site":"Depot"],id:job)
+        let open:Record = ["id":job,"status":"open","assigned_to":"tech","version":1]
+        var receipt = open
+        api.request = { _,body in
+            ["results":[["id":body?.rows("mutations").first?.id ?? "","status":200,"body":receipt] as Record]]
+        }
+        try await work.sync()
+        XCTAssertEqual(work.withJobSite(open).obj("asset").str("site_name"),"Depot")
+        XCTAssertTrue(work.withJobSite(open.adding(["assigned_to":"other"])).obj("asset").isEmpty)
+        XCTAssertTrue(work.withJobSite(open.adding(["asset_id":"unit"])).obj("asset").isEmpty)
+        try work.enqueue([change(job,"/jobs/"+job+"/cancel",[:],version:1)])
+        XCTAssertNotNil(work.drafts[destination])
+        receipt = open.adding(["status":"cancelled","version":2])
+        try await work.sync()
+        XCTAssertNil(work.drafts[destination])
+    }
+}

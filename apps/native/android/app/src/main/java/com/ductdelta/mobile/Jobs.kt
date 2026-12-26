@@ -72,7 +72,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
 }
 
 @Composable fun FieldModel.JobTile(job: Record, active: Boolean = false) {
-    val asset = job.obj("asset")
+    val asset = workspace.withJobSite(job).obj("asset")
     Panel(if (active) Navy else Mist, { go(Page.JOB,job.id) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { Kicker(joined(job.str("external_ref"), if (job.flag("pending")) "Waiting to sync" else job.str("status").words()), if (active) Mint else Blue) }
@@ -97,24 +97,12 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
 @Composable fun FieldModel.WorkOrder() {
     val job = record
     val id = route.id
-    val asset = job.obj("asset")
+    val asset = workspace.withJobSite(job).obj("asset")
     val session = job.obj("session")
     val version = job.int("version")
     val active = session.str("status") in listOf("active","concluded")
     when (route.page) {
-        Page.NEW -> {
-            Heading("What’s the issue?",30)
-            Copy("Describe the fault as reported. You can identify the unit next.")
-            Input("fault","Reported issue","What did the customer notice?",3)
-            Options(listOf("No cooling","No heat","Water leak","Unusual noise").map { it to it },field("fault")) { set("fault",it) }
-            Action("Create job") {
-                perform {
-                    val newId = uuid7()
-                    val row = change(newId,"/jobs",obj("id" to newId, "reported_fault" to required("fault","the reported issue")))
-                    save(listOf(row),Route(Page.JOB,newId))
-                }
-            }
-        }
+        Page.NEW -> NewJobForm()
         Page.JOB -> {
             val mine = assignedWork(job,user.id)
             Kicker(joined(job.str("external_ref"), job.str("status").words()))

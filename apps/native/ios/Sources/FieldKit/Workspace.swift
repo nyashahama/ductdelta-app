@@ -251,7 +251,8 @@ final class Workspace {
         try await checkEarlier()
     }
 
-    private func persist(_ changes: [Record], _ edits: Record) throws {
+    private func persist(_ changes: [Record], _ proposed: Record) throws {
+        let edits = newWorkDrafts(queue,changes,proposed)
         guard signedIn else { throw ServiceError("Sign in again.") }
         let stops = changes.filter { safetyStop($0.obj("body")) }.map { $0.str("resource_id") }
         let next = holds.union(stops)
@@ -298,7 +299,7 @@ final class Workspace {
     func discard(_ resource: String) throws {
         guard !syncing else { throw ServiceError("Please wait for sync to finish.") }
         let removed = queue.filter { $0.str("resource_id") == resource }
-        try persist(queue.filter { $0.str("resource_id") != resource }, drafts)
+        try persist(queue.filter { $0.str("resource_id") != resource }, discardingJobSite(removed,drafts))
         for row in removed where row["blob"] != nil { try storage.write(scope + "\nfiles\n" + row.id, nil) }
     }
 

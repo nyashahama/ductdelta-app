@@ -72,7 +72,7 @@ extension FieldScreen {
     @ViewBuilder func jobGroup(_ label: String, _ jobs: [Record], active: Bool = false) -> some View {
         if !jobs.isEmpty && !label.isEmpty { kicker("\(label)   /   \(jobs.count)",.muted) }
         ForEach(jobs,id:\.id) { job in
-            let unit = job.obj("asset")
+            let unit = workspace.withJobSite(job).obj("asset")
             panel(active ? .navy : .mist) {
                 Button { m.go(.job,job.id) } label: {
                     VStack(alignment:.leading,spacing:9) {
@@ -97,18 +97,7 @@ extension FieldScreen {
 
     @ViewBuilder var workOrder: some View {
         switch route.page {
-        case .new:
-            heading("What’s the issue?",30)
-            copy("Describe the fault as reported. You can identify the unit next.")
-            input("fault","Reported issue","What did the customer notice?",lines:3)
-            options(["No cooling","No heat","Water leak","Unusual noise"].map { ($0,$0) },field("fault")) { set("fault",$0) }
-            action("Create job") {
-                m.perform {
-                    let id = uuid7()
-                    let row = change(id,"/jobs",["id":id,"reported_fault":try m.required("fault","the reported issue")])
-                    try await m.save([row],Route(.job,id))
-                }
-            }
+        case .new: newJobForm
         case .job: jobDetail
         case .unit: equipment
         case .identify: identify
@@ -127,7 +116,7 @@ extension FieldScreen {
     }
 
     @ViewBuilder var jobDetail: some View {
-        let unit = data.obj("asset"), session = data.obj("session")
+        let unit = workspace.withJobSite(data).obj("asset"), session = data.obj("session")
         let version = data.int("version"), id = route.id
         let active = ["active","concluded"].contains(session.str("status"))
         let mine = assignedWork(data,m.user.id)

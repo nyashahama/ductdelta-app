@@ -322,7 +322,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         checkEarlier()
     }
 
-    private fun persist(changes: List<Record>, edits: Record) {
+    private fun persist(changes: List<Record>, proposed: Record) {
+        val edits = newWorkDrafts(queue,changes,proposed)
         check(signedIn)
         val next = holds + changes.filter { safetyStop(it.obj("body")) }.map { it.str("resource_id") }
         storage.save(work, obj("queue" to JSONArray(changes), "drafts" to edits,"retry_at" to retryAt,"last_sync" to lastSync,
@@ -368,7 +369,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     fun discard(resource: String) {
         check(!syncLock.isLocked)
         val removed = queue.filter { it.str("resource_id") == resource }
-        persist(queue - removed.toSet(), drafts)
+        persist(queue - removed.toSet(), discardingJobSite(removed,drafts))
         removed.filter { it.has("blob") }.forEach { storage.write("$scope\nfiles\n${it.id}", null) }
     }
 

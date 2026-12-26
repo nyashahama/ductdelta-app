@@ -403,6 +403,7 @@ final class FieldModel {
         browsing = browsing.filter { stack.contains($0.key) }
         modelOptions = []
         fields = workspace.drafts[next.draft] as? [String:String] ?? [:]
+        if next.page == .identify || next.page == .new { fields = workspace.refreshSiteChoice(fields) }
         if let previous = browsing[next] { (fields,results,searchPath) = previous }
         try await load()
     }

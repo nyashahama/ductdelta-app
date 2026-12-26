@@ -366,6 +366,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         searchPath = ""
         val draft = workspace.drafts.obj(next.draft)
         fields = draft.keys().asSequence().associateWith { draft.str(it) }
+        if (next.page == Page.IDENTIFY || next.page == Page.NEW) fields = workspace.refreshSiteChoice(fields)
         browsing.keys.retainAll(stack.toSet())
         modelOptions = emptyList()
         browsing[next]?.let { (edits,items,path) -> fields = edits; results = items; searchPath = path }
