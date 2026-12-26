@@ -150,21 +150,15 @@ extension FieldScreen {
 
     @ViewBuilder var tools: some View {
         link("Ask a lead","envelope") { m.go(.help,route.id) }
-        link("Plan a follow-up","calendar") {
-            m.perform {
-                let job = try await workspace.get("/jobs/" + route.context)
-                try await m.open(Route(.plan,job.id,job.str("asset_id"),job.int("version")))
-            }
+        if let target = m.visitTarget {
+            link("Plan a follow-up","calendar") { m.visitDestination(.plan,target) }
+            link("Record repair","wrench") { m.visitDestination(.repair,target) }
+            heading("Visit notes",21)
+            input("note","Observation","Add a private visit note",lines:2)
+            let note = VisitText(field("note"))
+            if !note.problem.isEmpty { warning(note.problem,danger:true) }
+            action("Save note",primary:false,enabled:note.enabled) { m.saveNote(target) }
         }
-        link("Record repair","wrench") {
-            m.perform {
-                let job = try await workspace.get("/jobs/" + route.context)
-                try await m.open(Route(.repair,job.id,job.str("asset_id"),job.int("version")))
-            }
-        }
-        heading("Visit notes",21)
-        input("note","Observation","Add a private visit note",lines:2)
-        action("Save note",primary:false,enabled:!field("note").isEmpty) { observe("note",["text":field("note")]) }
         Photo(m:m,purpose:.visitNote)
         let card = currentCard(workspace.displayVisit(data))
         if !["ask","inspect"].contains(card?.str("kind") ?? "") {
@@ -261,7 +255,9 @@ extension FieldScreen {
                 let waiting = waitingForSpeech(workspace.displayVisit(data),seq)
                 if waiting { warning("Voice answer saved. You can type instead while transcription is pending.") }
                 input(name,waiting ? "Type answer" : "Your answer",lines:2)
-                action("Submit answer",enabled:!field(name).isEmpty) {
+                let answer = VisitText(field(name))
+                if !answer.problem.isEmpty { warning(answer.problem,danger:true) }
+                action("Submit answer",enabled:answer.enabled) {
                     observe("answer",["for_card_seq":seq,"text":field(name)])
                 }
                 if !waiting {

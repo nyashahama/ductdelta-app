@@ -125,7 +125,9 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.weight(1f))
                         IconButton({ go(Page.FIND) }) { Icon(Icons.Default.Search,"Find a job", tint = Ink) }
                     }
-                    if (page != Page.READING) IconButton({ perform { refresh() } }) { Icon(Icons.Default.Refresh,"Refresh", tint = Blue) }
+                    val target = visitTarget
+                    if (target != null) VisitMenu(target)
+                    else if (page != Page.READING) IconButton({ perform { refresh() } }) { Icon(Icons.Default.Refresh,"Refresh", tint = Blue) }
                 }
             }
             if (page != Page.SYNC && (workspace.offline || workspace.queue.isNotEmpty())) {

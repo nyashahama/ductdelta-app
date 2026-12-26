@@ -137,17 +137,15 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
     }
     if (active && !correcting) {
         Link("Ask a lead",Icons.Default.Email) { go(Page.HELP,id) }
-        Link("Plan a follow-up",Icons.Default.DateRange) { perform {
-            val job = workspace.get("/jobs/" + route.context)
-            open(Route(Page.PLAN,job.id,job.str("asset_id"),job.int("version")))
-        } }
-        Link("Record repair",Icons.Default.Build) { perform {
-            val job = workspace.get("/jobs/${route.context}")
-            open(Route(Page.REPAIR,job.id,job.str("asset_id"),job.int("version")))
-        } }
-        Heading("Visit notes",21)
-        Input("note","Observation","Add a private visit note",2)
-        Action("Save note",false,enabled = field("note").isNotBlank()) { observation("note",obj("text" to field("note"))) }
+        visitTarget?.let { target ->
+            Link("Plan a follow-up",Icons.Default.DateRange) { visitDestination(Page.PLAN,target) }
+            Link("Record repair",Icons.Default.Build) { visitDestination(Page.REPAIR,target) }
+            Heading("Visit notes",21)
+            Input("note","Observation","Add a private visit note",2)
+            val note = VisitText(field("note"))
+            if (note.problem.isNotEmpty()) Alert(note.problem,true)
+            Action("Save note",false,enabled = note.enabled) { saveNote(target) }
+        }
         Photo(PhotoPurpose.VisitNote)
         if (card?.str("kind") !in listOf("ask","inspect")) key(card?.int("seq")) {
             Voice(VoicePurpose.NOTE) { bytes,duration -> addMedia(bytes,"audio",obj("duration_ms" to duration)) }
@@ -244,7 +242,9 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
             val waiting = waitingForSpeech(workspace.displayVisit(record),seq)
             if (waiting) Alert("Voice answer saved. You can type instead while transcription is pending.")
             Input(name,if (waiting) "Type answer" else "Your answer",lines = 2)
-            Action("Submit answer",enabled = field(name).isNotEmpty()) {
+            val answer = VisitText(field(name))
+            if (answer.problem.isNotEmpty()) Alert(answer.problem,true)
+            Action("Submit answer",enabled = answer.enabled) {
                 observation("answer",obj("for_card_seq" to seq,"text" to field(name)))
             }
             if (!waiting) key(seq) {

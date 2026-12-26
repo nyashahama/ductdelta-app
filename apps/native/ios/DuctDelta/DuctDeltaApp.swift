@@ -207,7 +207,9 @@ struct FieldScreen: View {
                 Spacer()
                 Button { m.go(.find) } label: { Image(systemName:"magnifyingglass").frame(width:48,height:48) }.accessibilityLabel("Find a job")
             }
-            if route.page != .reading {
+            if let target = m.visitTarget {
+                VisitMenu(m:m,target:target)
+            } else if route.page != .reading {
                 Button { m.perform { try await m.refresh() } } label: {
                     Image(systemName:"arrow.clockwise").frame(width:48,height:48)
                 }.accessibilityLabel("Refresh")
