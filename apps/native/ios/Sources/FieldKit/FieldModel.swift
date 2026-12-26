@@ -299,7 +299,7 @@ final class FieldModel {
         return field(key)
     }
     func set(_ name: String, _ value: String) {
-        if !signedIn && (name == "email" || name == "code") && fields[name] != value { error = "" }
+        if !signedIn && (name == "email" || name == "code") && fields[name,default:""] != value { error = "" }
         if route.page == .repair && fields["_evidence"] == nil { fields["_evidence"] = evidenceKey }
         if route.resetSearch(name) {
             results = [:]

@@ -286,7 +286,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
 
     fun field(key: String) = fields[key].orEmpty().trim()
     fun set(name: String, value: String) {
-        if (!signedIn && (name == "email" || name == "code") && fields[name] != value) error = ""
+        if (!signedIn && (name == "email" || name == "code") && fields[name].orEmpty() != value) error = ""
         if (route.page == Page.REPAIR && fields["_evidence"] == null) fields = fields + ("_evidence" to evidenceKey)
         if (route.resetSearch(name)) {
             results = obj()

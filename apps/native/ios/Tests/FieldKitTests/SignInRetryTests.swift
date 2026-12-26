@@ -50,9 +50,17 @@ final class SignInRetryTests: XCTestCase {
         XCTAssertEqual(model.field("code"),"")
         XCTAssertEqual(model.focusRequest,"code")
         XCTAssertFalse(model.error.isEmpty)
+        // A focused field can echo the programmatically cleared value as the
+        // insertion point is restored in a focused one-time code field.
+        let feedback = model.error
         model.focusRequest = ""
+        model.enterCode("")
+        model.tick(1)
+        XCTAssertEqual(model.error,feedback)
+        model.enterCode("9")
+        XCTAssertTrue(model.error.isEmpty)
         api.failure = URLError(.notConnectedToInternet)
-        model.enterCode(model.field("code") + "987654")
+        model.enterCode(model.field("code") + "87654")
         while model.busy { await Task.yield() }
         XCTAssertEqual(api.codes,["","123456","987654"])
         XCTAssertEqual(model.field("code"),"987654")
