@@ -5,59 +5,19 @@ let serviceResults = [("restored", "Repaired and checked"), ("unverified", "Unab
 extension FieldModel {
     func reportBody(edit: Bool) throws -> Record {
         let result = field("result")
-        let check = singleLine(field(result))
-        var lines: [String] = []
-        if !field("after").isEmpty {
-            guard let evidence, !stopped, let after = evidence.spec.parse(field("after")) else {
-                throw ServiceError("Review the follow-up reading and original unit.")
-            }
-            if evidence.spec.unusual(after), field("confirmAfter") != field("after") {
-                throw ServiceError("Confirm the unusual follow-up reading.")
-            }
-            lines.append(evidence.line(after, original: edit ? record.str("notes") : ""))
-        }
-        guard verificationAllowed(result, check, measured: !lines.isEmpty) else {
-            throw ServiceError(
-                result == "unverified"
-                    ? "Explain why service could not be checked."
-                    : "Choose a service result and enter a successful check or a follow-up reading.")
-        }
-        let original = record.str("service_result")
-        if edit && !original.isEmpty && original != result {
-            let old = record.str("notes")
-            let previous = singleLine(serviceCheck(old, evidence).verification)
-            let freshReading =
-                result == "restored" && !lines.isEmpty && lines.first != old.components(separatedBy: "\n").first
-            if !freshReading && (check.isEmpty || previous.caseInsensitiveCompare(check) == .orderedSame) {
-                throw ServiceError("Record new evidence for the changed service result.")
-            }
-        }
-        if !check.isEmpty { lines.append("Verification: " + check) }
-        let notes = (lines + [field("notes")]).joinedNonEmpty("\n")
-        guard check.unicodeScalars.count <= 500, notes.unicodeScalars.count <= 4000,
-            field("symptom").unicodeScalars.count <= 4000, field("root_cause").unicodeScalars.count <= 2000,
-            field("action").unicodeScalars.count <= 4000
-        else { throw ServiceError("Shorten the verification, notes or repair details.") }
+        let checked = validatedReport(edit: edit)
+        if let issue = checked.warnings.first { throw ServiceError(issue.message) }
+        let rows = checked.rows
+        let notes = checked.notes
+        let codes = checked.codes
         var parts: [Record] = []
         var gas: [Record] = []
-        let submitted = ReportCodes(fields)
-        if let problem = submitted.warning {
-            focusRequest = "pendingCode"
-            throw ServiceError(problem)
-        }
-        let codes = submitted.values
         func number(_ name: String) throws -> Double {
             guard let value = amount(field(name)), value <= (name.hasPrefix("qty") ? 99_999_999.99 : 999_999.99)
             else {
                 throw ServiceError("Enter a valid quantity with up to two decimal places.")
             }
             return value
-        }
-        let rows = SupplyRows(fields)
-        supplyWarnings = rows.warnings()
-        if let issue = supplyWarnings.first {
-            if issue.field != "parts" && issue.field != "gas" { focusRequest = issue.field }
-            throw ServiceError(issue.message)
         }
         for i in rows.parts {
             var part: Record = ["part_number": field("part\(i)"), "quantity": try number("qty\(i)")]

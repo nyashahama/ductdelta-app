@@ -110,7 +110,7 @@ final class FieldModel {
     var fields: [String: String] = [:]
     private(set) var correction: CheckCorrection?
     private var correctionEpoch = 0
-    var supplyWarnings: [SupplyWarning] = []
+    var reportWarnings: [ReportWarning] = []
     var focusRequest = ""
     var transferProgress = ""
     private var operation: Task<Void, Never>?
@@ -344,7 +344,7 @@ final class FieldModel {
         currentWork = [:]
         results = [:]
         fields = [:]
-        supplyWarnings = []
+        reportWarnings = []
         focusRequest = ""
         searchPath = ""
     }
@@ -378,7 +378,10 @@ final class FieldModel {
             searchPath = ""
             retryLookup()
         }
-        if !supplyWarnings.isEmpty { supplyWarnings = SupplyRows(fields).warnings(supplyWarnings) }
+        if !reportWarnings.isEmpty {
+            reportWarnings = RepairValidation(fields, record, stopped ? nil : evidence, edit: route.page == .edit)
+                .updating(reportWarnings)
+        }
         if name.hasPrefix("remove") { focusRequest = "" }
         if signedIn && !route.draft.isEmpty {
             dirty = true
@@ -416,7 +419,7 @@ final class FieldModel {
         draftWriteFailed = false
         draftExit = nil
         fields = [:]
-        supplyWarnings = []
+        reportWarnings = []
         focusRequest = ""
         reviewDraft = false
     }
@@ -642,7 +645,7 @@ final class FieldModel {
         searchPath = ""
         browsing = browsing.filter { stack.contains($0.key) }
         modelOptions = []
-        supplyWarnings = []
+        reportWarnings = []
         focusRequest = ""
         if let review { _ = try await workspace.resumePlanRepair(next, review.job) }
         fields = workspace.drafts[next.draft] as? [String: String] ?? [:]

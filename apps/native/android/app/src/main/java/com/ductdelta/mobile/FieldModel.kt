@@ -276,7 +276,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         private set
 
     private var correctionEpoch = 0L
-    var supplyWarnings by mutableStateOf<List<SupplyWarning>>(emptyList())
+    var reportWarnings by mutableStateOf<List<ReportWarning>>(emptyList())
     var focusRequest by mutableStateOf("")
     private var searchPath = ""
     private var lookupAttempt by mutableIntStateOf(0)
@@ -467,7 +467,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         currentWork = obj()
         results = obj()
         fields = emptyMap()
-        supplyWarnings = emptyList()
+        reportWarnings = emptyList()
         focusRequest = ""
         searchPath = ""
     }
@@ -495,8 +495,15 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             searchPath = ""
             retryLookup()
         }
-        if (supplyWarnings.isNotEmpty())
-            supplyWarnings = SupplyRows(fields).warnings(supplyWarnings)
+        if (reportWarnings.isNotEmpty())
+            reportWarnings =
+                RepairValidation(
+                        fields,
+                        record,
+                        if (stopped) null else evidence,
+                        route.page == Page.EDIT,
+                    )
+                    .updating(reportWarnings)
         if (name.startsWith("remove")) focusRequest = ""
         if (signedIn && route.draft.isNotEmpty()) {
             dirty = true
@@ -536,7 +543,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         draftWriteFailed = false
         draftExit = null
         fields = emptyMap()
-        supplyWarnings = emptyList()
+        reportWarnings = emptyList()
         focusRequest = ""
     }
 
@@ -790,7 +797,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         searchPath = ""
         if (review != null) workspace.resumePlanRepair(next, review.job)
         val draft = workspace.drafts.obj(next.draft)
-        supplyWarnings = emptyList()
+        reportWarnings = emptyList()
         focusRequest = ""
         fields = draft.keys().asSequence().associateWith { draft.str(it) }
         if (next.page == Page.IDENTIFY || next.page == Page.NEW)

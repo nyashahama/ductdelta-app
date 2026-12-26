@@ -49,10 +49,12 @@ extension FieldScreen {
         input("after", "After repair (\(source.spec.label))", "Optional follow-up reading")
         if let value {
             if source.spec.unusual(value) && field("confirmAfter") != entered {
-                warning("This reading is unusual. Check the value and unit.")
+                if !m.reportWarnings.contains(where: { $0.field == "after" }) {
+                    warning("This reading is unusual. Check the value and unit.")
+                }
                 action("Confirm unusual reading", primary: false) { set("confirmAfter", entered) }
             }
-        } else if !entered.isEmpty {
+        } else if !entered.isEmpty, !m.reportWarnings.contains(where: { $0.field == "after" }) {
             warning("Enter a reading within the physical limits for this unit.")
         }
         if !entered.isEmpty {

@@ -135,16 +135,21 @@ struct Confirm: View {
     let text: String
     let detail: String
     let danger: Bool
+    let validate: () -> Bool
     let confirm: () -> Void
     @State private var showing = false
-    init(_ text: String, _ detail: String, danger: Bool = false, _ confirm: @escaping () -> Void) {
+    init(
+        _ text: String, _ detail: String, danger: Bool = false, validate: @escaping () -> Bool = { true },
+        _ confirm: @escaping () -> Void
+    ) {
+        self.validate = validate
         self.text = text
         self.detail = detail
         self.danger = danger
         self.confirm = confirm
     }
     var body: some View {
-        action(text, danger: danger) { showing = true }
+        action(text, danger: danger) { if validate() { showing = true } }
             .alert(text + "?", isPresented: $showing) {
                 Button(text, role: danger ? .destructive : nil, action: confirm)
                 Button("Go back", role: .cancel) {}

@@ -231,7 +231,7 @@ fun FieldModel.Input(
 ) {
     val focus = LocalFocusManager.current
     val target = remember { androidx.compose.ui.focus.FocusRequester() }
-    val problem = supplyWarnings.firstOrNull { it.field == name }?.message
+    val problem = reportWarnings.firstOrNull { it.field == name }?.message
     val controller = LocalSoftwareKeyboardController.current
     if (!busy && focusRequest == name) {
         val visible = WindowInsets.isImeVisible
@@ -398,9 +398,34 @@ fun StudioPhoto(column: Int = 0, row: Int = 0, height: Dp = 190.dp) {
 }
 
 @Composable
-fun Confirm(label: String, detail: String, dangerous: Boolean = false, confirm: () -> Unit) {
+fun FieldModel.ReportGroup(name: String, content: @Composable ColumnScope.() -> Unit) {
+    val target = remember { BringIntoViewRequester() }
+    Column(
+        Modifier.fillMaxWidth().bringIntoViewRequester(target),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        content = content,
+    )
+    if (!busy && focusRequest == name) {
+        LaunchedEffect(route, name) {
+            withFrameNanos {}
+            if (!busy && focusRequest == name) {
+                target.bringIntoView()
+                focusRequest = ""
+            }
+        }
+    }
+}
+
+@Composable
+fun Confirm(
+    label: String,
+    detail: String,
+    dangerous: Boolean = false,
+    validate: () -> Boolean = { true },
+    confirm: () -> Unit,
+) {
     var visible by remember { mutableStateOf(false) }
-    Action(label, primary = !dangerous, danger = dangerous) { visible = true }
+    Action(label, primary = !dangerous, danger = dangerous) { if (validate()) visible = true }
     if (visible)
         AlertDialog(
             onDismissRequest = { visible = false },

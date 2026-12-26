@@ -1462,8 +1462,12 @@ draft. This also applies to changes to a completed report.
 If a warning or the keyboard reduces the available height, keep the
 focused repair input in view. Prefer its validation message and label
 when showing a correction. Do not move a visible entry or another screen.
-When saving a repair, expand the affected section and focus the first
-invalid field. Let the technician close it and reopen it on another failed
+Validate the whole report in the displayed order before asking to send it,
+including the symptom, cause, work, verification, supplies and team notes.
+Count the verification and any measured check in the service notes limit.
+Changing a service result needs fresh evidence. Repeat validation when
+the technician confirms. When saving a repair, expand the affected section
+and focus the first invalid field. Let the technician close it and reopen it on another failed
 save. Keep it open as the field is corrected. Clear resolved warnings
 while typing. Validate every entry on Save. A previous attempt must not
 mark a new part or refrigerant row as invalid.

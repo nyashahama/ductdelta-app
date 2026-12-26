@@ -62,9 +62,10 @@ fun FieldModel.ReadingCheck(source: RepairEvidence) {
     RepairChart(source, value)
     Input("after", "After repair (" + source.spec.label + ")", "Optional follow-up reading")
     if (value != null && value !in source.spec.normal && field("confirmAfter") != entered) {
-        Alert("This reading is unusual. Check the value and unit.")
+        if (reportWarnings.none { it.field == "after" })
+            Alert("This reading is unusual. Check the value and unit.")
         Action("Confirm unusual reading", false) { set("confirmAfter", entered) }
-    } else if (value == null && entered.isNotEmpty())
+    } else if (value == null && entered.isNotEmpty() && reportWarnings.none { it.field == "after" })
         Alert("Enter a reading within the physical limits for this unit.")
     if (entered.isNotEmpty())
         Link("Remove reading", Icons.Default.Close) {

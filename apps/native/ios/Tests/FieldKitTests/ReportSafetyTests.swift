@@ -169,16 +169,16 @@ final class ReportSafetyTests: XCTestCase {
             "recovered0": "0",
         ]
         XCTAssertThrowsError(try model.reportBody(edit: false))
-        XCTAssertEqual(model.supplyWarnings.map(\.field), ["qty0", "charged0"])
+        XCTAssertEqual(model.reportWarnings.map(\.field), ["qty0", "charged0"])
         model.set("qty0", "0,5")
-        XCTAssertEqual(model.supplyWarnings.map(\.field), ["charged0"])
+        XCTAssertEqual(model.reportWarnings.map(\.field), ["charged0"])
         for (key, value) in SupplyRows(model.fields).addPart() { model.set(key, value) }
         model.set("recovered0", "0.25")
-        XCTAssertTrue(model.supplyWarnings.isEmpty)
+        XCTAssertTrue(model.reportWarnings.isEmpty)
         XCTAssertThrowsError(try model.reportBody(edit: false))
-        XCTAssertEqual(model.supplyWarnings.map(\.field), ["part1"])
+        XCTAssertEqual(model.reportWarnings.map(\.field), ["part1"])
         model.set("removePart1", "yes")
-        XCTAssertTrue(model.supplyWarnings.isEmpty)
+        XCTAssertTrue(model.reportWarnings.isEmpty)
         let report = try model.reportBody(edit: false)
         XCTAssertEqual(report.rows("parts_used").count, 1)
         XCTAssertEqual(report.rows("refrigerant").count, 1)

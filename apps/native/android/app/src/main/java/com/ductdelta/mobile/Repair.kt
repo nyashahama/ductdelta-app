@@ -17,61 +17,17 @@ val serviceResults =
 
 private fun FieldModel.reportBody(edit: Boolean): Record {
     val result = field("result")
-    val check = singleLine(field(result))
-    val lines = mutableListOf<String>()
-    if (field("after").isNotEmpty()) {
-        val source = evidence
-        val after = source?.spec?.parse(field("after"))
-        if (source == null || stopped || after == null)
-            throw ServiceError(0, "Review the follow-up reading and original unit.")
-        if (after !in source.spec.normal && field("confirmAfter") != field("after"))
-            throw ServiceError(0, "Confirm the unusual follow-up reading.")
-        lines.add(source.line(after, if (edit) record.str("notes") else ""))
-    }
-    if (!verificationAllowed(result, check, lines.isNotEmpty()))
-        throw ServiceError(
-            0,
-            if (result == "unverified") "Explain why service could not be checked."
-            else "Choose a service result and enter a successful check or a follow-up reading.",
-        )
-    val original = record.str("service_result")
-    if (edit && original.isNotEmpty() && original != result) {
-        val old = record.str("notes")
-        val previous = singleLine(serviceCheck(old, evidence).verification)
-        val freshReading =
-            result == "restored" && lines.isNotEmpty() && lines.first() != old.substringBefore('\n')
-        if (!freshReading && (check.isEmpty() || previous.equals(check, ignoreCase = true)))
-            throw ServiceError(0, "Record new evidence for the changed service result.")
-    }
-    if (check.isNotEmpty()) lines.add("Verification: $check")
-    val notes = (lines + field("notes")).filter { it.isNotEmpty() }.joinToString("\n")
-    fun size(text: String) = text.codePointCount(0, text.length)
-    if (
-        size(check) > 500 ||
-            size(notes) > 4000 ||
-            size(field("symptom")) > 4000 ||
-            size(field("root_cause")) > 2000 ||
-            size(field("action")) > 4000
-    )
-        throw ServiceError(0, "Shorten the verification, notes or repair details.")
+    val checked = validatedReport(edit)
+    checked.warnings.firstOrNull()?.let { throw ServiceError(0, it.message) }
+    val rows = checked.rows
+    val notes = checked.notes
+    val codes = checked.codes
     val parts = JSONArray()
     val gas = JSONArray()
-    val submitted = ReportCodes(fields)
-    submitted.warning?.let {
-        focusRequest = "pendingCode"
-        throw ServiceError(0, it)
-    }
-    val codes = submitted.values
     fun number(name: String) =
         amount(field(name))?.takeIf {
             it <= (if (name.startsWith("qty")) 99_999_999.99 else 999_999.99)
         } ?: throw ServiceError(0, "Enter a valid quantity with up to two decimal places.")
-    val rows = SupplyRows(fields)
-    supplyWarnings = rows.warnings()
-    supplyWarnings.firstOrNull()?.let { issue ->
-        if (issue.field !in listOf("parts", "gas")) focusRequest = issue.field
-        throw ServiceError(0, issue.message)
-    }
     for (i in rows.parts) {
         parts.put(
             obj(
@@ -318,14 +274,26 @@ fun FieldModel.Repair() {
         "This can appear in the customer update. Put technical details in private service notes.",
         size = 15,
     )
-    evidence?.let { ReadingCheck(it) }
+    val source = evidence
+    if (source != null) ReadingCheck(source)
+    else if (field("after").isNotEmpty())
+        ReportGroup("after") {
+            Alert(
+                "The follow-up reading has no matching check. Remove it or review the original unit.",
+                true,
+            )
+            Action("Remove reading", false) { set("after", "") }
+        }
     Heading("Service at visit", 21)
     if (field("_previousVerification").isNotBlank()) {
         Copy("Previous check for reference", Ink, 16, true)
         Copy(field("_previousVerification"))
         Copy("Confirm the service result again before saving.")
     }
-    Options(serviceResults, field("result")) { set("result", it) }
+    ReportGroup("result") {
+        Options(serviceResults, field("result")) { set("result", it) }
+        reportWarnings.firstOrNull { it.field == "result" }?.let { Alert(it.message, true) }
+    }
     if (field("result") == "restored")
         Input("restored", "How did you verify service?", "Test performed and result", 2)
     if (field("result") == "unverified") {
@@ -374,7 +342,14 @@ fun FieldModel.ReportFooter(typing: Boolean) {
                 busy || action == ReportAction.DONE -> Action(label, enabled = false) {}
                 else ->
                     key(label) {
-                        Confirm(label, confirmation) {
+                        Confirm(
+                            label,
+                            confirmation,
+                            validate = {
+                                route == shown &&
+                                    validatedReport(shown.page == Page.EDIT).warnings.isEmpty()
+                            },
+                        ) {
                             if (
                                 route == shown &&
                                     (action != ReportAction.CLOSE || label == repairPrompt.label)
@@ -462,7 +437,7 @@ private fun FieldModel.FaultCodes() {
         }
     }
     Input("pendingCode", "Fault codes", "Separate codes with commas")
-    codes.warning?.let { Alert(it, true) }
+    if (reportWarnings.none { it.field == "pendingCode" }) codes.warning?.let { Alert(it, true) }
     if (field("pendingCode").isNotEmpty()) {
         Action("Add code", false, Icons.Default.Add, enabled = codes.canAdd) {
             ReportCodes(fields).add().forEach { (name, value) -> set(name, value) }
@@ -480,6 +455,9 @@ private fun FieldModel.Supplies() {
         changes.forEach { (key, value) -> set(key, value) }
         focusRequest = (if (suggestion == null) "part" else "qty") + (count - 1)
     }
+    reportWarnings
+        .firstOrNull { it.field == "parts" }
+        ?.let { issue -> ReportGroup("parts") { Alert(issue.message, true) } }
     rows.parts.forEachIndexed { offset, i ->
         val suffix = if (rows.parts.size > 1) " " + (offset + 1) else ""
         key("part$i") {
@@ -512,6 +490,9 @@ private fun FieldModel.Supplies() {
         }
         Action("Add part", false, Icons.Default.Add) { addPart() }
     }
+    reportWarnings
+        .firstOrNull { it.field == "gas" }
+        ?.let { issue -> ReportGroup("gas") { Alert(issue.message, true) } }
     rows.gas.forEachIndexed { offset, i ->
         val suffix = if (rows.gas.size > 1) " " + (offset + 1) else ""
         key("gas$i") {

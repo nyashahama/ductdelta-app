@@ -1,6 +1,6 @@
 import Foundation
 
-struct SupplyWarning: Equatable {
+struct ReportWarning: Equatable {
     let field: String
     let message: String
 }
@@ -59,13 +59,13 @@ struct SupplyRows {
     }
 
     /// Save checks every field. While typing only update warnings from that save.
-    func warnings(_ submitted: [SupplyWarning]? = nil) -> [SupplyWarning] {
+    func warnings(_ submitted: [ReportWarning]? = nil) -> [ReportWarning] {
         if submitted?.isEmpty == true { return [] }
         let prior = submitted.map { Set($0.map(\.field)) }
-        var issues: [SupplyWarning] = []
+        var issues: [ReportWarning] = []
         func value(_ field: String) -> String { fields[field, default: ""].trimmed }
         func warn(_ field: String, _ message: String) {
-            if prior?.contains(field) != false { issues.append(SupplyWarning(field: field, message: message)) }
+            if prior?.contains(field) != false { issues.append(ReportWarning(field: field, message: message)) }
         }
         @discardableResult func checkAmount(_ field: String, part: Bool = false) -> Double? {
             let raw = value(field)

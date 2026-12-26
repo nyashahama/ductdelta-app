@@ -162,7 +162,10 @@ struct FieldScreen: View {
                             guard !m.busy, !request.isEmpty else { return }
                             await Task.yield()
                             guard !Task.isCancelled, m.focusRequest == request else { return }
-                            focus = request
+                            let group =
+                                ["result", "parts", "gas"].contains(request)
+                                || (request == "after" && m.evidence == nil)
+                            focus = group ? nil : request
                             m.focusRequest = ""
                             proxy.scrollTo(request, anchor: .center)
                         }
@@ -369,7 +372,7 @@ struct FieldScreen: View {
             set: { text in
                 if name == "code" { m.enterCode(text) } else { set(name, text) }
             })
-        let problem = m.supplyWarnings.first(where: { $0.field == name })?.message
+        let problem = m.reportWarnings.first(where: { $0.field == name })?.message
         return VStack(alignment: .leading, spacing: 6) {
             if route.page != .find { copy(label, .ink, 15, true) }
             HStack(spacing: 0) {

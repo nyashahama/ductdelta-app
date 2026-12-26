@@ -1,6 +1,6 @@
 package com.ductdelta.mobile
 
-data class SupplyWarning(val field: String, val message: String)
+data class ReportWarning(val field: String, val message: String)
 
 // The draft counts allocated rows, including removals. Keep the original
 // field IDs so a pending edit or warning can never move to a new entry.
@@ -58,11 +58,11 @@ class SupplyRows(private val fields: Map<String, String>) {
 
     // Pass the submitted warnings during edits. Only another save can
     // introduce a warning for a field that was not flagged on the last save.
-    fun warnings(submitted: List<SupplyWarning>? = null): List<SupplyWarning> = buildList {
+    fun warnings(submitted: List<ReportWarning>? = null): List<ReportWarning> = buildList {
         val prior = submitted?.mapTo(mutableSetOf()) { it.field }
         if (prior?.isEmpty() == true) return@buildList
         fun warn(field: String, message: String) {
-            if (prior == null || field in prior) add(SupplyWarning(field, message))
+            if (prior == null || field in prior) add(ReportWarning(field, message))
         }
         fun checkAmount(field: String, part: Boolean = false): Double? {
             val text = value(field)

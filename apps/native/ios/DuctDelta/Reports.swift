@@ -109,14 +109,28 @@ extension FieldScreen {
             copy(
                 "This can appear in the customer update. Put technical details in private service notes.", .muted,
                 15)
-            if let evidence = m.evidence { readingCheck(evidence) }
+            if let evidence = m.evidence {
+                readingCheck(evidence)
+            } else if !field("after").isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    warning(
+                        "The follow-up reading has no matching check. Remove it or review the original unit.",
+                        danger: true)
+                    action("Remove reading", primary: false) { set("after", "") }
+                }.id("after")
+            }
             heading("Service at visit", 21)
             if !field("_previousVerification").isEmpty {
                 copy("Previous check for reference", .ink, 16, true)
                 copy(field("_previousVerification")).textSelection(.enabled)
                 copy("Confirm the service result again before saving.")
             }
-            options(serviceResults, field("result")) { set("result", $0) }
+            VStack(alignment: .leading, spacing: 8) {
+                options(serviceResults, field("result")) { set("result", $0) }
+                if let issue = m.reportWarnings.first(where: { $0.field == "result" }) {
+                    warning(issue.message, danger: true)
+                }
+            }.id("result")
             if field("result") == "restored" {
                 input("restored", "How did you verify service?", "Test performed and result", lines: 2)
             }
@@ -158,7 +172,13 @@ extension FieldScreen {
                 } else if choice == .done {
                     action(label, enabled: false) {}
                 } else {
-                    Confirm(label, confirmation) {
+                    Confirm(
+                        label, confirmation,
+                        validate: {
+                            guard route == shown else { return false }
+                            return m.validatedReport(edit: shown.page == .edit).warnings.isEmpty
+                        }
+                    ) {
                         guard m.route == shown, choice != .close || label == m.repairPrompt.label else { return }
                         m.perform { try await m.closeOut() }
                     }.id(label)
@@ -203,7 +223,9 @@ extension FieldScreen {
             }
         }
         input("pendingCode", "Fault codes", "Separate codes with commas")
-        if let warningText = codes.warning { warning(warningText, danger: true) }
+        if let warningText = codes.warning, !m.reportWarnings.contains(where: { $0.field == "pendingCode" }) {
+            warning(warningText, danger: true)
+        }
         if !field("pendingCode").isEmpty {
             action("Add code", primary: false, symbol: "plus", enabled: codes.canAdd) {
                 for (name, value) in ReportCodes(m.fields).add() { set(name, value) }
@@ -221,6 +243,9 @@ extension FieldScreen {
 
     @ViewBuilder var supplies: some View {
         let rows = SupplyRows(m.fields)
+        if let issue = m.reportWarnings.first(where: { $0.field == "parts" }) {
+            warning(issue.message, danger: true).id("parts")
+        }
         ForEach(Array(rows.parts.enumerated()), id: \.element) { offset, i in
             let suffix = rows.parts.count > 1 ? " \(offset+1)" : ""
             panel {
@@ -245,6 +270,9 @@ extension FieldScreen {
                 }
             }
             action("Add part", primary: false, symbol: "plus") { addPart() }
+        }
+        if let issue = m.reportWarnings.first(where: { $0.field == "gas" }) {
+            warning(issue.message, danger: true).id("gas")
         }
         ForEach(Array(rows.gas.enumerated()), id: \.element) { offset, i in
             let suffix = rows.gas.count > 1 ? " \(offset+1)" : ""
