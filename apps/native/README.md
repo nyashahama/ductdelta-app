@@ -78,7 +78,7 @@ python3 -m unittest discover -s apps/native/checks
 (cd apps/native/android && ./gradlew testDebugUnitTest assembleDebug lintDebug)
 ```
 
-Python checks the upgrade helper and theme. SwiftPM tests FieldKit on
+Python checks the upgrade helper, packaging and theme. SwiftPM tests FieldKit on
 macOS 14+ or Linux (Swift tools 5.9+, plus `pkg-config` and `libsqlite3-dev`
 on Linux). Linux excludes SwiftUI and the Apple event stream implementation.
 Android unit tests run on the JVM. Both suites skip live cases outside the harness.
@@ -108,6 +108,16 @@ fixture. Run them separately on disposable devices.
   saves screenshots in `apps/native/android-shots/`. API 36+ also runs the
   earlier database check.
 
+### Validate an unsigned build
+
+Run `just native-android-release-check` and, on macOS, `just native-ios-release-check`.
+Both scripts build against the reserved test origin `https://field.example.test`
+with build number 8712. They inspect the packaged identifiers, version, URL
+scheme and fonts. The Android script checks the APK and App Bundle, including
+rejection of missing origin and invalid build numbers. The iPhone script
+checks the device build and its supported device family. These builds are
+for verification only. The checks use no store credentials and upload nothing.
+
 ## Prepare a release
 
 | Build | Bundle or application ID | URL scheme |
@@ -121,20 +131,26 @@ credentials, paths, query and fragment. The clients append `/v1`.
 Keep the same origin across upgrades
 because credentials and pending work are scoped to it. Set `APPLE_TEAM_ID`
 to the existing signing team and configure the matching provisioning profile.
+Export `DUCTDELTA_BUILD_NUMBER` before building. Use a positive decimal integer
+without leading zeros, higher than the latest number in each store, including
+numbers assigned by the earlier Expo build service. Keep the number within
+Android’s 2100000000 limit.
 
 ```sh
 (cd apps/native/ios && xcodegen generate && \
   xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -configuration Release \
   -destination 'generic/platform=iOS' -archivePath build/DuctDelta.xcarchive \
-  DEVELOPMENT_TEAM="$APPLE_TEAM_ID" DUCTDELTA_ORIGIN="$API_ORIGIN" archive)
-(cd apps/native/android && ./gradlew -PductDeltaOrigin="$API_ORIGIN" bundleRelease)
+  DEVELOPMENT_TEAM="$APPLE_TEAM_ID" DUCTDELTA_ORIGIN="$API_ORIGIN" \
+  DUCTDELTA_BUILD_NUMBER="${DUCTDELTA_BUILD_NUMBER:?Set a new build number}" archive)
+(cd apps/native/android && DUCTDELTA_BUILD_NUMBER="${DUCTDELTA_BUILD_NUMBER:?Set a new build number}" \
+  ./gradlew -PductDeltaOrigin="$API_ORIGIN" bundleRelease)
 ```
 
 Validate and export the archive in Xcode Organizer. Gradle produces an
 unsigned bundle. Sign with the existing Android upload key and preserve
 the app signing identity. Keep keys outside the checkout. Both projects
-specify version 2.0.0, build 2. Check that each build number exceeds the
-last published one.
+specify marketing version 2.0.0 and default to local build 2 when no
+override is supplied.
 
 The simulator checks seed synthetic SQLite records. Verify a signed in-place
 upgrade from the earlier app on physical phones using the

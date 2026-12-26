@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [v2/native-mobile, rewrite, main]
-    paths: ['apps/native/**', 'apps/mobile/assets/**', '.github/workflows/native.yml']
+    paths: ['apps/native/**', 'apps/mobile/assets/**', 'apps/mobile/src/offline/migrations.ts', '.github/workflows/native.yml']
   pull_request:
-    paths: ['apps/native/**', 'apps/mobile/assets/**', '.github/workflows/native.yml']
+    paths: ['apps/native/**', 'apps/mobile/assets/**', 'apps/mobile/src/offline/migrations.ts', '.github/workflows/native.yml']
 
 permissions:
   contents: read
@@ -28,6 +28,9 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Check helper scripts, package settings and theme
+        if: matrix.api == 36
+        run: python3 -m unittest discover -s apps/native/checks
       - working-directory: apps/native/android
         run: ./gradlew testDebugUnitTest assembleDebug lintDebug
       - name: Enable hardware acceleration
@@ -48,6 +51,9 @@ jobs:
           name: android-screens-${{ matrix.api }}
           path: apps/native/android-shots
           retention-days: 7
+      - name: Check the unsigned Android release
+        if: "!cancelled() && matrix.api == 36"
+        run: apps/native/checks/android_release.sh
   ios:
     strategy:
       fail-fast: false
@@ -128,3 +134,6 @@ jobs:
           name: ${{ matrix.artifact }}
           path: apps/native/ios/build/screens/
           retention-days: 7
+      - name: Check the unsigned iPhone device release
+        if: "!cancelled() && matrix.device == 'apple'"
+        run: apps/native/checks/ios_release.sh

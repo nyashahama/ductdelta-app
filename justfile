@@ -109,6 +109,13 @@ native-check:
 native-live *cases:
     python3 apps/native/checks/live.py "$@"
 
+# Build unsigned packages and inspect embedded resources, app IDs and version settings.
+native-android-release-check:
+    apps/native/checks/android_release.sh
+
+native-ios-release-check:
+    apps/native/checks/ios_release.sh
+
 # Test the iPhone field tour and upgrade on a clean, disposable simulator.
 native-ios-ui:
     apps/native/checks/ios.sh
