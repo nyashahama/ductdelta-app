@@ -17,7 +17,7 @@ final class PlanRepairTests: XCTestCase {
     ]
     private let repair = [
         "notes": "Private note", "action": "Fitted relay", "parts": "1", "part0": "Relay", "qty0": "1",
-        "result": "unverified", "unverified": "No access", "_evidence": "visit\nclear\n\n",
+        "result": "unverified", "unverified": "No access", "_fixCount": "1", "_evidence": "visit\nclear\n\n",
     ]
 
     @MainActor private func stage(_ api: ServiceStub, _ guided: Bool = true) async throws -> Workspace {

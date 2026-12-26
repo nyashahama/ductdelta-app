@@ -18,7 +18,8 @@ fun reviewRepair(
     val retired = fromProposal && (stopped || visit.isEmpty() || visit != source)
     if (!retired && form["_evidence"] == fingerprint) return form
     val next =
-        (if (retired) form.filterKeys { it in listOf("symptom", "notes") } else form).toMutableMap()
+        (if (retired) form.filterKeys { it in listOf("symptom", "notes", "_fixCount") } else form)
+            .toMutableMap()
     if (fromProposal && !retired) next["_fromProposal"] = "yes"
     for (key in
         listOf("after", "previousAfter", "confirmAfter", "result", "accepted", "proposal")) next
@@ -49,7 +50,14 @@ val FieldModel.evidenceKey
 
 suspend fun FieldModel.prepareReport(acceptedVisit: Record? = null) {
     val closing = route.page == Page.REPAIR
-    if (closing) repairReady = false
+    if (closing) {
+        repairReady = false
+        if (earlierReport(Record(fields), record)) {
+            fields = emptyMap()
+            results = obj()
+            return
+        }
+    }
     if (!closing) {
         val shown = route
         val original = record

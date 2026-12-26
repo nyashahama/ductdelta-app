@@ -39,7 +39,7 @@ extension Dictionary where Key == String, Value == Any {
 
 // Expo stored text, including unfinished numbers, separately from confirmation.
 // Map only editor fields. Row keys, upload references and decisions never cross over.
-private func earlierRepair(_ data: Record, _ kind: String, _ id: String) -> [String: String]? {
+private func archivedRepair(_ data: Record, _ kind: String, _ id: String) -> [String: String]? {
     let form = data.obj("form")
     guard data["kind"] == nil || data.str("kind") == kind, data["id"] == nil || data.id == id,
         UUID(uuidString: data.str("assetId")) != nil, data["fixCount"] == nil || data.unsigned("fixCount"),
@@ -145,7 +145,7 @@ extension Workspace {
             fields = ["mode": "new", "site": data.str("name"), "address": data.str("address")]
         case "repair:job:" + id, "repair:session:" + id:
             let standalone = name == "repair:job:" + id
-            guard let form = earlierRepair(data, standalone ? "job" : "session", id) else { return nil }
+            guard let form = archivedRepair(data, standalone ? "job" : "session", id) else { return nil }
             kind = standalone ? .job : .session
             fields = form
         case id, "reading:\(data.int("cardSeq")):" + id:
@@ -248,6 +248,8 @@ extension Workspace {
                 }
                 fields["result"] = data.obj("form")["service_result"] as? String
             }
+            guard let count = repairCount(job) else { throw changedNote }
+            fields["_fixCount"] = String(count)
             route = Route(.repair, id, asset, version)
         }
         guard drafts[route.draft] == nil else {

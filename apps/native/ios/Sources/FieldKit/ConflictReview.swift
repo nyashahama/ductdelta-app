@@ -303,7 +303,9 @@ func conflictDraft(
     }
     let fix = body.obj("fix_record")
     guard localID(unit), job.obj("asset").id == unit, !job.strings("fix_record_ids").contains(fix.id),
-        let fields = repairFields(fix, edit: false)
+        let count = repairCount(job), var fields = repairFields(fix, edit: false)
     else { return nil }
+    fields["_fixCount"] = String(count)
+    fields["_evidence"] = review.session + "\nclear\n\n"
     return draft(Route(.repair, job.id, unit, version), fields)
 }

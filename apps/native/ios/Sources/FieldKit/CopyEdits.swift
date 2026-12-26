@@ -34,8 +34,8 @@ func reportEditFields(_ report: Record, _ evidence: RepairEvidence? = nil) -> [S
     return form
 }
 
-func editSummary(_ fields: [String: String], _ evidence: RepairEvidence? = nil) -> String {
-    repairSummary(fields, evidence, confirmed: nil)
+func editSummary(_ fields: [String: String], _ evidence: RepairEvidence? = nil, earlier: Bool = false) -> String {
+    repairSummary(fields, evidence, confirmed: nil, earlier: earlier)
 }
 
 func savedReportSummary(_ report: Record, _ evidence: RepairEvidence? = nil) -> String {
@@ -44,11 +44,17 @@ func savedReportSummary(_ report: Record, _ evidence: RepairEvidence? = nil) -> 
 
 // These are private comparison notes. Copy visible text before validation,
 // including an unfinished code or decimal that Save would change or reject.
-private func repairSummary(_ fields: [String: String], _ evidence: RepairEvidence?, confirmed: String?) -> String {
+private func repairSummary(
+    _ fields: [String: String], _ evidence: RepairEvidence?, confirmed: String?, earlier: Bool = false
+) -> String {
     var sections = [confirmed == nil ? "Unsaved report edits" : "Saved report"]
     func value(_ key: String) -> String { fields[key] ?? "" }
     func add(_ label: String, _ text: String) {
         if !text.isEmpty { sections.append(label + "\n" + text) }
+    }
+    if earlier {
+        sections = []
+        add("Symptom", value("symptom"))
     }
     add("Confirmed cause", value("root_cause"))
     add("Work performed", value("action"))

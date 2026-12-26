@@ -467,8 +467,11 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     fun set(name: String, value: String) {
         if (!signedIn && (name == "email" || name == "code") && fields[name].orEmpty() != value)
             error = ""
-        if (route.page == Page.REPAIR && fields["_evidence"] == null)
-            fields = fields + ("_evidence" to evidenceKey)
+        if (route.page == Page.REPAIR) {
+            if (fields["_evidence"] == null) fields = fields + ("_evidence" to evidenceKey)
+            if (fields["_fixCount"] == null)
+                fields = fields + ("_fixCount" to (repairCount(record)?.toString() ?: "unknown"))
+        }
         if (route.resetSearch(name)) {
             results = obj()
             searchPath = ""
@@ -1059,6 +1062,30 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 workspace.firstUnitRepairRoute(data) == route
         if (initialRepair)
             data = data.adding(obj("version" to route.version, "assigned_to" to user.id))
+        if (route.page == Page.REPAIR && !initialRepair) {
+            val review = workspace.earlierRepair(route)
+            if (review != null) {
+                if (!flush()) return
+                val selected = route
+                fields = emptyMap()
+                results = obj()
+                record = obj()
+                val visit = data.obj("session")
+                if (
+                    review.sameUnit &&
+                        validReportSession(visit.id) &&
+                        visit.str("status") in listOf("active", "concluded")
+                )
+                    workspace.get("/sessions/" + visit.id)
+                if (selected != route || workspace.earlierRepair(selected) == null)
+                    throw ServiceError(
+                        0,
+                        "The visit changed. Return to the work order to review it.",
+                    )
+                record = data
+                return
+            }
+        }
         val comparing =
             route.page == Page.START &&
                 data.obj("session").str("status") in listOf("active", "concluded")

@@ -38,6 +38,7 @@ class PlanRepairTests {
             "qty0" to "1",
             "result" to "unverified",
             "unverified" to "No access",
+            "_fixCount" to "1",
             "_evidence" to "visit\nclear\n\n",
         )
 

@@ -68,7 +68,7 @@ private fun Record.previousRepairs(): Int? {
 
 // Expo stored text, including unfinished numbers, separately from confirmation.
 // Map only editor fields. Row keys, upload references and decisions never cross over.
-private fun earlierRepair(data: Record, kind: String, id: String): Map<String, String>? {
+private fun archivedRepair(data: Record, kind: String, id: String): Map<String, String>? {
     val form = data.obj("form")
     val parts = form.rows("parts")
     val gases = form.rows("refrigerant")
@@ -211,7 +211,7 @@ internal fun Workspace.recovery(key: String): NoteRecovery? {
         "repair:job:$id",
         "repair:session:$id" -> {
             val standalone = name == "repair:job:$id"
-            fields = earlierRepair(data, if (standalone) "job" else "session", id) ?: return null
+            fields = archivedRepair(data, if (standalone) "job" else "session", id) ?: return null
             kind = if (standalone) NoteKind.JOB else NoteKind.SESSION
         }
         id,
@@ -357,6 +357,7 @@ internal suspend fun Workspace.recoverNote(
                     }
                     fields.put("result", data.obj("form").opt("service_result"))
                 }
+                fields.put("_fixCount", (repairCount(job) ?: changedNote()).toString())
                 Route(Page.REPAIR, id, asset, version)
             }
         }

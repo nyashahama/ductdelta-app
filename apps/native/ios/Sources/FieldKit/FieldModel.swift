@@ -351,7 +351,12 @@ final class FieldModel {
     }
     func set(_ name: String, _ value: String) {
         if !signedIn && (name == "email" || name == "code") && fields[name, default: ""] != value { error = "" }
-        if route.page == .repair && fields["_evidence"] == nil { fields["_evidence"] = evidenceKey }
+        if route.page == .repair {
+            if fields["_evidence"] == nil { fields["_evidence"] = evidenceKey }
+            if fields["_fixCount"] == nil {
+                fields["_fixCount"] = repairCount(record).map(String.init) ?? "unknown"
+            }
+        }
         if route.resetSearch(name) {
             results = [:]
             searchPath = ""
@@ -892,6 +897,24 @@ final class FieldModel {
         if initialRepair {
             data["version"] = route.version
             data["assigned_to"] = user.id
+        }
+        if route.page == .repair && !initialRepair, let review = workspace.earlierRepair(route) {
+            guard flush() else { return }
+            let selected = route
+            fields = [:]
+            results = [:]
+            record = [:]
+            let visit = data.obj("session")
+            if review.sameUnit && validReportSession(visit.id)
+                && ["active", "concluded"].contains(visit.str("status"))
+            {
+                _ = try await workspace.get("/sessions/" + visit.id)
+            }
+            guard selected == route, workspace.earlierRepair(selected) != nil else {
+                throw ServiceError("The visit changed. Return to the work order to review it.")
+            }
+            record = data
+            return
         }
         if [.start, .identify, .repair].contains(route.page)
             && !(pending && route.page == .identify && data.flag("can_identify"))

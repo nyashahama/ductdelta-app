@@ -11,7 +11,7 @@ func reviewRepair(_ form: [String: String], _ fingerprint: String, _ stopped: Bo
     let source = (form["_evidence"] ?? "").prefix { $0 != "\n" }
     let retired = fromProposal && (stopped || visit.isEmpty || source != visit)
     guard retired || form["_evidence"] != fingerprint else { return form }
-    var next = retired ? form.filter { ["symptom", "notes"].contains($0.key) } : form
+    var next = retired ? form.filter { ["symptom", "notes", "_fixCount"].contains($0.key) } : form
     if fromProposal && !retired { next["_fromProposal"] = "yes" }
     for key in ["after", "previousAfter", "confirmAfter", "result", "accepted", "proposal"] {
         next.removeValue(forKey: key)
@@ -36,7 +36,14 @@ extension FieldModel {
 
     func prepareReport(acceptedVisit: Record? = nil) async throws {
         let closing = route.page == .repair
-        if closing { repairReady = false }
+        if closing {
+            repairReady = false
+            if earlierReport(fields, record) {
+                fields = [:]
+                results = [:]
+                return
+            }
+        }
         if !closing {
             let shown = route
             let original = record

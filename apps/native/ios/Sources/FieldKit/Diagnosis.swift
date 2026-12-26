@@ -168,8 +168,14 @@ extension FieldModel {
             guard flush() else { return }
             let next = manualRepair
             var report = workspace.drafts.obj(next.draft)
-            if !field("symptom").isEmpty { report["symptom"] = field("symptom") }
-            if !report.isEmpty { try workspace.saveDraft(next.draft, fields: report) }
+            if !field("symptom").isEmpty, workspace.earlierRepair(next) == nil, !earlierReport(report, record),
+                let count = repairCount(record), let latest = try? workspace.closeEvidence(next, record),
+                latest.visit.isEmpty
+            {
+                report["symptom"] = field("symptom")
+                report["_fixCount"] = String(count)
+                try workspace.saveDraft(next.draft, fields: report)
+            }
             try await open(next)
         }
     }

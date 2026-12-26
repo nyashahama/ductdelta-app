@@ -147,6 +147,11 @@ source paths, schema and web checks describe the earlier client.
   must write only the local draft. Back offers Keep editing and Leave
   without saving. Check the form, revision, current account and latest text
   again before leaving. Keep the earlier durable copy.
+- If a diagnosis starts after a manual draft, open the earlier work for
+  review. Keep unfinished entries. Moving it into the diagnosis needs
+  confirmation and rechecks the owner, assignment, history, unit, visit,
+  changes waiting to sync and both drafts. Keep a reopened job separate.
+  A move never accepts a proposed cause, confirms service or sends a report.
 - Keep the report action above the keyboard. Show Cancel alongside Save
   edits after dismissing the keyboard. Cancelling changed work still asks
   before discarding. A report in conflict or a change of equipment or

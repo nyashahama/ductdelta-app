@@ -242,10 +242,10 @@ class ConflictReviewTests {
         val current = assigned.adding(obj("session" to visit))
         val row = rejected(change("visit", "/sessions/visit/close", obj("fix_record" to report)))
         assertEquals("visit", conflictReview(row)?.session)
-        assertEquals(
-            Route(Page.REPAIR, "job", "unit", 3),
-            techPlan(row, listOf(row), obj(), "tech", current, visit)?.route,
-        )
+        val repair = requireNotNull(techPlan(row, listOf(row), obj(), "tech", current, visit))
+        assertEquals(Route(Page.REPAIR, "job", "unit", 3), repair.route)
+        assertFalse(earlierReport(Record(repair.fields), current))
+        assertEquals("0", repair.fields["_fixCount"])
         assertNull(
             techPlan(
                 row,

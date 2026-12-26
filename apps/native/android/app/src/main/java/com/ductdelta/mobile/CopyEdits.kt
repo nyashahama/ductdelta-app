@@ -33,8 +33,11 @@ fun reportEditFields(report: Record, evidence: RepairEvidence? = null): Map<Stri
         }
     }
 
-fun editSummary(fields: Map<String, String>, evidence: RepairEvidence? = null): String =
-    repairSummary(fields, evidence, confirmed = null)
+fun editSummary(
+    fields: Map<String, String>,
+    evidence: RepairEvidence? = null,
+    earlier: Boolean = false,
+): String = repairSummary(fields, evidence, confirmed = null, earlier = earlier)
 
 fun savedReportSummary(report: Record, evidence: RepairEvidence? = null): String =
     repairSummary(
@@ -49,11 +52,16 @@ private fun repairSummary(
     fields: Map<String, String>,
     evidence: RepairEvidence?,
     confirmed: String?,
+    earlier: Boolean = false,
 ): String {
     val sections = mutableListOf(if (confirmed == null) "Unsaved report edits" else "Saved report")
     fun value(key: String) = fields[key].orEmpty()
     fun add(label: String, text: String) {
         if (text.isNotEmpty()) sections.add(label + "\n" + text)
+    }
+    if (earlier) {
+        sections.clear()
+        add("Symptom", value("symptom"))
     }
     add("Confirmed cause", value("root_cause"))
     add("Work performed", value("action"))

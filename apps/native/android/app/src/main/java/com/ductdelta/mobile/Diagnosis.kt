@@ -206,8 +206,18 @@ fun FieldModel.closeWithoutDiagnosis() = perform {
     if (!flush()) return@perform
     val next = manualRepair
     val report = json(workspace.drafts.obj(next.draft).toString())
-    if (field("symptom").isNotEmpty()) report.put("symptom", field("symptom"))
-    if (report.length() > 0) workspace.saveDraft(next.draft, report)
+    val count = repairCount(record)
+    if (
+        field("symptom").isNotEmpty() &&
+            workspace.earlierRepair(next) == null &&
+            !earlierReport(report, record) &&
+            count != null &&
+            runCatching { workspace.closeEvidence(next, record).visit.length() == 0 }
+                .getOrDefault(false)
+    ) {
+        report.put("symptom", field("symptom")).put("_fixCount", count.toString())
+        workspace.saveDraft(next.draft, report)
+    }
     open(next)
 }
 

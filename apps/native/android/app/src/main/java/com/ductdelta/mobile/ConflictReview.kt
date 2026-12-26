@@ -419,5 +419,11 @@ fun conflictDraft(
             fix.id in job.strings("fix_record_ids")
     )
         return null
-    return draft(Route(Page.REPAIR, job.id, unit, version), repairFields(fix, false) ?: return null)
+    val count = repairCount(job) ?: return null
+    val fields = repairFields(fix, false) ?: return null
+    return draft(
+        Route(Page.REPAIR, job.id, unit, version),
+        fields +
+            mapOf("_fixCount" to count.toString(), "_evidence" to review.session + "\nclear\n\n"),
+    )
 }
