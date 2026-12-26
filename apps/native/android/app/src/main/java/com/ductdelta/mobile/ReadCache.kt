@@ -296,7 +296,11 @@ class ReadCache(private val storage: Storage, private val root: String, private 
                             if (ticket == null) response.str("_saved_at").ifEmpty { now } else now,
                     )
             }
-            val normalized = ids.map { next.current("$path/$it") }.filter { it.length() > 0 }
+            // A detail read or a sibling on this page can supersede a matching
+            // site or job. Check the final visible fields, retaining the cursor.
+            val normalized =
+                ids.map { next.current("$path/$it") }
+                    .filter { it.length() > 0 && matchesFieldRecord(it, filter.term) }
             next.trimDirectory()
             commit(next)
             if (ticket != null) {

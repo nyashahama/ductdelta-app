@@ -39,6 +39,49 @@ final class SearchRestoreTests: XCTestCase {
         XCTAssertEqual(model.results.str("next_cursor"), "page-two")
     }
 
+    @MainActor func testLateDirectoryMatchesAreCheckedAgainstTheNewestRecord() async throws {
+        let service = ServiceStub()
+        let work = try service.restore()
+        let paths: [(String, Record, Record)] = [
+            ("/jobs?q=Noise", job("j"), job("j").adding(["version": 2, "reported_fault": "Leak"])),
+            (
+                "/assets?q=Noise", ["id": "a", "version": 1, "serial": "Noise1"],
+                ["id": "a", "version": 2, "serial": "Quiet2"]
+            ),
+            (
+                "/sites?q=Noise", ["id": "s", "version": 1, "name": "Noise"],
+                ["id": "s", "version": 2, "name": "Grove"]
+            ),
+        ]
+        for (path, old, fresh) in paths {
+            let detail = ReadFilter(path).path + "/" + old.id
+            service.request = { _, _ in
+                try work.store(detail, fresh)
+                return ["items": [old], "next_cursor": "more"]
+            }
+            let reply = try await work.get(path)
+            XCTAssertTrue(reply.rows("items").isEmpty, path)
+            XCTAssertEqual(reply.str("next_cursor"), "more")
+            XCTAssertTrue(try work.cached(path).rows("items").isEmpty)
+            XCTAssertEqual(try work.cached(detail).int("version"), 2)
+        }
+    }
+
+    @MainActor func testMatchingSiteMustSurviveOtherRecordsOnTheSamePage() async throws {
+        let service = ServiceStub()
+        let work = try service.restore()
+        let unit: Record = ["id": "u", "site_id": "s", "site_name": "West", "site_version": 1, "version": 1]
+        let a = job("one").adding(["asset_id": "u", "asset": unit])
+        let b = job("two").adding([
+            "reported_fault": "West wall", "asset_id": "u",
+            "asset": unit.adding(["site_name": "East", "site_version": 2]),
+        ])
+        service.request = { _, _ in ["items": [a, b]] }
+        let result = try await work.get("/jobs?q=West")
+        XCTAssertEqual(result.rows("items").map(\.id), ["two"])
+        XCTAssertEqual(result.rows("items").first?.obj("asset").str("site_name"), "East")
+    }
+
     @MainActor func testHistoryRemovesRefusedReportAndReopenedJob() async throws {
         let service = ServiceStub()
         let work = try service.restore()

@@ -44,6 +44,66 @@ class SearchRestoreTests {
     }
 
     @Test
+    fun lateDirectoryMatchesAreCheckedAgainstTheNewestRecord() = runBlocking {
+        val service = ServiceStub()
+        val work = service.restore()
+        val paths =
+            listOf(
+                Triple(
+                    "/jobs?q=Noise",
+                    job("j"),
+                    job("j").put("version", 2).put("reported_fault", "Leak"),
+                ),
+                Triple(
+                    "/assets?q=Noise",
+                    obj("id" to "a", "version" to 1, "serial" to "Noise1"),
+                    obj("id" to "a", "version" to 2, "serial" to "Quiet2"),
+                ),
+                Triple(
+                    "/sites?q=Noise",
+                    obj("id" to "s", "version" to 1, "name" to "Noise"),
+                    obj("id" to "s", "version" to 2, "name" to "Grove"),
+                ),
+            )
+        for ((path, old, fresh) in paths) {
+            val detail = ReadFilter(path).path + "/" + old.id
+            service.request = { _, _ ->
+                work.store(detail, fresh)
+                obj("items" to JSONArray().put(old), "next_cursor" to "more")
+            }
+            val reply = work.get(path)
+            assertTrue(path, reply.rows("items").isEmpty())
+            assertEquals("more", reply.str("next_cursor"))
+            assertTrue(work.cached(path).rows("items").isEmpty())
+            assertEquals(2, work.cached(detail).int("version"))
+        }
+    }
+
+    @Test
+    fun matchingSiteMustSurviveOtherRecordsOnTheSamePage() = runBlocking {
+        val service = ServiceStub()
+        val work = service.restore()
+        val unit =
+            obj(
+                "id" to "u",
+                "site_id" to "s",
+                "site_name" to "West",
+                "site_version" to 1,
+                "version" to 1,
+            )
+        val a = job("one").put("asset_id", "u").put("asset", unit)
+        val b =
+            job("two")
+                .put("reported_fault", "West wall")
+                .put("asset_id", "u")
+                .put("asset", unit.adding(obj("site_name" to "East", "site_version" to 2)))
+        service.request = { _, _ -> obj("items" to JSONArray(listOf(a, b))) }
+        val result = work.get("/jobs?q=West")
+        assertEquals(listOf("two"), result.rows("items").map { it.id })
+        assertEquals("East", result.rows("items").first().obj("asset").str("site_name"))
+    }
+
+    @Test
     fun historyRemovesRefusedReportAndReopenedJob() = runBlocking {
         val service = ServiceStub()
         val work = service.restore()

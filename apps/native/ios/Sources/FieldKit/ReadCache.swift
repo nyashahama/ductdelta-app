@@ -300,7 +300,11 @@ final class ReadCache: @unchecked Sendable {
                     "_saved_at": ticket == nil ? response.str("_saved_at").fallback(now) : now,
                 ]
             }
-            let normalized = ids.map { next.current(path + "/" + $0) }.filter { !$0.isEmpty }
+            // A detail read or a sibling on this page can supersede a matching
+            // site or job. Check the final visible fields, retaining the cursor.
+            let normalized = ids.map { next.current(path + "/" + $0) }.filter {
+                !$0.isEmpty && matchesFieldRecord($0, filter.term)
+            }
             next.trimDirectory()
             try commit(next)
             if let ticket {
