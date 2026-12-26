@@ -40,7 +40,7 @@ extension FieldScreen {
             options(serviceResults,field("result")) { set("result",$0) }
             if field("result") == "restored" { input("restored","How did you verify service?","Test performed and result",lines:2) }
             if field("result") == "unverified" { input("unverified","Why couldn’t you verify service?",lines:2) }
-            input("codes","Fault codes","Separate codes with commas")
+            faultCodes
             supplies
             input("notes","Private service notes",lines:3)
             copy("Visible to your team. Excluded from the customer update.",.muted,15)
@@ -49,6 +49,26 @@ extension FieldScreen {
                 Confirm(edit ? "Save edits" : "Confirm and close","Check the equipment, work and service result before submitting.") {
                     m.perform { try await m.closeOut() }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder var faultCodes: some View {
+        let codes = ReportCodes(m.fields)
+        ForEach(Array(codes.codes.enumerated()),id:\.offset) { index,code in
+            panel {
+                copy(code,.ink,17,true)
+                link("Remove code \(index+1)","minus.circle",danger:true) {
+                    for (name,value) in ReportCodes(m.fields).remove(index) { set(name,value) }
+                }
+            }
+        }
+        input("pendingCode","Fault codes","Separate codes with commas")
+        if let warningText = codes.warning { warning(warningText,danger:true) }
+        if !field("pendingCode").isEmpty {
+            action("Add code",primary:false,symbol:"plus",enabled:codes.canAdd) {
+                for (name,value) in ReportCodes(m.fields).add() { set(name,value) }
+                m.focusRequest = "pendingCode"
             }
         }
     }

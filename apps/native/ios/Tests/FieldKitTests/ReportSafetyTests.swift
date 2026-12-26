@@ -120,6 +120,17 @@ final class ReportSafetyTests: XCTestCase {
         XCTAssertEqual(manual.bool("accepted_brain_conclusion"),false)
     }
 
+    @MainActor func testReportIncludesLastTypedCodeWithoutAddingIt() throws {
+        let model = FieldModel(workspace:try ServiceStub().restore(),specs:[:])
+        model.record = ["id":"job","reported_fault":"Airflow"]
+        model.fields = ["root_cause":"Filter","action":"Installed","result":"restored","restored":"Fan started",
+                        "codes":"Old, OLD","pendingCode":"e7"]
+        XCTAssertEqual(try model.reportBody(edit:false).strings("fault_codes"),["OLD","OLD","E7"])
+        model.set("pendingCode",String(repeating:"ß",count:21))
+        XCTAssertThrowsError(try model.reportBody(edit:false))
+        XCTAssertEqual(model.focusRequest,"pendingCode")
+    }
+
     @MainActor func testSaveHighlightsSubmittedRowsUntilFixed() throws {
         let model = FieldModel(workspace:try ServiceStub().restore(),specs:[:])
         model.record = ["id":"job","reported_fault":"Airflow"]

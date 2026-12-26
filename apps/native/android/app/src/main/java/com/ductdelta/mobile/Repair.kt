@@ -40,8 +40,12 @@ private fun FieldModel.reportBody(edit: Boolean): Record {
         size(field("root_cause")) > 2000 || size(field("action")) > 4000) throw ServiceError(0,"Shorten the verification, notes or repair details.")
     val parts = JSONArray()
     val gas = JSONArray()
-    val codes = field("codes").split(",").map { it.trim().uppercase() }.filter { it.isNotEmpty() }
-    if (codes.size > 20 || codes.any { size(it) > 40 }) throw ServiceError(0,"Use up to 20 fault codes of 40 characters each.")
+    val submitted = ReportCodes(fields)
+    submitted.warning?.let {
+        focusRequest = "pendingCode"
+        throw ServiceError(0,it)
+    }
+    val codes = submitted.values
     fun number(name: String) = amount(field(name))?.takeIf { it <= (if (name.startsWith("qty")) 99_999_999.99 else 999_999.99) }
         ?: throw ServiceError(0,"Enter a valid quantity with up to two decimal places.")
     val rows = SupplyRows(fields)
@@ -160,7 +164,7 @@ fun FieldModel.prefill(report: Record) {
     Options(serviceResults,field("result")) { set("result",it) }
     if (field("result") == "restored") Input("restored","How did you verify service?","Test performed and result",2)
     if (field("result") == "unverified") Input("unverified","Why couldn’t you verify service?",lines = 2)
-    Input("codes","Fault codes","Separate codes with commas")
+    FaultCodes()
     Supplies()
     Input("notes","Private service notes",lines = 3)
     Copy("Visible to your team. Excluded from the customer update.",size = 15)
@@ -180,6 +184,26 @@ fun FieldModel.prefill(report: Record) {
             }
             val target = Route(Page.REPORT,if (edit) id else fix.id)
             save(listOf(row),if (workspace.offline) Route(Page.SYNC) else target)
+        }
+    }
+}
+
+@Composable private fun FieldModel.FaultCodes() {
+    val codes = ReportCodes(fields)
+    codes.codes.forEachIndexed { index,code ->
+        Panel {
+            Copy(code,Ink,17,true)
+            Link("Remove code " + (index+1),danger = true) {
+                ReportCodes(fields).remove(index).forEach { (name,value) -> set(name,value) }
+            }
+        }
+    }
+    Input("pendingCode","Fault codes","Separate codes with commas")
+    codes.warning?.let { Alert(it,true) }
+    if (field("pendingCode").isNotEmpty()) {
+        Action("Add code",false,Icons.Default.Add,enabled = codes.canAdd) {
+            ReportCodes(fields).add().forEach { (name,value) -> set(name,value) }
+            focusRequest = "pendingCode"
         }
     }
 }

@@ -34,8 +34,12 @@ extension FieldModel {
               field("symptom").unicodeScalars.count <= 4000,field("root_cause").unicodeScalars.count <= 2000,
               field("action").unicodeScalars.count <= 4000 else { throw ServiceError("Shorten the verification, notes or repair details.") }
         var parts: [Record] = [], gas: [Record] = []
-        let codes = field("codes").components(separatedBy:",").map { $0.trimmed.uppercased() }.filter { !$0.isEmpty }
-        guard codes.count <= 20,codes.allSatisfy({ $0.unicodeScalars.count <= 40 }) else { throw ServiceError("Use up to 20 fault codes of 40 characters each.") }
+        let submitted = ReportCodes(fields)
+        if let problem = submitted.warning {
+            focusRequest = "pendingCode"
+            throw ServiceError(problem)
+        }
+        let codes = submitted.values
         func number(_ name:String) throws -> Double {
             guard let value = amount(field(name)),value <= (name.hasPrefix("qty") ? 99_999_999.99 : 999_999.99) else {
                 throw ServiceError("Enter a valid quantity with up to two decimal places.")
