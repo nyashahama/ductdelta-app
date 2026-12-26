@@ -106,27 +106,44 @@ private fun ManualState.pageStatus(id:String):String {
         else if (unit != null) Action(if (model in shelf.stale || coverage.needsDownload) "Retry download" else "Update references",false) { saveManuals(unit) }
     }
     val term = field("q")
-    val find = { if (term.isNotEmpty()) search(libraryRequest) else results = obj() }
+    val document = field("document")
+    if (document.isNotEmpty()) {
+        val book = remember(state.index,model,document) { state.index.pages(model,document).firstOrNull() }
+        if (book != null) {
+            Kicker("Searching this saved manual")
+            Copy(book.str("document_title"),Ink,17,true)
+        } else Alert("This manual is no longer saved.")
+        Action("Search all manuals",false) {
+            set("document","")
+            set("jump","")
+            if (term.isNotEmpty()) search(libraryRequest)
+        }
+    }
+    val find = { if (term.isNotEmpty() && document.isEmpty()) search(libraryRequest) else results = obj() }
     Input("q","Search manuals","Fault code, part or keyword",onSearch = find)
     LibraryMenu("Page type",pageTypes,field("kind")) { set("kind",it) }
-    if (term.isNotEmpty()) Action("Search",icon = Icons.Default.Search,onClick = find)
+    if (term.isNotEmpty() && document.isEmpty()) Action("Search",icon = Icons.Default.Search,onClick = find)
     if (libraryRequest in deniedSearch) {
         Alert("Reconnect and retry to check access to these references.")
     } else if (term.isEmpty() && field("kind").isEmpty()) {
         Manuals(state,model)
     } else {
-        val local = results.length() == 0
+        val local = document.isNotEmpty() || results.length() == 0
         val kind = field("kind")
-        var matches by remember(term,kind,model,state.index) { mutableStateOf<List<Record>?>(null) }
-        LaunchedEffect(term,kind,model,state.index) {
+        var matches by remember(term,kind,model,document,state.index) { mutableStateOf<List<Record>?>(null) }
+        LaunchedEffect(term,kind,model,document,state.index) {
             if (term.isNotEmpty()) delay(220)
-            matches = withContext(Dispatchers.Default) { state.index.matches(model,term,kind) }
+            matches = withContext(Dispatchers.Default) { state.index.matches(model,term,kind,document) }
         }
         val rows = if (local) matches else results.rows("fault_codes") + results.rows("parts") + results.rows("hits")
         Kicker(if (local) "Saved on this phone" else "Search results")
         if (rows == null) Copy("Checking saved pages…")
         else if (rows.isEmpty()) {
-            Copy(if (local) "No saved matches. Search online or try another keyword." else "No matching references. Try another code or keyword.")
+            Copy(when {
+                document.isNotEmpty() -> "No matching pages in this manual."
+                local -> "No saved matches. Search online or try another keyword."
+                else -> "No matching references. Try another code or keyword."
+            })
             if (!local) Action("Find the manual contact",false) { perform {
                 val person = workspace.get("/library/contact",false)
                 notice = person.str("name").let { if (it.isEmpty()) "Ask your administrator to add the manual." else "Ask $it to add the manual." }
@@ -184,8 +201,10 @@ private fun ManualState.pageStatus(id:String):String {
 @Composable private fun FieldModel.Manuals(state:ManualState,model:String) {
     val pages = remember(state.index,model) { state.index.pages(model) }
     val books = pages.distinctBy { it.str("document_id") }
-    val book = books.firstOrNull { it.str("document_id") == field("document") } ?: books.firstOrNull()
+    val selected = field("document")
+    val book = books.firstOrNull { selected.isEmpty() || it.str("document_id") == selected }
     if (book == null) {
+        if (selected.isNotEmpty()) return
         Kicker("Saved on this phone")
         Copy(if (workspace.manuals.downloads.isEmpty()) "No saved manual yet. Open a unit with a linked model to download its references." else "Downloading unit references…")
         return
@@ -207,7 +226,8 @@ private fun ManualState.pageStatus(id:String):String {
         }
     }
     if (books.size > 1) {
-        LibraryMenu("Manual",books.map { it.str("document_id") to it.str("document_title") },doc) {
+        val choices = listOf("" to "All saved manuals") + books.map { it.str("document_id") to it.str("document_title") }
+        LibraryMenu("Manual",choices,selected) {
             set("document",it)
             set("jump","")
             set("pageCount","")

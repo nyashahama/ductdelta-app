@@ -51,15 +51,23 @@ extension FieldScreen {
             if route.context.isEmpty { modelPicker }
             else { heading(modelTitle.fallback("Unit references"),24) }
             if !modelID.isEmpty { downloadStatus }
+            let document = field("document")
+            if !document.isEmpty {
+                if let book = catalog.pages(modelID,document).first {
+                    kicker("Searching this saved manual")
+                    copy(book.str("document_title"),.ink,17,true)
+                } else { warning("This manual is no longer saved.") }
+                action("Search all manuals",primary:false) { set("document",""); set("jump",""); searchLibrary() }
+            }
             input("q","Search manuals","Fault code, part or keyword",done:searchLibrary)
             libraryMenu("Page type",pageTypes,field("kind")) { set("kind",$0) }
-            if !field("q").isEmpty { action("Search",symbol:"magnifyingglass",searchLibrary) }
+            if !field("q").isEmpty && document.isEmpty { action("Search",symbol:"magnifyingglass",searchLibrary) }
             if m.deniedSearch.contains(m.libraryRequest) {
                 warning("Reconnect and retry to check access to these references.")
             } else if field("q").isEmpty && field("kind").isEmpty { savedManuals }
             else {
-                if m.results.isEmpty {
-                    LocalResults(screen:self,index:catalog,model:modelID,query:field("q"),kind:field("kind"))
+                if !document.isEmpty || m.results.isEmpty {
+                    LocalResults(screen:self,index:catalog,model:modelID,query:field("q"),kind:field("kind"),document:document)
                 } else {
                     let list = m.results.rows("fault_codes") + m.results.rows("parts") + m.results.rows("hits")
                     kicker("Search results")
@@ -95,7 +103,7 @@ extension FieldScreen {
     }
 
     private func searchLibrary() {
-        if field("q").isEmpty { m.results = [:] }
+        if field("q").isEmpty || !field("document").isEmpty { m.results = [:] }
         else { m.search(m.libraryRequest) }
     }
 
@@ -172,7 +180,8 @@ extension FieldScreen {
         let model = modelID
         let pages = catalog.pages(model)
         let documents = books(pages)
-        if let book = documents.first(where:{ $0.str("document_id") == field("document") }) ?? documents.first {
+        let selected = field("document")
+        if let book = documents.first(where:{ selected.isEmpty || $0.str("document_id") == selected }) {
             let document = book.str("document_id")
             let rows = pages.filter { $0.str("document_id") == document }
             let summary = shelf.state.coverage(rows).summary
@@ -190,7 +199,8 @@ extension FieldScreen {
             }.buttonStyle(.plain).accessibilityLabel("Open manual")
                 .accessibilityValue([book.str("document_title"),summary].joinedNonEmpty())
             if documents.count > 1 {
-                libraryMenu("Manual",documents.map { ($0.str("document_id"),$0.str("document_title")) },document) {
+                let choices = [("","All saved manuals")] + documents.map { ($0.str("document_id"),$0.str("document_title")) }
+                libraryMenu("Manual",choices,selected) {
                     set("document",$0)
                     set("jump","")
                     set("pageCount","")
@@ -202,7 +212,7 @@ extension FieldScreen {
                 if !field("jump").isEmpty { action("Open page",primary:false,jump) }
             }
             referenceRows(rows)
-        } else {
+        } else if selected.isEmpty {
             kicker("Saved on this phone")
             copy(shelf.downloads.isEmpty ? "No saved manual yet. Open a unit with a linked model to download its references." : "Downloading unit references…")
         }
@@ -249,21 +259,22 @@ private struct LocalResults:View {
     let model:String
     let query:String
     let kind:String
+    let document:String
     @State private var matches:[Record]?
     @State private var displayed = [String]()
-    private var identity:[String] { [model,query,kind,String(screen.workspace.manuals.state.revision)] }
+    private var identity:[String] { [model,query,kind,document,String(screen.workspace.manuals.state.revision)] }
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
             kicker("Saved on this phone")
             if let matches,displayed == identity {
-                if matches.isEmpty { copy("No saved matches. Search online or try another keyword.") }
+                if matches.isEmpty { copy(document.isEmpty ? "No saved matches. Search online or try another keyword." : "No matching pages in this manual.") }
                 else { screen.referenceRows(matches) }
             } else { copy("Checking saved pages…") }
         }.task(id:identity) {
             let target = identity
             if !query.isEmpty { try? await Task.sleep(for:.milliseconds(220)) }
             guard !Task.isCancelled else { return }
-            let found = await Task.detached { [index,model,query,kind] in index.matches(model,query,kind) }.value
+            let found = await Task.detached { [index,model,query,kind,document] in index.matches(model,query,kind,document) }.value
             if !Task.isCancelled { matches = found; displayed = target }
         }
     }
