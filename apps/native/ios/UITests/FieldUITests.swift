@@ -87,6 +87,47 @@ final class FieldUITests: XCTestCase {
         tap("dismiss-keyboard")
     }
 
+    private func endDiagnosis() {
+        tap("Continue diagnosis")
+        XCTAssertTrue(app.staticTexts["Is the freezer display lit?"].waitForExistence(timeout: 30))
+        let lead = reveal("Contacted a lead")
+        ready(lead, "Contacted a lead")
+        lead.tap()
+        let note = reveal(app.descendants(matching: .any).matching(identifier: "endNote").firstMatch)
+        type("endNote", "Called Sam")
+        let title = "End and discard drafts"
+        let end = reveal(title)
+        ready(end, title)
+        end.tap()
+        let prompt = app.alerts[title + "?"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 15))
+        XCTAssertTrue(
+            prompt.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "repair report")).firstMatch.exists
+        )
+        capture("67-end-warning")
+        prompt.buttons["Go back"].tap()
+        ready(end, title)
+        XCTAssertEqual(note.value as? String, "Called Sam")
+        end.tap()
+        XCTAssertTrue(prompt.waitForExistence(timeout: 15))
+        prompt.buttons[title].tap()
+        XCTAssertTrue(app.staticTexts["Work order"].firstMatch.waitForExistence(timeout: 30))
+        let log = reveal("View visit log")
+        ready(log, "View visit log")
+        XCTAssertTrue((log.value as? String)?.contains("Contacted a lead · 1 step") == true)
+        capture("68-ended-job")
+        log.tap()
+        let serial = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "A1850")).firstMatch
+        XCTAssertTrue(serial.waitForExistence(timeout: 30))
+        let message = reveal(app.staticTexts["Called Sam"].firstMatch)
+        ready(message, "Called Sam")
+        XCTAssertFalse(app.buttons["More actions"].exists)
+        XCTAssertFalse(app.buttons["Correct"].exists)
+        capture("69-ended-log")
+        tap("Back")
+        XCTAssertTrue(reveal("Start diagnosis").waitForExistence(timeout: 30))
+    }
+
     private func findJob() {
         tap("Find a job")
         let field = app.textFields["q"].firstMatch
@@ -426,6 +467,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Is the freezer display lit?"].waitForExistence(timeout: 30))
         tap("Back")
         XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 30))
+        endDiagnosis()
         tap("Back")
         tap("Library")
         let search = app.descendants(matching: .any).matching(identifier: "q").firstMatch

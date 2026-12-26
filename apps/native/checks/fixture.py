@@ -286,7 +286,8 @@ class Handler(BaseHTTPRequestHandler):
             if not body.get("id") or body.get("job_id") != job["id"] or body.get("expected_asset_id") != job["asset_id"] or \
                     body.get("symptom") != job["reported_fault"] or body.get("source") != "typed":
                 return self.respond({}, 422)
-            session = dict(id=body["id"], job_id="work0", status="active", created_at="2026-07-01T13:00:00Z")
+            session = dict(id=body["id"], job_id="work0", status="active", step_count=1,
+                           created_at="2026-07-01T13:00:00Z")
             job.update(status="in_progress", session=session, version=2)
             jobs[1].update(status="in_progress", version=2)
             jobs[1]["details"].update(session=session)
@@ -297,18 +298,52 @@ class Handler(BaseHTTPRequestHandler):
             step = dict(id="display", seq=2, kind="step_card", payload=dict(v=1, step_number=1,
                         for_seq=1, card=prompt, validation=events[1]["payload"]["validation"]))
             resource = "/sessions/" + session["id"]
-            routes[resource] = dict(session, events=[issue, step])
+            routes[resource] = dict(session, equipment_at_start=job["asset"], events=[issue, step])
             routes[resource+"/help"] = routes["/sessions/visit/help"]
             return self.respond(dict(session=session, event=issue), 201)
         if self.path == "/v1/sync":
             return self.sync(body)
         self.respond({}, 404)
 
+    end_lock = Lock()
+
+    @staticmethod
+    def end_visit(row):
+        job = routes["/jobs/work0"]
+        session = job["session"]
+        body = row["body"]
+        if (not session or row["method"] != "POST" or row["resource_id"] != session["id"]
+                or row["path"] != "/v1/sessions/" + session["id"] + "/abandon"
+                or body.get("reason") not in ("escalated", "wrong_asset", "fixed_without_app", "other")
+                or not body.get("event_id") or len(body.get("note", "")) > 2000):
+            return dict(id=row["id"], status=422, problem=dict(detail="Check the reason and visit."))
+        live = routes["/sessions/"+session["id"]]
+        payload = dict(v=1, reason=body["reason"])
+        if body.get("note"):
+            payload["note"] = body["note"]
+        if session["status"] == "abandoned":
+            end = live["events"][-1]
+            if end["id"] != body["event_id"] or end["payload"] != payload:
+                return dict(id=row["id"], status=409, problem=dict(detail="This diagnosis has ended."))
+        else:
+            end = dict(id=body["event_id"], seq=len(live["events"])+1, kind="abandoned",
+                       actor="tech", actor_user_id=user["id"], created_at="2026-07-01T13:15:00Z", payload=payload)
+            session.update(status="abandoned")
+            live.update(status="abandoned")
+            live["events"].append(end)
+            summary = dict(id=session["id"], job_id=job["id"], ended_at=end["created_at"], reason=body["reason"])
+            job["ended_diagnoses"] = [summary, *job.get("ended_diagnoses", [])]
+            jobs[1]["details"]["ended_diagnoses"] = job["ended_diagnoses"]
+        return dict(id=row["id"], status=200, body=dict(session, event=end))
+
     def sync(self, body):
         results = []
         for mutation in body["mutations"]:
             sent = mutation["body"]
-            if mutation["path"] == "/v1/sessions/visit/events" and sent["kind"] == "reading":
+            if mutation["path"].endswith("/abandon"):
+                with self.end_lock:
+                    results.append(self.end_visit(mutation))
+            elif mutation["path"] == "/v1/sessions/visit/events" and sent["kind"] == "reading":
                 reading = sent["payload"]
                 if reading["for_card_seq"] != 2 or reading["quantity"] != {"unit": "degF", "value": 54}:
                     return self.respond({}, 422)

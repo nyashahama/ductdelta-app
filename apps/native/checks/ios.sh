@@ -32,7 +32,7 @@ server=$!
 trap 'kill "$server" || true; cat ../fixture.log' EXIT
 xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath build/DerivedData -resultBundlePath build/Field.xcresult \
-  -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 1200 \
+  -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 1800 \
   -skip-testing:FieldUITests/UpgradeUITests test
 grep -F 'POST /v1/auth/email/verify HTTP/1.1" 401' ../fixture.log
 grep -F 'GET /__field/result HTTP/1.1" 200' ../fixture.log

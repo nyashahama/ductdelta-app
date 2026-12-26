@@ -1,10 +1,13 @@
 """Verify sign-in recovery against the native walkthrough's loopback server."""
+import copy
 import json
 import unittest
 from contextlib import closing
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from threading import Thread
+
+from unittest.mock import patch
 
 import fixture
 
@@ -21,6 +24,38 @@ class SignInFixtureTests(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(thread.join)
         self.addCleanup(self.server.shutdown)
+
+    def test_end_note_replay_returns_one_log_on_the_job_and_on_day(self):
+        def request(path, body=None):
+            with closing(HTTPConnection(*self.server.server_address, timeout=3)) as conn:
+                conn.request("GET" if body is None else "POST", "/v1"+path, json.dumps(body) if body else None,
+                             headers={"Authorization":"Bearer synthetic","Content-Type":"application/json"})
+                response = conn.getresponse()
+                self.assertIn(response.status, (200, 201))
+                return json.load(response)
+
+        # Preserve the shared references between the deployed job and Day.
+        routes, jobs = copy.deepcopy((fixture.routes, fixture.jobs))
+        with patch.object(fixture,"routes",routes), patch.object(fixture,"jobs",jobs):
+            path = "/sessions/walk"
+            request("/sessions", dict(id="walk",job_id="work0",expected_asset_id="unit0",
+                                      symptom="Freezer temperature rising",source="typed"))
+            body = dict(event_id="finished",reason="escalated",note="Called Sam")
+            row = dict(id="row",method="POST",resource_id="walk",path="/v1"+path+"/abandon",body=body)
+            for _ in range(2):
+                result, = request("/sync",dict(mutations=[row]))["results"]
+                self.assertEqual(result["status"],200)
+                self.assertEqual(result["body"]["event"]["payload"]["note"], "Called Sam")
+            bad = dict(row,body=dict(body,event_id="other",note="Different"))
+            self.assertEqual(request("/sync",dict(mutations=[bad]))["results"][0]["status"],409)
+            visit = request(path)
+            self.assertEqual(visit["equipment_at_start"]["serial"],"A1850")
+            self.assertEqual(visit["status"],"abandoned")
+            self.assertEqual([e["id"] for e in visit["events"] if e["kind"]=="abandoned"],["finished"])
+            job = request("/jobs/work0")
+            self.assertEqual(job["ended_diagnoses"],jobs[1]["details"]["ended_diagnoses"])
+            self.assertEqual(job["ended_diagnoses"][0]["reason"],"escalated")
+            self.assertNotIn("Called Sam",json.dumps(job))
 
     def test_similar_sites_are_searchable_by_street(self):
         for q,expected in [("Grove",["32 Grove Street","84 Willow Lane"]),("Willow",["84 Willow Lane"]),("Missing",[])]:
