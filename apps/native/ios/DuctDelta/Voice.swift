@@ -69,7 +69,13 @@ struct Voice: View {
             if value == .background || (value != .active && (audio != nil || isHolding)) { finish(.cancel); isHolding = false }
             if value == .active && denied && AVAudioApplication.shared.recordPermission == .granted { denied = false }
         }
-        .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)) { _ in finish(.cancel) }
+        .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)) { notification in
+            // The end of an earlier interruption must not cancel a fresh take.
+            let type = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            if type != AVAudioSession.InterruptionType.ended.rawValue { interrupt() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.mediaServicesWereLostNotification)) { _ in interrupt() }
+        .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.mediaServicesWereResetNotification)) { _ in interrupt() }
         .onDisappear { finish(.cancel); review = nil }
     }
 
@@ -123,6 +129,7 @@ struct Voice: View {
                 while !Task.isCancelled && take == id && elapsed < 59 {
                     try? await Task.sleep(for:.seconds(1))
                     guard !Task.isCancelled,take == id else { return }
+                    guard recorder.isRecording else { interrupt(); return }
                     elapsed += 1
                 }
                 if take == id && !Task.isCancelled { finish(.limit) }
@@ -135,24 +142,33 @@ struct Voice: View {
         }
     }
 
+    private func interrupt() {
+        guard take != nil else { return }
+        finish(.cancel)
+        failure = "Recording interrupted. Try again or type instead."
+    }
+
     private func finish(_ reason:TakeEnd) {
         guard let id = take else { return }
         take = nil
         if isHolding && reason == .cancel { suppressTap = Date().addingTimeInterval(0.4) }
         timer?.cancel()
         permission?.cancel()
-        let result = gate.finish(id,reason:phase == .active ? reason : .cancel)
+        let recording = audio?.isRecording == true
+        let result = gate.finish(id,reason:phase == .active ? reason : .cancel,recording:recording)
         guard let recorder = audio else { return }
-        let ms = Int(recorder.currentTime*1000)
+        let seconds = recording ? recorder.currentTime : 0
         recorder.stop()
         audio = nil
         try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
         defer { try? FileManager.default.removeItem(at:recorder.url) }
+        if !recording && reason != .cancel { failure = "Recording interrupted. Try again or type instead." }
         guard result != .discard else { return }
-        guard ms >= 500,ms <= 60_000,let bytes = try? Data(contentsOf:recorder.url),!bytes.isEmpty else {
+        guard seconds >= 0.5,seconds <= 60,let bytes = try? Data(contentsOf:recorder.url),!bytes.isEmpty else {
             failure = "Recording too short or interrupted. Try again or type instead."
             return
         }
+        let ms = Int(seconds*1000)
         if result == .review { duration = ms; review = bytes }
         else { send(bytes,ms) }
     }

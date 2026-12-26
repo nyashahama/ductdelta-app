@@ -15,9 +15,11 @@ final class VoiceGate {
     }
     func canStart(_ id:UUID, active:Bool) -> Bool { current == id && active }
     func cancel() { current = nil; held = false }
-    func finish(_ id:UUID,reason:TakeEnd) -> TakeResult {
+    func finish(_ id:UUID,reason:TakeEnd,recording:Bool = true) -> TakeResult {
         guard current == id else { return .discard }
         defer { cancel() }
+        // Release or the time limit can beat the system's interruption callback.
+        guard recording else { return .discard }
         switch reason {
         case .cancel: return .discard
         case .limit: return .review

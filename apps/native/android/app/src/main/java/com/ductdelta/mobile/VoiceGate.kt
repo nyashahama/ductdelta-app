@@ -18,9 +18,10 @@ class VoiceGate {
     }
     fun canStart(id:UUID,active:Boolean) = current == id && active
     fun cancel() { current = null; held = false }
-    fun finish(id:UUID,reason:TakeEnd):TakeResult {
+    fun finish(id:UUID,reason:TakeEnd,recording:Boolean = true):TakeResult {
         if (current != id) return TakeResult.DISCARD
-        val result = when (reason) {
+        // Release or the time limit can beat the system's interruption callback.
+        val result = if (!recording) TakeResult.DISCARD else when (reason) {
             TakeEnd.CANCEL -> TakeResult.DISCARD
             TakeEnd.LIMIT -> TakeResult.REVIEW
             TakeEnd.RELEASE -> if (held) TakeResult.SUBMIT else TakeResult.DISCARD

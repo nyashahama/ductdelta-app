@@ -3,6 +3,8 @@ package com.ductdelta.mobile
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
 import androidx.core.net.toUri
 import android.os.Build
@@ -26,6 +28,10 @@ import kotlinx.coroutines.delay
 import java.io.File
 import java.util.UUID
 
+// Android 10+ can keep writing a valid audio file while another app takes the mic.
+private fun MediaRecorder.hasInput():Boolean = Build.VERSION.SDK_INT < 29 ||
+    runCatching { activeRecordingConfiguration?.isClientSilenced == false }.getOrDefault(false)
+
 @Composable fun FieldModel.Voice(purpose:String = "voice note",onRecord:(ByteArray,Int)->Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -36,25 +42,38 @@ import java.util.UUID
     var waiting by remember { mutableStateOf<UUID?>(null) }
     var granted by remember { mutableStateOf<UUID?>(null) }
     var audio by remember { mutableStateOf<MediaRecorder?>(null) }
+    var monitor by remember { mutableStateOf<AudioManager.AudioRecordingCallback?>(null) }
     var started by remember { mutableLongStateOf(0L) }
     var elapsed by remember { mutableIntStateOf(0) }
     var pending by remember { mutableStateOf<Pair<ByteArray,Int>?>(null) }
     var denied by remember { mutableStateOf(false) }
     fun active() = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
 
+    fun release(device:MediaRecorder) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            monitor?.let { runCatching { device.unregisterAudioRecordingCallback(it) } }
+            monitor = null
+        }
+        device.release()
+    }
+
     fun end(reason:TakeEnd) {
         val id = take ?: return
         take = null
         granted = null
-        val result = gate.finish(id,if (active()) reason else TakeEnd.CANCEL)
-        val device = audio ?: return
+        val action = if (active()) reason else TakeEnd.CANCEL
+        val device = audio
         audio = null
+        val recording = action != TakeEnd.CANCEL && device?.hasInput() == true
+        val result = gate.finish(id,action,recording)
+        if (device == null) return
         val duration = (SystemClock.elapsedRealtime() - started).toInt()
         val ok = runCatching { device.stop() }.isSuccess
-        device.release()
+        release(device)
         try {
+            if (!recording && action != TakeEnd.CANCEL) error = "Recording interrupted. Try again or type instead."
             if (result == TakeResult.DISCARD) return
-            if (!ok || duration !in 500..60000 || !file.isFile) {
+            if (!ok || duration !in 500..60000 || !file.isFile || file.length() == 0L) {
                 error = "Recording too short or interrupted. Try again or type instead."
                 return
             }
@@ -62,6 +81,12 @@ import java.util.UUID
             if (result == TakeResult.REVIEW || busy) pending = bytes to duration else send(bytes,duration)
         } catch (_:Exception) { error = "Recording unavailable. You can type instead." }
         finally { file.delete() }
+    }
+
+    fun interrupt(id:UUID) {
+        if (take != id) return
+        end(TakeEnd.CANCEL)
+        error = "Recording interrupted. Try again or type instead."
     }
 
     fun start(id:UUID) {
@@ -79,14 +104,27 @@ import java.util.UUID
             recorder.setAudioEncodingBitRate(64000)
             recorder.setMaxDuration(61000)
             recorder.setOutputFile(file.absolutePath)
-            recorder.setOnErrorListener { _,_,_ -> if (take == id) end(TakeEnd.CANCEL) }
+            recorder.setOnErrorListener { _,_,_ -> interrupt(id) }
+            recorder.setOnInfoListener { _,what,_ ->
+                if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED ||
+                    what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED) interrupt(id)
+            }
             recorder.prepare()
+            if (Build.VERSION.SDK_INT >= 29) {
+                val callback = object : AudioManager.AudioRecordingCallback() {
+                    override fun onRecordingConfigChanged(configs:List<AudioRecordingConfiguration>) {
+                        if (configs.any { it.isClientSilenced }) interrupt(id)
+                    }
+                }
+                recorder.registerAudioRecordingCallback(context.mainExecutor,callback)
+                monitor = callback
+            }
             recorder.start()
             audio = recorder
             elapsed = 0
             started = SystemClock.elapsedRealtime()
         } catch (_:Exception) {
-            device?.release()
+            device?.let { release(it) }
             file.delete()
             end(TakeEnd.CANCEL)
             error = "Microphone unavailable. You can type instead."
