@@ -26,6 +26,10 @@ func guidedRepair(_ draft: Record) -> Bool {
     !draft.str("proposal").isEmpty || draft.str("accepted") == "yes" || draft.str("_fromProposal") == "yes"
 }
 
+func reportEditContext(_ report: Record) -> String {
+    ["job_id", "session_id", "confirmed_by"].map { report.str($0) }.joined(separator: "|")
+}
+
 extension FieldModel {
     var stopped: Bool { results.rows("events").contains(where: safetyStop) }
     var evidence: RepairEvidence? { repairReading(results, specs) }
@@ -105,7 +109,7 @@ extension FieldModel {
     }
 
     private var editContext: String {
-        ["job_id", "session_id", "confirmed_by"].map { record.str($0) }.joined(separator: "|")
+        reportEditContext(record)
     }
 
     var editProblem: String {

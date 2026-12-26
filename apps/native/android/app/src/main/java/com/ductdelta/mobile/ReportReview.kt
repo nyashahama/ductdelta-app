@@ -133,8 +133,11 @@ suspend fun FieldModel.prepareReport(acceptedVisit: Record? = null) {
     }
 }
 
+fun reportEditContext(report: Record) =
+    listOf("job_id", "session_id", "confirmed_by").joinToString("|") { report.str(it) }
+
 private val FieldModel.editContext
-    get() = listOf("job_id", "session_id", "confirmed_by").joinToString("|") { record.str(it) }
+    get() = reportEditContext(record)
 
 val FieldModel.editProblem: String
     get() {

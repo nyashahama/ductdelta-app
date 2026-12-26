@@ -113,6 +113,7 @@ struct EarlierNote {
 }
 
 func draftPreview(_ target: Route, _ draft: Record) -> String {
+    if target.page == .edit { return "Check report" }
     if [Page.help, .reply].contains(target.page) { return "Unsent · " + String(target.id.suffix(8)) }
     if target.page == .repair && guidedRepair(draft) { return "Review the original visit" }
     if target.page == .new { return singleLine(draft.str("site")).fallback("No site selected") }

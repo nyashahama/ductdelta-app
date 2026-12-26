@@ -42,6 +42,27 @@ final class DraftChoiceTests: XCTestCase {
         XCTAssertEqual(work.draftChoices(zone)[route.draft]?.detail, "Check job")
     }
 
+    @MainActor func testEditLabelsUseMatchingJobAndLatestReportOnly() async throws {
+        let work = try ServiceStub().restore()
+        let route = Route(.edit, uuid7(), uuid7(), 2)
+        let source = Route(.repair, uuid7(), route.context, 2)
+        let closed = job(source, "B12", "13").adding(["status": "closed", "fix_record_id": route.id])
+        let report: Record = [
+            "id": route.id, "job_id": source.id, "asset_id": route.context, "confirmed_by": "tech", "version": 2,
+        ]
+        try work.saveDraft(route.draft, fields: ["_editContext": source.id + "||tech", "root_cause": "Private"])
+        try work.store(source.path, closed)
+        XCTAssertEqual(work.draftChoices(zone)[route.draft]?.detail, "Check report")
+        try work.store(route.path, report)
+        XCTAssertEqual(work.draftChoices(zone)[route.draft]?.detail, "Grove Bakery\nUnsent edits")
+        try work.store(route.path, report.adding(["version": 3]))
+        let option = try XCTUnwrap(work.draftChoices(zone)[route.draft])
+        XCTAssertEqual(option.detail, "Grove Bakery\nReport changed")
+        XCTAssertEqual(option.route, route)
+        try work.store(source.path, closed.adding(["assigned_to": "other", "version": 3]))
+        XCTAssertEqual(work.draftChoices(zone)[route.draft]?.detail, "Check report")
+    }
+
     @MainActor func testMalformedEntriesCannotNavigateOrHideValidWork() async throws {
         let work = try ServiceStub().restore()
         let bad = [

@@ -58,8 +58,33 @@ private data class DraftLabel(
 // serial from the old draft or use a fault or a reading as its title.
 private fun Workspace.draftLabel(route: Route, draft: Record, step: Int): DraftLabel? {
     val visit = route.page in listOf(Page.VISIT, Page.READING)
-    val id = if (visit) route.context else route.id
-    if (route.page in listOf(Page.NEW, Page.HELP, Page.REPLY, Page.EDIT)) return null
+    var id = if (visit) route.context else route.id
+    var note = ""
+    if (route.page == Page.EDIT) {
+        val report =
+            try {
+                cached(route.path)
+            } catch (_: IOException) {
+                return null
+            }
+        if (
+            !validSession(origin, profile) ||
+                !readableReport(report, route.id) ||
+                report.str("asset_id") != route.context ||
+                report.int("version") < route.version ||
+                draft.str("_editContext") != reportEditContext(report)
+        )
+            return null
+        val (job, blocked) = reportContext(report.str("job_id")) ?: return null
+        val link = reportHistory(job, profile, report, blocked)?.source ?: return null
+        id = link.job
+        note =
+            joined(
+                if (link.total > 1) link.label else "",
+                if (report.int("version") > route.version) "Report changed" else "Unsent edits",
+            )
+    }
+    if (route.page in listOf(Page.NEW, Page.HELP, Page.REPLY)) return null
     val saved =
         try {
             cached("/jobs/$id")
@@ -77,10 +102,10 @@ private fun Workspace.draftLabel(route: Route, draft: Record, step: Int): DraftL
     val expectsUnit = route.page in listOf(Page.START, Page.REPAIR, Page.PLAN)
     if (expectsUnit && unit.isNotEmpty() && route.context != unit)
         return DraftLabel(route, "Unit changed", "", "", "")
+    if (route.page == Page.EDIT && unit != route.context) return null
     if (asset.id != unit) return null
     val ref = singleLine(job.str("external_ref"))
     val site = singleLine(asset.str("site_name"))
-    var note = ""
     if (expectsUnit && unit.isEmpty() && route.context.isNotEmpty()) note = "Check unit"
     if (route.page == Page.READING) note = if (step > 0) "Step " + step else "Check visit"
     if (route.page == Page.REPAIR && guidedRepair { draft.str(it) })

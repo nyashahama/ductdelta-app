@@ -117,6 +117,7 @@ class EarlierNote(item: Record) {
 }
 
 fun draftPreview(target: Route, draft: Record): String {
+    if (target.page == Page.EDIT) return "Check report"
     if (target.page in listOf(Page.HELP, Page.REPLY)) return "Unsent · " + target.id.takeLast(8)
     if (target.page == Page.REPAIR && guidedRepair { draft.str(it) })
         return "Review the original visit"

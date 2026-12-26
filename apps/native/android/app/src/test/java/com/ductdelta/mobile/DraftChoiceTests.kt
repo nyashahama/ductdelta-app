@@ -66,6 +66,36 @@ class DraftChoiceTests {
     }
 
     @Test
+    fun editLabelsUseMatchingJobAndLatestReportOnly() = runBlocking {
+        val work = ServiceStub().restore()
+        val route = Route(Page.EDIT, uuid7(), uuid7(), 2)
+        val source = Route(Page.REPAIR, uuid7(), route.context, 2)
+        val closed = job(source, "B12", "13").put("status", "closed").put("fix_record_id", route.id)
+        val report =
+            obj(
+                "id" to route.id,
+                "job_id" to source.id,
+                "asset_id" to route.context,
+                "confirmed_by" to "tech",
+                "version" to 2,
+            )
+        work.saveDraft(
+            route.draft,
+            obj("_editContext" to source.id + "||tech", "root_cause" to "Private"),
+        )
+        work.store(source.path, closed)
+        assertEquals("Check report", work.draftChoices(zone)[route.draft]?.detail)
+        work.store(route.path, report)
+        assertEquals("Grove Bakery\nUnsent edits", work.draftChoices(zone)[route.draft]?.detail)
+        work.store(route.path, report.adding(obj("version" to 3)))
+        val option = requireNotNull(work.draftChoices(zone)[route.draft])
+        assertEquals("Grove Bakery\nReport changed", option.detail)
+        assertEquals(route, option.route)
+        work.store(source.path, closed.adding(obj("assigned_to" to "other", "version" to 3)))
+        assertEquals("Check report", work.draftChoices(zone)[route.draft]?.detail)
+    }
+
+    @Test
     fun malformedEntriesCannotNavigateOrHideValidWork() = runBlocking {
         val work = ServiceStub().restore()
         val bad =

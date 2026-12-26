@@ -48,8 +48,23 @@ extension Workspace {
     // serial from the old draft or use a fault or a reading as its title.
     private func draftLabel(_ route: Route, _ draft: Record, step: Int) -> DraftLabel? {
         let visit = [.visit, .reading].contains(route.page)
-        let id = visit ? route.context : route.id
-        guard ![Page.new, .help, .reply, .edit].contains(route.page),
+        var id = visit ? route.context : route.id
+        var note = ""
+        if route.page == .edit {
+            guard validSession(origin, profile), let report = try? cached(route.path),
+                readableReport(report, route.id), report.str("asset_id") == route.context,
+                report.int("version") >= route.version,
+                draft.str("_editContext") == reportEditContext(report),
+                let context = reportContext(report.str("job_id")),
+                let link = reportHistory(context.job, profile, report, context.blocked)?.source
+            else { return nil }
+            id = link.job
+            note = [
+                link.total > 1 ? link.label : "",
+                report.int("version") > route.version ? "Report changed" : "Unsent edits",
+            ].joinedNonEmpty()
+        }
+        guard ![Page.new, .help, .reply].contains(route.page),
             let saved = try? cached("/jobs/" + id)
         else { return nil }
         let job = withJobSite(jobView(saved.isEmpty ? ["id": id] : saved, queue))
@@ -65,10 +80,10 @@ extension Workspace {
             return DraftLabel(
                 key: route.draft, route: route, heading: "Unit changed", serial: "", opened: "", note: "")
         }
+        if route.page == .edit && unit != route.context { return nil }
         guard asset.id == unit else { return nil }
         let ref = singleLine(job.str("external_ref"))
         let site = singleLine(asset.str("site_name"))
-        var note = ""
         if expectsUnit && unit.isEmpty && !route.context.isEmpty { note = "Check unit" }
         if route.page == .reading { note = step > 0 ? "Step " + String(step) : "Check visit" }
         if route.page == .repair && guidedRepair(draft) {

@@ -54,7 +54,9 @@ source paths, schema and web checks describe the earlier client.
 - Label a saved form from the current assignment or a pending new job.
   Use site and work order, then serial and company-local opening time to
   distinguish similar visits. A changed unit or assignment removes these
-  details. Keep readings, address, fault and notes inside their forms.
+  details. For report edits, check the original visit and the job’s report
+  history first. Distinguish unsent edits from a report changed elsewhere.
+  Keep readings, address, fault and notes inside their forms.
   Show a damaged entry without a navigation link and preserve the others.
   Discard only the precise stored copy the owner reviewed, during the
   same sign-in. A changed draft, receipt or new session ends that review.
