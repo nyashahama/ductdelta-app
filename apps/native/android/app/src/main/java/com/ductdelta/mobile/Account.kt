@@ -220,8 +220,16 @@ private val CheckCorrection.assignmentLabel: String
         Page.ACCOUNT -> {
             Heading("DuctDelta")
             Copy("Android · ${BuildConfig.VERSION_NAME}")
+            Copy("Build " + BuildConfig.VERSION_CODE)
             Copy(joined(company.str("name"),zone.id,company.str("unit_system").words()))
             Copy(origin)
+            var reading by remember { mutableStateOf(false) }
+            Link(if (reading) "Hide font license" else "Geist font license",Icons.Default.Info) { reading = !reading }
+            if (reading) {
+                val resources = LocalContext.current.resources
+                val license = remember { resources.openRawResource(R.raw.geist_license).bufferedReader().use { it.readText() } }
+                SelectionContainer { Copy(license,Ink,15) }
+            }
         }
         Page.SIGNOUT -> {
             Heading("Sign out of DuctDelta?")

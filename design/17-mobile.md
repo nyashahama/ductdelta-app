@@ -30,6 +30,8 @@ source paths, schema and web checks describe the earlier client.
   Keep the original request ID until a matching receipt arrives. Retry
   after reconnect and on return to the foreground. Keep unconfirmed work
   visible in Sync, with explicit recovery for conflicts.
+- Show the platform, app version and exact build on App details. Keep the
+  bundled font license available there without a network connection.
 - List signed-in devices from a live response only. Identify sessions by
   platform, company-local sign-in time to the second, and a stable number
   for ties. Never offer the current phone as a remote sign-out target.

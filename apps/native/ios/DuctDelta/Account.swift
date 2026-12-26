@@ -1,5 +1,19 @@
 import SwiftUI
 
+private struct FontLicense:View {
+    @State private var reading = false
+    private static let license = Bundle.main.url(forResource:"LICENSE",withExtension:"txt")
+        .flatMap { try? String(contentsOf:$0,encoding:.utf8) }
+
+    var body:some View {
+        link(reading ? "Hide font license" : "Geist font license","doc.text") { reading.toggle() }
+        if reading {
+            copy(Self.license ?? "Geist uses the SIL Open Font License, Version 1.1.",.ink,15)
+                .textSelection(.enabled)
+        }
+    }
+}
+
 private extension CheckCorrection {
     var assignmentLabel: String {
         [site,serial.isEmpty ? "" : "S/N " + serial].joinedNonEmpty()
@@ -87,8 +101,12 @@ extension FieldScreen {
         case .account:
             heading("DuctDelta")
             copy("iOS · " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""))
+            if let build = Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String {
+                copy("Build " + build)
+            }
             copy([m.company.str("name"),m.zone.identifier,m.company.str("unit_system").words].joinedNonEmpty())
             copy(workspace.origin)
+            FontLicense()
         case .signOut:
             heading("Sign out of DuctDelta?")
             copy(pending)
