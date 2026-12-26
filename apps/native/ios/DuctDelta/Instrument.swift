@@ -1,4 +1,5 @@
 import SwiftUI
+import Darwin
 
 private struct ScaleMarks: View {
     let scale: MeterScale
@@ -10,10 +11,12 @@ private struct ScaleMarks: View {
             let high = scale.position(scale.target+(scale.tolerance ?? 0))
             let center = CGPoint(x:size.width/2,y:size.height-5)
             func point(_ position:Double,_ inset:CGFloat) -> CGPoint {
-                if !dial { return CGPoint(x:5+(size.width-10)*position,y:inset) }
+                if !dial { return CGPoint(x:5+(size.width-10)*CGFloat(position),y:inset) }
                 let radians = Double.pi*(1+position)
                 let radius = center.y-2-inset
-                return CGPoint(x:center.x+cos(radians)*radius,y:center.y+sin(radians)*radius)
+                let x = CGFloat(Darwin.cos(radians)) * radius
+                let y = CGFloat(Darwin.sin(radians)) * radius
+                return CGPoint(x:center.x+x,y:center.y+y)
             }
             func line(_ p1:CGPoint,_ p2:CGPoint,_ color:Color,_ width:CGFloat) {
                 var line = Path()

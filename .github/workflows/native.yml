@@ -49,15 +49,28 @@ jobs:
           path: apps/native/android-shots
           retention-days: 7
   ios:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     concurrency:
-      group: native-ios-intel-${{ github.ref }}
+      group: native-ios-apple-${{ github.ref }}
       cancel-in-progress: false
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - working-directory: apps/native/ios
         run: swift test
+      - name: Use a stable Xcode 26 toolchain when installed
+        run: |
+          python3 - <<'PY'
+          import glob, os, re
+          choices = {}
+          for path in glob.glob("/Applications/Xcode_26*.app"):
+              match = re.fullmatch(r"/Applications/Xcode_(26(?:\.\d+){1,2})\.app", path)
+              if match:
+                  choices[tuple(map(int,match[1].split(".")))] = path
+          if choices:
+              with open(os.environ["GITHUB_ENV"],"a") as env:
+                  print("DEVELOPER_DIR=" + choices[max(choices)] + "/Contents/Developer",file=env)
+          PY
       - name: Cache the XcodeGen release archive
         uses: actions/cache@v4
         with:
