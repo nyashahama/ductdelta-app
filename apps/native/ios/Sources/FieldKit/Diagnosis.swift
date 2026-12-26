@@ -80,6 +80,7 @@ extension FieldModel {
         perform { [self] in
             guard flush() else { return }
             if let audio { fields = try workspace.stageMedia(route.draft,fields:fields,bytes:audio,key:"issueAudio") }
+            guard actionWait == 0 else { return }
             transferProgress = "Transcribing recording"
             defer { if workspace.signedIn { fields = workspace.issueFields(route) } }
             do { try await workspace.transcribeIssue(route) }

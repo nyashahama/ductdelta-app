@@ -6,11 +6,12 @@ extension FieldScreen {
         if data.int("version") != route.version || (data.flag("pending") && !data.flag("can_identify")) {
             warning("This job changed. Review it before selecting equipment.")
         } else {
-            let mode = field("mode").fallback(workspace.offline ? "new" : "existing")
+            let mode = identifyMode
             options([("existing","Find unit"),("new","Add unit")],mode) { set("mode",$0); m.results = [:] }
             if mode == "existing" {
                 input("unit","Site, model or serial",done:findUnit)
-                action("Find units",symbol:"magnifyingglass",findUnit)
+                if m.results.flag("saved") { copy("Showing only units saved on this phone.",.cobalt,15,true) }
+                requestAction(m.results.flag("saved") ? "Retry full list" : "Find units",symbol:"magnifyingglass",findUnit)
                 ForEach(m.results.rows("items"),id:\.id) { unit in
                     panel {
                         heading(unit.site,20)
@@ -22,12 +23,28 @@ extension FieldScreen {
                     }
                 }
             } else { newUnit }
-            if m.results["items"] != nil && m.results.rows("items").isEmpty { copy("No matches found.") }
-            if !m.results.str("next_cursor").isEmpty { action("More results",primary:false) { m.search("",append:true) } }
+            if m.results["items"] != nil && m.results.rows("items").isEmpty {
+                copy(m.results.flag("saved") ? "No saved matches. Reconnect to search the full list." : "No matches found.")
+            }
+            let cursor = m.results.str("next_cursor")
+            if m.results.flag("saved") && cursor.hasPrefix("saved-") {
+                action("More saved results",primary:false) { m.search("",append:true) }
+            } else if !cursor.isEmpty {
+                requestAction("More results",primary:false) { m.search("",append:true) }
+            }
         }
     }
 
-    func findUnit() { m.search(query("/assets",[("q",field("unit")),("limit","50")])) }
+    private var identifyMode: String { field("mode").fallback(workspace.offline ? "new" : "existing") }
+
+    private func identifySearch(_ path: String) {
+        guard m.actionWait == 0, !m.busy else { return }
+        // Falling back to saved matches can change connectivity mid-search.
+        m.fields["mode"] = identifyMode
+        m.search(path)
+    }
+
+    func findUnit() { identifySearch(query("/assets",[("q",field("unit")),("limit","50")])) }
     var siteChosen: Bool { !field("siteId").isEmpty && field("site") == field("selectedSite") }
     var matchedModel: Bool { field("matched") == field("manufacturer") + "|" + field("model") && !field("modelId").isEmpty }
 
@@ -35,7 +52,7 @@ extension FieldScreen {
         if !field("_plate").isEmpty {
             MediaImage(workspace:workspace,id:field("_plate"),address:"",local:true)
             copy("Photo saved with this unit. Check the label and correct any details.")
-            action("Read nameplate",primary:false) { m.perform { try await readPlate() } }
+            requestAction("Read nameplate",primary:false) { m.perform { try await readPlate() } }
             link("Remove photo","trash",danger:true) {
                 set("_plate","")
                 set("plate","")
@@ -50,7 +67,10 @@ extension FieldScreen {
             }
         }
         input("site","Site name",next:siteChosen ? "manufacturer" : "address")
-        action("Find existing sites",primary:false) { m.search(query("/sites",[("q",field("site")),("limit","50")])) }
+        if m.results.flag("saved") { copy("Showing only sites saved on this phone.",.cobalt,15,true) }
+        requestAction(m.results.flag("saved") ? "Retry full list" : "Find existing sites",primary:false) {
+            identifySearch(query("/sites",[("q",field("site")),("limit","50")]))
+        }
         ForEach(m.results.rows("items").filter { $0["name"] != nil },id:\.id) { site in
             link(site.str("name"),"mappin",site.str("address")) {
                 for (key,value) in newSiteFields(site) { set(key,value) }
@@ -61,8 +81,8 @@ extension FieldScreen {
         else { input("address","New site address",next:"manufacturer") }
         input("manufacturer","Manufacturer",next:"model")
         input("model","Model",next:"serial")
-        action("Match model to manuals",primary:false) {
-            m.search(query("/equipment-models",[("q",[field("manufacturer"),field("model")].joinedNonEmpty(" "))]))
+        requestAction("Match model to manuals",primary:false) {
+            identifySearch(query("/equipment-models",[("q",[field("manufacturer"),field("model")].joinedNonEmpty(" "))]))
         }
         ForEach(m.results.rows("items").filter { $0["family"] != nil },id:\.id) { model in
             link([model.str("manufacturer"),model.str("family")].joinedNonEmpty()) {
@@ -78,6 +98,8 @@ extension FieldScreen {
     }
 
     func readPlate() async throws {
+        guard m.actionWait == 0 else { return }
+        m.fields["mode"] = "new"
         guard let bytes = try workspace.stagedMedia(field("_plate")) else { throw ServiceError("Choose a new photo.") }
         do {
             let key = try await workspace.upload(bytes,kind:"photo")
@@ -102,7 +124,7 @@ extension FieldScreen {
             } else { m.notice = "Review every field against the nameplate." }
         } catch is URLError {
             m.notice = "Photo saved on this phone. Type the details or retry when connected."
-        } catch let issue as ServiceError where [422,503].contains(issue.status) {
+        } catch let issue as ServiceError where issue.retryAfter == 0 && [422,503].contains(issue.status) {
             m.notice = "Couldn’t read the label. Type the details or try another photo."
         }
     }

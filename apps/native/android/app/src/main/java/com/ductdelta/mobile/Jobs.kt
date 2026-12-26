@@ -8,6 +8,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 
@@ -184,6 +185,14 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     }
 }
 
+@Composable private fun FieldModel.RequestAction(title: String, primary: Boolean = true, icon: ImageVector? = null,
+                                                  enabled: Boolean = true, onClick: () -> Unit) {
+    val control = RetryAction(title,actionWait,enabled && !busy)
+    Action(control.label,primary,icon,enabled = control.enabled) {
+        if (actionWait == 0 && !busy) onClick()
+    }
+}
+
 @Composable private fun FieldModel.StartVisit() {
     val asset = record.obj("asset")
     if (route.context != asset.id || record.str("status") !in listOf("open","in_progress")) {
@@ -199,7 +208,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     if (comparing) {
         if (results.id != existing.id) {
             Alert("Review the current visit before continuing.")
-            Action("Reload visit") { perform { load() } }
+            RequestAction("Reload visit") { perform { load() } }
             return
         }
         Panel(Sky) {
@@ -219,7 +228,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
             Action("Use transcription",false,enabled = field("transcript").isNotEmpty()) { approveVoice(false) }
         } else if (!comparing) {
             Copy("Recording saved on this phone. Retry to get a transcript, or discard it and type the issue.")
-            Action(if (actionWait > 0) "Retry in $actionWait s" else "Retry transcription",enabled = actionWait == 0) { transcribe() }
+            RequestAction("Retry transcription") { transcribe() }
         }
         Link("Discard recording and type",danger = true) {
             removeIssueAudio()
@@ -258,12 +267,12 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     }
     if (comparing) {
         if (results.str("status") == "active" && visitWritable(record,results,user.id,workspace.queue))
-            Action("Add new observations to visit") { addToCurrent() }
+            RequestAction("Add new observations to visit") { addToCurrent() }
         Confirm("Continue without adding","Discard this unsent issue and its photos?",true) {
             perform { finishStart(existing.id) }
         }
     } else {
-        Action(if (actionWait > 0) "Retry in $actionWait s" else "Start diagnosis",enabled = !busy && issueText.isNotBlank() && actionWait == 0) { startDiagnosis() }
+        RequestAction("Start diagnosis",enabled = issueText.isNotBlank()) { startDiagnosis() }
         val report = workspace.drafts.obj(manualRepair.draft).str("symptom")
         if (photos.isNotEmpty() || field("issueAudio").isNotBlank())
             Copy("A repair without diagnosis uses the text only. Your photos and recording stay in this draft.")
@@ -274,6 +283,8 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
 }
 
 private suspend fun FieldModel.readPlate() {
+    if (actionWait > 0) return
+    fields = fields + ("mode" to "new")
     val bytes = workspace.stagedMedia(field("_plate")) ?: throw ServiceError(0,"Choose a new photo.")
     try {
         val key = workspace.upload(bytes,"photo")
@@ -295,7 +306,7 @@ private suspend fun FieldModel.readPlate() {
             notice = "Possible match. Compare the unit and site before linking."
         } else notice = "Review every field against the nameplate."
     } catch (issue:ServiceError) {
-        if (issue.status !in listOf(422,503)) throw issue
+        if (issue.retryAfter > 0 || issue.status !in listOf(422,503)) throw issue
         notice = "Couldn’t read the label. Type the details or try another photo."
     } catch (_:java.io.IOException) {
         notice = "Photo saved on this phone. Type the details or retry when connected."
@@ -307,10 +318,17 @@ private suspend fun FieldModel.readPlate() {
     if (record.int("version") != route.version || (record.flag("pending") && !record.flag("can_identify"))) { Alert("This job changed. Review it before selecting equipment."); return }
     val mode = field("mode").ifEmpty { if (workspace.offline) "new" else "existing" }
     Options(listOf("existing" to "Find unit","new" to "Add unit"),mode) { set("mode",it); results = obj() }
+    fun identifySearch(path: String) {
+        if (actionWait > 0 || busy) return
+        // Falling back to saved matches can change connectivity mid-search.
+        fields = fields + ("mode" to mode)
+        search(path)
+    }
     if (mode == "existing") {
-        val find = { search(query("/assets","q" to field("unit"),"limit" to "50")) }
+        val find = { identifySearch(query("/assets","q" to field("unit"),"limit" to "50")) }
         Input("unit","Site, model or serial",onDone = find)
-        Action("Find units",icon = Icons.Default.Search,onClick = find)
+        if (results.flag("saved")) Copy("Showing only units saved on this phone.",Blue,15,true)
+        RequestAction(if (results.flag("saved")) "Retry full list" else "Find units",icon = Icons.Default.Search,onClick = find)
         results.rows("items").forEach { asset ->
             Panel {
                 Heading(asset.title(),20)
@@ -325,14 +343,17 @@ private suspend fun FieldModel.readPlate() {
         if (field("_plate").isNotEmpty()) {
             MediaImage(field("_plate"),"",local = true)
             Copy("Photo saved with this unit. Check the label and correct any details.")
-            Action("Read nameplate",false) { perform { readPlate() } }
+            RequestAction("Read nameplate",false) { perform { readPlate() } }
             Link("Remove photo",Icons.Default.Delete,danger = true) { set("_plate",""); set("plate",""); flush() }
         } else Photo { bytes -> perform {
             fields = workspace.stageNameplate(route.draft,fields,bytes)
             if (!workspace.offline) readPlate()
         } }
         Input("site","Site name")
-        Action("Find existing sites", false) { search(query("/sites","q" to field("site"),"limit" to "50")) }
+        if (results.flag("saved")) Copy("Showing only sites saved on this phone.",Blue,15,true)
+        RequestAction(if (results.flag("saved")) "Retry full list" else "Find existing sites",false) {
+            identifySearch(query("/sites","q" to field("site"),"limit" to "50"))
+        }
         results.rows("items").filter { it.has("name") }.forEach { site ->
             Link(site.str("name"),Icons.Default.Place,site.str("address")) {
                 newSiteFields(site).forEach { (key,value) -> set(key,value) }
@@ -343,7 +364,7 @@ private suspend fun FieldModel.readPlate() {
         if (existing) Copy("Existing site selected",Blue) else Input("address","New site address")
         Input("manufacturer","Manufacturer")
         Input("model","Model")
-        Action("Match model to manuals",false) { search(query("/equipment-models","q" to "${field("manufacturer")} ${field("model")}".trim())) }
+        RequestAction("Match model to manuals",false) { identifySearch(query("/equipment-models","q" to "${field("manufacturer")} ${field("model")}".trim())) }
         results.rows("items").filter { it.has("family") }.forEach { model ->
             Link(joined(model.str("manufacturer"),model.str("family"))) {
                 set("modelId",model.id); set("matched",field("manufacturer") + "|" + field("model")); results = obj()
@@ -371,6 +392,12 @@ private suspend fun FieldModel.readPlate() {
             }
         }
     }
-    if (results.has("items") && results.rows("items").isEmpty()) Copy("No matches found.")
-    if (results.str("next_cursor").isNotEmpty()) Action("More results",false) { search("",true) }
+    if (results.has("items") && results.rows("items").isEmpty())
+        Copy(if (results.flag("saved")) "No saved matches. Reconnect to search the full list." else "No matches found.")
+    val cursor = results.str("next_cursor")
+    if (results.flag("saved") && cursor.startsWith("saved-")) {
+        Action("More saved results",false) { search("",true) }
+    } else if (cursor.isNotEmpty()) {
+        RequestAction("More results",false) { search("",true) }
+    }
 }

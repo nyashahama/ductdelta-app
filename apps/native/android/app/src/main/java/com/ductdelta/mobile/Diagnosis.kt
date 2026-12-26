@@ -70,6 +70,7 @@ fun FieldModel.approveVoice(append:Boolean) {
 fun FieldModel.transcribe(audio:ByteArray? = null) = perform {
     if (!flush()) return@perform
     if (audio != null) fields = workspace.stageMedia(route.draft,fields,audio,"issueAudio")
+    if (actionWait > 0) return@perform
     transferProgress = "Transcribing recording"
     try { workspace.transcribeIssue(route) }
     catch (refusal:ServiceError) {

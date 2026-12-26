@@ -198,6 +198,14 @@ extension FieldScreen {
         }
     }
 
+    func requestAction(_ title: String, primary: Bool = true, symbol: String? = nil,
+                       enabled: Bool = true, _ send: @escaping () -> Void) -> some View {
+        let control = RetryAction(title,wait:m.actionWait,enabled:enabled && !m.busy)
+        return action(control.label,primary:primary,symbol:symbol,enabled:control.enabled) {
+            if m.actionWait == 0 && !m.busy { send() }
+        }
+    }
+
     @ViewBuilder var startCheck: some View {
         earlierSafety
         let unit = data.obj("asset"), existing = data.obj("session")
@@ -210,7 +218,7 @@ extension FieldScreen {
             if !unit.flag("has_manuals") { warning("No matching manual is available. Check the model and use verified references only.") }
             if comparing && m.results.id != existing.id {
                 warning("Review the current visit before continuing.")
-                action("Reload visit") { m.perform { try await m.load() } }
+                requestAction("Reload visit") { m.perform { try await m.load() } }
             } else {
                 if comparing {
                     panel(.sky) {
@@ -241,7 +249,7 @@ extension FieldScreen {
                 action("Use transcription",primary:false,enabled:!field("transcript").isEmpty) { m.approveVoice(append:false) }
             } else if !comparing {
                 copy("Recording saved on this phone. Retry to get a transcript, or discard it and type the issue.")
-                action(m.actionWait > 0 ? "Retry in \(m.actionWait) s" : "Retry transcription",enabled:m.actionWait == 0) { m.transcribe() }
+                requestAction("Retry transcription") { m.transcribe() }
             }
             link("Discard recording and type",danger:true) {
                 m.removeIssueAudio()
@@ -289,13 +297,13 @@ extension FieldScreen {
         }
         if comparing {
             if m.results.str("status") == "active" && visitWritable(data,m.results,m.user.id,workspace.queue) {
-                action("Add new observations to visit") { m.addToCurrent() }
+                requestAction("Add new observations to visit") { m.addToCurrent() }
             }
             Confirm("Continue without adding","Discard this unsent issue and its photos?",danger:true) {
                 m.perform { try await m.finishStart(m.results.id) }
             }
         } else {
-            action(m.actionWait > 0 ? "Retry in \(m.actionWait) s" : "Start diagnosis",enabled:!m.issueText.isEmpty && m.actionWait == 0) { m.startDiagnosis() }
+            requestAction("Start diagnosis",enabled:!m.issueText.isEmpty) { m.startDiagnosis() }
             let report = workspace.drafts.obj(m.manualRepair.draft).str("symptom")
             if !photos.isEmpty || !field("issueAudio").isEmpty {
                 copy("A repair without diagnosis uses the text only. Your photos and recording stay in this draft.")
