@@ -158,6 +158,11 @@ source paths, schema and web checks describe the earlier client.
   drafts. Label the current report Resume repair draft. Show a different
   diagnosis symptom separately, with the full text available on demand.
   Clearing an imported symptom uses the diagnosis symptom.
+- Bind a pending close, cancellation or diagnosis end to the matching work
+  and saved edits on this phone. Keep the binding out of API requests.
+  Remove only the matching copies after a verified reply, in the same
+  write that removes the queued change. Retain newer edits, other visits
+  and the manual report when only the diagnosis ends.
 - Say when a repair draft is saving and when it is saved locally. Clear
   the draft if its only remaining values are internal visit and history
   markers. Keep job open saves the last manual edit using the same path

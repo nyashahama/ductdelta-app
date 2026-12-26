@@ -58,6 +58,9 @@ fun refusedCheck(row: Record): Boolean {
                     "status",
                     "error",
                     "code",
+                    "end_job",
+                    "end_asset",
+                    "end_drafts",
                 )
                 .containsAll(row.checkKeys()) ||
             row.has("code") && row.str("code") != "validation"
@@ -150,6 +153,7 @@ fun checkCorrection(
     val review = conflictReview(row) ?: return null
     if (
         !assignedWork(job, user) ||
+            !endMatches(row, job) ||
             !job.id.matches(checkID) ||
             !unit.id.matches(checkID) ||
             unit.id != job.str("asset_id")
@@ -239,9 +243,13 @@ fun correctedCheck(
             .joinToString("\n")
     if (notes.codePointCount(0, notes.length) > 4000) return null
     val corrected = fix.adding(obj("id" to uuid7(), "service_result" to result, "notes" to notes))
-    return change(
-        row.str("resource_id"),
-        row.str("path").removePrefix("/v1"),
-        body.adding(obj("fix_record" to corrected)),
-    )
+    val updated =
+        change(
+            row.str("resource_id"),
+            row.str("path").removePrefix("/v1"),
+            body.adding(obj("fix_record" to corrected)),
+        )
+    for (key in listOf("end_job", "end_asset", "end_drafts")) if (row.has(key))
+        updated.put(key, row.get(key))
+    return updated
 }

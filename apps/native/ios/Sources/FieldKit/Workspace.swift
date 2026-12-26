@@ -444,7 +444,9 @@ final class Workspace {
         var edits = drafts
         let source = Route(draft: draft)
         if source?.page != .reading { edits[draft] = retaining }
-        let pending = try changes.map { try queueReadingDraft($0, source, retaining, &edits) }
+        let pending = try changes.map { try queueReadingDraft($0, source, retaining, &edits) }.map {
+            try bindEnding($0, source, edits)
+        }
         try persist(latestReadingDrafts(queue + pending), edits)
     }
 
@@ -900,7 +902,7 @@ final class Workspace {
             return row
         }
         if remaining.count < queue.count { lastSync = ISO8601DateFormatter().string(from: Date()) }
-        try persist(remaining, drafts)
+        try persist(remaining, confirmedDrafts(drafts, sending, confirmed))
         for row in batch where !remaining.contains(where: { $0.id == row.id }) {
             if row["blob"] != nil { try storage.write(scope + "\nfiles\n" + row.id, nil) }
         }

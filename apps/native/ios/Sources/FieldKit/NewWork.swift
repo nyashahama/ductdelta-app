@@ -45,7 +45,7 @@ func newWorkFields(_ fields: [String: String]) -> [String: String] {
     return edits.values.allSatisfy { $0.trimmed.isEmpty } ? [:] : edits
 }
 
-private func removeJobSite(_ id: String, _ drafts: inout Record) {
+func removeJobSite(_ id: String, _ drafts: inout Record) {
     let key = siteDraft(id)
     let fields = drafts.obj(key)
     guard fields.str("_jobSite") == id else { return }
@@ -125,7 +125,7 @@ extension Workspace {
         for row in old where !after.contains(row.id) {
             let id = row.str("resource_id")
             let path = row.str("path")
-            guard path == "/v1/jobs/" + id + "/cancel" || path == "/v1/jobs/" + id,
+            guard row["end_drafts"] == nil, path == "/v1/jobs/" + id + "/cancel" || path == "/v1/jobs/" + id,
                 edits.obj(siteDraft(id)).str("_jobSite") == id,
                 let receipt = try? cached("/jobs/" + id), receipt.id == id
             else { continue }

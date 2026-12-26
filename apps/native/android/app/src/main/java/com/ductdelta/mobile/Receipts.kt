@@ -147,6 +147,12 @@ fun validReceipt(row: Record, body: Record, user: String? = null): Boolean {
     val target = path.getOrNull(3) ?: sent.id
     val action = path.getOrNull(4).orEmpty()
     if (target.isEmpty()) return false
+    if (
+        row.has("end_job") &&
+            (row.str("end_job") != (if (action == "cancel") body.id else body.str("job_id")) ||
+                row.has("end_asset") && row.str("end_asset") != body.str("asset_id"))
+    )
+        return false
     if (action == "close" || resource == "fix-records") {
         val linked =
             when (resource) {

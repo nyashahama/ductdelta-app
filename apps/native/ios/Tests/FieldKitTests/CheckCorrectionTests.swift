@@ -194,4 +194,17 @@ final class CheckCorrectionTests: XCTestCase {
             XCTAssertEqual(replacement != nil, row.obj("body").obj("fix_record").str("notes").hasPrefix(reading))
         }
     }
+
+    func testRefusedEndingKeepsTheOriginalDraftSelection() throws {
+        let row = refused().adding(["end_job": "job", "end_asset": "unit", "end_drafts": ["k": "original"]])
+        let review = try XCTUnwrap(checkCorrection(row, [row], "tech", job))
+        let corrected = try XCTUnwrap(correctedCheck(review, [row], "tech", job, [:], "restored", "Ran twice"))
+        XCTAssertEqual(corrected.obj("end_drafts").str("k"), "original")
+        XCTAssertEqual(corrected.str("end_job"), "job")
+        XCTAssertEqual(corrected.str("end_asset"), "unit")
+        for key in ["end_job", "end_asset"] {
+            let changed = row.adding([key: "other"])
+            XCTAssertNil(checkCorrection(changed, [changed], "tech", job))
+        }
+    }
 }

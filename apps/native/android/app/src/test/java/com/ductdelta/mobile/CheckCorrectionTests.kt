@@ -306,4 +306,29 @@ class CheckCorrectionTests {
             )
         }
     }
+
+    @Test
+    fun refusedEndingKeepsTheOriginalDraftSelection() {
+        val row =
+            refused()
+                .adding(
+                    obj(
+                        "end_job" to "job",
+                        "end_asset" to "unit",
+                        "end_drafts" to obj("k" to "original"),
+                    )
+                )
+        val review = requireNotNull(checkCorrection(row, listOf(row), "tech", job))
+        val corrected =
+            requireNotNull(
+                correctedCheck(review, listOf(row), "tech", job, obj(), "restored", "Ran twice")
+            )
+        assertEquals("original", corrected.obj("end_drafts").str("k"))
+        assertEquals("job", corrected.str("end_job"))
+        assertEquals("unit", corrected.str("end_asset"))
+        for (key in listOf("end_job", "end_asset")) {
+            val changed = row.adding(obj(key to "other"))
+            assertNull(checkCorrection(changed, listOf(changed), "tech", job))
+        }
+    }
 }

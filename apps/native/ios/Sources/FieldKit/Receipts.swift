@@ -118,6 +118,11 @@ func validReceipt(_ row: Record, _ body: Record, user: String? = nil) -> Bool {
     let target = path.count > 3 ? path[3] : sent.id
     let action = path.count > 4 ? path[4] : ""
     guard !target.isEmpty else { return false }
+    if let job = row["end_job"] as? String {
+        guard job == (action == "cancel" ? body.id : body.str("job_id")),
+            row["end_asset"] == nil || row.str("end_asset") == body.str("asset_id")
+        else { return false }
+    }
     if action == "close" || resource == "fix-records" {
         let linked: String
         switch resource {

@@ -55,7 +55,7 @@ fun newWorkFields(fields: Map<String, String>): Map<String, String> {
     return if (edits.values.all { it.isBlank() }) emptyMap() else edits
 }
 
-private fun removeJobSite(id: String, drafts: Record) {
+internal fun removeJobSite(id: String, drafts: Record) {
     val key = siteDraft(id)
     val fields = drafts.obj(key)
     if (fields.str("_jobSite") != id) return
@@ -159,7 +159,8 @@ fun Workspace.newWorkDrafts(old: List<Record>, next: List<Record>, proposed: Rec
         if (row.id in after) continue
         val id = row.str("resource_id")
         if (
-            row.str("path") !in listOf("/v1/jobs/$id/cancel", "/v1/jobs/$id") ||
+            row.has("end_drafts") ||
+                row.str("path") !in listOf("/v1/jobs/$id/cancel", "/v1/jobs/$id") ||
                 edits.obj(siteDraft(id)).str("_jobSite") != id
         )
             continue

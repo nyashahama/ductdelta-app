@@ -29,7 +29,8 @@ func refusedCheck(_ row: Record) -> Bool {
     guard row.int("status") == 422, !row.str("error").trimmed.isEmpty, row.str("method") == "POST",
         checkID(id), checkID(row.id), row.str("idempotency_key") == row.id,
         Set(row.keys).isSubset(of: [
-            "id", "idempotency_key", "resource_id", "path", "method", "body", "status", "error", "code",
+            "id", "idempotency_key", "resource_id", "path", "method", "body", "status", "error", "code", "end_job",
+            "end_asset", "end_drafts",
         ]),
         row["code"] == nil || row.str("code") == "validation"
     else { return false }
@@ -78,6 +79,7 @@ func checkCorrection(_ row: Record, _ queue: [Record], _ user: String, _ assignm
     -> CheckCorrection?
 {
     guard refusedCheck(row), !user.trimmed.isEmpty, let job = try? checkedJob(assignment), assignedWork(job, user),
+        endMatches(row, job),
         checkID(job.id), checkID(job.str("asset_id")), job.obj("asset").id == job.str("asset_id"),
         let review = conflictReview(row)
     else { return nil }
@@ -134,5 +136,6 @@ func correctedCheck(
     guard notes.unicodeScalars.count <= 4000 else { return nil }
     let corrected = fix.adding(["id": uuid7(), "service_result": result, "notes": notes])
     return change(
-        row.str("resource_id"), String(row.str("path").dropFirst(3)), body.adding(["fix_record": corrected]))
+        row.str("resource_id"), String(row.str("path").dropFirst(3)), body.adding(["fix_record": corrected])
+    ).adding(row.filter { ["end_job", "end_asset", "end_drafts"].contains($0.key) })
 }

@@ -1,7 +1,5 @@
 package com.ductdelta.mobile
 
-import java.security.MessageDigest
-import java.util.Base64
 import org.json.JSONArray
 
 private const val planMarker = "_repairAtPlan"
@@ -74,8 +72,7 @@ private fun Workspace.planStamp(source: Route, job: Record, form: Record, plan: 
                 fields,
             )
         )
-    val bytes = MessageDigest.getInstance("SHA-256").digest(input.toString().toByteArray())
-    return Base64.getEncoder().encodeToString(bytes)
+    return localStamp(input.toString().toByteArray())
 }
 
 suspend fun Workspace.submitPlan(route: Route, body: Record, key: String) {

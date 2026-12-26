@@ -277,7 +277,7 @@ func conflictDraft(
     }
     let version = job.int("version")
     let unit = job.str("asset_id")
-    guard localID(job.id), assignedWork(job, user), version > 0, !job.flag("pending"),
+    guard localID(job.id), assignedWork(job, user), endMatches(row, job), version > 0, !job.flag("pending"),
         job.id == review.job.fallback(visit.str("job_id")),
         !queue.contains(where: { $0.str("resource_id") == job.id && !remove.contains($0.id) })
     else { return nil }

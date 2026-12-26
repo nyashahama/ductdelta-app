@@ -677,7 +677,10 @@ class Workspace(
         val edits = json(drafts.toString())
         val source = Route.fromDraft(draft)
         if (source?.page != Page.READING) edits.put(draft, retaining)
-        val pending = changes.map { queueReadingDraft(it, source, retaining, edits) }
+        val pending =
+            changes
+                .map { queueReadingDraft(it, source, retaining, edits) }
+                .map { bindEnding(it, source, edits) }
         persist(latestReadingDrafts(queue + pending), edits)
     }
 
@@ -1200,7 +1203,7 @@ class Workspace(
                 } else row
             }
         if (remaining.size < queue.size) lastSync = java.time.Instant.now().toString()
-        persist(remaining, drafts)
+        persist(remaining, confirmedDrafts(drafts, sending, confirmed))
         for (row in batch) {
             if (remaining.any { it.id == row.id }) continue
             if (row.has("blob")) storage.write("$scope\nfiles\n${row.id}", null)

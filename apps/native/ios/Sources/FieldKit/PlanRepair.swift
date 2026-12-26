@@ -1,9 +1,5 @@
 import Foundation
 
-#if canImport(CryptoKit)
-import CryptoKit
-#endif
-
 private let planMarker = "_repairAtPlan"
 
 // The follow-up receipt omits the diagnosis and repair history. Bind the
@@ -43,11 +39,7 @@ extension Workspace {
             job.strings("fix_record_ids"), planFields.map { plan.str($0) }, form.filter { $0.key != planMarker },
         ]
         let data = try JSONSerialization.data(withJSONObject: input, options: .sortedKeys)
-        #if canImport(CryptoKit)
-        return Data(SHA256.hash(data: data)).base64EncodedString()
-        #else
-        return data.base64EncodedString()
-        #endif
+        return localStamp(data)
     }
 
     func submitPlan(_ route: Route, _ body: Record, _ key: String) async throws {

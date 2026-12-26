@@ -379,6 +379,7 @@ fun conflictDraft(
     if (
         !job.id.matches(localID) ||
             !assignedWork(job, user) ||
+            !endMatches(row, job) ||
             version <= 0 ||
             job.flag("pending") ||
             job.id != jobID ||
