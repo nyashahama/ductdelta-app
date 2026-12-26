@@ -9,6 +9,35 @@ final class ReportHistoryTests:XCTestCase {
     private let report:Record = ["id":"middle","job_id":"job","asset_id":"unit","version":2,
         "current_for_job":true,"action":"Changed filter"]
 
+    @MainActor func testSavedLinksRecheckSourceOwnerUnitAndRefusals() async throws {
+        let api = ServiceStub(),work = try api.restore()
+        let current = job.adding(["ended_diagnoses":[
+            ["id":"older","job_id":"job","ended_at":"2026-03-25T12:00:00Z"],
+            ["id":"after","job_id":"job","ended_at":"2026-04-20T12:00:00Z"]
+        ]])
+        try work.store("/jobs/job",current)
+        let newer = report.adding(["id":"last","confirmed_at":"2026-04-02T14:00:00Z"])
+        try work.store("/fix-records/last",newer)
+        try work.store("/fix-records/middle",report)
+        let detail = try XCTUnwrap(work.reportOptions("job",newer,offline:true))
+        XCTAssertEqual(detail.earlier.map(\.id),["middle"])
+        XCTAssertEqual(detail.logs.map(\.id),[])
+        XCTAssertTrue(detail.needsConnection)
+        let online = try XCTUnwrap(work.reportOptions("job",newer,offline:false))
+        XCTAssertEqual(online.logs.map(\.id),["older"])
+        XCTAssertEqual(online.earlier.map(\.id),["middle","first"])
+        let model = FieldModel(workspace:work,specs:[:])
+        model.signedIn = true
+        try await model.open(Route(.report,"middle","job"))
+        XCTAssertEqual(model.record.bool("current_for_job"),false)
+        XCTAssertEqual(model.reportLinks?.source?.number,2)
+        api.request = { _,_ in throw ServiceError("Gone",status:410) }
+        do { _ = try await work.get("/fix-records/first"); XCTFail() } catch {}
+        XCTAssertNil(work.reportOptions("job",newer,offline:false))
+        do { try await model.open(Route(.report,"last","job")); XCTFail() } catch {}
+        XCTAssertTrue(model.record.isEmpty)
+    }
+
     func testReopeningRetiresEvenTheNewestSavedReport() throws {
         let reopened = job.adding(["status":"in_progress"])
         let history = try XCTUnwrap(reportHistory(reopened,profile))

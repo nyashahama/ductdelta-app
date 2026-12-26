@@ -13,6 +13,29 @@ class ReportHistoryTests {
     private val report = obj("id" to "middle","job_id" to "job","asset_id" to "unit","version" to 2,
         "current_for_job" to true,"action" to "Changed filter")
 
+    @Test fun savedLinksRecheckSourceOwnerUnitAndRefusals() = kotlinx.coroutines.runBlocking {
+        val api = ServiceStub()
+        val work = api.restore()
+        val current = job.adding(obj("ended_diagnoses" to JSONArray(listOf(
+            obj("id" to "older","job_id" to "job","ended_at" to "2026-03-25T12:00:00Z"),
+            obj("id" to "after","job_id" to "job","ended_at" to "2026-04-20T12:00:00Z")
+        ))))
+        work.store("/jobs/job",current)
+        val newer = report.adding(obj("id" to "last","confirmed_at" to "2026-04-02T14:00:00Z"))
+        work.store("/fix-records/last",newer)
+        work.store("/fix-records/middle",report)
+        val detail = requireNotNull(work.reportOptions("job",newer,offline = true))
+        assertEquals(listOf("middle"),detail.earlier.map { it.id })
+        assertTrue(detail.logs.isEmpty())
+        assertTrue(detail.needsConnection)
+        val online = requireNotNull(work.reportOptions("job",newer,offline = false))
+        assertEquals(listOf("older"),online.logs.map { it.id })
+        assertEquals(listOf("middle","first"),online.earlier.map { it.id })
+        api.request = { _,_ -> throw ServiceError(410,"Gone") }
+        assertTrue(runCatching { work.get("/fix-records/first") }.isFailure)
+        assertNull(work.reportOptions("job",newer,offline = false))
+    }
+
     @Test fun reopeningRetiresEvenTheNewestSavedReport() {
         val reopened = job.adding(obj("status" to "in_progress"))
         val history = requireNotNull(reportHistory(reopened,profile))

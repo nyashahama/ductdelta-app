@@ -137,6 +137,12 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
         return previous.adding(obj("items" to JSONArray(rows))).also { it.remove("ids") }
     }
 
+    @Synchronized fun reportContext(jobID:String):Pair<Record,Set<String>>? {
+        check()
+        val job = directory.items["/jobs/" + jobID] ?: return null
+        return job to directory.blocked.toSet()
+    }
+
     @Synchronized fun read(request:String):Record {
         check()
         val filter = ReadFilter(request)

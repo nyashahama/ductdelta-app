@@ -85,6 +85,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     val verifySeconds get() = loginLimits.remaining(field("email"),true,loginTime)
     var photo by mutableStateOf(PhotoReview())
     var editingResult by mutableStateOf<VisitCorrection?>(null)
+    var reportLinks by mutableStateOf<ReportOptions?>(null)
     var originalEdit by mutableStateOf<Map<String,String>>(emptyMap())
     var showDiscard by mutableStateOf(false)
     var reviewDraft by mutableStateOf(false)
@@ -414,6 +415,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         route = next
         correction = if (next.page == Page.CORRECT) workspace.correction(next.id,next.context) else null
         correctionEpoch = workspace.epoch
+        reportLinks = null
         originalEdit = emptyMap()
         editingPlan = false
         copyResult = ""
@@ -548,7 +550,17 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             results = obj()
             throw ServiceError(0,"This record does not match the visit.")
         }
-        val data = if (isJob) jobView(fromServer,workspace.queue) else fromServer
+        var data = if (isJob) jobView(fromServer,workspace.queue) else fromServer
+        if (route.page == Page.JOB) reportLinks = workspace.reportOptions(route.id,offline = workspace.offline || data.flag("saved"))
+        if (route.page == Page.REPORT) {
+            val parent = data.str("job_id")
+            reportLinks = workspace.reportOptions(parent,data,workspace.offline || data.flag("saved"))
+            if (route.context.isNotEmpty() && (route.context != parent || reportLinks?.source == null)) {
+                record = obj(); results = obj(); reportLinks = null
+                throw ServiceError(0,"The job or original equipment changed. Return to the work order.")
+            }
+            reportLinks?.source?.verified(data,workspace.profile)?.let { data = it }
+        }
         val comparing = route.page == Page.START && data.obj("session").str("status") in listOf("active","concluded")
         if (route.page in listOf(Page.START,Page.IDENTIFY,Page.REPAIR) &&
             !(pendingJob && route.page == Page.IDENTIFY && data.flag("can_identify")) &&

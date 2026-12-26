@@ -100,6 +100,7 @@ final class FieldModel {
     var verifySeconds:Int { loginLimits.remaining(field("email"),verifying:true,now:loginTime) }
     var photo = PhotoReview()
     var editingResult: VisitCorrection?
+    var reportLinks:ReportOptions?
     var originalEdit:[String:String] = [:]
     var showDiscard = false
     var reviewDraft = false
@@ -450,6 +451,7 @@ final class FieldModel {
         route = next
         correction = next.page == .correct ? workspace.correction(next.id,job:next.context) : nil
         correctionEpoch = workspace.epoch
+        reportLinks = nil
         originalEdit = [:]
         editingPlan = false
         copyResult = ""
@@ -578,7 +580,17 @@ final class FieldModel {
             results = [:]
             throw ServiceError("This record does not match the visit.")
         }
-        let data = isJob ? jobView(fromServer,workspace.queue) : fromServer
+        var data = isJob ? jobView(fromServer,workspace.queue) : fromServer
+        if route.page == .job { reportLinks = workspace.reportOptions(route.id,offline:workspace.offline || data.flag("saved")) }
+        if route.page == .report {
+            let parent = data.str("job_id")
+            reportLinks = workspace.reportOptions(parent,data,offline:workspace.offline || data.flag("saved"))
+            if !route.context.isEmpty && (route.context != parent || reportLinks?.source == nil) {
+                record = [:]; results = [:]; reportLinks = nil
+                throw ServiceError("The job or original equipment changed. Return to the work order.")
+            }
+            if let source = reportLinks?.source,let verified = source.verified(data,workspace.profile) { data = verified }
+        }
         if [.start,.identify,.repair].contains(route.page) && !(pending && route.page == .identify && data.flag("can_identify")) {
             let comparing = route.page == .start && ["active","concluded"].contains(data.obj("session").str("status"))
             guard assignedWork(data,user.id) && (comparing || data.int("version") == route.version) &&

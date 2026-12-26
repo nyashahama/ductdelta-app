@@ -418,6 +418,9 @@ final class Workspace {
     }
 
     func cached(_ path:String) throws -> Record { try reads?.read(path) ?? [:] }
+    func reportContext(_ jobID:String) -> (job:Record,blocked:Set<String>)? {
+        try? reads?.reportContext(jobID)
+    }
     func restored(_ path:String,_ previous:Record) throws -> Record { try reads?.restored(path,previous) ?? [:] }
     func store(_ path:String,_ data:Record) throws {
         guard let reads else { throw CancellationError() }

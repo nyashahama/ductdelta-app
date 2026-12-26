@@ -172,6 +172,15 @@ final class ReadCache: @unchecked Sendable {
         return result
     }
 
+    // Number repairs before filtering denied rows out of a display copy.
+    func reportContext(_ jobID:String) throws -> (job:Record,blocked:Set<String>)? {
+        lock.lock()
+        defer { lock.unlock() }
+        try check()
+        guard let job = directory.items["/jobs/" + jobID] else { return nil }
+        return (job,directory.blocked)
+    }
+
     func read(_ request:String) throws -> Record {
         lock.lock()
         defer { lock.unlock() }

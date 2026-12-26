@@ -488,6 +488,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     }
 
     fun cached(path:String):Record = reads?.read(path) ?: obj()
+    fun reportContext(jobID:String) = runCatching { reads?.reportContext(jobID) }.getOrNull()
     fun restored(path:String,previous:Record):Record = reads?.restored(path,previous) ?: obj()
     fun store(path:String,data:Record) {
         val cache = reads ?: throw CancellationException()
