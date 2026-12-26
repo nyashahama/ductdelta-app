@@ -3,10 +3,10 @@ import SwiftUI
 extension FieldScreen {
     @ViewBuilder var identify: some View {
         let id = route.id
-        if data.int("version") != route.version {
+        if data.int("version") != route.version || (data.flag("pending") && !data.flag("can_identify")) {
             warning("This job changed. Review it before selecting equipment.")
         } else {
-            let mode = field("mode").fallback("existing")
+            let mode = field("mode").fallback(workspace.offline ? "new" : "existing")
             options([("existing","Find unit"),("new","Add unit")],mode) { set("mode",$0); m.results = [:] }
             if mode == "existing" {
                 input("unit","Site, model or serial",done:findUnit)
@@ -17,7 +17,7 @@ extension FieldScreen {
                         copy(unit.equipment)
                         copy(unit.str("site_address"))
                         action("Use this unit",primary:false) {
-                            m.submit(change(id,"/jobs/" + id,["asset_id":unit.id],method:"PATCH",version:route.version),Route(.job,id))
+                            m.submit(change(id,"/jobs/" + id,["asset_id":unit.id],method:"PATCH",version:route.version).adding(["unit_preview":unit]),Route(.job,id))
                         }
                     }
                 }
@@ -92,7 +92,8 @@ extension FieldScreen {
         if matchedModel { body["equipment_model_id"] = field("modelId") }
         if !field("plate").isEmpty { body["nameplate_photo_key"] = field("plate") }
         rows.append(change(id,"/assets",body))
-        rows.append(change(id,"/jobs/" + id,["asset_id":asset],method:"PATCH",version:route.version))
+        let preview = body.adding(["site_name":field("site"),"site_address":field("address")])
+        rows.append(change(id,"/jobs/" + id,["asset_id":asset],method:"PATCH",version:route.version).adding(["unit_preview":preview]))
         try await m.save(rows,Route(.job,id))
     }
 }

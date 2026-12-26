@@ -86,8 +86,11 @@ final class Workspace {
     func signOut() async throws -> Bool {
         let previous = token
         try end(discard: true)
-        let response = try? await api.send("/auth/sign-out", method: "POST", token: previous, body: nil, key: "", version: 0)
-        return response != nil
+        do {
+            _ = try await sendWithRetry(epoch,"/auth/sign-out","POST",previous,nil,"",0)
+            return true
+        } catch let issue as ServiceError { return issue.status == 401 }
+          catch { return false }
     }
 
     func authenticate(_ email: String, code: String = "") async throws {
@@ -147,7 +150,7 @@ final class Workspace {
     }
 
     private func sendWithRetry(_ session:Int,_ path:String,_ method:String,_ bearer:String,_ body:Record?,_ key:String,_ version:Int) async throws -> Record {
-        let replayable = method == "GET" || path == "/sessions" || (method == "PATCH" && !key.isEmpty)
+        let replayable = method == "GET" || path == "/auth/sign-out" || path == "/sessions" || (method == "PATCH" && !key.isEmpty)
         var attempt = 0
         while true {
             try Task.checkCancellation()
@@ -332,6 +335,7 @@ final class Workspace {
         for row in batch {
             var copy = row
             copy.removeValue(forKey: "blob")
+            copy.removeValue(forKey: "unit_preview")
             let body = row.obj("body"), payload = body.obj("payload")
             if row["blob"] != nil && payload["key"] == nil {
                 guard let bytes = try storage.read(scope + "\nfiles\n" + row.id) else {

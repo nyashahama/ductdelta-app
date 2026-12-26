@@ -273,22 +273,32 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             }
             return
         }
-        val fresh = route.page !in listOf(Page.DEVICES, Page.REPLY, Page.INBOX)
-        val data = try {
-            workspace.get(path, save = fresh)
-        } catch (e: IOException) {
-            if (!workspace.offline || route.page != Page.JOB) throw e
-            workspace.queue.firstOrNull { it.str("path") == "/v1/jobs" && it.obj("body").id == route.id }
-                ?.obj("body")?.adding(obj("status" to "open","pending" to true,"version" to 1)) ?: throw e
+        val cacheable = route.page !in listOf(Page.DEVICES, Page.REPLY, Page.INBOX)
+        val isJob = route.page in listOf(Page.JOB,Page.START,Page.REPAIR,Page.IDENTIFY)
+        val pendingJob = isJob && workspace.queue.any { it.str("path") == "/v1/jobs" && it.obj("body").id == route.id }
+        val fromServer = try {
+            if (pendingJob) obj("id" to route.id)
+            else workspace.get(path, save = cacheable)
+        } catch (e:IOException) {
+            if (e is ServiceError && e.status in listOf(403,404)) { record = obj(); results = obj() }
+            if (workspace.offline && route.page == Page.DAY && workspace.queue.any { it.str("path") == "/v1/jobs" })
+                obj("items" to JSONArray())
+            else throw e
         }
-        if (data.id.isNotBlank() && route.id.isNotBlank() && data.id != route.id) throw ServiceError(0,"This record does not match the visit.")
+        if (fromServer.id.isNotBlank() && route.id.isNotBlank() && fromServer.id != route.id)
+            throw ServiceError(0,"This record does not match the visit.")
+        val data = if (isJob) jobView(fromServer,workspace.queue) else fromServer
         record = data
+        if (data.flag("pending") && route.page !in listOf(Page.JOB,Page.IDENTIFY)) {
+            record = obj()
+            throw ServiceError(0,"Sync the outstanding changes before continuing this job.")
+        }
         if (route.page == Page.START) {
             results = obj()
             val session = data.obj("session")
             if (session.str("status") in listOf("active","concluded")) loadComparison(session.id)
         }
-        if (route.page == Page.JOB && data.str("asset_id").isNotEmpty()) {
+        if (route.page == Page.JOB && !data.flag("pending") && data.str("asset_id").isNotEmpty()) {
             try { results = workspace.get("/jobs/${route.id}/follow-up") } catch (e: IOException) {
                 if (!workspace.signedIn || workspace.updateRequired) throw e
             }
@@ -324,7 +334,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             return
         }
         notice = if (waiting.isNotEmpty()) "Saved on this phone. Waiting to sync." else "Saved"
-        open(destination, replace = true)
+        open(if (waiting.isNotEmpty() && destination.page == Page.REPORT) Route(Page.SYNC) else destination, replace = true)
     }
 
     fun submit(row: Record, destination: Route = route) = perform { save(listOf(row), destination) }

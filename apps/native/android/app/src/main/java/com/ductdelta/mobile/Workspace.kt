@@ -89,7 +89,11 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     suspend fun signOut(): Boolean {
         val previous = token
         end(true)
-        return runCatching { api.send("/auth/sign-out", "POST", previous, null, "", 0) }.isSuccess
+        return try {
+            sendWithRetry(epoch,"/auth/sign-out","POST",previous,null,"",0)
+            true
+        } catch (issue:ServiceError) { issue.status == 401 }
+          catch (_:IOException) { false }
     }
 
     suspend fun authenticate(email: String, code: String = "") {
@@ -144,7 +148,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     }
 
     private suspend fun sendWithRetry(session:Long, path:String, method:String, bearer:String, body:Record?, key:String, version:Int):Record {
-        val replayable = method == "GET" || path == "/sessions" || (method == "PATCH" && key.isNotEmpty())
+        val replayable = method == "GET" || path == "/auth/sign-out" || path == "/sessions" || (method == "PATCH" && key.isNotEmpty())
         var attempt = 0
         while (true) {
             currentCoroutineContext().ensureActive()
@@ -313,6 +317,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val wire = batch.map { row ->
             val copy = json(row.toString())
             copy.remove("blob")
+            copy.remove("unit_preview")
             if (row.has("blob") && !row.obj("body").obj("payload").has("key")) {
                 val bytes = storage.read("$scope\nfiles\n${row.id}") ?: throw IOException("Attachment unavailable")
                 val key = upload(bytes, row.str("blob"))

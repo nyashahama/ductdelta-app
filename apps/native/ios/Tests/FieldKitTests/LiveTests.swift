@@ -57,6 +57,18 @@ final class LiveTests: XCTestCase {
         XCTAssertTrue(restored.queue.isEmpty)
         let cancelled = try await restored.get("/jobs/" + jobID)
         XCTAssertEqual(cancelled.str("status"), "cancelled")
+        let offlineJob = uuid7(), offlineSite = uuid7(), offlineUnit = uuid7()
+        try restored.enqueue([
+            change(offlineJob,"/jobs",["id":offlineJob,"reported_fault":"Dripping water"]),
+            change(offlineJob,"/sites",["id":offlineSite,"name":"Test gym","address":"200 Sample Rd"]),
+            change(offlineJob,"/assets",["id":offlineUnit,"site_id":offlineSite,"manufacturer_text":"Test","model_text":"EX-10","serial":"EX123"]),
+            change(offlineJob,"/jobs/" + offlineJob,["asset_id":offlineUnit],method:"PATCH",version:1)])
+        XCTAssertEqual(jobView(["id":offlineJob],restored.queue).str("asset_id"),offlineUnit)
+        try await restored.sync()
+        XCTAssertTrue(restored.queue.isEmpty,restored.queue.first?.str("error") ?? "pending")
+        XCTAssertEqual(try restored.cached("/jobs/" + offlineJob).obj("asset").id,offlineUnit)
+        let linked = try await restored.get("/jobs/" + offlineJob)
+        XCTAssertEqual(linked.str("asset_id"),offlineUnit)
         let diagnosis = uuid7()
         let visitID = uuid7()
         let symptom = "Outdoor fan will not start. No cooling."

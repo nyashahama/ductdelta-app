@@ -42,6 +42,23 @@ class FieldTest {
         assertTrue(awaitingCheck(answered))
     }
 
+    @Test fun offlineJobAndEquipmentStayTogether() {
+        val queue = listOf(
+            change("job","/jobs",obj("id" to "job","reported_fault" to "Rattle")),
+            change("job","/sites",obj("id" to "s","name" to "Gym")),
+            change("job","/assets",obj("id" to "a","site_id" to "s","model_text" to "ABC")),
+            change("job","/jobs/job",obj("asset_id" to "a"),"PATCH",1))
+        val visible = jobView(obj("id" to "job"),queue)
+        assertTrue(visible.flag("pending"))
+        assertEquals("Rattle",visible.str("reported_fault"))
+        assertEquals("Gym",visible.obj("asset").str("site_name"))
+        assertEquals("ABC",visible.obj("asset").str("model_text"))
+        assertFalse(jobView(obj("id" to "other"),queue).flag("pending"))
+        val changed = jobView(obj("id" to "job","version" to 3,"asset_id" to "b"),queue.drop(1))
+        assertEquals("b",changed.str("asset_id"))
+        assertTrue(changed.flag("pending"))
+    }
+
     @Test fun scopeAndExpiry() {
         val server = "https://field.example.test"
         val profile = obj("origin" to server, "token" to "synthetic", "expires_at" to "2025-01-01T00:00:00Z",

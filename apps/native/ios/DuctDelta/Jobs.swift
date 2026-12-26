@@ -17,7 +17,7 @@ extension FieldScreen {
             .map { $0.obj("body").adding(["status":"waiting_to_sync"]) }
         var unique = Set<String>()
         let all = (route.page == .history ? [] : queued) + source.rows("items")
-        return all.map { $0.adding($0.obj("details")) }.filter { job in
+        return all.map { jobView($0.adding($0.obj("details")),workspace.queue) }.filter { job in
             guard unique.insert(job.id).inserted else { return false }
             if route.page != .find || m.results["items"] != nil || field("q").isEmpty { return true }
             let text = [job.str("reported_fault"),job.str("external_ref"),job.obj("asset").site,job.obj("asset").equipment].joinedNonEmpty()
@@ -71,7 +71,7 @@ extension FieldScreen {
             Button { m.go(.job,job.id) } label: {
                 panel(active ? .navy : .mist) {
                     HStack {
-                        kicker([job.str("external_ref"),job.str("status").words].joinedNonEmpty(),active ? .accentMint : .cobalt)
+                        kicker([job.str("external_ref"),job.flag("pending") ? "Waiting to sync" : job.str("status").words].joinedNonEmpty(),active ? .accentMint : .cobalt)
                         Image(systemName:"chevron.right").foregroundStyle(active ? Color.white : .ink)
                     }
                     heading(unit.site,active ? 26 : 21,active ? .white : .ink)
@@ -124,9 +124,18 @@ extension FieldScreen {
             kicker("Reported issue")
             copy(data.str("reported_fault").fallback("No issue recorded"),.ink,19,true)
             copy([data.obj("assignee").str("name"),m.format(data.str("opened_at"))].joinedNonEmpty(),.muted,15)
-            if !unit.id.isEmpty { link(unit.equipment,"wrench","Unit details and history") { m.go(.unit,unit.id) } }
+            if !unit.id.isEmpty && data.flag("pending") { copy(unit.equipment,.ink,16,true) }
+            else if !unit.id.isEmpty { link(unit.equipment,"wrench","Unit details and history") { m.go(.unit,unit.id) } }
         }
-        if data.flag("pending") { warning("Saved on this phone. Sync to continue.") }
+        if data.flag("pending") {
+            if data.flag("can_identify") {
+                copy("Saved on this phone. Identify the equipment now or after sync.")
+                action("Identify unit") { m.go(.identify,id,"",version) }
+            } else {
+                warning(data.flag("refused") ? "Review changes that couldn’t sync." : "Saved on this phone. Sync before continuing.")
+                action("Check sync",primary:false) { m.go(.sync) }
+            }
+        }
         if m.results.obj("pending")["result"] != nil { planSummary(m.results.obj("pending")) }
         if ["open","in_progress"].contains(data.str("status")) && !data.flag("pending") {
             if unit.id.isEmpty { action("Identify unit") { m.go(.identify,id,"",version) } }

@@ -40,7 +40,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     val source = if (results.has("items")) results else record
     val pending = if (today || find) workspace.queue.filter { it.str("path") == "/v1/jobs" && !it.has("error") }
         .map { it.obj("body").adding(obj("status" to "waiting_to_sync")) } else emptyList()
-    val jobs = (pending + source.rows("items")).distinctBy { it.id }.map { it.adding(it.obj("details")) }.filter {
+    val jobs = (pending + source.rows("items")).distinctBy { it.id }.map { jobView(it.adding(it.obj("details")),workspace.queue) }.filter {
         !find || results.has("items") || filter.isEmpty() ||
             joined(it.str("reported_fault"),it.str("external_ref"),it.obj("asset").title(),it.obj("asset").equipment).contains(filter,true)
     }
@@ -69,7 +69,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     val asset = job.obj("asset")
     Panel(if (active) Navy else Mist, { go(Page.JOB,job.id) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { Kicker(joined(job.str("external_ref"), job.str("status").words()), if (active) Mint else Blue) }
+            Box(Modifier.weight(1f)) { Kicker(joined(job.str("external_ref"), if (job.flag("pending")) "Waiting to sync" else job.str("status").words()), if (active) Mint else Blue) }
             Icon(Icons.Default.KeyboardArrowRight,null,tint = if (active) White else Ink)
         }
         Heading(asset.title(), if (active) 26 else 21, if (active) White else Ink)
@@ -111,9 +111,18 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
                 Kicker("Reported issue")
                 Copy(job.str("reported_fault").ifBlank { "No issue recorded" }, Ink, 19, true)
                 Copy(joined(job.obj("assignee").str("name"),format(job.str("opened_at"))), size = 15)
-                if (asset.id.isNotBlank()) Link(asset.equipment, Icons.Default.Build,"Unit details and history") { go(Page.UNIT,asset.id) }
+                if (asset.id.isNotBlank() && job.flag("pending")) Copy(asset.equipment,Ink,16,true)
+                else if (asset.id.isNotBlank()) Link(asset.equipment, Icons.Default.Build,"Unit details and history") { go(Page.UNIT,asset.id) }
             }
-            if (job.flag("pending")) Alert("Saved on this phone. Sync to continue.")
+            if (job.flag("pending")) {
+                if (job.flag("can_identify")) {
+                    Copy("Saved on this phone. Identify the equipment now or after sync.")
+                    Action("Identify unit") { go(Page.IDENTIFY,id,version = version) }
+                } else {
+                    Alert(if (job.flag("refused")) "Review changes that couldn’t sync." else "Saved on this phone. Sync before continuing.")
+                    Action("Check sync",false) { go(Page.SYNC) }
+                }
+            }
             if (results.obj("pending").has("result")) PlanSummary(results.obj("pending"))
             if (job.str("status") in listOf("open","in_progress") && !job.flag("pending")) {
                 if (asset.id.isEmpty()) Action("Identify unit") { go(Page.IDENTIFY,id,version = version) }
@@ -230,8 +239,8 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
 
 @Composable private fun FieldModel.Identify() {
     val id = route.id
-    if (record.int("version") != route.version) { Alert("This job changed. Review it before selecting equipment."); return }
-    val mode = field("mode").ifEmpty { "existing" }
+    if (record.int("version") != route.version || (record.flag("pending") && !record.flag("can_identify"))) { Alert("This job changed. Review it before selecting equipment."); return }
+    val mode = field("mode").ifEmpty { if (workspace.offline) "new" else "existing" }
     Options(listOf("existing" to "Find unit","new" to "Add unit"),mode) { set("mode",it); results = obj() }
     if (mode == "existing") {
         val find = { search(query("/assets","q" to field("unit"),"limit" to "50")) }
@@ -243,7 +252,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
                 Copy(asset.equipment)
                 Copy(asset.str("site_address"))
                 Action("Use this unit",false) {
-                    submit(change(id,"/jobs/$id",obj("asset_id" to asset.id),"PATCH",route.version),Route(Page.JOB,id))
+                    submit(change(id,"/jobs/$id",obj("asset_id" to asset.id),"PATCH",route.version).put("unit_preview",asset),Route(Page.JOB,id))
                 }
             }
         }
@@ -293,7 +302,8 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
                     "serial" to field("serial").ifBlank { null }, "voltage" to field("voltage").ifBlank { null },
                     "nameplate_photo_key" to field("plate").ifBlank { null },"equipment_model_id" to if (matched) field("modelId") else null,
                     "refrigerant" to field("refrigerant").ifBlank { null })))
-                rows.add(change(id,"/jobs/$id",obj("asset_id" to asset),"PATCH",route.version))
+                rows.add(change(id,"/jobs/$id",obj("asset_id" to asset),"PATCH",route.version)
+                    .put("unit_preview",rows.last().obj("body").adding(obj("site_name" to field("site"),"site_address" to field("address")))))
                 save(rows,Route(Page.JOB,id))
             }
         }

@@ -52,6 +52,20 @@ class LiveTest {
             }
             submit(change(jobID,"/jobs/$jobID/cancel",obj(),version = created.int("version")))
             assertEquals("cancelled",restored.get("/jobs/$jobID").str("status"))
+            val offlineJob = uuid7()
+            val offlineSite = uuid7()
+            val offlineUnit = uuid7()
+            val work = listOf(
+                change(offlineJob,"/jobs",obj("id" to offlineJob,"reported_fault" to "Dripping water")),
+                change(offlineJob,"/sites",obj("id" to offlineSite,"name" to "Test gym","address" to "200 Sample Rd")),
+                change(offlineJob,"/assets",obj("id" to offlineUnit,"site_id" to offlineSite,"manufacturer_text" to "Test","model_text" to "EX-10","serial" to "EX123")),
+                change(offlineJob,"/jobs/$offlineJob",obj("asset_id" to offlineUnit),"PATCH",1))
+            restored.enqueue(work)
+            assertEquals(offlineUnit,jobView(obj("id" to offlineJob),restored.queue).str("asset_id"))
+            restored.sync()
+            assertTrue(restored.queue.firstOrNull()?.str("error") ?: "pending",restored.queue.isEmpty())
+            assertEquals(offlineUnit,restored.cached("/jobs/$offlineJob").obj("asset").id)
+            assertEquals(offlineUnit,restored.get("/jobs/$offlineJob").str("asset_id"))
             val diagnosis = uuid7()
             val visit = uuid7()
             val symptom = "Outdoor fan will not start. No cooling."

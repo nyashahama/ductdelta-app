@@ -303,21 +303,32 @@ final class FieldModel {
             return
         }
         let cacheable = ![Page.devices,.reply,.inbox].contains(route.page)
-        let data: Record
-        do { data = try await workspace.get(path, save: cacheable) }
-        catch {
-            guard workspace.offline, route.page == .job,
-                  let saved = workspace.queue.first(where: { $0.str("path") == "/v1/jobs" && $0.obj("body").id == route.id }) else { throw error }
-            data = saved.obj("body").adding(["status":"open","pending":true,"version":1])
+        let isJob = [Page.job,.start,.repair,.identify].contains(route.page)
+        let pending = isJob && workspace.queue.contains { $0.str("path") == "/v1/jobs" && $0.obj("body").id == route.id }
+        let fromServer:Record
+        do {
+            if pending { fromServer = ["id":route.id] }
+            else { fromServer = try await workspace.get(path,save:cacheable) }
+        } catch {
+            if let failure = error as? ServiceError, [403,404].contains(failure.status) { record = [:]; results = [:] }
+            guard workspace.offline, route.page == .day, workspace.queue.contains(where:{ $0.str("path") == "/v1/jobs" }) else { throw error }
+            fromServer = ["items":[Record]()]
         }
-        if !data.id.isEmpty && !route.id.isEmpty && route.id != data.id { throw ServiceError("This record does not match the visit.") }
+        guard fromServer.id.isEmpty || route.id.isEmpty || route.id == fromServer.id else {
+            throw ServiceError("This record does not match the visit.")
+        }
+        let data = isJob ? jobView(fromServer,workspace.queue) : fromServer
         record = data
+        if data.flag("pending") && ![Page.job,.identify].contains(route.page) {
+            record = [:]
+            throw ServiceError("Sync the outstanding changes before continuing this job.")
+        }
         if route.page == .start {
             results = [:]
             let session = data.obj("session")
             if ["active","concluded"].contains(session.str("status")) { try await loadComparison(session.id) }
         }
-        if route.page == .job && !data.str("asset_id").isEmpty {
+        if route.page == .job && !data.flag("pending") && !data.str("asset_id").isEmpty {
             do { results = try await workspace.get(path + "/follow-up") }
             catch { if !workspace.signedIn || workspace.updateRequired { throw error } }
         }

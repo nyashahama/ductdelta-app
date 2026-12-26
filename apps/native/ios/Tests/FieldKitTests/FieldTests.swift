@@ -38,6 +38,23 @@ final class FieldTests: XCTestCase {
 }
 
 extension FieldTests {
+    func testOfflineJobAndEquipmentStayTogether() {
+        let queue = [
+            change("job","/jobs",["id":"job","reported_fault":"Rattle"]),
+            change("job","/sites",["id":"s","name":"Gym"]),
+            change("job","/assets",["id":"a","site_id":"s","model_text":"ABC"]),
+            change("job","/jobs/job",["asset_id":"a"],method:"PATCH",version:1)]
+        let visible = jobView(["id":"job"],queue)
+        XCTAssertTrue(visible.flag("pending"))
+        XCTAssertEqual(visible.str("reported_fault"),"Rattle")
+        XCTAssertEqual(visible.obj("asset").str("site_name"),"Gym")
+        XCTAssertEqual(visible.obj("asset").str("model_text"),"ABC")
+        XCTAssertFalse(jobView(["id":"other"],queue).flag("pending"))
+        let changed = jobView(["id":"job","version":3,"asset_id":"b"],Array(queue.dropFirst()))
+        XCTAssertEqual(changed.str("asset_id"),"b")
+        XCTAssertTrue(changed.flag("pending"))
+    }
+
     func testScopeAndExpiry() {
         let server = "https://field.example.test"
         let profile: Record = ["origin": server, "token": "synthetic", "expires_at": "2025-01-01T00:00:00Z",
