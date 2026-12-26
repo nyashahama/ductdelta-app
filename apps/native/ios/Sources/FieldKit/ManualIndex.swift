@@ -1,5 +1,18 @@
 import Foundation
 
+private func manualSnippet(_ text:String,_ query:String) -> String {
+    let flat = text.split(whereSeparator:\.isWhitespace).joined(separator:" ")
+    let term = query.split(whereSeparator:\.isWhitespace).joined(separator:" ")
+    guard let match = flat.range(of:term,options:.caseInsensitive) else { return String(flat.prefix(140)) }
+    // Prefer a nearby sentence or word boundary to keep a part number intact.
+    let prefix = flat[..<match.lowerBound]
+    let sentence = [". ","? ","! "].compactMap { prefix.range(of:$0,options:.backwards)?.upperBound }.max() ?? flat.startIndex
+    let word = prefix.lastIndex(of:" ").map { flat.index(after:$0) } ?? flat.startIndex
+    let start = prefix[sentence...].count <= 18 ? sentence : prefix[word...].count <= 18 ? word : match.lowerBound
+    let end = flat.index(match.upperBound,offsetBy:70,limitedBy:flat.endIndex) ?? flat.endIndex
+    return (start > sentence ? "…" : "") + String(flat[start..<end]) + (end < flat.endIndex ? "…" : "")
+}
+
 // Pages can be shared by several equipment models. Keep one copy of each
 // page and replace the model's membership, codes and parts as one snapshot.
 struct ManualIndex {
@@ -29,17 +42,56 @@ struct ManualIndex {
         guard let item = byID[id], delta == -1 || delta == 1 else { return nil }
         return exact(modelID,item.str("document_id"),item.int("number")+delta)
     }
-    func matches(_ modelID:String,_ text:String,_ kind:String) -> [Record] {
+    func matches(_ modelID:String,_ text:String,_ kind:String,_ document:String = "") -> [Record] {
         let selection = models.filter { modelID.isEmpty || $0.id == modelID }
-        let list = selection.flatMap { $0.rows("fault_codes") } + selection.flatMap { $0.rows("parts") } + pages(modelID)
-        var seen = Set<String>()
+        let scope = pages(modelID,document).filter { kind.isEmpty || $0.str("kind") == kind }
+        let ids = Set(scope.map(\.id))
         let query = text.trimmed
-        return list.filter { item in
-            guard seen.insert(item.id).inserted, kind.isEmpty || item.str("kind") == kind else { return false }
-            if query.isEmpty { return true }
-            let search = ["document_title","text","code","meaning","part_number","description"].map(item.str) + item.strings("probable_causes")
-            return search.contains { $0.localizedCaseInsensitiveContains(query) }
+        func contains(_ value:String) -> Bool { value.range(of:query,options:.caseInsensitive) != nil }
+        func exact(_ row:Record) -> Bool {
+            !query.isEmpty && (row.str("code").caseInsensitiveCompare(query) == .orderedSame ||
+                               row.str("part_number").caseInsensitiveCompare(query) == .orderedSame)
         }
+        func references(_ key:String,_ identifier:String,_ detail:String) -> [Record] {
+            var seen = Set<String>()
+            var rows = [Record]()
+            for model in selection {
+                for row in model.rows(key) {
+                    // Another model may have refreshed this page since this reference was saved.
+                    guard let page = byID[row.str("page_id")],ids.contains(page.id),
+                          page.str("document_id") == row.str("document_id"),page.int("number") == row.int("page_number"),
+                          seen.insert(row.id).inserted else { continue }
+                    guard query.isEmpty || contains(row.str(identifier)) || contains(row.str(detail)) ||
+                          row.strings("probable_causes").contains(where:contains) else { continue }
+                    rows.append(row.adding(["kind":page.str("kind"),"document_title":page.str("document_title")]))
+                }
+            }
+            func rank(_ row:Record) -> (Int,String,String,Int,String) {
+                (exact(row) ? 0 : 1,row.str(identifier).lowercased(),row.str("document_title"),row.int("page_number"),row.id)
+            }
+            return rows.sorted { rank($0) < rank($1) }
+        }
+        let codes = references("fault_codes","code","meaning")
+        let parts = references("parts","part_number","description")
+        let hits = scope.compactMap { page -> Record? in
+            if query.isEmpty { return page }
+            let body = page.str("text")
+            guard contains(body) || contains(page.str("document_title")) else { return nil }
+            var hit = page
+            hit["text"] = nil
+            hit["snippet"] = manualSnippet(body,query)
+            return hit
+        }
+        // Keep pages visible even when a long code or parts list spans several batches.
+        var results = [Record]()
+        let limit = 20
+        for offset in stride(from:0,to:max(codes.count,parts.count,hits.count),by:limit) {
+            let rows = codes.dropFirst(offset).prefix(limit) + parts.dropFirst(offset).prefix(limit)
+            results += rows.filter(exact)
+            results += rows.filter { !exact($0) }
+            results += hits.dropFirst(offset).prefix(limit)
+        }
+        return results
     }
     func removing(page id:String) -> ManualIndex {
         let kept = models.map { model -> Record in
@@ -67,12 +119,12 @@ struct ManualIndex {
             fresh[item.id] = item
         }
         var entry:Record = ["id":id,"title":title,"checked":Int(Date().timeIntervalSince1970),"ids":items.map(\.id)]
-        for (key,kind) in [("parts","parts"),("fault_codes","fault_table")] {
+        for key in ["parts","fault_codes"] {
             entry[key] = try bundle.rows(key).map { row -> Record in
                 guard !row.id.isEmpty,let source = fresh[row.str("page_id")],
                       source.str("document_id") == row.str("document_id"),
                       source.int("number") == row.int("page_number") else { throw invalid }
-                return row.adding(["kind":kind,"document_title":source.str("document_title")])
+                return row.adding(["kind":source.str("kind"),"document_title":source.str("document_title")])
             }
         }
         let remaining = models.filter { $0.id != id }

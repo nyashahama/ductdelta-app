@@ -25,9 +25,11 @@ final class ManualTests:XCTestCase {
         let first = try ManualIndex().accept(bundle(model,[page,second]),model:model,title:"Aero AR")
         XCTAssertTrue(first.page("p1").str("image_url").isEmpty)
         XCTAssertEqual(first.page("p1").strings("warnings"),["Isolate power."])
-        XCTAssertEqual(first.matches(model,"fan","parts").map(\.id),["x"])
-        XCTAssertEqual(first.matches(model,"DISCONNECT","fault_table").map(\.id),["c"])
-        XCTAssertEqual(first.matches(model,"supply","wiring").count,2)
+        XCTAssertTrue(first.matches(model,"fan","parts").isEmpty)
+        XCTAssertTrue(first.matches(model,"DISCONNECT","fault_table").isEmpty)
+        XCTAssertEqual(first.matches(model,"fan","wiring").map(\.id),["x"])
+        XCTAssertEqual(first.matches(model,"DISCONNECT","wiring").map(\.id),["c"])
+        XCTAssertEqual(first.matches(model,"supply","wiring").map(\.id),["c","p1","p2"])
         XCTAssertTrue(first.matches("m2","power","").isEmpty)
         XCTAssertEqual(first.neighbour("p1",1)?.id,"p2")
         let shared = try first.accept(bundle("m2",[page]),model:"m2",title:"Other")
@@ -38,6 +40,49 @@ final class ManualTests:XCTestCase {
         XCTAssertTrue(newest.page("p2").isEmpty)
         XCTAssertNil(newest.neighbour("p1",1))
         XCTAssertTrue(newest.removing(page:"p1").matches("","fan","").isEmpty)
+    }
+
+    func testSearchUsesCurrentSourcePageAcrossSharedModelsAndDocuments() throws {
+        let extra = page.adding(["id":"p2","document_id":"extra"])
+        let source = bundle(model,[page,extra]).adding([
+            "parts":[part,part.adding(["id":"y","page_id":"p2","document_id":"extra"])],
+            "fault_codes":[code,code.adding(["id":"d","page_id":"p2","document_id":"extra"])]
+        ])
+        let first = try ManualIndex().accept(source,model:model,title:"Aero")
+        let revised = page.adding(["kind":"procedure","document_title":"Revised"])
+        let saved = try first.accept(bundle("m2",[revised]),model:"m2",title:"Other")
+        let index = ManualIndex(saved.snapshot)
+        XCTAssertEqual(index.matches("","supply","wiring","extra").map(\.id),["d","p2"])
+        XCTAssertTrue(index.matches("m2","fan","","extra").isEmpty)
+        XCTAssertTrue(index.matches(model,"fan","wiring","doc").isEmpty)
+        let hit = try XCTUnwrap(index.matches(model,"fan","procedure","doc").first)
+        XCTAssertEqual(hit.id,"x")
+        XCTAssertEqual(hit.str("kind"),"procedure")
+        XCTAssertEqual(hit.str("document_title"),"Revised")
+        XCTAssertEqual(index.matches(model,"A1","procedure","doc").map(\.id),["c"])
+    }
+
+    func testExactIdentifiersPrecedeMentionsAndPagesStayInTheFirstBatch() throws {
+        let mentions = (1...25).map { code.adding(["id":"f\($0)","code":"0\($0)-A1","meaning":"Check AR-101"]) }
+        let partial = part.adding(["id":"y","part_number":"0-AR-101"])
+        let source = bundle(model,[page.adding(["text":"AR-101 fan"])]).adding([
+            "fault_codes":mentions + [code],"parts":[partial,part]
+        ])
+        let index = try ManualIndex().accept(source,model:model,title:"Aero")
+        XCTAssertEqual(index.matches(model,"a1","").first?.id,"c")
+        let matches = index.matches(model," ar-101 ","")
+        XCTAssertEqual(matches.first?.id,"x")
+        XCTAssertEqual(matches.dropFirst(21).prefix(2).map(\.id),["y","p1"])
+        XCTAssertEqual(Set(matches.map(\.id)).count,28)
+    }
+
+    func testLateMatchPreviewKeepsCompletePartNumberAndLeavesSavedTextAlone() throws {
+        let text = String(repeating:"Earlier section. ",count:12) + "LPS-0042 pressure switch.\n003-420 inlet  sensor."
+        let index = try ManualIndex().accept(bundle(model,[page.adding(["text":text])]),model:model,title:"Aero")
+        let hit = try XCTUnwrap(index.matches(model,"420","wiring").first)
+        XCTAssertEqual(hit.str("snippet"),"003-420 inlet sensor.")
+        XCTAssertTrue(hit.str("text").isEmpty)
+        XCTAssertEqual(index.page("p1").str("text"),text)
     }
 
     func testRejectSubstitutedModelsReferencesAndAmbiguousPageNumbers() throws {

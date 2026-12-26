@@ -28,9 +28,11 @@ class ManualTests {
         val first = ManualIndex().accept(bundle(model,listOf(page,second)),model,"Aero AR")
         assertTrue(first.page("p1").str("image_url").isEmpty())
         assertEquals(listOf("Isolate power."),first.page("p1").strings("warnings"))
-        assertEquals(listOf("x"),first.matches(model,"fan","parts").map { it.id })
-        assertEquals(listOf("c"),first.matches(model,"DISCONNECT","fault_table").map { it.id })
-        assertEquals(2,first.matches(model,"supply","wiring").size)
+        assertTrue(first.matches(model,"fan","parts").isEmpty())
+        assertTrue(first.matches(model,"DISCONNECT","fault_table").isEmpty())
+        assertEquals(listOf("x"),first.matches(model,"fan","wiring").map { it.id })
+        assertEquals(listOf("c"),first.matches(model,"DISCONNECT","wiring").map { it.id })
+        assertEquals(listOf("c","p1","p2"),first.matches(model,"supply","wiring").map { it.id })
         assertTrue(first.matches("m2","power","").isEmpty())
         assertEquals("p2",first.neighbour("p1",1)?.id)
         val shared = first.accept(bundle("m2",listOf(page)), "m2","Other")
@@ -41,6 +43,44 @@ class ManualTests {
         assertEquals(0,newest.page("p2").length())
         assertNull(newest.neighbour("p1",1))
         assertTrue(newest.removing("p1").matches("","fan","").isEmpty())
+    }
+    @Test fun searchUsesCurrentSourcePageAcrossSharedModelsAndDocuments() {
+        val extra = page.adding(obj("id" to "p2","document_id" to "extra"))
+        val source = bundle(model,listOf(page,extra)).adding(obj(
+            "parts" to JSONArray(listOf(part,part.adding(obj("id" to "y","page_id" to "p2","document_id" to "extra")))),
+            "fault_codes" to JSONArray(listOf(code,code.adding(obj("id" to "d","page_id" to "p2","document_id" to "extra"))))))
+        val first = ManualIndex().accept(source,model,"Aero")
+        val revised = page.adding(obj("kind" to "procedure","document_title" to "Revised"))
+        val saved = first.accept(bundle("m2",listOf(revised)),"m2","Other")
+        val index = ManualIndex(saved.snapshot)
+        assertEquals(listOf("d","p2"),index.matches("","supply","wiring","extra").map { it.id })
+        assertTrue(index.matches("m2","fan","","extra").isEmpty())
+        assertTrue(index.matches(model,"fan","wiring","doc").isEmpty())
+        val hit = index.matches(model,"fan","procedure","doc").single()
+        assertEquals("x",hit.id)
+        assertEquals("procedure",hit.str("kind"))
+        assertEquals("Revised",hit.str("document_title"))
+        assertEquals(listOf("c"),index.matches(model,"A1","procedure","doc").map { it.id })
+    }
+    @Test fun exactIdentifiersPrecedeMentionsAndPagesStayInTheFirstBatch() {
+        val mentions = (1..25).map { code.adding(obj("id" to "f$it","code" to "0$it-A1","meaning" to "Check AR-101")) }
+        val partial = part.adding(obj("id" to "y","part_number" to "0-AR-101"))
+        val source = bundle(model,listOf(page.adding(obj("text" to "AR-101 fan")))).adding(obj(
+            "fault_codes" to JSONArray(mentions + code),"parts" to JSONArray(listOf(partial,part))))
+        val index = ManualIndex().accept(source,model,"Aero")
+        assertEquals("c",index.matches(model,"a1","").first().id)
+        val matches = index.matches(model," ar-101 ","")
+        assertEquals("x",matches.first().id)
+        assertEquals(listOf("y","p1"),matches.drop(21).take(2).map { it.id })
+        assertEquals(28,matches.map { it.id }.toSet().size)
+    }
+    @Test fun lateMatchPreviewKeepsCompletePartNumberAndLeavesSavedTextAlone() {
+        val text = "Earlier section. ".repeat(12) + "LPS-0042 pressure switch.\n003-420 inlet  sensor."
+        val index = ManualIndex().accept(bundle(model,listOf(page.adding(obj("text" to text)))),model,"Aero")
+        val hit = index.matches(model,"420","wiring").single()
+        assertEquals("003-420 inlet sensor.",hit.str("snippet"))
+        assertTrue(hit.str("text").isEmpty())
+        assertEquals(text,index.page("p1").str("text"))
     }
     @Test fun rejectSubstitutedModelsReferencesAndAmbiguousPageNumbers() {
         val original = bundle(model,listOf(page))
