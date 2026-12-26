@@ -62,6 +62,10 @@ struct VisitMenu:View {
         Button { writing = true } label: {
             Image(systemName:"square.and.pencil").frame(width:48,height:48)
         }.accessibilityLabel("Note")
+            .sheet(isPresented:$writing) {
+                VisitNoteSheet(m:m,target:target).presentationDragIndicator(.visible)
+            }
+            .onChange(of:target) { _,_ in writing = false }
         Menu {
             Button("Add note",systemImage:"square.and.pencil") { writing = true }
             Button("Ask a lead",systemImage:"envelope") { m.go(.help,target.id) }
@@ -69,11 +73,8 @@ struct VisitMenu:View {
             Button("Record repair",systemImage:"wrench") { m.visitDestination(.repair,target) }
             Button("Refresh",systemImage:"arrow.clockwise") { m.perform { try await m.refresh() } }
         } label: {
-            Image(systemName:"ellipsis.circle").frame(width:48,height:48)
-        }.accessibilityLabel("More actions")
-            .sheet(isPresented:$writing) {
-                VisitNoteSheet(m:m,target:target).presentationDragIndicator(.visible)
-            }
-            .onChange(of:target) { _,_ in writing = false }
+            Label("More actions",systemImage:"ellipsis.circle").labelStyle(.iconOnly)
+                .frame(width:48,height:48).contentShape(Rectangle())
+        }
     }
 }

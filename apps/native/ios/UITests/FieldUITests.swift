@@ -38,6 +38,17 @@ final class FieldUITests: XCTestCase {
         let lazyRow = label.hasPrefix("View issue photo") || label.hasPrefix("reference-") ||
             ["Sign out","Start over","Saved drafts","Signed-in devices","Edit report","Save edits","Start diagnosis","View latest report","View nameplate","View report"].contains(label)
         let button = lazyRow ? reveal(label) : app.buttons[label].firstMatch
+        // iOS 18 can expose a menu and its UIKit button at the same
+        // bounds. Require the named menu and an enabled, tappable button.
+        if ["More actions","Choose job"].contains(label),
+           button.waitForExistence(timeout:10), !button.isHittable {
+            let actions = button.descendants(matching:.button)
+            if actions.count == 1, actions.firstMatch.frame == button.frame {
+                ready(actions.firstMatch,label)
+                actions.firstMatch.tap()
+                return
+            }
+        }
         ready(button,label)
         button.tap()
     }
