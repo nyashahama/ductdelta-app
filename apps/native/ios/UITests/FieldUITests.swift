@@ -221,7 +221,14 @@ final class FieldUITests: XCTestCase {
         capture("14-profile")
         tap("Day")
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:30))
-        app.open(URL(string:"ductdelta-preview://profile/about")!)
+        if #available(iOS 26, *) {
+            app.open(URL(string:"ductdelta-preview://profile/about")!)
+        } else {
+            // Older XCUITest runners can relaunch the app without the URL.
+            // Ask the harness to deliver it via the simulator's Launch Services.
+            let endpoint = URL(string:"http://127.0.0.1:8787/__simulator/open-about")!
+            XCTAssertNoThrow(try Data(contentsOf:endpoint))
+        }
         XCTAssertTrue(app.staticTexts["App details"].waitForExistence(timeout:30))
         XCTAssertTrue(app.staticTexts["DuctDelta"].waitForExistence(timeout:30))
         let version = app.staticTexts.matching(NSPredicate(format:"label BEGINSWITH %@", "iOS · ")).firstMatch

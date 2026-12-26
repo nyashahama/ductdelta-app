@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../ios"
-python3 ../checks/fixture.py > ../fixture.log 2>&1 &
-server=$!
-trap 'kill "$server" || true; cat ../fixture.log' EXIT
 xcodebuild -version
 xcodegen generate
 xcrun simctl list devices available | grep -E 'iPhone|iOS'
@@ -30,6 +27,9 @@ except subprocess.TimeoutExpired:
     raise SystemExit("error: Simulator did not boot within six minutes")
 PY
 echo "Simulator ready for the field walkthrough"
+python3 ../checks/ios_fixture.py "$device" > ../fixture.log 2>&1 &
+server=$!
+trap 'kill "$server" || true; cat ../fixture.log' EXIT
 xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath build/DerivedData -resultBundlePath build/Field.xcresult \
   -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 1200 \
