@@ -131,8 +131,21 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout:30))
         tap("Back")
         tap("Library")
-        XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"q").firstMatch.waitForExistence(timeout:30))
+        let search = app.descendants(matching:.any).matching(identifier:"q").firstMatch
+        let cover = app.buttons["Open manual"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout:30))
+        XCTAssertTrue(cover.waitForExistence(timeout:30))
         capture("13-library")
+        tap("Open manual")
+        // The Library preview contains the same page text. Wait for the reader first.
+        XCTAssertTrue(app.staticTexts["Manual page"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["AR-48 operating limits"].waitForExistence(timeout:30))
+        let page = app.staticTexts.matching(NSPredicate(format:"label BEGINSWITH[c] %@", "Page 2 ·")).firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout:30))
+        XCTAssertFalse(search.exists)
+        capture("26-open-manual")
+        tap("Back")
+        XCTAssertTrue(cover.waitForExistence(timeout:30))
         type("q","E7")
         tap("Search")
         tap("reference-fault")
@@ -147,6 +160,15 @@ final class FieldUITests: XCTestCase {
                       app.buttons["Saved drafts"].firstMatch.waitForExistence(timeout:5))
         capture("14-profile")
         tap("Day")
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:30))
+        app.open(URL(string:"ductdelta-preview://profile/about")!)
+        XCTAssertTrue(app.staticTexts["App details"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["DuctDelta"].waitForExistence(timeout:30))
+        let version = app.staticTexts.matching(NSPredicate(format:"label BEGINSWITH %@", "iOS · ")).firstMatch
+        XCTAssertTrue(version.waitForExistence(timeout:30))
+        capture("25-link")
+        tap("Back")
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:30))
         app.terminate()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName","UICTContentSizeCategoryXXXL"]
         app.launch()
