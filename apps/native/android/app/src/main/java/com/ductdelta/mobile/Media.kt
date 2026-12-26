@@ -85,13 +85,13 @@ private fun encode(context: Context, uri: Uri): ByteArray {
     }
 }
 
-@Composable fun FieldModel.MediaImage(id: String, address: String) {
+@Composable fun FieldModel.MediaImage(id: String, address: String,manual:Boolean = false) {
     var bitmap by remember(id) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(id) { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(false) }
     LaunchedEffect(id,address) {
         try {
-            val bytes = workspace.image(id,address,save = route.page != Page.EVIDENCE)
+            val bytes = if (manual) workspace.manuals.image(id,address,workspace) else workspace.image(id,address,save = route.page != Page.EVIDENCE)
             bitmap = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes,0,bytes.size).asImageBitmap() }
         } catch (_: Exception) { failed = true }
     }

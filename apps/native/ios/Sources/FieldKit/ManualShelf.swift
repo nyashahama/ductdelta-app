@@ -7,6 +7,7 @@ struct ManualUnit:Equatable {
     let id:String
     let model:String
     let name:String
+    init(id:String,model:String,name:String) { self.id = id; self.model = model; self.name = name }
     init?(_ asset:Record) {
         guard !asset.id.isEmpty, !asset.str("equipment_model_id").isEmpty else { return nil }
         id = asset.id

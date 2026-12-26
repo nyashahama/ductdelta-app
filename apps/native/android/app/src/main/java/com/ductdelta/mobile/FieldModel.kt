@@ -84,6 +84,14 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var revision by mutableIntStateOf(0)
     var fields by mutableStateOf<Map<String,String>>(emptyMap())
     private var searchPath = ""
+    private val browsing = mutableMapOf<Route,Triple<Map<String,String>,Record,String>>()
+    private var preparing:Job? = null
+    private var foreground = true
+    var modelOptions by mutableStateOf(emptyList<Record>())
+    val deniedSearch = mutableStateListOf<String>()
+    val libraryModel get() = route.context.ifEmpty { field("filter") }
+    val libraryRequest get() = query("/library/search","q" to field("q"),"equipment_model_id" to libraryModel,"kind" to field("kind"))
+
     private var pendingSave: Job? = null
     private var dirty = false
     val user get() = workspace.profile.obj("user")
@@ -132,6 +140,10 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun reset() {
+        preparing?.cancel()
+        browsing.clear()
+        deniedSearch.clear()
+        modelOptions = emptyList()
         stack = listOf(Route(Page.DAY))
         route = stack.last()
         pendingSave?.cancel()
@@ -145,6 +157,12 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     fun field(key: String) = fields[key].orEmpty().trim()
     fun set(name: String, value: String) {
         if (route.page == Page.REPAIR && fields["_evidence"] == null) fields = fields + ("_evidence" to evidenceKey)
+        if (route.page == Page.LIBRARY && name in listOf("q","filter","kind") || route.page == Page.FIND && name == "q") {
+            results = obj()
+            searchPath = ""
+            fields = fields - "pageCount"
+        }
+        if (name == "modelQuery") modelOptions = emptyList()
         fields = fields + (name to value)
         if (signedIn && route.draft.isNotEmpty()) {
             dirty = true
@@ -209,6 +227,9 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun pause() {
+        foreground = false
+        preparing?.cancel()
+        workspace.manuals.stop()
         flush()
         activity++
         copyResult = ""
@@ -217,6 +238,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun resume() {
+        foreground = true
         if (signedIn) {
             if (busy) resuming = true
             else perform { refresh() }
@@ -262,6 +284,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun open(next: Route, replace: Boolean = false) {
         if (!flush()) return
+        if (route.page in listOf(Page.LIBRARY,Page.FIND,Page.HISTORY)) browsing[route] = Triple(fields,results,searchPath)
         stack = when {
             next.page in listOf(Page.DAY,Page.PROFILE,Page.LIBRARY) && next.id.isEmpty() -> listOf(next)
             next in stack -> stack.take(stack.indexOf(next) + 1)
@@ -277,6 +300,9 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         searchPath = ""
         val draft = workspace.drafts.obj(next.draft)
         fields = draft.keys().asSequence().associateWith { draft.str(it) }
+        browsing.keys.retainAll(stack.toSet())
+        modelOptions = emptyList()
+        browsing[next]?.let { (edits,items,path) -> fields = edits; results = items; searchPath = path }
         load()
     }
 
@@ -294,10 +320,24 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         val path = route.path
         if (path.isEmpty()) {
             record = when (route.page) {
-                Page.LIBRARY -> workspace.cached("manuals")
+                Page.LIBRARY -> {
+                    val shelf = workspace.manuals
+                    shelf.load()
+                    if (shelf.assigned.isEmpty()) prepare(workspace.cached(dayPath))
+                    if (route.id.isNotEmpty() && route.context.isNotEmpty() && !workspace.offline) {
+                        val title = shelf.assigned.firstOrNull { it.model == route.context }?.name ?: shelf.state.index.model(route.context).str("title")
+                        saveManuals(ManualUnit(route.id,route.context,title.ifEmpty { "Unit manual" }))
+                    }
+                    obj()
+                }
                 Page.FIND -> workspace.cached(dayPath)
                 else -> obj()
             }
+            return
+        }
+        if (route.page == Page.DOCUMENT) {
+            try { record = workspace.manuals.page(route.id,workspace) }
+            catch (e:Exception) { record = obj(); throw e }
             return
         }
         if (route.page == Page.JOB || route.page == Page.PLAN) {
@@ -333,6 +373,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             throw ServiceError(0,"This record does not match the visit.")
         val data = if (isJob) jobView(fromServer,workspace.queue) else fromServer
         record = data
+        if (route.page == Page.DAY) prepare(data)
         if (route.page == Page.HELP || route.page == Page.REPLY) reconcileMessages(data)
         if (route.page == Page.VISIT && data.str("job_id") == route.context && !workspace.offline) {
             try { workspace.get("$path/help") } catch (e:IOException) {
@@ -362,7 +403,17 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
 
     fun search(path: String, append: Boolean = false) = perform {
         val request = if (append) searchPath + "&cursor=" + java.net.URLEncoder.encode(results.str("next_cursor"), "UTF-8") else path
-        val data = workspace.get(request)
+        val data = try {
+            val answer = workspace.get(request)
+            if (route.page == Page.LIBRARY && answer.str("equipment_model_id") != libraryModel)
+                throw ServiceError(0,"These results don't match the selected model. Try again.")
+            deniedSearch.remove(path)
+            answer
+        } catch (e:IOException) {
+            results = obj()
+            if (e is ServiceError && e.status in listOf(403,404) && path !in deniedSearch) deniedSearch.add(path)
+            throw e
+        }
         if (append) results = data.put("items", JSONArray(results.rows("items") + data.rows("items")))
         else { results = data; searchPath = path }
     }
@@ -371,6 +422,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         val cursor = record.str("next_cursor")
         val data = workspace.get(route.path + "&cursor=" + java.net.URLEncoder.encode(cursor, "UTF-8"))
         record = data.put("items", JSONArray(record.rows("items") + data.rows("items")))
+        if (route.page == Page.DAY) prepare(record)
     }
 
     suspend fun save(rows: List<Record>, destination: Route) {
@@ -396,18 +448,42 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
 
     fun submit(row: Record, destination: Route = route) = perform { save(listOf(row), destination) }
 
-    fun saveManuals(asset: String) = perform {
-        val data = workspace.get("/library/prefetch?asset_ids=$asset")
-        val old = workspace.cached("manuals")
-        val merged = obj()
-        for (key in listOf("pages", "parts", "fault_codes")) {
-            merged.put(key, JSONArray((data.rows(key) + old.rows(key)).distinctBy { it.id }))
+    private fun prepare(list:Record) {
+        val shelf = workspace.manuals
+        val units = manualAssignments(list.rows("items"),user.id)
+        if (shelf.assigned == units && preparing?.isActive == true) return
+        preparing?.cancel()
+        shelf.assigned = units
+        if (!foreground || workspace.offline || units.isEmpty()) return
+        preparing = viewModelScope.launch {
+            try { shelf.load() } catch (_:Exception) { return@launch }
+            var started = false
+            for (unit in units) {
+                if (shelf.state.recent(unit.model)) continue
+                if (started) delay(1000)
+                if (!isActive || !foreground || workspace.offline || !workspace.signedIn || workspace.updateRequired ||
+                    shelf !== workspace.manuals || units != shelf.assigned) return@launch
+                started = true
+                try { shelf.fetch(unit,workspace) }
+                catch (e:CancellationException) { throw e }
+                catch (e:Exception) { if (!workspace.signedIn) { streamFailed(e); return@launch } }
+            }
         }
-        for (page in data.rows("pages")) {
-            workspace.store("/library/pages/${page.id}", page)
-            if (page.str("image_url").isNotEmpty()) workspace.image(page.id, page.str("image_url"))
-        }
-        workspace.store("manuals", merged)
-        notice = "${data.rows("pages").size} pages saved for offline use."
     }
+    fun saveManuals(unit:ManualUnit) {
+        if (!foreground) return
+        val shelf = workspace.manuals
+        viewModelScope.launch {
+            if (!foreground || shelf !== workspace.manuals) return@launch
+            try { shelf.fetch(unit,workspace) }
+            catch (e:CancellationException) { throw e }
+            catch (e:Exception) { if (!workspace.signedIn) streamFailed(e) }
+        }
+    }
+    fun otherModels() = perform {
+        val data = workspace.get(query("/equipment-models","q" to field("modelQuery")),save = false)
+        modelOptions = data.rows("items")
+        if (modelOptions.isEmpty()) notice = "No matching models."
+    }
+    fun turnPage(id:String) = perform { open(Route(Page.DOCUMENT,id,route.context),replace = true) }
 }

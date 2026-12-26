@@ -1,7 +1,7 @@
 """Loopback-only synthetic server for rendering checks. Never packaged in either client."""
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 user = dict(id="tech", name="Alex Field", email="alex@example.test", role="tech", active=True, version=1)
 profile = dict(user=user, tenant=dict(id="team", name="Brightline Mechanical", time_zone="America/Chicago",
@@ -25,6 +25,16 @@ card = dict(kind="test", title="Check supply air temperature", instruction="Read
 events = [dict(id="s", seq=1, kind="symptom", payload=dict(v=1, text=order["reported_fault"])),
           dict(id="c", seq=2, kind="step_card", payload=dict(v=1, step_number=1, for_seq=1, card=card,
                validation=dict(evidence_reviewed=True, unverified_claims=False, escalation=False)))]
+book = dict(document_id="guide", document_title="AR-48 Service Manual", image_url="")
+pages = [
+    dict(book, id="intro", number=2, kind="other", warnings=[], text="AR-48 operating limits"),
+    dict(book, id="page", number=3, kind="spec", warnings=["Follow the manufacturer’s safety procedures."],
+         text="Supply air specifications"),
+    dict(book, id="fault", number=4, kind="fault_table", warnings=["Check the unit model before using this table."],
+         text="E7 indicates an outdoor fan overload."),
+]
+codes = [dict(id="e7", document_id="guide", document_title=book["document_title"], page_number=4, page_id="fault",
+              code="E7", meaning="Outdoor fan overload", probable_causes=["Fan obstruction"])]
 routes = {
     "/me": profile,
     "/jobs": dict(items=jobs),
@@ -45,10 +55,9 @@ routes = {
         service_result="restored", parts_used=[dict(part_number="FL-12", quantity=1)],
         notes="Repair check (step 1, ref 2): 72 °F before, 54 °F after.\nVerification: Airflow and cooling restored",
         fsm_summary="Unit: Aero AR-48 (S/N A1452)\nSymptom: Poor cooling in the lobby\nAction taken: Replaced filter"),
-    "/library/search": dict(hits=[dict(page_id="page", document_title="AR-48 Service Manual", number=3,
-                                       kind="spec", snippet="Operating temperature range")]),
-    "/library/pages/page": dict(id="page", document_title="AR-48 Service Manual", number=3, kind="spec",
-                                warnings=["Follow the manufacturer’s safety procedures."], text="Supply air specifications"),
+    "/library/prefetch": dict(equipment_model_id="model", pages=pages, parts=[], fault_codes=codes),
+    "/equipment-models": dict(items=[dict(id="model", manufacturer="Aero", family="AR-48", kind="rooftop")]),
+    **{"/library/pages/"+page["id"]: page for page in pages},
     "/auth/sessions": dict(items=[dict(id="device",current=True,user_agent="Field test")]),
 }
 
@@ -66,6 +75,11 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path.removeprefix("/v1")
         if self.headers.get("Authorization") != "Bearer synthetic":
             return self.respond({}, 401)
+        if path == "/library/search":
+            params = parse_qs(urlsplit(self.path).query)
+            model = params.get("equipment_model_id", [None])[0]
+            matches = codes if params.get("q", [""])[0].upper() == "E7" else []
+            return self.respond(dict(equipment_model_id=model, fault_codes=matches, hits=[], parts=[]))
         if path in routes:
             return self.respond(routes[path])
         self.respond({}, 404)

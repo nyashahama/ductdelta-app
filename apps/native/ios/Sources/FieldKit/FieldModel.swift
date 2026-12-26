@@ -95,6 +95,14 @@ final class FieldModel {
     var refreshNumber = 0
     var revision = 0
     private var searchPath = ""
+    private var browsing = [Route:([String:String],Record,String)]()
+    private var preparing:Task<Void,Never>?
+    private var foreground = true
+    var modelOptions:[Record] = []
+    var deniedSearch = Set<String>()
+    var libraryModel:String { route.context.fallback(field("filter")) }
+    var libraryRequest:String { query("/library/search",[("q",field("q")),("equipment_model_id",libraryModel),("kind",field("kind"))]) }
+
     private var dirty = false
     private var pendingSave: Task<Void,Never>?
 
@@ -153,6 +161,10 @@ final class FieldModel {
     }
 
     private func reset() {
+        preparing?.cancel()
+        browsing = [:]
+        deniedSearch = []
+        modelOptions = []
         stack = [Route(.day)]
         route = Route(.day)
         pendingSave?.cancel()
@@ -170,6 +182,12 @@ final class FieldModel {
     }
     func set(_ name: String, _ value: String) {
         if route.page == .repair && fields["_evidence"] == nil { fields["_evidence"] = evidenceKey }
+        if route.page == .library && ["q","filter","kind"].contains(name) || route.page == .find && name == "q" {
+            results = [:]
+            searchPath = ""
+            fields["pageCount"] = ""
+        }
+        if name == "modelQuery" { modelOptions = [] }
         fields[name] = value
         if signedIn && !route.draft.isEmpty {
             dirty = true
@@ -238,6 +256,9 @@ final class FieldModel {
     }
 
     func pause() {
+        foreground = false
+        preparing?.cancel()
+        workspace.manuals.stop()
         flush()
         activity += 1
         copyResult = ""
@@ -246,6 +267,7 @@ final class FieldModel {
     }
 
     func resume() {
+        foreground = true
         if signedIn {
             if busy { resuming = true }
             else { perform { try await self.refresh() } }
@@ -295,6 +317,7 @@ final class FieldModel {
 
     func open(_ next: Route, replace: Bool = false) async throws {
         guard flush() else { return }
+        if [.library,.find,.history].contains(route.page) { browsing[route] = (fields,results,searchPath) }
         if [.day,.profile,.library].contains(next.page) && next.id.isEmpty { stack = [next] }
         else if let index = stack.firstIndex(of: next) { stack = Array(stack.prefix(index + 1)) }
         else {
@@ -308,7 +331,10 @@ final class FieldModel {
         record = [:]
         results = [:]
         searchPath = ""
+        browsing = browsing.filter { stack.contains($0.key) }
+        modelOptions = []
         fields = workspace.drafts[next.draft] as? [String:String] ?? [:]
+        if let previous = browsing[next] { (fields,results,searchPath) = previous }
         try await load()
     }
 
@@ -326,8 +352,22 @@ final class FieldModel {
     func load() async throws {
         let path = route.path
         if path.isEmpty {
-            if route.page == .library { record = try workspace.cached("manuals") }
+            if route.page == .library {
+                let shelf = workspace.manuals
+                try await shelf.load()
+                if shelf.assigned.isEmpty { prepare(try workspace.cached(dayPath)) }
+                if !route.id.isEmpty, !route.context.isEmpty, !workspace.offline {
+                    let title = shelf.assigned.first { $0.model == route.context }?.name ?? shelf.state.index.model(route.context).str("title")
+                    let unit = ManualUnit(id:route.id,model:route.context,name:title.fallback("Unit manual"))
+                    saveManuals(unit)
+                }
+            }
             else if route.page == .find { record = try workspace.cached(dayPath) }
+            return
+        }
+        if route.page == .document {
+            do { record = try await workspace.manuals.page(route.id,workspace) }
+            catch { record = [:]; throw error }
             return
         }
         if route.page == .job || route.page == .plan {
@@ -362,6 +402,7 @@ final class FieldModel {
         }
         let data = isJob ? jobView(fromServer,workspace.queue) : fromServer
         record = data
+        if route.page == .day { prepare(data) }
         if route.page == .help || route.page == .reply { try reconcileMessages(data) }
         if route.page == .visit && data.str("job_id") == route.context && !workspace.offline {
             do { _ = try await workspace.get(path + "/help") }
@@ -391,7 +432,18 @@ final class FieldModel {
     func search(_ path: String, append: Bool = false) {
         perform { [self] in
             let request = append ? searchPath + "&" + query("",[("cursor",results.str("next_cursor"))]).dropFirst() : path
-            let data = try await workspace.get(request)
+            let data:Record
+            do {
+                data = try await workspace.get(request)
+                if route.page == .library && data.str("equipment_model_id") != libraryModel {
+                    throw ServiceError("These results don't match the selected model. Try again.")
+                }
+                deniedSearch.remove(path)
+            } catch {
+                results = [:]
+                if let e = error as? ServiceError,[403,404].contains(e.status) { deniedSearch.insert(path) }
+                throw error
+            }
             if append { results = data.adding(["items":results.rows("items") + data.rows("items")]) }
             else { results = data; searchPath = path }
         }
@@ -402,6 +454,7 @@ final class FieldModel {
             let path = route.path + "&" + query("",[("cursor",record.str("next_cursor"))]).dropFirst()
             let data = try await workspace.get(path)
             record = data.adding(["items":record.rows("items") + data.rows("items")])
+            if route.page == .day { prepare(record) }
         }
     }
 
@@ -429,22 +482,46 @@ final class FieldModel {
         perform { try await self.save([row],destination ?? self.route) }
     }
 
-    func saveManuals(_ asset: String) {
-        perform { [self] in
-            let data = try await workspace.get("/library/prefetch?asset_ids=" + asset)
-            let old = try workspace.cached("manuals")
-            var merged: Record = [:]
-            for key in ["pages","parts","fault_codes"] {
-                var ids = Set<String>()
-                merged[key] = (data.rows(key) + old.rows(key)).filter { ids.insert($0.id).inserted }
+    private func prepare(_ list:Record) {
+        let shelf = workspace.manuals
+        let units = manualAssignments(list.rows("items"),user.id)
+        if units == shelf.assigned && preparing != nil { return }
+        preparing?.cancel()
+        shelf.assigned = units
+        guard foreground,!workspace.offline,!units.isEmpty else { preparing = nil; return }
+        preparing = Task { [self] in
+            defer { if !Task.isCancelled { preparing = nil } }
+            do { try await shelf.load() } catch { return }
+            var started = false
+            for unit in units where !shelf.state.recent(unit.model) {
+                if started { try? await Task.sleep(for:.seconds(1)) }
+                guard !Task.isCancelled,foreground,!workspace.offline,workspace.signedIn,
+                      !workspace.updateRequired,shelf === workspace.manuals,units == shelf.assigned else { return }
+                started = true
+                do { try await shelf.fetch(unit,workspace) }
+                catch { if !workspace.signedIn { streamFailed(error); return } }
             }
-            for page in data.rows("pages") {
-                try workspace.store("/library/pages/" + page.id,page)
-                if !page.str("image_url").isEmpty { _ = try await workspace.image(page.id,address: page.str("image_url")) }
-            }
-            try workspace.store("manuals",merged)
-            record = merged
-            notice = "\(data.rows("pages").count) pages saved for offline use."
         }
+    }
+
+    func saveManuals(_ unit:ManualUnit) {
+        guard foreground else { return }
+        let shelf = workspace.manuals
+        Task { [self] in
+            guard foreground,shelf === workspace.manuals else { return }
+            do { try await shelf.fetch(unit,workspace) }
+            catch { if !workspace.signedIn { streamFailed(error) } }
+        }
+    }
+
+    func otherModels() {
+        perform { [self] in
+            let data = try await workspace.get(query("/equipment-models",[("q",field("modelQuery"))]),save:false)
+            modelOptions = data.rows("items")
+            if modelOptions.isEmpty { notice = "No matching models." }
+        }
+    }
+    func turnPage(_ id:String) {
+        perform { [self] in try await open(Route(.document,id,route.context),replace:true) }
     }
 }
