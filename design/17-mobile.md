@@ -30,6 +30,12 @@ source paths, schema and web checks describe the earlier client.
   Keep the original request ID until a matching receipt arrives. Retry
   after reconnect and on return to the foreground. Keep unconfirmed work
   visible in Sync, with explicit recovery for conflicts.
+- List signed-in devices from a live response only. Identify sessions by
+  platform, company-local sign-in time to the second, and a stable number
+  for ties. Never offer the current phone as a remote sign-out target.
+  Retain the selected time during an offline review. A rate limit requires
+  another tap. Confirm removal, including after a lost response, by reading
+  a fresh list with the same current session.
 - Use the current authenticated visit and verified evidence for a step.
   Preserve local safety stops even after a failed send or discard. Keep
   unsent observations out of read-only logs. Bind corrections to the
@@ -39,6 +45,31 @@ source paths, schema and web checks describe the earlier client.
   succeeds. The review belongs to the account, route, purpose and inspection
   step that opened the camera or picker. A cancelled picker or older callback
   cannot replace another preview. Only committed captures survive process exit.
+  Offer a draft observation as an optional photo caption only if it fits
+  the 500-character limit. Saving just the photo leaves the draft intact.
+
+### Field interactions
+
+- Day highlights one active visit and gives the technician a job picker.
+  Distinguish similar calls with equipment, serial, site and precise opening
+  time. Keep the continuation action available from the top-level screens.
+  Maps and Copy address act on the displayed site only after a tap.
+- For a reading, show the expected range, unit and exact entered digits.
+  On a compact screen use the linear scale and keep the sign, decimal,
+  correction and save controls in reach. A changed unusual reading requires
+  fresh confirmation. A different step cannot consume a saved reading.
+- Offer hands-free and held recording. Explain whether the take will be
+  transcribed as a symptom, submitted as an answer or saved as a visit note.
+  Slide-away, interruption and a cancelled permission request must discard
+  the attempt. Reaching the time limit offers a separate choice.
+- Bind manual references to the verified equipment model. Identify the
+  selected manual when searching and preserve short codes and punctuation.
+  Distinguish missing pages from unavailable scans. Local text and diagrams
+  remain usable across a restart without a connection.
+- Keep customer commitments separate from internal service notes. Recheck
+  the current job and plan before copying. An authorized technician can
+  copy a clearly marked pending office report in Sync. A refused change
+  stays available for review against the original job and equipment.
 
 ### Moving an installed app
 
