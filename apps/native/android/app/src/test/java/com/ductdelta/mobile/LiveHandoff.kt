@@ -40,7 +40,13 @@ internal suspend fun handoff(tech: Workspace, asset: String) {
     assertEquals(version, original.int("version"))
     tech.saveDraft(
         repair.draft,
-        obj("_evidence" to "\nclear\n\n", "action" to "Inspected fan", "part0" to "FAN"),
+        obj(
+            "_evidence" to "\nclear\n\n",
+            "action" to "Inspected fan",
+            "part0" to "FAN",
+            "symptom" to "No fan noise",
+            "_fixCount" to "0",
+        ),
     )
     tech.saveDraft(planning.draft, plan.adding(obj("_key" to key)))
     tech.submitPlan(planning, plan, key)
@@ -58,6 +64,25 @@ internal suspend fun handoff(tech: Workspace, asset: String) {
     assertEquals(job, latest.obj("pending").str("job_id"))
     assertEquals(plan.str("summary"), latest.obj("pending").str("summary"))
     val visit = tech.beginDiagnosis(diagnosisRequest(job, asset, symptom, emptyList(), obj()))
+    val current = tech.get(moved.path)
+    val log = tech.get("/sessions/$visit")
+    val earlier = requireNotNull(tech.earlierRepair(moved))
+    assertTrue(earlier.canMove)
+    assertTrue(earlier.text.contains("No fan noise"))
+    val report = tech.adoptEarlierRepair(earlier)
+    assertEquals(current.int("version"), report.version)
+    val fields = tech.drafts.obj(report.draft)
+    assertEquals("Inspected fan", fields.str("action"))
+    assertEquals("FAN", fields.str("part0"))
+    assertEquals("No fan noise", fields.str("symptom"))
+    assertEquals(
+        symptom,
+        reportSymptom(current, log, fields.keys().asSequence().associateWith { fields.str(it) })
+            .reference,
+    )
+    assertFalse(fields.has("accepted"))
+    assertFalse(fields.has("result"))
+    assertTrue(tech.queue.isEmpty())
     val help = "/sessions/$visit/help"
     val directory = tech.get(help, false)
     assertTrue(directory.flag("active"))

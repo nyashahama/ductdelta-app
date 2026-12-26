@@ -37,7 +37,11 @@ extension LiveTests {
         let planning = Route(.plan, job, asset, version)
         XCTAssertEqual(original.int("version"), version)
         try tech.saveDraft(
-            repair.draft, fields: ["_evidence": "\nclear\n\n", "action": "Inspected fan", "part0": "FAN"])
+            repair.draft,
+            fields: [
+                "_evidence": "\nclear\n\n", "action": "Inspected fan", "part0": "FAN", "symptom": "No fan noise",
+                "_fixCount": "0",
+            ])
         try tech.saveDraft(planning.draft, fields: plan.adding(["_key": key]))
         try await tech.submitPlan(planning, plan, key)
         let saved = try await tech.get("/jobs/" + job)
@@ -54,6 +58,21 @@ extension LiveTests {
         XCTAssertEqual(latest.obj("pending").str("job_id"), job)
         XCTAssertEqual(latest.obj("pending").str("summary"), plan.str("summary"))
         let visit = try await tech.beginDiagnosis(diagnosisRequest(job, asset, symptom, [], [:]))
+        let current = try await tech.get(moved.path)
+        let history = try await tech.get("/sessions/" + visit)
+        let earlier = try XCTUnwrap(tech.earlierRepair(moved))
+        XCTAssertTrue(earlier.canMove)
+        XCTAssertTrue(earlier.text.contains("No fan noise"))
+        let report = try tech.adoptEarlierRepair(earlier)
+        XCTAssertEqual(report.version, current.int("version"))
+        let fields = try XCTUnwrap(tech.drafts[report.draft] as? [String: String])
+        XCTAssertEqual(fields["action"], "Inspected fan")
+        XCTAssertEqual(fields["part0"], "FAN")
+        XCTAssertEqual(fields["symptom"], "No fan noise")
+        XCTAssertEqual(reportSymptom(current, history, fields).reference, symptom)
+        XCTAssertNil(fields["accepted"])
+        XCTAssertNil(fields["result"])
+        XCTAssertTrue(tech.queue.isEmpty)
         let help = "/sessions/" + visit + "/help"
         let directory = try await tech.get(help, save: false)
         XCTAssertTrue(directory.flag("active"))
