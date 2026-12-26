@@ -56,12 +56,14 @@ struct VisitMenu:View {
     @State private var writing = false
 
     var body:some View {
+        Button { m.go(.log,target.id,target.job) } label: {
+            Image(systemName:"list.bullet").frame(width:48,height:48)
+        }.accessibilityLabel("Visit log")
         Button { writing = true } label: {
             Image(systemName:"square.and.pencil").frame(width:48,height:48)
         }.accessibilityLabel("Note")
         Menu {
             Button("Add note",systemImage:"square.and.pencil") { writing = true }
-            Button("Visit log",systemImage:"list.bullet") { m.go(.log,target.id,target.job) }
             Button("Ask a lead",systemImage:"envelope") { m.go(.help,target.id) }
             Button("Plan a follow-up",systemImage:"calendar") { m.visitDestination(.plan,target) }
             Button("Record repair",systemImage:"wrench") { m.visitDestination(.repair,target) }

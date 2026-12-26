@@ -120,9 +120,16 @@ class MainActivity : ComponentActivity() {
             if (meter?.inlineBack != true || record.length() == 0) {
                 Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
+                    val target = visitTarget
                     if (nested) {
                         IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack,"Back") }
-                        Copy(page.title, Ink, 18, true, Modifier.weight(1f))
+                        val shortTitle = target != null && with(LocalDensity.current) {
+                            // Four 48 dp controls plus the row padding.
+                            window.width.toDp() - 4 * 48.dp - 20.dp < 18.sp.toDp() * 5.1f
+                        }
+                        if (shortTitle) Copy("Visit",Ink,18,true,
+                            Modifier.weight(1f).clearAndSetSemantics { contentDescription = page.title })
+                        else Copy(page.title, Ink, 18, true, Modifier.weight(1f))
                         if (page == Page.JOB && record.id.isNotEmpty() && record.id == route.id) JobMenu()
                     } else {
                         Spacer(Modifier.width(8.dp))
@@ -130,7 +137,6 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.weight(1f))
                         IconButton({ go(Page.FIND) }) { Icon(Icons.Default.Search,"Find a job", tint = Ink) }
                     }
-                    val target = visitTarget
                     if (target != null) VisitMenu(target)
                     else if (page != Page.READING) IconButton({ perform { refresh() } }) { Icon(Icons.Default.Refresh,"Refresh", tint = Blue) }
                 }

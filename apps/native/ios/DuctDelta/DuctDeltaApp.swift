@@ -202,7 +202,14 @@ struct FieldScreen: View {
         HStack(spacing:5) {
             if nested {
                 Button { m.back() } label: { Image(systemName:"chevron.left").frame(width:48,height:48) }.accessibilityLabel("Back")
-                copy(route.page.rawValue,.ink,18,true)
+                if m.visitTarget != nil {
+                    ViewThatFits(in:.horizontal) {
+                        copy("Diagnosis",.ink,18,true).fixedSize(horizontal:true,vertical:true)
+                        copy("Visit",.ink,18,true)
+                    }.frame(maxWidth:.infinity,alignment:.leading).accessibilityLabel("Diagnosis")
+                } else {
+                    copy(route.page.rawValue,.ink,18,true)
+                }
                 if route.page == .job && !data.id.isEmpty && data.id == route.id { JobMenu(m:m) }
             } else {
                 logo.padding(.leading,10)

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -60,12 +61,14 @@ import kotlinx.coroutines.flow.first
 @Composable fun FieldModel.VisitMenu(target:VisitTools) {
     var menu by remember(target) { mutableStateOf(false) }
     var writing by remember(target) { mutableStateOf(false) }
+    IconButton({ go(Page.LOG,target.id,target.job) },enabled = !busy) {
+        Icon(Icons.AutoMirrored.Filled.List,"Visit log",tint = Ink)
+    }
     IconButton({ writing = true },enabled = !busy) { Icon(Icons.Default.Edit,"Note",tint = Blue) }
     Box {
         IconButton({ menu = true },enabled = !busy) { Icon(Icons.Default.MoreVert,"More actions",tint = Ink) }
         DropdownMenu(menu,{ menu = false }) {
             DropdownMenuItem({ Copy("Add note",Ink) },{ menu = false; writing = true })
-            DropdownMenuItem({ Copy("Visit log",Ink) },{ menu = false; go(Page.LOG,target.id,target.job) })
             DropdownMenuItem({ Copy("Ask a lead",Ink) },{ menu = false; go(Page.HELP,target.id) })
             DropdownMenuItem({ Copy("Plan a follow-up",Ink) },{ menu = false; visitDestination(Page.PLAN,target) })
             DropdownMenuItem({ Copy("Record repair",Ink) },{ menu = false; visitDestination(Page.REPAIR,target) })

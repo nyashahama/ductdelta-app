@@ -60,6 +60,9 @@ source paths, schema and web checks describe the earlier client.
   Distinguish similar calls with equipment, serial, site and precise opening
   time. Keep the continuation action available from the top-level screens.
   Maps and Copy address act on the displayed site only after a tap.
+- In an active visit, give the read-only log, note entry and More actions
+  separate toolbar buttons. Use the shorter Visit title when text grows.
+  The site heading and unit stay together above the check.
 - For a reading, show the expected range, unit and exact entered digits.
   On a compact screen use the linear scale and keep the sign, decimal,
   correction and save controls in reach. A changed unusual reading requires
