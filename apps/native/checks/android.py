@@ -100,6 +100,57 @@ def type_field(value, *, append=False):
         shell("input keyevent 4")
 
 
+def wait_keyboard(visible):
+    # InputMethodService reports the visible decor on recent Android and
+    # the input view + window on API 26. Focus alone survives Back.
+    for _ in range(30):
+        state = shell("dumpsys input_method")
+        if "mDecorViewVisible=" in state:
+            shown = "mDecorViewVisible=true" in state
+        elif "mIsInputViewShown=" in state and "mWindowVisible=" in state:
+            shown = "mWindowVisible=true" in state and "mIsInputViewShown=true" in state
+        else:
+            shown = "mInputShown=true" in state if "mInputShown=" in state else None
+        if shown == visible:
+            return
+        time.sleep(0.2)
+    shot("failed-keyboard")
+    raise AssertionError(f"Expected keyboard visible={visible}")
+
+
+def reopen_field(partial, *, clear=False):
+    # A connected hardware keyboard can otherwise suppress the software IME.
+    previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
+    try:
+        shell("settings put secure show_ime_with_hard_keyboard 1")
+        tap("android.widget.EditText")
+        wait_keyboard(True)
+        shell("input text",partial)
+        shell("input keyevent KEYCODE_BACK")
+        wait_keyboard(False)
+        tap("android.widget.EditText")
+        wait_keyboard(True)
+        field = find("android.widget.EditText",action=True)
+        expected = (partial, "•"*len(partial)) if partial.isdigit() else (partial,)
+        assert field.get("focused") == "true" and field.get("text") in expected
+        shell("input keyevent KEYCODE_BACK")
+        wait_keyboard(False)
+        if clear:
+            button = find("Clear search",action=True)
+            assert button.get("content-desc") == "Clear search"  # Inline icon, not the results footer.
+            tap_node(button)
+            wait_keyboard(True)
+            field = find("android.widget.EditText",action=True)
+            assert field.get("focused") == "true" and field.get("text") in ("","Fault code, part or keyword")
+            shell("input keyevent KEYCODE_BACK")
+            wait_keyboard(False)
+    finally:
+        if previous == "null":
+            shell("settings delete secure show_ime_with_hard_keyboard")
+        else:
+            shell("settings put secure show_ime_with_hard_keyboard",previous)
+
+
 def save_report_edit(suffix):
     tap("Edit report",True)
     find("Confirmed cause",True)
@@ -116,11 +167,14 @@ shell("pm clear",package)
 shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
 find("Send code")
 shot("01-login")
-type_field("alex@example.test")
+reopen_field("alex")
+type_field("@example.test",append=True)
 tap("Send code",True)
 find("Verify & sign in")
+reopen_field("654")
 tap("android.widget.EditText")
-shell("input text","654321")
+shell("input keyevent KEYCODE_MOVE_END")
+shell("input text","321")
 # Bring the warning back into view on short screens without dismissing the keypad.
 shell("input swipe 400 280 400 860 380")
 rejection = ("Enter the newest code sent to the address above.","Try the latest code.")
@@ -251,6 +305,7 @@ find("AR-48 operating limits",True)
 shot("26-open-manual")
 shell("input keyevent 4")
 find("Search manuals",True)
+reopen_field("fan",clear=True)
 type_field("E7")
 tap("Search",True)
 tap("Outdoor fan overload",True)

@@ -62,6 +62,13 @@ internal suspend fun Workspace.loadVisit(route:Route,shown:() -> Record,publish:
     return get(route.path)
 }
 
+fun Route.searchInput(name:String):Boolean = (page == Page.LIBRARY && name in listOf("q","modelQuery")) ||
+    (page == Page.FIND && name == "q") || (page == Page.IDENTIFY && name == "unit") ||
+    (page == Page.NEW && name == "siteQuery")
+
+fun Route.resetSearch(name:String):Boolean = (searchInput(name) && name != "modelQuery") ||
+    (page == Page.LIBRARY && name in listOf("filter","kind","document"))
+
 class FieldModel(app: Application) : AndroidViewModel(app) {
     val origin = canonicalOrigin(BuildConfig.ORIGIN.ifEmpty { if (BuildConfig.DEBUG) "http://127.0.0.1:8787" else "" },BuildConfig.DEBUG).orEmpty()
     val workspace = Workspace(origin, API(origin, BuildConfig.DEBUG), PrivateStorage(app), EarlierDatabase(app.filesDir))
@@ -270,7 +277,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     fun set(name: String, value: String) {
         if (!signedIn && (name == "email" || name == "code") && fields[name] != value) error = ""
         if (route.page == Page.REPAIR && fields["_evidence"] == null) fields = fields + ("_evidence" to evidenceKey)
-        if (route.page == Page.LIBRARY && name in listOf("q","filter","kind") || route.page == Page.FIND && name == "q") {
+        if (route.resetSearch(name)) {
             results = obj()
             searchPath = ""
             fields = fields - "pageCount"

@@ -246,19 +246,30 @@ struct FieldScreen: View {
         let problem = m.supplyWarnings.first(where:{ $0.field == name })?.message
         return VStack(alignment:.leading,spacing:6) {
             copy(label,.ink,15,true)
-            TextField(label,text:value,prompt:Text(hint).foregroundColor(.muted),axis:lines > 1 ? .vertical : .horizontal)
-                .lineLimit(lines...max(lines,lines > 1 ? 8 : 1))
-                .keyboardType(name == "email" ? .emailAddress : name == "code" ? .numberPad : name.hasPrefix("qty") || name.hasPrefix("charged") || name.hasPrefix("recovered") ? .decimalPad : .default)
-                .textContentType(name == "email" ? .emailAddress : name == "code" ? .oneTimeCode : nil)
-                .textInputAutocapitalization(lines > 1 ? .sentences : .never)
-                .autocorrectionDisabled(lines == 1).focused($focus,equals:name)
-                .submitLabel(next == nil ? .done : .next)
-                .onSubmit { focus = next; done?() }
-                .font(.custom("Geist-Regular",size:17)).foregroundStyle(Color.ink)
-                .padding(14).frame(minHeight:55).background(Color.white,in:RoundedRectangle(cornerRadius:14))
+            HStack(spacing:0) {
+                TextField(label,text:value,prompt:Text(hint).foregroundColor(.muted),axis:lines > 1 ? .vertical : .horizontal)
+                    .lineLimit(lines...max(lines,lines > 1 ? 8 : 1))
+                    .keyboardType(name == "email" ? .emailAddress : name == "code" ? .numberPad : name.hasPrefix("qty") || name.hasPrefix("charged") || name.hasPrefix("recovered") ? .decimalPad : .default)
+                    .textContentType(name == "email" ? .emailAddress : name == "code" ? .oneTimeCode : nil)
+                    .textInputAutocapitalization(lines > 1 ? .sentences : .never)
+                    .autocorrectionDisabled(lines == 1).focused($focus,equals:name)
+                    .submitLabel(route.searchInput(name) ? .search : next == nil ? .done : .next)
+                    .onSubmit { focus = next; done?() }
+                    .font(.custom("Geist-Regular",size:17)).foregroundStyle(Color.ink)
+                    .padding(14)
+                    .accessibilityLabel(label).accessibilityIdentifier(name)
+                    .accessibilityHint(problem ?? hint)
+                if route.searchInput(name) && !value.wrappedValue.isEmpty {
+                    Button {
+                        set(name,"")
+                        focus = name
+                    } label: {
+                        Image(systemName:"xmark.circle.fill").frame(width:48,height:48).contentShape(Rectangle())
+                    }.accessibilityLabel("Clear search").accessibilityIdentifier("clear-" + name)
+                }
+            }
+                .frame(minHeight:55).background(Color.white,in:RoundedRectangle(cornerRadius:14))
                 .overlay(RoundedRectangle(cornerRadius:14).stroke(problem != nil ? Color.red : focus == name ? Color.cobalt : .strongBorder,lineWidth:focus == name ? 2 : 1))
-                .accessibilityLabel(label).accessibilityIdentifier(name)
-                .accessibilityHint(problem ?? hint)
             if let problem { warning(problem,danger:true) }
         }.id(name)
     }

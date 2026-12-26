@@ -99,7 +99,7 @@ private fun ManualState.pageStatus(id:String):String {
     }
     val term = field("q")
     val find = { if (term.isNotEmpty()) search(libraryRequest) else results = obj() }
-    Input("q","Search manuals","Fault code, part or keyword",onDone = find)
+    Input("q","Search manuals","Fault code, part or keyword",onSearch = find)
     LibraryMenu("Page type",pageTypes,field("kind")) { set("kind",it) }
     if (term.isNotEmpty()) Action("Search",icon = Icons.Default.Search,onClick = find)
     if (libraryRequest in deniedSearch) {
@@ -124,7 +124,7 @@ private fun ManualState.pageStatus(id:String):String {
                 notice = person.str("name").let { if (it.isEmpty()) "Ask your administrator to add the manual." else "Ask $it to add the manual." }
             } }
         } else ReferenceRows(rows,model)
-        Action("Clear search",false) { set("q",""); set("kind","") }
+        Action("Clear search",false) { set("q",""); set("kind",""); focusRequest = "q" }
     }
 }
 
@@ -164,7 +164,7 @@ private fun ManualState.pageStatus(id:String):String {
         set("modelQuery","")
     }
     if (libraryModel.isNotEmpty()) Link("All models") { select("","") }
-    Input("modelQuery","Make or model","Manufacturer and family",onDone = { otherModels() })
+    Input("modelQuery","Make or model","Manufacturer and family",onSearch = { otherModels() })
     Action("Find model",false,enabled = field("modelQuery").isNotEmpty()) { otherModels() }
     val options = modelOptions.map { it.id to listOf(it.str("manufacturer"),it.str("family")).joinToString(" ") } +
         shelf.assigned.map { it.model to it.name } + shelf.state.index.models.map { it.id to it.str("title") }

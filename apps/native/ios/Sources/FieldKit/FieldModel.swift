@@ -44,6 +44,16 @@ struct Route: Hashable {
         }
     }
 
+    func searchInput(_ name:String) -> Bool {
+        (page == .library && ["q","modelQuery"].contains(name)) || (page == .find && name == "q") ||
+            (page == .identify && name == "unit") || (page == .new && name == "siteQuery")
+    }
+
+    func resetSearch(_ name:String) -> Bool {
+        (searchInput(name) && name != "modelQuery") ||
+            (page == .library && ["filter","kind","document"].contains(name))
+    }
+
     var draft: String {
         guard [.new,.start,.repair,.edit,.help,.reply,.plan,.identify,.reading,.visit].contains(page) else { return "" }
         return [page.rawValue,id,context,String(version)].joined(separator: "|")
@@ -279,7 +289,7 @@ final class FieldModel {
     func set(_ name: String, _ value: String) {
         if !signedIn && (name == "email" || name == "code") && fields[name] != value { error = "" }
         if route.page == .repair && fields["_evidence"] == nil { fields["_evidence"] = evidenceKey }
-        if route.page == .library && ["q","filter","kind"].contains(name) || route.page == .find && name == "q" {
+        if route.resetSearch(name) {
             results = [:]
             searchPath = ""
             fields["pageCount"] = ""

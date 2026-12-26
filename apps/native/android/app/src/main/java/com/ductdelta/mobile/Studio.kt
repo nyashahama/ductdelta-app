@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
@@ -112,16 +113,23 @@ val rounded = RoundedCornerShape(16.dp)
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable fun FieldModel.Input(name: String, label: String, hint: String = "", lines: Int = 1,
-                                 keyboard: KeyboardType = KeyboardType.Text, onDone: (() -> Unit)? = null) {
+                                 keyboard: KeyboardType = KeyboardType.Text, onSearch: (() -> Unit)? = null,
+                                 onDone: (() -> Unit)? = null) {
     val focus = LocalFocusManager.current
     val target = remember { androidx.compose.ui.focus.FocusRequester() }
     val problem = supplyWarnings.firstOrNull { it.field == name }?.message
     if (!busy && focusRequest == name) {
+        val controller = LocalSoftwareKeyboardController.current
+        val visible = WindowInsets.isImeVisible
         LaunchedEffect(route,name) {
             withFrameNanos { }
             if (focusRequest == name && !busy) {
                 target.requestFocus()
+                // A direct tap already reopens the IME. A clear or retry
+                // can request focus on a field that kept focus after Back.
+                if (!visible && (onSearch != null || name == "code")) controller?.show()
                 focusRequest = ""
             }
         }
@@ -141,9 +149,15 @@ val rounded = RoundedCornerShape(16.dp)
         "code" -> Modifier.semantics { contentType = ContentType.SmsOtpCode }
         else -> Modifier
     }
+    val value = fields[name].orEmpty()
+    val clear: @Composable () -> Unit = {
+        IconButton({ set(name,""); focusRequest = name }, enabled = !busy) {
+            Icon(Icons.Default.Close,"Clear search")
+        }
+    }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Copy(label, Ink, 15, true)
-        OutlinedTextField(fields[name].orEmpty(), { input ->
+        OutlinedTextField(value, { input ->
             if (name == "code") enterCode(input) else set(name,input)
         }, Modifier.fillMaxWidth().focusRequester(target).then(semantic).semantics {
             contentDescription = label
@@ -155,9 +169,16 @@ val rounded = RoundedCornerShape(16.dp)
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Blue, unfocusedBorderColor = StrongBorder,
                 unfocusedContainerColor = White, focusedContainerColor = White),
             placeholder = { Copy(hint, Muted, 16) },
+            trailingIcon = if (onSearch != null && value.isNotEmpty()) clear else null,
             keyboardOptions = KeyboardOptions(keyboardType = type,
-                imeAction = if (onDone != null) ImeAction.Done else if (lines == 1) ImeAction.Next else ImeAction.Default),
-            keyboardActions = KeyboardActions(onDone = { focus.clearFocus(); onDone?.invoke() }))
+                imeAction = when {
+                    onSearch != null -> ImeAction.Search
+                    onDone != null -> ImeAction.Done
+                    lines == 1 -> ImeAction.Next
+                    else -> ImeAction.Default
+                }),
+            keyboardActions = KeyboardActions(onDone = { focus.clearFocus(); onDone?.invoke() },
+                onSearch = { focus.clearFocus(); onSearch?.invoke() }))
         if (problem != null) Alert(problem,true)
     }
 }

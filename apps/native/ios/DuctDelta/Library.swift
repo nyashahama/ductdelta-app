@@ -68,7 +68,7 @@ extension FieldScreen {
                         }
                     } else { referenceRows(list) }
                 }
-                action("Clear search",primary:false) { set("q",""); set("kind","") }
+                action("Clear search",primary:false) { set("q",""); set("kind",""); m.focusRequest = "q" }
             }
         }
     }

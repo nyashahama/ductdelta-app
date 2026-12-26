@@ -78,7 +78,7 @@ import androidx.compose.ui.unit.dp
 }
 
 @Composable private fun FieldModel.JobSiteSearch() {
-    Input("siteQuery","Find a site","Site name or address",onDone = { findJobSites() })
+    Input("siteQuery","Find a site","Site name or address",onSearch = { findJobSites() })
     Action("Search sites",icon = Icons.Default.Search,enabled = !busy) { findJobSites() }
     Link("New site",Icons.Default.Add) { pickJobSite(new = true) }
     Link("Cancel search") {

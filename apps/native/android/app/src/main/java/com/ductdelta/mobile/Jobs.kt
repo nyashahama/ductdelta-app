@@ -84,7 +84,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         search()
     }
     if (find) {
-        Input("q","Site, unit, reference or issue","Search work orders",onDone = search)
+        Input("q","Site, unit, reference or issue","Search work orders",onSearch = search)
         Action("Search", icon = Icons.Default.Search, onClick = search)
     }
     if (source.flag("saved") && jobs.isNotEmpty())
@@ -378,7 +378,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     }
     if (mode == "existing") {
         val find = { identifySearch(query("/assets","q" to field("unit"),"limit" to "50")) }
-        Input("unit","Site, model or serial",onDone = find)
+        Input("unit","Site, model or serial",onSearch = find)
         if (results.flag("saved")) Copy("Showing only units saved on this phone.",Blue,15,true)
         RequestAction(if (results.flag("saved")) "Retry full list" else "Find units",icon = Icons.Default.Search,onClick = find)
         results.rows("items").forEach { asset ->
