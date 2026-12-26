@@ -208,6 +208,15 @@ final class LiveTests: XCTestCase {
             throw ServiceError("Missing verified " + kind)
         }
         let first = try await card("test")
+        let otherPhone = Workspace(origin: origin, api: api, storage: TestStorage())
+        try await otherPhone.authenticate(email)
+        let (peerCode, _) = try await URLSession.shared.data(from: inbox)
+        try await otherPhone.authenticate(email, code: String(decoding: peerCode, as: UTF8.self))
+        let meter = Route(.reading, visitID, diagnosis, first.int("seq"))
+        let peerJob = try await otherPhone.get("/jobs/" + diagnosis)
+        _ = try await otherPhone.get(visitPath)
+        try otherPhone.saveDraft(meter.draft, fields: ["reading": "3.", "unit": "uF"])
+        XCTAssertEqual(otherPhone.draftChoices(.gmt)[meter.draft]?.route, meter)
         let reading = event(
             visitID, "reading",
             [
@@ -218,6 +227,15 @@ final class LiveTests: XCTestCase {
         try await restored.sync()
         XCTAssertTrue(restored.queue.isEmpty, restored.queue.first?.str("error") ?? "Pending reading")
         let ask = try await card("ask")
+        let recorded = try await otherPhone.get(visitPath)
+        let review = try XCTUnwrap(otherPhone.earlierReading(meter, peerJob, recorded))
+        XCTAssertEqual(review.value, "3.")
+        XCTAssertEqual(review.recorded, "3.5")
+        XCTAssertEqual(review.recordedUnit, "uF")
+        try otherPhone.discardEarlierReading(review, meter, peerJob, recorded)
+        XCTAssertTrue(otherPhone.queue.isEmpty)
+        XCTAssertTrue(otherPhone.drafts.isEmpty)
+        _ = try await otherPhone.signOut()
         try restored.enqueue([event(visitID, "answer", ["for_card_seq": ask.int("seq"), "choice": "Spins freely"])])
         try await restored.sync()
         XCTAssertTrue(restored.queue.isEmpty)

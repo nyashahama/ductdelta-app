@@ -281,6 +281,18 @@ class LiveTest {
                 error("Missing verified $kind")
             }
             val first = card("test")
+            val otherPhone = Workspace(origin, api, MemoryStore())
+            otherPhone.authenticate(email)
+            val peerCode = URL("$origin/__e2e/code?email=alex%40example.test").readText()
+            otherPhone.authenticate(email, peerCode)
+            val meter = Route(Page.READING, visit, diagnosis, first.int("seq"))
+            val peerJob = otherPhone.get("/jobs/$diagnosis")
+            otherPhone.get(path)
+            otherPhone.saveDraft(meter.draft, obj("reading" to "3.", "unit" to "uF"))
+            assertEquals(
+                meter,
+                otherPhone.draftChoices(java.time.ZoneId.of("UTC"))[meter.draft]?.route,
+            )
             submit(
                 event(
                     visit,
@@ -293,6 +305,15 @@ class LiveTest {
                 )
             )
             val ask = card("ask")
+            val recorded = otherPhone.get(path)
+            val review = requireNotNull(otherPhone.earlierReading(meter, peerJob, recorded))
+            assertEquals("3.", review.value)
+            assertEquals("3.5", review.recorded)
+            assertEquals("uF", review.recordedUnit)
+            otherPhone.discardEarlierReading(review, meter, peerJob, recorded)
+            assertTrue(otherPhone.queue.isEmpty())
+            assertEquals(0, otherPhone.drafts.length())
+            otherPhone.signOut()
             submit(
                 event(
                     visit,
