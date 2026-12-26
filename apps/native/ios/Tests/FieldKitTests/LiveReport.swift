@@ -1,5 +1,8 @@
 import XCTest
 @testable import FieldKit
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 extension LiveTests {
     @MainActor func manualReport(_ field:Workspace,_ asset:String) async throws {
@@ -37,6 +40,7 @@ extension LiveTests {
         XCTAssertFalse(field.queue.first?.str("error").isEmpty ?? true)
         XCTAssertEqual(try field.cached(path).str("action"),patch.str("action"))
         try field.discard(id)
+        try await directReportEdits(field,latest)
 
         let second = uuid7(), symptom = "Outdoor fan will not start. No cooling."
         try await create(second,symptom)
@@ -54,5 +58,74 @@ extension LiveTests {
         XCTAssertEqual(Array(image.suffix(2)),[0xff,0xd9])
         let refreshed = try await field.image("/v1/sessions/\(visit)/events/\(eventID)/photos/1")
         XCTAssertEqual(refreshed,image)
+    }
+
+    @MainActor private func directReportEdits(_ field:Workspace,_ report:Record) async throws {
+        let origin = field.origin, storage = TestStorage(), api = API(origin:origin,debug:true)
+        let office = Workspace(origin:origin,api:api,storage:storage)
+        let email = "dispatch@example.test"
+        try await office.authenticate(email)
+        let inbox = try XCTUnwrap(URL(string:origin + "/__e2e/code?email=dispatch%40example.test"))
+        let (code,_) = try await URLSession.shared.data(from:inbox)
+        try await office.authenticate(email,code:String(decoding:code,as:UTF8.self))
+
+        func stage(_ client:Workspace,_ source:Record,_ changes:Record) throws -> StagedEdit {
+            let route = Route(.edit,source.id,source.str("asset_id"),source.int("version"))
+            let fields = reportEditFields(source.adding(changes))
+            let patch = source.filter { ["action","root_cause","notes","service_result","parts_used","refrigerant","fault_codes"].contains($0.key) }
+            return try client.stageEdit(route,source,fields,patch.adding(changes))
+        }
+        // Dispatch opened the same version and still has the original action.
+        let action = "Replaced contact and tested display twice", cause = "Worn controller contact"
+        let first = try stage(field,report,["action":action])
+        let route = first.route, original = try await office.get(route.path)
+        let stale = try stage(office,original,["root_cause":cause])
+        XCTAssertEqual(stale.route,route)
+        let saved = try await field.sendEdit(first)
+        XCTAssertTrue(saved.accepted,saved.reason)
+        XCTAssertEqual(saved.current.int("version"),route.version + 1)
+        XCTAssertEqual(try field.cached(route.path).str("action"),action)
+        XCTAssertNil(field.drafts[route.draft])
+        XCTAssertTrue(field.queue.isEmpty)
+
+        // Check the real precondition response, then restart before handling it.
+        do {
+            try await office.request(route.path,method:"PATCH",body:stale.row.obj("body"),key:stale.key,version:route.version)
+            XCTFail("A stale report overwrote the technician's edit")
+        } catch let failure as ServiceError {
+            XCTAssertEqual(failure.status,412)
+            XCTAssertEqual(failure.code,"version_mismatch")
+            XCTAssertEqual(failure.current.id,report.id)
+            XCTAssertEqual(failure.current.int("version"),route.version + 1)
+            XCTAssertEqual(failure.current.str("action"),action)
+        }
+        let restored = Workspace(origin:origin,api:api,storage:storage)
+        try restored.restore()
+        let draft = restored.drafts.obj(route.draft)
+        XCTAssertEqual(draft.str("root_cause"),cause)
+        XCTAssertEqual(draft.str("action"),report.str("action"))
+        let retry = try stage(restored,original,["root_cause":draft.str("root_cause")])
+        XCTAssertEqual(retry.key,stale.key)
+        let conflict = try await restored.sendEdit(retry)
+        XCTAssertFalse(conflict.accepted)
+        XCTAssertFalse(conflict.reason.isEmpty)
+        XCTAssertEqual(conflict.current.int("version"),route.version + 1)
+        XCTAssertEqual(conflict.current.str("action"),action)
+        XCTAssertEqual(restored.drafts.obj(route.draft).str("root_cause"),cause)
+        XCTAssertTrue(restored.queue.isEmpty)
+
+        // Reapply just the reviewed correction to a fresh copy of the report.
+        let latest = try await restored.get(route.path)
+        XCTAssertEqual(latest.str("root_cause"),report.str("root_cause"))
+        let reviewed = try stage(restored,latest,["root_cause":draft.str("root_cause")])
+        XCTAssertNotEqual(reviewed.key,stale.key)
+        let updated = try await restored.sendEdit(reviewed)
+        XCTAssertTrue(updated.accepted,updated.reason)
+        XCTAssertNil(restored.drafts[reviewed.route.draft])
+        let confirmed = try await field.get(route.path,save:false)
+        XCTAssertEqual(confirmed.int("version"),route.version + 2)
+        XCTAssertEqual(confirmed.str("action"),action)
+        XCTAssertEqual(confirmed.str("root_cause"),cause)
+        XCTAssertEqual(confirmedResult(confirmed),"restored")
     }
 }

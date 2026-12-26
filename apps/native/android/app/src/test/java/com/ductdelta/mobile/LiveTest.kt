@@ -21,7 +21,7 @@ class LiveTest {
         val origin = System.getenv("FIELD_FIXTURE").orEmpty()
         assumeTrue("Requires the disposable field-day API", allowedOrigin(origin,true) && origin.startsWith("http://127.0.0.1:"))
         runBlocking {
-            val api = API(origin,true)
+            val api = liveTransport(origin)
             val storage = MemoryStore()
             val field = Workspace(origin,api,storage)
             val email = "alex@example.test"

@@ -2,6 +2,7 @@ package com.ductdelta.mobile
 
 import org.junit.Assert.*
 import org.json.JSONArray
+import java.net.URL
 import java.util.Base64
 
 internal suspend fun manualReport(field:Workspace,asset:String) {
@@ -40,6 +41,7 @@ internal suspend fun manualReport(field:Workspace,asset:String) {
     assertTrue(field.queue.first().str("error").isNotEmpty())
     assertEquals(patch.str("action"),field.cached(path).str("action"))
     field.discard(id)
+    directReportEdits(field,latest)
 
     val second = uuid7()
     val symptom = "Outdoor fan will not start. No cooling."
@@ -57,4 +59,74 @@ internal suspend fun manualReport(field:Workspace,asset:String) {
     assertTrue(image.map { it.toInt() }.windowed(9).contains(listOf(-1,-64,0,17,8,0,64,0,80)))
     assertEquals(listOf(-1,-39),image.takeLast(2).map { it.toInt() })
     assertArrayEquals(image,field.image("/v1/sessions/$visit/events/$eventID/photos/1"))
+}
+
+private suspend fun directReportEdits(field:Workspace,report:Record) {
+    val origin = field.origin
+    val storage = MemoryStore()
+    val api = liveTransport(origin)
+    val office = Workspace(origin,api,storage)
+    val email = "dispatch@example.test"
+    office.authenticate(email)
+    office.authenticate(email,URL("$origin/__e2e/code?email=dispatch%40example.test").readText())
+
+    fun stage(client:Workspace,source:Record,changes:Record):StagedEdit {
+        val route = Route(Page.EDIT,source.id,source.str("asset_id"),source.int("version"))
+        val fields = reportEditFields(source.adding(changes))
+        val patch = Record(source,arrayOf("action","root_cause","notes","service_result","parts_used","refrigerant","fault_codes"))
+        return client.stageEdit(route,source,fields,patch.adding(changes))
+    }
+    // Dispatch opened the same version and still has the original action.
+    val action = "Replaced contact and tested display twice"
+    val cause = "Worn controller contact"
+    val first = stage(field,report,obj("action" to action))
+    val route = first.route
+    val original = office.get(route.path)
+    val stale = stage(office,original,obj("root_cause" to cause))
+    assertEquals(route,stale.route)
+    val saved = field.sendEdit(first)
+    assertTrue(saved.reason,saved.accepted)
+    assertEquals(route.version + 1,saved.current.int("version"))
+    assertEquals(action,field.cached(route.path).str("action"))
+    assertFalse(field.drafts.has(route.draft))
+    assertTrue(field.queue.isEmpty())
+
+    // Check the real precondition response, then restart before handling it.
+    try {
+        office.request(route.path,"PATCH",stale.row.obj("body"),stale.key,route.version)
+        fail("A stale report overwrote the technician's edit")
+    } catch (failure:ServiceError) {
+        assertEquals(412,failure.status)
+        assertEquals("version_mismatch",failure.code)
+        assertEquals(report.id,failure.current.id)
+        assertEquals(route.version + 1,failure.current.int("version"))
+        assertEquals(action,failure.current.str("action"))
+    }
+    val restored = Workspace(origin,api,storage).apply { restore() }
+    val draft = restored.drafts.obj(route.draft)
+    assertEquals(cause,draft.str("root_cause"))
+    assertEquals(report.str("action"),draft.str("action"))
+    val retry = stage(restored,original,obj("root_cause" to draft.str("root_cause")))
+    assertEquals(stale.key,retry.key)
+    val conflict = restored.sendEdit(retry)
+    assertFalse(conflict.accepted)
+    assertTrue(conflict.reason.isNotEmpty())
+    assertEquals(route.version + 1,conflict.current.int("version"))
+    assertEquals(action,conflict.current.str("action"))
+    assertEquals(cause,restored.drafts.obj(route.draft).str("root_cause"))
+    assertTrue(restored.queue.isEmpty())
+
+    // Reapply just the reviewed correction to a fresh copy of the report.
+    val latest = restored.get(route.path)
+    assertEquals(report.str("root_cause"),latest.str("root_cause"))
+    val reviewed = stage(restored,latest,obj("root_cause" to draft.str("root_cause")))
+    assertNotEquals(stale.key,reviewed.key)
+    val updated = restored.sendEdit(reviewed)
+    assertTrue(updated.reason,updated.accepted)
+    assertFalse(restored.drafts.has(reviewed.route.draft))
+    val confirmed = field.get(route.path,save = false)
+    assertEquals(route.version + 2,confirmed.int("version"))
+    assertEquals(action,confirmed.str("action"))
+    assertEquals(cause,confirmed.str("root_cause"))
+    assertEquals("restored",confirmedResult(confirmed))
 }

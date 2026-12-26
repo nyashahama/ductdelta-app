@@ -90,3 +90,8 @@ val brand = tasks.register<Copy>("prepareBrand") {
 }
 android.sourceSets["main"].res.srcDir(layout.buildDirectory.dir("generated/brand"))
 tasks.named("preBuild") { dependsOn(brand) }
+
+// JVM integration tests use java.net.http for PATCH on OpenJDK.
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile>().configureEach {
+    if (name.endsWith("UnitTestKotlin")) compilerOptions.noJdk.set(false)
+}
