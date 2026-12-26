@@ -442,6 +442,15 @@ final class FieldUITests: XCTestCase {
         tap("Keep working")
         tap("Record repair")
         type("symptom", "Fan stopped")
+        tap("Confirm and close")
+        let correction = app.staticTexts["Enter the confirmed cause."].firstMatch
+        XCTAssertTrue(correction.waitForExistence(timeout: 10))
+        XCTAssertTrue(keyboardDone.waitForExistence(timeout: 10))
+        let cause = app.descendants(matching: .any).matching(identifier: "root_cause").firstMatch
+        ready(cause, "Confirmed cause")
+        XCTAssertTrue(correction.isHittable)
+        capture("71-repair-errors")
+        tap("dismiss-keyboard")
         tap("Back")
         XCTAssertTrue(reveal("Resume repair draft").waitForExistence(timeout: 15))
         tap("Start diagnosis")
