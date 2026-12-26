@@ -69,6 +69,27 @@ extension FieldTests {
         XCTAssertEqual(remaining.first?.str("idempotency_key"), a.id)
     }
 
+    func testConversionAndPrecision() throws {
+        XCTAssertEqual(preferredUnit("degF","metric"),"degC")
+        XCTAssertEqual(preferredUnit("Pa","imperial"),"inWC")
+        XCTAssertNil(convertReading(1,"ohm","degC"))
+        XCTAssertEqual(try XCTUnwrap(convertReading(100,"psig","kPa")),689.4757293168,accuracy:1e-9)
+        XCTAssertEqual(try XCTUnwrap(convertReading(1,"inWC","Pa")),249.08891,accuracy:1e-9)
+        let expected: Record = ["unit":"degF","value":68,"tolerance":9]
+        let boundary = try XCTUnwrap(meterScale(expected,"degC",25))
+        XCTAssertEqual(boundary.target,20,accuracy:1e-10)
+        XCTAssertEqual(try XCTUnwrap(boundary.tolerance),5,accuracy:1e-10)
+        XCTAssertEqual(boundary.comparison("°C"),"Within range")
+        XCTAssertEqual(meterScale(expected,"degC",27)?.comparison("°C"),"2 °C above range")
+        XCTAssertEqual(meterScale(expected,"degC",14.8)?.comparison("°C"),"0.2 °C below range")
+        XCTAssertEqual(pressMeterKey("-","."),"-0.")
+        XCTAssertEqual("12345678901234567".reduce("",pressMeterKey),"1234567890123456")
+        XCTAssertEqual(pressMeterKey("42","±"),"-42")
+        XCTAssertEqual(formatReading(1e-8),"0.00000001")
+        XCTAssertEqual(adjustReading("10.00",1),"10.01")
+        XCTAssertEqual(adjustReading("0.0",-1),"-0.1")
+    }
+
     func testReadings() throws {
         let path = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../../shared/units.json")

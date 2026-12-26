@@ -73,6 +73,28 @@ class FieldTest {
         assertEquals(a.id, remaining.first().str("idempotency_key"))
     }
 
+    @Test fun conversionAndPrecision() {
+        assertEquals("degC",preferredUnit("degF", "metric"))
+        assertEquals("inWC",preferredUnit("Pa", "imperial"))
+        assertNull(convertReading(1.0,"ohm","degC"))
+        assertEquals(689.4757293168,convertReading(100.0,"psig","kPa")!!,1e-9)
+        assertEquals(249.08891,convertReading(1.0,"inWC","Pa")!!,1e-9)
+        val expected = obj("unit" to "degF","value" to 68,"tolerance" to 9)
+        val boundary = meterScale(expected,"degC",25.0)!!
+        assertEquals(20.0,boundary.target,1e-10)
+        assertEquals(5.0,boundary.tolerance!!,1e-10)
+        assertEquals("Within range",boundary.comparison("°C"))
+        assertEquals("2 °C above range",meterScale(expected,"degC",27.0)!!.comparison("°C"))
+        assertEquals("0.2 °C below range",meterScale(expected,"degC",14.8)!!.comparison("°C"))
+        assertEquals("-0.",pressMeterKey("-","."[0]))
+        val digits = "12345678901234567".fold("") { text,key -> pressMeterKey(text,key) }
+        assertEquals("1234567890123456",digits)
+        assertEquals("-42",pressMeterKey("42",'±'))
+        assertEquals("0.00000001",formatReading(1e-8))
+        assertEquals("10.01",adjustReading("10.00",1))
+        assertEquals("-0.1",adjustReading("0.0",-1))
+    }
+
     @Test fun readingBounds() {
         val units = json(java.io.File("../../shared/units.json").readText())
         assertEquals(14, units.length())
