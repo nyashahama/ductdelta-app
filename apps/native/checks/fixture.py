@@ -1,8 +1,11 @@
 """Loopback-only synthetic server for rendering checks. Never packaged in either client."""
 import json
-from pathlib import Path
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Lock
 from urllib.parse import parse_qs, urlsplit
+from uuid import UUID
 
 user = dict(id="tech", name="Alex Field", email="alex@example.test", role="tech", active=True, version=1)
 profile = dict(user=user, tenant=dict(id="team", name="Brightline Mechanical", time_zone="America/Chicago",
@@ -76,7 +79,84 @@ pictures = {
 }
 
 
+def valid_report_patch(body):
+    fields = {"root_cause", "action", "notes", "service_result", "parts_used", "fault_codes", "refrigerant"}
+    if not isinstance(body, dict) or not body or not body.keys() <= fields:
+        return False
+
+    def text(value, limit):
+        return isinstance(value, str) and "\0" not in value and len(value) <= limit
+
+    def amount(value, limit):
+        return type(value) in (int, float) and 0 <= value <= limit and round(value, 2) == value
+
+    for name, limit in (("root_cause", 2000), ("action", 4000)):
+        if name in body and (not text(body[name], limit) or not body[name].strip()):
+            return False
+    if body.get("notes") is not None and not text(body["notes"], 4000):
+        return False
+    if "service_result" in body and body["service_result"] not in ("restored", "unverified"):
+        return False
+    for name, limit in (("parts_used", 30), ("fault_codes", 20), ("refrigerant", 5)):
+        if name in body and (not isinstance(body[name], list) or len(body[name]) > limit):
+            return False
+    for part in body.get("parts_used", []):
+        if not isinstance(part, dict) or not part.keys() <= {"part_number", "description", "quantity"}:
+            return False
+        if not text(part.get("part_number"), 60) or not part["part_number"].strip():
+            return False
+        if part.get("description") is not None and not text(part["description"], 200):
+            return False
+        if not amount(part.get("quantity"), 99_999_999.99) or not part["quantity"]:
+            return False
+    for gas in body.get("refrigerant", []):
+        if not isinstance(gas, dict) or gas.keys() != {"refrigerant", "charged_lb", "recovered_lb"}:
+            return False
+        if not text(gas["refrigerant"], 20) or not re.fullmatch("R-?[0-9A-Z]+", gas["refrigerant"]):
+            return False
+        if not all(amount(gas[k], 999_999.99) for k in ("charged_lb", "recovered_lb")):
+            return False
+        if not (gas["charged_lb"] or gas["recovered_lb"]):
+            return False
+    return all(text(code, 40) for code in body.get("fault_codes", []))
+
+
+class ReportEdits:
+    def __init__(self):
+        self.current = routes["/fix-records/report"]
+        self.receipts = {}
+        self.office_edited = False
+        self.lock = Lock()
+
+    def advance(self, patch):
+        # Keep earlier receipts intact after the next edit.
+        report = dict(self.current, **patch, version=self.current["version"] + 1)
+        unit = f"{asset['manufacturer_text']} {asset['model_text']} (S/N {asset['serial']})"
+        report["fsm_summary"] = (f"Unit: {unit}\nSymptom: {report['symptom']}\n"
+                                 f"Root cause: {report['root_cause']}\nAction taken: {report['action']}")
+        self.current = report
+
+    def apply(self, key, match, body):
+        with self.lock:
+            if key in self.receipts:
+                previous_match, patch, receipt = self.receipts[key]
+                if (match, body) != (previous_match, patch):
+                    return dict(code="idempotency_mismatch", status=409), 409
+                return receipt, 200
+            # The device walkthrough can force one competing office save.
+            if match == self.current["version"] and not self.office_edited and "conflict" in body.get("root_cause", "").casefold():
+                self.office_edited = True
+                self.advance(dict(action="Office checked the replacement filter."))
+            if match != self.current["version"]:
+                return dict(code="version_mismatch", status=412, current=self.current), 412
+            self.advance(body)
+            self.receipts[key] = (match, body, self.current)
+            return self.current, 200
+
+
 class Handler(BaseHTTPRequestHandler):
+    report = ReportEdits()
+
     def respond(self, obj, status=200):
         data = json.dumps(obj).encode()
         self.send_response(status)
@@ -89,6 +169,14 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path.removeprefix("/v1")
         if self.headers.get("Authorization") != "Bearer synthetic":
             return self.respond({}, 401)
+        if path == "/fix-records/report":
+            return self.respond(self.report.current)
+        if path == "/assets/unit":
+            unit = routes[path]
+            report = self.report.current
+            history = [dict(row, root_cause=report["root_cause"]) if row.get("fix_record_id") == report["id"] else row
+                       for row in unit["history"]]
+            return self.respond(dict(unit, history=history))
         if path in pictures:
             data = pictures[path].read_bytes()
             self.send_response(200)
@@ -105,6 +193,27 @@ class Handler(BaseHTTPRequestHandler):
         if path in routes:
             return self.respond(routes[path])
         self.respond({}, 404)
+
+    def do_PATCH(self):
+        if self.headers.get("Authorization") != "Bearer synthetic":
+            return self.respond({}, 401)
+        if self.path != "/v1/fix-records/report":
+            return self.respond({}, 404)
+        try:
+            raw_key = self.headers.get("Idempotency-Key", "")
+            key = UUID(raw_key)
+            match = self.headers.get("If-Match", "")
+            size = int(self.headers.get("Content-Length", 0))
+            if key.version != 7 or str(key) != raw_key.lower() or not re.fullmatch('"[1-9][0-9]{0,18}"', match):
+                return self.respond({}, 400)
+            if not 0 < size <= 128 * 1024:
+                return self.respond({}, 400)
+            body = json.loads(self.rfile.read(size))
+        except ValueError:
+            return self.respond({}, 400)
+        if not valid_report_patch(body):
+            return self.respond(dict(code="validation", status=422), 422)
+        self.respond(*self.report.apply(key, int(match[1:-1]), body))
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
