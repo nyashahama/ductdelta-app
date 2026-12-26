@@ -35,7 +35,9 @@ extension FieldScreen {
         }
     }
 
-    private var identifyMode: String { field("mode").fallback(workspace.offline ? "new" : "existing") }
+    private var identifyMode: String {
+        field("mode").fallback(workspace.offline || !field("_plate").isEmpty ? "new" : "existing")
+    }
 
     private func identifySearch(_ path: String) {
         guard m.actionWait == 0, !m.busy else { return }
@@ -99,7 +101,6 @@ extension FieldScreen {
 
     func readPlate() async throws {
         guard m.actionWait == 0 else { return }
-        m.fields["mode"] = "new"
         guard let bytes = try workspace.stagedMedia(field("_plate")) else { throw ServiceError("Choose a new photo.") }
         do {
             let key = try await workspace.upload(bytes,kind:"photo")

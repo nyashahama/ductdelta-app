@@ -284,7 +284,6 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
 
 private suspend fun FieldModel.readPlate() {
     if (actionWait > 0) return
-    fields = fields + ("mode" to "new")
     val bytes = workspace.stagedMedia(field("_plate")) ?: throw ServiceError(0,"Choose a new photo.")
     try {
         val key = workspace.upload(bytes,"photo")
@@ -316,7 +315,7 @@ private suspend fun FieldModel.readPlate() {
 @Composable private fun FieldModel.Identify() {
     val id = route.id
     if (record.int("version") != route.version || (record.flag("pending") && !record.flag("can_identify"))) { Alert("This job changed. Review it before selecting equipment."); return }
-    val mode = field("mode").ifEmpty { if (workspace.offline) "new" else "existing" }
+    val mode = field("mode").ifEmpty { if (workspace.offline || field("_plate").isNotEmpty()) "new" else "existing" }
     Options(listOf("existing" to "Find unit","new" to "Add unit"),mode) { set("mode",it); results = obj() }
     fun identifySearch(path: String) {
         if (actionWait > 0 || busy) return
