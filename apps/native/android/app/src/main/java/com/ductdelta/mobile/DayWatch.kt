@@ -16,6 +16,7 @@ fun FieldModel.selectDay(list:Record) {
         dayFailed = false
     } else if (summary.int("step_count") > old.int("step_count")) dayGeneration++
     dayOrder = next
+    dayReceipt = if (next.length() == 0) workspace.dayReport(list) else null
     if (next.id.isNotEmpty()) preferredDayJob = next.id
 }
 

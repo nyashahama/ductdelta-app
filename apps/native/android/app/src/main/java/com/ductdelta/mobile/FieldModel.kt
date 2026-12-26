@@ -87,6 +87,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var editingResult by mutableStateOf<VisitCorrection?>(null)
     var reportLinks by mutableStateOf<ReportOptions?>(null)
     var dayOrder by mutableStateOf(obj())
+    var dayReceipt by mutableStateOf<DayReport?>(null)
     var dayVisit by mutableStateOf(obj())
     var preferredDayJob = ""
     var dayStage by mutableStateOf("")

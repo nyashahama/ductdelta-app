@@ -3,6 +3,7 @@ package com.ductdelta.mobile
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
@@ -33,7 +34,17 @@ import kotlinx.coroutines.CancellationException
 
 @Composable fun FieldModel.DayDock(hidden:Boolean) {
     if (hidden) return
-    val resume = dayAction ?: return
+    val resume = dayAction
+    if (resume == null) {
+        dayReceipt?.let { receipt ->
+            Box(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)) {
+                Link(receipt.title,Icons.Default.CheckCircle,"Today’s report") {
+                    go(Page.REPORT,receipt.link.id,receipt.link.job)
+                }
+            }
+        }
+        return
+    }
     val next = resume.action
     val draft = dayDetails(next,resume.visit)
     val context = joined(resume.preview,draft)

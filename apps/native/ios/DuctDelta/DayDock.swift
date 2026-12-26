@@ -31,6 +31,10 @@ struct DayDock:View {
                             .background(resume.stopped ? Color.dangerSurface : .sky,in:RoundedRectangle(cornerRadius:16))
                     }.buttonStyle(.plain).accessibilityValue([resume.preview,draft].joinedNonEmpty()).padding(.vertical,5)
                 }
+            } else if !hidden,let receipt = model.dayReceipt {
+                link(receipt.title,"checkmark.circle","Today’s report") {
+                    model.go(.report,receipt.link.id,receipt.link.job)
+                }.padding(.vertical,5)
             }
         }.padding(.horizontal,16).frame(maxWidth:680)
             .task(id:key) {

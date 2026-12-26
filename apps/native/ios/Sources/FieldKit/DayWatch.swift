@@ -16,6 +16,7 @@ extension FieldModel {
             dayGeneration += 1
         }
         dayOrder = next
+        dayReceipt = next.isEmpty ? workspace.dayReport(list) : nil
         if !next.id.isEmpty { preferredDayJob = next.id }
     }
 

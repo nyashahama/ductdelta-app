@@ -102,6 +102,7 @@ final class FieldModel {
     var editingResult: VisitCorrection?
     var reportLinks:ReportOptions?
     var dayOrder:Record = [:]
+    var dayReceipt:DayReport?
     var dayVisit:Record = [:]
     var preferredDayJob = ""
     var dayStage = ""
