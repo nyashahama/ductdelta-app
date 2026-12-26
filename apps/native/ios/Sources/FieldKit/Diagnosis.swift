@@ -8,11 +8,28 @@ func diagnosisRequest(_ job:String,_ unit:String,_ issue:String,_ photos:[String
     return body
 }
 
+private func currentDiagnosis(_ visit:Record,_ job:String,_ unit:String) -> Bool {
+    let equipment = visit.obj("equipment_at_start").id
+    return !visit.id.trimmed.isEmpty && visit.str("job_id") == job &&
+        ["active","concluded"].contains(visit.str("status")) && (equipment.isEmpty || equipment == unit)
+}
+
+// A new start returns its symptom. Replays and recovered job headers omit it.
+private func matchesStartIssue(_ result:Record,_ sent:Record,_ user:String) -> Bool {
+    guard result["event"] != nil else { return true }
+    let issue = result.obj("event"), payload = issue.obj("payload")
+    let source = payload["source"] == nil ? "typed" : payload.str("source")
+    return result.obj("session").id == sent.id && !issue.id.isEmpty && issue.int("seq") == 1 &&
+        (sent["symptom_event_id"] == nil || sent.str("symptom_event_id") == issue.id) &&
+        issue.str("actor") == "tech" && issue.str("actor_user_id") == user && issue.str("kind") == "symptom" &&
+        payload.int("v") == 1 && payload.str("text") == sent.str("symptom").trimmed && source == sent.str("source") &&
+        payload.str("audio_key") == sent.str("audio_key") && payload.strings("photo_keys") == sent.strings("photo_keys")
+}
+
 extension Workspace {
     func checkJob(_ job:Record,_ id:String,_ unit:String) throws {
-        let owner = job.str("assigned_to")
-        guard job.id == id, !unit.isEmpty, job.str("asset_id") == unit,
-            ["open","in_progress"].contains(job.str("status")), owner.isEmpty || owner == profile.obj("user").id else {
+        guard !id.trimmed.isEmpty, job.id == id, !unit.trimmed.isEmpty, job.str("asset_id") == unit,
+            assignedWork(job,profile.obj("user").id) else {
             throw ServiceError("The job, assignment or unit changed. Review the work order.",status:409)
         }
     }
@@ -23,7 +40,10 @@ extension Workspace {
         let job = body.str("job_id"), unit = body.str("expected_asset_id")
         let path = "/jobs/" + job
         try checkJob(cached(path),job,unit)
+        let changed = ServiceError("Review the current visit on the work order.",status:409)
+        guard !body.id.trimmed.isEmpty else { throw changed }
         let result: Record
+        var recovered:Record?
         do { result = try await request("/sessions",method:"POST",body:body) }
         catch {
             let status = (error as? ServiceError)?.status ?? 0
@@ -31,14 +51,23 @@ extension Workspace {
             let fresh = try await request(path)
             try checkJob(fresh,job,unit)
             guard !fresh.obj("session").id.isEmpty else { throw error }
-            try store(path,fresh)
+            recovered = fresh
             result = ["session":fresh.obj("session")]
         }
-        try checkJob(cached(path),job,unit)
-        let session = result.obj("session")
-        guard !session.id.isEmpty, session.str("job_id") == job,
-            ["active","concluded"].contains(session.str("status")) else {
-            throw ServiceError("Review the current visit on the work order.",status:409)
+        // Recheck the saved work after both network calls, before a recovery
+        // read can replace a newer assignment, visit or confirmed end.
+        let current = try cached(path), session = result.obj("session")
+        try checkJob(current,job,unit)
+        let link = current.obj("session")
+        guard currentDiagnosis(session,job,unit), matchesStartIssue(result,body,profile.obj("user").id),
+              !current.rows("ended_diagnoses").contains(where:{ $0.id == session.id }),
+              link.id == session.id ? currentDiagnosis(link,job,unit) : !["active","concluded"].contains(link.str("status"))
+        else { throw changed }
+        let previous = try cached("/sessions/" + session.id)
+        guard previous.isEmpty || currentDiagnosis(previous,job,unit) else { throw changed }
+        if let recovered {
+            guard recovered.int("version") >= current.int("version") else { throw changed }
+            try store(path,recovered)
         }
         if session.id != body.id { return session.id }
         let receipt = change(session.id,"/sessions",body)
@@ -123,7 +152,9 @@ extension FieldModel {
         try workspace.checkJob(record,route.id,route.context)
         guard record.obj("session").id == id else { throw ServiceError("Review the current visit on the work order.",status:409) }
         let visit = try await workspace.get("/sessions/" + id)
-        guard visit.id == id, visit.str("job_id") == route.id, ["active","concluded"].contains(visit.str("status")) else {
+        let current = try workspace.cached(route.path)
+        try workspace.checkJob(current,route.id,route.context)
+        guard visit.id == id, visitWritable(current,visit,user.id,workspace.queue) else {
             throw ServiceError("This diagnosis is no longer active. Review the work order.",status:409)
         }
         results = visit

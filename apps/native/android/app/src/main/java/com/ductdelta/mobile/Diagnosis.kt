@@ -10,11 +10,28 @@ fun diagnosisRequest(job:String, unit:String, issue:String, photos:List<String>,
         "source" to if (audio.isBlank()) "typed" else "voice","audio_key" to audio.ifBlank { null },"photo_keys" to JSONArray(photos))
 }
 
+private fun currentDiagnosis(visit:Record,job:String,unit:String):Boolean {
+    val equipment = visit.obj("equipment_at_start").id
+    return visit.id.isNotBlank() && visit.str("job_id") == job &&
+        visit.str("status") in listOf("active","concluded") && (equipment.isEmpty() || equipment == unit)
+}
+
+// A new start returns its symptom. Replays and recovered job headers omit it.
+private fun matchesStartIssue(result:Record,sent:Record,user:String):Boolean {
+    if (!result.has("event")) return true
+    val issue = result.obj("event")
+    val payload = issue.obj("payload")
+    val source = if (payload.has("source")) payload.str("source") else "typed"
+    return result.obj("session").id == sent.id && issue.id.isNotEmpty() && issue.int("seq") == 1 &&
+        (!sent.has("symptom_event_id") || sent.str("symptom_event_id") == issue.id) &&
+        issue.str("actor") == "tech" && issue.str("actor_user_id") == user && issue.str("kind") == "symptom" &&
+        payload.int("v") == 1 && payload.str("text") == sent.str("symptom").trim() && source == sent.str("source") &&
+        payload.str("audio_key") == sent.str("audio_key") && payload.strings("photo_keys") == sent.strings("photo_keys")
+}
+
 fun Workspace.checkJob(job:Record, id:String, unit:String) {
-    val owner = job.str("assigned_to")
-    if (job.id != id || unit.isEmpty() || job.str("asset_id") != unit ||
-        job.str("status") !in listOf("open","in_progress") ||
-        (owner.isNotEmpty() && owner != profile.obj("user").id))
+    if (id.isBlank() || job.id != id || unit.isBlank() || job.str("asset_id") != unit ||
+        !assignedWork(job,profile.obj("user").id))
         throw ServiceError(409,"The job, assignment or unit changed. Review the work order.")
 }
 
@@ -25,6 +42,9 @@ suspend fun Workspace.beginDiagnosis(body:Record):String {
     val unit = body.str("expected_asset_id")
     val path = "/jobs/$job"
     checkJob(cached(path),job,unit)
+    val changed = ServiceError(409,"Review the current visit on the work order.")
+    if (body.id.isBlank()) throw changed
+    var recovered:Record? = null
     val result = try {
         request("/sessions","POST",body)
     } catch (e:IOException) {
@@ -32,13 +52,25 @@ suspend fun Workspace.beginDiagnosis(body:Record):String {
         val fresh = request(path)
         checkJob(fresh,job,unit)
         if (fresh.obj("session").id.isBlank()) throw e
-        store(path,fresh)
+        recovered = fresh
         obj("session" to fresh.obj("session"))
     }
-    checkJob(cached(path),job,unit)
+    // Recheck the saved work after both network calls, before a recovery
+    // read can replace a newer assignment, visit or confirmed end.
+    val current = cached(path)
     val session = result.obj("session")
-    if (session.id.isBlank() || session.str("job_id") != job || session.str("status") !in listOf("active","concluded"))
-        throw ServiceError(409,"Review the current visit on the work order.")
+    checkJob(current,job,unit)
+    val link = current.obj("session")
+    val compatible = if (link.id == session.id) currentDiagnosis(link,job,unit)
+        else link.str("status") !in listOf("active","concluded")
+    if (!currentDiagnosis(session,job,unit) || !matchesStartIssue(result,body,profile.obj("user").id) ||
+        current.rows("ended_diagnoses").any { it.id == session.id } || !compatible) throw changed
+    val previous = cached("/sessions/${session.id}")
+    if (previous.length() > 0 && !currentDiagnosis(previous,job,unit)) throw changed
+    if (recovered != null) {
+        if (recovered.int("version") < current.int("version")) throw changed
+        store(path,recovered)
+    }
     if (session.id != body.id) return session.id
     val receipt = change(session.id,"/sessions",body)
     if (!validReceipt(receipt,result) || !rememberReceipt(receipt,result))
@@ -105,7 +137,9 @@ suspend fun FieldModel.loadComparison(id:String) {
     workspace.checkJob(record,route.id,route.context)
     if (record.obj("session").id != id) throw ServiceError(409,"Review the current visit on the work order.")
     val visit = workspace.get("/sessions/$id")
-    if (visit.id != id || visit.str("job_id") != route.id || visit.str("status") !in listOf("active","concluded"))
+    val current = workspace.cached(route.path)
+    workspace.checkJob(current,route.id,route.context)
+    if (visit.id != id || !visitWritable(current,visit,user.id,workspace.queue))
         throw ServiceError(409,"This diagnosis is no longer active. Review the work order.")
     results = visit
 }
