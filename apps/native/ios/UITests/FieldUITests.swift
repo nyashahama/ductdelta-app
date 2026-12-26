@@ -40,7 +40,7 @@ final class FieldUITests: XCTestCase {
             label.hasPrefix("View issue photo") || label.hasPrefix("reference-")
             || [
                 "Choose a site", "Change site", "Sign out", "Start over", "Saved drafts", "Signed-in devices",
-                "Edit report", "Save edits",
+                "Edit report", "Save edits", "Record repair", "Earlier repair draft", "Use earlier draft",
                 "Start diagnosis", "View latest report", "View nameplate", "View report",
             ].contains(label)
         let button = lazyRow ? reveal(label) : app.buttons[label].firstMatch
@@ -392,6 +392,10 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Cancel job"].firstMatch.waitForExistence(timeout: 10))
         capture("28-job-actions")
         tap("Keep working")
+        tap("Record repair")
+        type("symptom", "Fan stopped")
+        tap("Back")
+        XCTAssertTrue(reveal("Resume repair draft").waitForExistence(timeout: 15))
         tap("Start diagnosis")
         XCTAssertTrue(app.staticTexts["Confirm the symptom"].waitForExistence(timeout: 30))
         capture("21-issue")
@@ -403,6 +407,23 @@ final class FieldUITests: XCTestCase {
         tap("Start diagnosis")
         XCTAssertTrue(app.staticTexts["Is the freezer display lit?"].waitForExistence(timeout: 30))
         capture("22-started")
+        tap("More actions")
+        tap("Earlier repair draft")
+        let summary = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Fan stopped")).firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["Confirm and close"].firstMatch.exists)
+        ready(reveal("Use earlier draft"), "Use earlier draft")
+        capture("65-earlier-repair")
+        tap("Use earlier draft")
+        let move = app.alerts["Use earlier draft?"]
+        XCTAssertTrue(move.waitForExistence(timeout: 15))
+        move.buttons["Use earlier draft"].tap()
+        XCTAssertTrue(symptom.waitForExistence(timeout: 20))
+        XCTAssertEqual(symptom.value as? String, "Fan stopped")
+        XCTAssertTrue(app.staticTexts["Freezer temperature rising"].firstMatch.waitForExistence(timeout: 15))
+        capture("66-carried-symptom")
+        tap("Back")
+        XCTAssertTrue(app.staticTexts["Is the freezer display lit?"].waitForExistence(timeout: 30))
         tap("Back")
         XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 30))
         tap("Back")
