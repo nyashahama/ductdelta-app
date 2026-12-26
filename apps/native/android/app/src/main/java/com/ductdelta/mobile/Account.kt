@@ -4,6 +4,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
@@ -29,10 +31,10 @@ import org.json.JSONArray
             Link("Saved drafts", Icons.Default.Edit) { go(Page.DRAFTS) }
             Link("Job history",Icons.Default.DateRange) { go(Page.HISTORY) }
             if (lead) Link("Lead inbox",Icons.Default.Email) { go(Page.INBOX) }
-            Link("Saved manuals",Icons.Default.List) { go(Page.LIBRARY) }
+            Link("Saved manuals",Icons.AutoMirrored.Filled.List) { go(Page.LIBRARY) }
             Link("Signed-in devices",Icons.Default.Lock) { go(Page.DEVICES) }
             Link("App details",Icons.Default.Info) { go(Page.ACCOUNT) }
-            Link("Sign out",Icons.Default.ExitToApp,danger = true) { go(Page.SIGNOUT) }
+            Link("Sign out",Icons.AutoMirrored.Filled.ExitToApp,danger = true) { go(Page.SIGNOUT) }
         }
         Page.ACCOUNT -> {
             Heading("DuctDelta")

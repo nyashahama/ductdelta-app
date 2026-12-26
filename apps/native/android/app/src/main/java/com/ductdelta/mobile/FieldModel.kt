@@ -48,7 +48,7 @@ data class Route(val page: Page, val id: String = "", val context: String = "", 
 }
 
 class FieldModel(app: Application) : AndroidViewModel(app) {
-    val origin = BuildConfig.ORIGIN.ifEmpty { if (BuildConfig.DEBUG) "http://127.0.0.1:8787" else "" }
+    val origin = canonicalOrigin(BuildConfig.ORIGIN.ifEmpty { if (BuildConfig.DEBUG) "http://127.0.0.1:8787" else "" },BuildConfig.DEBUG).orEmpty()
     val workspace = Workspace(origin, API(origin, BuildConfig.DEBUG), PrivateStorage(app))
     val specs = json(app.assets.open("units.json").bufferedReader().use { it.readText() }).let { data ->
         data.keys().asSequence().associateWith { UnitSpec(data.obj(it)) }
@@ -101,7 +101,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     val lead get() = user.str("role") in listOf("lead","admin")
     val zone get() = runCatching { ZoneId.of(company.str("time_zone")) }.getOrDefault(ZoneId.of("UTC"))
 
-    init { start() }
+    init { if (origin.isNotBlank()) start() }
 
     fun format(date: String, pattern: String = "d MMM yyyy · HH:mm"): String = runCatching {
         DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH).withZone(zone).format(Instant.parse(date))

@@ -4,7 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
@@ -148,7 +148,7 @@ import java.util.UUID
     if (denied) {
         Alert("Microphone access is off. You can type instead.")
         Action("Open Settings",false) {
-            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:" + context.packageName)))
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,("package:" + context.packageName).toUri()))
         }
         Action("Continue without voice",false) { denied = false }
         return

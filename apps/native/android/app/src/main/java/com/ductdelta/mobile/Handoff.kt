@@ -1,6 +1,7 @@
 package com.ductdelta.mobile
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
@@ -107,7 +108,7 @@ private fun FieldModel.stableId(summary: String): String {
             val row = record
             if (row.str("recipient_id") != user.id) { Alert("This request is unavailable."); return }
             Message(row)
-            Link("Visit evidence",Icons.Default.List) { go(Page.EVIDENCE,row.str("session_id"),row.str("job_id")) }
+            Link("Visit evidence",Icons.AutoMirrored.Filled.List) { go(Page.EVIDENCE,row.str("session_id"),row.str("job_id")) }
             if (row.str("status") !in listOf("sent","acknowledged") && field("reply").isNotBlank()) {
                 Kicker("Unsent draft")
                 Copy(field("reply"),Ink)

@@ -91,12 +91,24 @@ func sendable(_ queue: [Record]) -> [Record] {
     }.prefix(100))
 }
 
-func allowedOrigin(_ origin: String, debug: Bool) -> Bool {
-    guard let url = URLComponents(string: origin), let host = url.host, !host.isEmpty,
-          url.user == nil, url.password == nil, url.path.isEmpty, url.fragment == nil,
-          url.query == nil, (url.port ?? 443) <= 65535 else { return false }
-    return url.scheme == "https" || (debug && url.scheme == "http" && host == "127.0.0.1")
+// The same canonical origin scopes both bearer credentials and pending work.
+func canonicalOrigin(_ raw:String,debug:Bool) -> String? {
+    let input = raw.lowercased()
+    guard input.range(of:"^https?://[a-z0-9.-]+(:[0-9]{1,5})?/?$",options:.regularExpression) != nil,
+          !input.contains(where:{ $0.isWhitespace }),
+          let url = URLComponents(string:input),let host = url.host,let scheme = url.scheme,
+          (1...65535).contains(url.port ?? 443) else { return nil }
+    let local = debug && host == "127.0.0.1"
+    if !local && (scheme != "https" || host == "localhost" || host.hasSuffix(".localhost") ||
+                   host.hasPrefix("127.") || host == "0.0.0.0" || host.allSatisfy(\.isNumber)) { return nil }
+    let labels = host.components(separatedBy:".")
+    guard host.count <= 253, labels.allSatisfy({ (1...63).contains($0.count) && !$0.hasPrefix("-") && !$0.hasSuffix("-") }) else { return nil }
+    let base = scheme + "://" + host
+    guard let port = url.port,port != (scheme == "https" ? 443 : 80) else { return base }
+    return base + ":" + String(port)
 }
+
+func allowedOrigin(_ origin:String,debug:Bool) -> Bool { canonicalOrigin(origin,debug:debug) == origin }
 
 func sessionView(_ session: Record, _ queue: [Record]) -> Record {
     var events = session.rows("events")

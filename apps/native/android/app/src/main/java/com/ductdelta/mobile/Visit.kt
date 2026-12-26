@@ -4,13 +4,13 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 
@@ -210,7 +210,7 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
         go(if (ref.str("source") == "page") Page.DOCUMENT else Page.REPORT,ref.id)
     }
     var show by remember(seq) { mutableStateOf(false) }
-    if (card.rows("hypotheses").isNotEmpty()) Link("Possible causes",Icons.Default.List) { show = !show }
+    if (card.rows("hypotheses").isNotEmpty()) Link("Possible causes",Icons.AutoMirrored.Filled.List) { show = !show }
     if (show) card.rows("hypotheses").forEach { Copy(it.str("cause")) }
 }
 

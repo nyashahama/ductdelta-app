@@ -7,10 +7,10 @@ struct DuctDeltaApp: App {
     init() {
         let configured = Bundle.main.object(forInfoDictionaryKey:"DuctDeltaOrigin") as? String ?? ""
         #if DEBUG
-        let origin = configured.fallback("http://127.0.0.1:8787")
+        let origin = canonicalOrigin(configured.fallback("http://127.0.0.1:8787"),debug:true) ?? ""
         let debug = true
         #else
-        let origin = configured
+        let origin = canonicalOrigin(configured,debug:false) ?? ""
         let debug = false
         #endif
         let api = API(origin:origin,debug:debug)
@@ -57,7 +57,10 @@ struct FieldScreen: View {
                             Color.clear.frame(height:0).id("start")
                             if !m.error.isEmpty { warning(m.error,danger:true) }
                             if !m.notice.isEmpty { panel(.sky) { copy(m.notice,.cobalt,15,true) } }
-                            if workspace.updateRequired {
+                            if workspace.origin.isEmpty {
+                                heading("Setup incomplete")
+                                copy("This build needs a valid DuctDelta server address. Contact your administrator.")
+                            } else if workspace.updateRequired {
                                 heading("Update DuctDelta")
                                 copy("Install the latest version to continue. Keep this app installed to protect saved work.")
                                 if m.signedIn {

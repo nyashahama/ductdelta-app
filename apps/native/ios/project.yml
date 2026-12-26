@@ -52,10 +52,20 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           if [ "$CONFIGURATION" = Release ]; then
-            echo "$DUCTDELTA_ORIGIN" | grep -Eq '^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?$' || {
-              echo "error: Set DUCTDELTA_ORIGIN to the HTTPS API origin."
-              exit 1
-            }
+            /usr/bin/python3 - <<'PY'
+          import os, re
+          from urllib.parse import urlsplit
+          url = os.getenv("DUCTDELTA_ORIGIN", "").lower()
+          if not re.fullmatch(r"https://[a-z0-9.-]+(:[0-9]{1,5})?/?", url):
+              raise SystemExit("error: Set DUCTDELTA_ORIGIN to the HTTPS API origin.")
+          parts = urlsplit(url)
+          name = parts.hostname
+          labels = name.split(".")
+          if (not name or name in ("0.0.0.0", "localhost") or name.isdigit() or name.startswith("127.")
+                  or name.endswith(".localhost") or len(name) > 253 or parts.port == 0
+                  or any(not 1 <= len(label) <= 63 or label.startswith("-") or label.endswith("-") for label in labels)):
+              raise SystemExit("error: Supply a valid non-local HTTPS API origin.")
+          PY
           fi
   FieldUITests:
     type: bundle.ui-testing

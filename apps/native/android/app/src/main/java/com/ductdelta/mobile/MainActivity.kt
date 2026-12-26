@@ -1,7 +1,7 @@
 package com.ductdelta.mobile
 
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -11,6 +11,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -30,6 +31,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (!BuildConfig.DEBUG) {
+            if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
+            else window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(primary = Blue, onPrimary = White, background = White,
                 surface = White, onSurface = Ink, error = Red)) {
@@ -59,7 +64,7 @@ class MainActivity : ComponentActivity() {
     val page = route.page
     val nested = signedIn && (canBack || page !in listOf(Page.DAY, Page.PROFILE, Page.LIBRARY))
     val tabs = signedIn && !nested && !workspace.updateRequired
-    val compact = LocalConfiguration.current.screenWidthDp < 360
+    val compact = LocalWindowInfo.current.containerSize.width < with(LocalDensity.current) { 360.dp.roundToPx() }
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     BackHandler(nested || codeSent || busy) { if (!busy) back() }
     if (showDiscard) AlertDialog(
@@ -105,6 +110,10 @@ class MainActivity : ComponentActivity() {
             if (error.isNotEmpty()) Alert(error, true)
             if (notice.isNotEmpty()) Panel(Sky) { Copy(notice, Blue, 15, true) }
             when {
+                origin.isEmpty() -> {
+                    Heading("Setup incomplete")
+                    Copy("This build needs a valid DuctDelta server address. Contact your administrator.")
+                }
                 workspace.updateRequired -> {
                     Heading("Update DuctDelta")
                     Copy("Install the latest version to continue. Keep this app installed to protect saved work.")
@@ -122,7 +131,7 @@ class MainActivity : ComponentActivity() {
             HorizontalDivider(color = Border)
             Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 5.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                listOf(Triple(Page.DAY, "Day", Icons.Default.DateRange), Triple(Page.LIBRARY, "Library", Icons.Default.List),
+                listOf(Triple(Page.DAY, "Day", Icons.Default.DateRange), Triple(Page.LIBRARY, "Library", Icons.AutoMirrored.Filled.List),
                     Triple(Page.PROFILE,"Profile", Icons.Default.Person), Triple(Page.NEW, "New job", Icons.Default.Add))
                     .forEach { (target, title, icon) ->
                         val active = page == target
@@ -151,7 +160,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable private fun FieldModel.Login(typing: Boolean) {
-    val height = LocalConfiguration.current.screenHeightDp
+    val height = (LocalWindowInfo.current.containerSize.height / LocalDensity.current.density).toInt()
     val context = LocalContext.current
     var help by remember { mutableStateOf(false) }
     if (!typing) {
@@ -179,7 +188,7 @@ class MainActivity : ComponentActivity() {
         if (help) {
             Copy("Check your work email and spam folder. Ask your company administrator to check your invitation.")
             Action("Email your administrator", false) {
-                runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:?subject=DuctDelta%20invitation"))) }
+                runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, "mailto:?subject=DuctDelta%20invitation".toUri())) }
                     .onFailure { error = "Contact your company administrator directly." }
             }
         }

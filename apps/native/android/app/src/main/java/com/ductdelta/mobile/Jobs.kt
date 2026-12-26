@@ -2,6 +2,8 @@ package com.ductdelta.mobile
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
@@ -70,7 +72,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     Panel(if (active) Navy else Mist, { go(Page.JOB,job.id) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { Kicker(joined(job.str("external_ref"), if (job.flag("pending")) "Waiting to sync" else job.str("status").words()), if (active) Mint else Blue) }
-            Icon(Icons.Default.KeyboardArrowRight,null,tint = if (active) White else Ink)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null,tint = if (active) White else Ink)
         }
         Heading(asset.title(), if (active) 26 else 21, if (active) White else Ink)
         Copy(job.str("reported_fault"), if (active) White else Ink, 17)
@@ -143,7 +145,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
                     val planDraft = Route(Page.PLAN,id,asset.id,version).draft
                     val title = if (workspace.drafts.has(planDraft)) "Continue follow-up draft" else if (results.obj("pending").has("result")) "Review follow-up" else "Leave a follow-up"
                     Link(title,Icons.Default.DateRange) { go(Page.PLAN,id,asset.id,version) }
-                    Link("Unit manuals",Icons.Default.List) { go(Page.LIBRARY,asset.id,asset.str("equipment_model_id")) }
+                    Link("Unit manuals",Icons.AutoMirrored.Filled.List) { go(Page.LIBRARY,asset.id,asset.str("equipment_model_id")) }
                     if (!active) Link("Change unit", Icons.Default.Edit) { go(Page.IDENTIFY,id,version = version) }
                 }
             }
@@ -151,10 +153,10 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
             reports.forEachIndexed { index, report ->
                 Link(if (index == 0) "Service report" else "Earlier report",Icons.Default.CheckCircle) { go(Page.REPORT,report) }
             }
-            if ((!active || !mine) && session.id.isNotEmpty()) Link("Diagnosis log",Icons.Default.List) { go(Page.LOG,session.id,id) }
-            if (!mine && asset.id.isNotEmpty()) Link("Unit manuals",Icons.Default.List) { go(Page.LIBRARY,asset.id,asset.str("equipment_model_id")) }
+            if ((!active || !mine) && session.id.isNotEmpty()) Link("Diagnosis log",Icons.AutoMirrored.Filled.List) { go(Page.LOG,session.id,id) }
+            if (!mine && asset.id.isNotEmpty()) Link("Unit manuals",Icons.AutoMirrored.Filled.List) { go(Page.LIBRARY,asset.id,asset.str("equipment_model_id")) }
             job.rows("ended_diagnoses").filter { it.id != session.id }.forEach {
-                Link("Earlier diagnosis", Icons.Default.List, joined(it.str("reason").words(),format(it.str("ended_at")))) { go(Page.LOG,it.id,id) }
+                Link("Earlier diagnosis", Icons.AutoMirrored.Filled.List, joined(it.str("reason").words(),format(it.str("ended_at")))) { go(Page.LOG,it.id,id) }
             }
             if (mine && job.str("status") == "open" && !active && !job.flag("pending"))
                 Confirm("Cancel job","This removes the job from active work.",true) {
@@ -167,7 +169,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
             Copy(job.str("site_address"))
             Copy(joined(job.str("refrigerant"),job.str("voltage"),job.str("installed_on")))
             if (job.str("nameplate_photo_key").isNotEmpty()) MediaImage("plate-$id","/v1/assets/$id/nameplate")
-            Link("Unit manuals",Icons.Default.List) { go(Page.LIBRARY,id,job.str("equipment_model_id")) }
+            Link("Unit manuals",Icons.AutoMirrored.Filled.List) { go(Page.LIBRARY,id,job.str("equipment_model_id")) }
             Heading("Service history")
             if (job.rows("history").isEmpty()) Copy("No previous visits.")
             job.rows("history").forEach { item ->

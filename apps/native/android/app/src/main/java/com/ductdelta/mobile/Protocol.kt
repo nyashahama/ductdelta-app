@@ -81,12 +81,22 @@ fun sendable(queue: List<Record>): List<Record> {
     }.take(100)
 }
 
-fun allowedOrigin(origin: String, debug: Boolean): Boolean = runCatching {
-    val url = URI(origin)
-    (url.scheme == "https" || (debug && url.scheme == "http" && url.host == "127.0.0.1")) &&
-        !url.host.isNullOrEmpty() && url.rawUserInfo == null && url.rawPath.isEmpty() &&
-        url.rawQuery == null && url.rawFragment == null && url.port in -1..65535
-}.getOrDefault(false)
+// The same canonical origin scopes both bearer credentials and pending work.
+fun canonicalOrigin(raw:String,debug:Boolean):String? {
+    val input = raw.lowercase()
+    if (!input.matches(Regex("https?://[a-z0-9.-]+(:[0-9]{1,5})?/?"))) return null
+    val url = runCatching { URI(input) }.getOrNull() ?: return null
+    val host = url.host ?: return null
+    val local = debug && host == "127.0.0.1"
+    if (!local && (url.scheme != "https" || host == "localhost" || host.endsWith(".localhost") ||
+        host.startsWith("127.") || host == "0.0.0.0" || host.all(Char::isDigit))) return null
+    if (host.length > 253 || host.split('.').any { it.length !in 1..63 || it.startsWith('-') || it.endsWith('-') } ||
+        url.port == 0 || url.port > 65535) return null
+    val normal = if (url.scheme == "https") 443 else 80
+    return url.scheme + "://" + host + if (url.port == -1 || url.port == normal) "" else ":" + url.port
+}
+
+fun allowedOrigin(origin:String,debug:Boolean) = canonicalOrigin(origin,debug) == origin
 
 fun sessionView(session: Record, queue: List<Record>): Record {
     val events = session.rows("events").toMutableList()

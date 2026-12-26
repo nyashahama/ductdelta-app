@@ -2,6 +2,16 @@ import XCTest
 @testable import FieldKit
 
 final class FieldTests: XCTestCase {
+    func testNormalizeBuildOriginsAndRejectUnsafeLocations() {
+        XCTAssertEqual(canonicalOrigin("HTTPS://Field.Example.Test:443/",debug:false),"https://field.example.test")
+        XCTAssertEqual(canonicalOrigin("https://Field.Example.Test:8443",debug:false),"https://field.example.test:8443")
+        XCTAssertEqual(canonicalOrigin("http://127.0.0.1:8787",debug:true),"http://127.0.0.1:8787")
+        for invalid in ["","https://localhost","https://example.test:0","https://user@field.test","https://field.test:99999",
+            "https://127.0.0.1","https://0.0.0.0","https://localhost.","https://field.test/path","https://field.test?hint=yes","http://field.test"] {
+            XCTAssertNil(canonicalOrigin(invalid,debug:false),invalid)
+        }
+    }
+
     func testReviewedAudioAndUnrelatedDraftSurvival() {
         let typed = diagnosisRequest("j","a","Noise",[],[:])
         let spoken = diagnosisRequest("j","a","Noise",[],typed,audio:"clip")

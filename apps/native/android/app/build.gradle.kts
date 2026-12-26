@@ -1,21 +1,32 @@
+import java.net.URI
+
 plugins {
-    id("com.android.application") version "8.9.2"
+    id("com.android.application") version "8.10.1"
     id("org.jetbrains.kotlin.android") version "2.1.20"
     id("org.jetbrains.kotlin.plugin.compose") version "2.1.20"
 }
 
-val origin = providers.gradleProperty("ductDeltaOrigin").orElse("").get()
-require(origin.isEmpty() || origin.matches(Regex("https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?"))) {
-    "ductDeltaOrigin must be an HTTPS origin without a trailing slash."
+val configuredOrigin = providers.gradleProperty("ductDeltaOrigin").orElse("").get().lowercase()
+val origin = configuredOrigin.removeSuffix("/")
+if (configuredOrigin.isNotEmpty()) {
+    require(origin.matches(Regex("https://[a-z0-9.-]+(:[0-9]{1,5})?"))) {
+        "ductDeltaOrigin must be an HTTPS origin without credentials, path or query."
+    }
+    val address = URI(origin)
+    val host = requireNotNull(address.host) { "Invalid ductDeltaOrigin host." }
+    require(host != "localhost" && !host.endsWith(".localhost") && !host.endsWith(".") &&
+        host != "0.0.0.0" && !host.startsWith("127.") && !host.all(Char::isDigit) &&
+        host.length <= 253 && host.split('.').all { it.length in 1..63 } &&
+        address.port != 0 && address.port <= 65535) { "Supply a valid non-local HTTPS API origin." }
 }
 
 android {
     namespace = "com.ductdelta.mobile"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.ductdelta.mobile"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 2
         versionName = "2.0.0"
         buildConfigField("String", "ORIGIN", "\"$origin\"")
@@ -41,7 +52,7 @@ android {
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.07.00"))
-    implementation("androidx.exifinterface:exifinterface:1.4.1")
+    implementation("androidx.exifinterface:exifinterface:1.4.2")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")

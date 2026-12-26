@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FieldTest {
+    @Test fun normalizeBuildOriginsAndRejectUnsafeLocations() {
+        assertEquals("https://field.example.test",canonicalOrigin("HTTPS://Field.Example.Test:443/",false))
+        assertEquals("https://field.example.test:8443",canonicalOrigin("https://Field.Example.Test:8443",false))
+        assertEquals("http://127.0.0.1:8787",canonicalOrigin("http://127.0.0.1:8787",true))
+        for (invalid in listOf("","https://localhost","https://example.test:0","https://user@field.test","https://field.test:99999",
+            "https://127.0.0.1","https://0.0.0.0","https://localhost.","https://field.test/path","https://field.test?hint=yes","http://field.test")) {
+            assertNull(invalid,canonicalOrigin(invalid,false))
+        }
+    }
+
     @Test fun reviewedAudioAndUnrelatedDraftSurvival() {
         val typed = diagnosisRequest("j","a","Noise",emptyList(),obj())
         val spoken = diagnosisRequest("j","a","Noise",emptyList(),typed,"clip")

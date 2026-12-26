@@ -154,6 +154,7 @@ final class FieldModel {
     }
 
     func start() {
+        guard !workspace.origin.isEmpty else { return }
         perform {
             self.locked = true
             try self.workspace.restore()

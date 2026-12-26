@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 import Security
 
-// Keychain holds only the current credentials. Separate protected directories
+// Keychain holds the login and device proof. Separate protected directories
 // let expiry remove read copies without removing the owner's outstanding work.
 struct PrivateStorage: Storage {
     private func digest(_ name:String) -> String {
@@ -35,21 +35,42 @@ struct PrivateStorage: Storage {
         return base
     }
 
-    private var query: [String: Any] {
+    // Keychain items may survive deletion of an app. Pair each item with a
+    // random marker stored only in this installation's non-backed-up container.
+    private func installation(create:Bool) throws -> Data? {
+        let url = try location("installation")
+        if FileManager.default.fileExists(atPath:url.path) {
+            let marker = try Data(contentsOf:url)
+            guard marker.count == 36 else { throw ServiceError("Could not verify this installation.") }
+            return marker
+        }
+        guard create else { return nil }
+        let marker = Data(UUID().uuidString.utf8)
+        try marker.write(to:url,options:[.atomic,.completeFileProtection])
+        return marker
+    }
+
+    private func query(_ key:String) -> Record {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: Bundle.main.bundleIdentifier ?? "com.ductdelta.mobile",
-         kSecAttrAccount as String: "field.credentials.v2"]
+         kSecAttrAccount as String: "field."+key+".v2"]
     }
 
     func read(_ key: String) throws -> Data? {
-        if key == "credentials" {
+        if key == "credentials" || key == "proof" {
+            guard let marker = try installation(create:false) else { return nil }
+            let query = query(key)
             var result: CFTypeRef?
             let status = SecItemCopyMatching(query.adding([kSecReturnData as String: true]) as CFDictionary, &result)
             if status == errSecItemNotFound { return nil }
             guard status == errSecSuccess, let data = result as? Data else {
                 throw ServiceError("Unlock your phone to access DuctDelta.")
             }
-            return data
+            guard data.starts(with:marker) else {
+                try write(key,nil)
+                return nil
+            }
+            return Data(data.dropFirst(marker.count))
         }
         let url = try location(key)
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
@@ -57,10 +78,12 @@ struct PrivateStorage: Storage {
     }
 
     func write(_ key: String, _ data: Data?) throws {
-        if key == "credentials" {
+        if key == "credentials" || key == "proof" {
+            let query = query(key)
             var status: OSStatus
             if let data {
-                let fields: Record = [kSecValueData as String: data,
+                guard let marker = try installation(create:true) else { throw ServiceError("Could not secure this installation.") }
+                let fields: Record = [kSecValueData as String: marker+data,
                     kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
                 status = SecItemUpdate(query as CFDictionary, fields as CFDictionary)
                 if status == errSecItemNotFound { status = SecItemAdd(query.adding(fields) as CFDictionary, nil) }
