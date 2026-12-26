@@ -25,4 +25,39 @@ final class ReportActionTests: XCTestCase {
         XCTAssertEqual(reportAction(edit, data, ready: false, issue: "", changed: true, wait: 2), .waiting)
         XCTAssertEqual(reportAction(edit, data, ready: false, issue: "", changed: true, wait: 0), .save)
     }
+
+    @MainActor func testClearingTheLastManualEntryKeepsNoEmptyDraft() async throws {
+        let api = ServiceStub()
+        let work = try api.restore()
+        let job = data.adding(["assigned_to": "tech", "asset": ["id": "unit"], "status": "open"])
+        api.request = { _, _ in job }
+        let model = FieldModel(workspace: work, specs: [:])
+        model.signedIn = true
+        try await model.open(repair)
+        model.set("symptom", "Fan stopped")
+        XCTAssertTrue(model.flush())
+        XCTAssertEqual(work.drafts.obj(repair.draft).str("symptom"), "Fan stopped")
+        model.set("symptom", "")
+        XCTAssertTrue(model.flush())
+        XCTAssertNil(work.drafts[repair.draft])
+        XCTAssertTrue(work.queue.isEmpty)
+    }
+
+    func testReportActionsDistinguishDraftFromQueuedClose() {
+        let saving = RepairPrompt(data, offline: true, saved: false, saving: true, failed: false)
+        XCTAssertEqual(saving.status, "Saving draft…")
+        XCTAssertEqual(saving.label, "Save report offline")
+        XCTAssertTrue(saving.canKeepOpen)
+        let saved = RepairPrompt(data, offline: true, saved: true, saving: false, failed: false)
+        XCTAssertTrue(saved.status.contains("Nothing sent"))
+        XCTAssertTrue(saved.confirmation.contains("server confirms"))
+        let live = RepairPrompt(
+            data.adding(["session": ["status": "active"]]), offline: false, saved: true, saving: true, failed: true)
+        XCTAssertFalse(live.canKeepOpen)
+        XCTAssertEqual(live.status, "Draft not saved")
+        XCTAssertEqual(live.label, "Confirm and close")
+        XCTAssertTrue(emptyRepair(["_fixCount": "0", "_evidence": "visit", "symptom": "   "]))
+        XCTAssertFalse(emptyRepair(["_original": "saved reference"]))
+        XCTAssertFalse(emptyRepair(["qty0": "1."]))
+    }
 }

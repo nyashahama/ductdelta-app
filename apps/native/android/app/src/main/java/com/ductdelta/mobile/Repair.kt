@@ -277,6 +277,8 @@ fun FieldModel.Repair() {
     if (!edit) EarlierSafety()
     ReportUnitLabel()
     if (!edit) {
+        val status = repairPrompt.status
+        if (status.isNotEmpty()) Copy(status, if (draftWriteFailed) Red else Muted, 15)
         val issue = reportSymptom(record, results, fields)
         if (issue.reference.isNotEmpty()) {
             Kicker(issue.label)
@@ -339,6 +341,7 @@ fun FieldModel.Repair() {
     Supplies()
     Input("notes", "Private service notes", lines = 3)
     Copy("Visible to your team. Excluded from the customer update.", size = 15)
+    if (!edit && repairPrompt.canKeepOpen) Action("Keep job open", false) { back() }
 }
 
 // Place the confirmation outside the scroll view, including while the IME
@@ -348,7 +351,10 @@ fun FieldModel.ReportFooter(typing: Boolean) {
     val action = reportAction(route, record, repairReady, editProblem, editChanged, actionWait)
     if (action == ReportAction.HIDDEN) return
     val shown = route
-    val label = if (action == ReportAction.CLOSE) "Confirm and close" else "Save edits"
+    val label = if (action == ReportAction.CLOSE) repairPrompt.label else "Save edits"
+    val confirmation =
+        if (action == ReportAction.CLOSE) repairPrompt.confirmation
+        else "Check the equipment, work and service result before submitting."
     HorizontalDivider(color = Border)
     Row(
         Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
@@ -367,11 +373,14 @@ fun FieldModel.ReportFooter(typing: Boolean) {
                     Action("Save in " + actionWait + "s", enabled = false) {}
                 busy || action == ReportAction.DONE -> Action(label, enabled = false) {}
                 else ->
-                    Confirm(
-                        label,
-                        "Check the equipment, work and service result before submitting.",
-                    ) {
-                        if (route == shown) closeOut()
+                    key(label) {
+                        Confirm(label, confirmation) {
+                            if (
+                                route == shown &&
+                                    (action != ReportAction.CLOSE || label == repairPrompt.label)
+                            )
+                                closeOut()
+                        }
                     }
             }
         }

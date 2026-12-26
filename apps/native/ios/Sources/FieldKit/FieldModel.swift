@@ -232,6 +232,11 @@ final class FieldModel {
     }
 
     private var dirty = false
+    var repairPrompt: RepairPrompt {
+        RepairPrompt(
+            record, offline: workspace.offline, saved: workspace.drafts[route.draft] != nil, saving: dirty,
+            failed: draftWriteFailed)
+    }
     private(set) var draftWriteFailed = false
     var draftExit: DraftExit?
     private let draftFailureMessage = "Couldn't save this draft. Free some space and try again."
@@ -390,7 +395,8 @@ final class FieldModel {
         do {
             let clear =
                 route.page == .edit
-                ? !originalEdit.isEmpty && !editChanged : fields.values.allSatisfy { $0.trimmed.isEmpty }
+                ? !originalEdit.isEmpty && !editChanged
+                : route.page == .repair ? emptyRepair(fields) : fields.values.allSatisfy { $0.trimmed.isEmpty }
             try workspace.saveDraft(route.draft, fields: clear ? nil : fields)
             dirty = false
             draftWriteFailed = false

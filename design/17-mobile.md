@@ -158,6 +158,11 @@ source paths, schema and web checks describe the earlier client.
   drafts. Label the current report Resume repair draft. Show a different
   diagnosis symptom separately, with the full text available on demand.
   Clearing an imported symptom uses the diagnosis symptom.
+- Say when a repair draft is saving and when it is saved locally. Clear
+  the draft if its only remaining values are internal visit and history
+  markers. Keep job open saves the last manual edit using the same path
+  as Back. Use Save report offline for a queued close and explain that
+  the job stays open until the server confirms the repair.
 - Keep the report action above the keyboard. Show Cancel alongside Save
   edits after dismissing the keyboard. Cancelling changed work still asks
   before discarding. A report in conflict or a change of equipment or

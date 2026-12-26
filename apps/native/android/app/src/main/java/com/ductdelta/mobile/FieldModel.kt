@@ -341,7 +341,17 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             )
 
     private var pendingSave: Job? = null
-    private var dirty = false
+    private var dirty by mutableStateOf(false)
+    val repairPrompt
+        get() =
+            RepairPrompt(
+                record,
+                offline = workspace.offline,
+                saved = workspace.drafts.has(route.draft),
+                saving = dirty,
+                failed = draftWriteFailed,
+            )
+
     var draftWriteFailed by mutableStateOf(false)
         private set
 
@@ -504,6 +514,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         return try {
             val clear =
                 if (route.page == Page.EDIT) originalEdit.isNotEmpty() && !editChanged
+                else if (route.page == Page.REPAIR) emptyRepair(fields)
                 else fields.values.all { it.isBlank() }
             workspace.saveDraft(route.draft, if (clear) null else Record(fields))
             dirty = false

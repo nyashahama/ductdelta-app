@@ -15,3 +15,31 @@ func reportAction(_ route: Route, _ data: Record, ready: Bool, issue: String, ch
     if !changed { return .done }
     return wait > 0 ? .waiting : .save
 }
+
+// Only the technician’s work makes a draft. Version and visit markers can
+// survive after the last typed character is removed.
+func emptyRepair(_ fields: [String: String]) -> Bool {
+    fields.allSatisfy { ["_fixCount", "_evidence"].contains($0.key) || $0.value.trimmed.isEmpty }
+}
+
+struct RepairPrompt {
+    let label: String, confirmation: String, status: String
+    let canKeepOpen: Bool
+    init(_ job: Record, offline: Bool, saved: Bool, saving: Bool, failed: Bool) {
+        label = offline ? "Save report offline" : "Confirm and close"
+        confirmation =
+            offline
+            ? "This report will send when you reconnect. The job stays open until the server confirms the repair."
+            : "Check the equipment, work and service result before sending this report and closing the job."
+        canKeepOpen = !["active", "concluded"].contains(job.obj("session").str("status"))
+        if failed {
+            status = "Draft not saved"
+        } else if saving {
+            status = "Saving draft…"
+        } else if saved {
+            status = "Draft saved on this phone. Nothing sent."
+        } else {
+            status = offline ? "Offline. Drafts stay on this phone until you save the report." : ""
+        }
+    }
+}

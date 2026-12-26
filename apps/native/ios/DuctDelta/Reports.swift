@@ -72,6 +72,8 @@ extension FieldScreen {
             if !edit { earlierSafety }
             reportUnitLabel
             if !edit {
+                let status = m.repairPrompt.status
+                if !status.isEmpty { copy(status, m.draftWriteFailed ? .danger : .muted, 15) }
                 let issue = reportSymptom(data, m.results, m.fields)
                 if !issue.reference.isEmpty {
                     kicker(issue.label)
@@ -129,6 +131,9 @@ extension FieldScreen {
             supplies
             input("notes", "Private service notes", lines: 3)
             copy("Visible to your team. Excluded from the customer update.", .muted, 15)
+            if !edit && m.repairPrompt.canKeepOpen {
+                action("Keep job open", primary: false) { m.back() }
+            }
         }
     }
 
@@ -137,7 +142,10 @@ extension FieldScreen {
         let choice = reportAction(
             route, data, ready: m.repairReady, issue: m.editProblem, changed: m.editChanged, wait: m.actionWait)
         if choice != .hidden {
-            let label = choice == .close ? "Confirm and close" : "Save edits"
+            let label = choice == .close ? m.repairPrompt.label : "Save edits"
+            let confirmation =
+                choice == .close
+                ? m.repairPrompt.confirmation : "Check the equipment, work and service result before submitting."
             Divider()
             HStack(spacing: 8) {
                 if focus == nil && (choice == .save || choice == .waiting) {
@@ -150,10 +158,10 @@ extension FieldScreen {
                 } else if choice == .done {
                     action(label, enabled: false) {}
                 } else {
-                    Confirm(label, "Check the equipment, work and service result before submitting.") {
-                        guard m.route == shown else { return }
+                    Confirm(label, confirmation) {
+                        guard m.route == shown, choice != .close || label == m.repairPrompt.label else { return }
                         m.perform { try await m.closeOut() }
-                    }
+                    }.id(label)
                 }
                 formKeyboardButton
             }.padding(.horizontal, 12).padding(.vertical, 6)

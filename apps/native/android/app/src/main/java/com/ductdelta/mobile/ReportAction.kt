@@ -31,3 +31,32 @@ fun reportAction(
     if (!changed) return ReportAction.DONE
     return if (wait > 0) ReportAction.WAITING else ReportAction.SAVE
 }
+
+// Version and visit markers can survive after the last typed character
+// is removed. Only the technician’s work makes a draft.
+fun emptyRepair(fields: Map<String, String>) =
+    fields.all { it.key in listOf("_fixCount", "_evidence") || it.value.isBlank() }
+
+class RepairPrompt(
+    job: Record,
+    offline: Boolean,
+    saved: Boolean,
+    saving: Boolean,
+    failed: Boolean,
+) {
+    val label = if (offline) "Save report offline" else "Confirm and close"
+    val confirmation =
+        if (offline)
+            "This report will send when you reconnect. The job stays open until the server confirms the repair."
+        else
+            "Check the equipment, work and service result before sending this report and closing the job."
+    val canKeepOpen = job.obj("session").str("status") !in listOf("active", "concluded")
+    val status =
+        when {
+            failed -> "Draft not saved"
+            saving -> "Saving draft…"
+            saved -> "Draft saved on this phone. Nothing sent."
+            offline -> "Offline. Drafts stay on this phone until you save the report."
+            else -> ""
+        }
+}

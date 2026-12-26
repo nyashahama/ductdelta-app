@@ -32,4 +32,32 @@ class ReportActionTests {
         assertEquals(ReportAction.WAITING, reportAction(edit, data, false, "", true, 2))
         assertEquals(ReportAction.SAVE, reportAction(edit, data, false, "", true, 0))
     }
+
+    @Test
+    fun reportActionsDistinguishDraftFromQueuedClose() {
+        val saving =
+            RepairPrompt(data, offline = true, saved = false, saving = true, failed = false)
+        assertEquals("Saving draft…", saving.status)
+        assertEquals("Save report offline", saving.label)
+        assertTrue(saving.canKeepOpen)
+        val saved = RepairPrompt(data, offline = true, saved = true, saving = false, failed = false)
+        assertTrue(saved.status.contains("Nothing sent"))
+        assertTrue(saved.confirmation.contains("server confirms"))
+        val live =
+            RepairPrompt(
+                data.adding(obj("session" to obj("status" to "active"))),
+                offline = false,
+                saved = true,
+                saving = true,
+                failed = true,
+            )
+        assertFalse(live.canKeepOpen)
+        assertEquals("Draft not saved", live.status)
+        assertEquals("Confirm and close", live.label)
+        assertTrue(
+            emptyRepair(mapOf("_fixCount" to "0", "_evidence" to "visit", "symptom" to "   "))
+        )
+        assertFalse(emptyRepair(mapOf("_original" to "saved reference")))
+        assertFalse(emptyRepair(mapOf("qty0" to "1.")))
+    }
 }
