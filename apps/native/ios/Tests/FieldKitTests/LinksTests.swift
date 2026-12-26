@@ -197,7 +197,8 @@ final class LinksTests:XCTestCase {
         model.signedIn = true
         service.request = { [self] path,body in
             XCTAssertNil(body)
-            if path == "/fix-records/"+report { return ["id":report,"job_id":job,"session_id":id] }
+            if path == "/fix-records/"+report { return ["id":report,"job_id":job,"session_id":id,"asset_id":"unit"] }
+            if path == "/assets/unit" { return ["id":"unit"] }
             if path == "/assets/"+id { return ["id":id] }
             XCTAssertEqual(path,"/sessions/"+id)
             return visit
@@ -222,7 +223,8 @@ final class LinksTests:XCTestCase {
         try model.workspace.store("/sessions/"+id,visit)
         service.request = { [self] path,body in
             XCTAssertNil(body)
-            if path == "/fix-records/"+report { return ["id":report,"job_id":job,"session_id":id] }
+            if path == "/fix-records/"+report { return ["id":report,"job_id":job,"session_id":id,"asset_id":"unit"] }
+            if path == "/assets/unit" { return ["id":"unit"] }
             XCTAssertEqual(path,"/sessions/"+id)
             throw ServiceError("Removed",status:403)
         }

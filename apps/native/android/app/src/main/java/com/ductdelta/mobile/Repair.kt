@@ -70,30 +70,7 @@ private fun FieldModel.reportBody(edit: Boolean): Record {
 }
 
 fun FieldModel.prefill(report: Record) {
-    val check = serviceCheck(report.str("notes"),evidence)
-    val result = report.str("service_result")
-    fields = buildMap {
-        put("result",result)
-        if (result in listOf("restored","unverified")) put(result,check.verification)
-        else if (check.verification.isNotEmpty()) put("_previousVerification",check.verification)
-        if (check.after != null) {
-            put("after",plainNumber(check.after))
-            put("confirmAfter",plainNumber(check.after))
-        }
-        put("notes",check.notes)
-        put("codes",report.strings("fault_codes").joinToString(", "))
-        put("root_cause",report.str("root_cause"))
-        put("action",report.str("action"))
-        put("parts",report.rows("parts_used").size.toString())
-        report.rows("parts_used").forEachIndexed { i,p ->
-            put("part$i",p.str("part_number")); put("desc$i",p.str("description")); put("qty$i",plainNumber(p.optDouble("quantity")))
-        }
-        put("gas",report.rows("refrigerant").size.toString())
-        report.rows("refrigerant").forEachIndexed { i,g ->
-            put("type$i",g.str("refrigerant")); put("charged$i",plainNumber(g.optDouble("charged_lb")))
-            put("recovered$i",plainNumber(g.optDouble("recovered_lb")))
-        }
-    }
+    fields = reportEditFields(report,evidence)
 }
 
 @Composable private fun FieldModel.ReportUnitLabel() {
@@ -205,18 +182,42 @@ fun FieldModel.prefill(report: Record) {
     if (edit && !editChanged) { Action("Done") { leaveEditor() }; return }
     Confirm(if (edit) "Save edits" else "Confirm and close", "Check the equipment, work and service result before submitting.") {
         perform {
-            if (edit && !editChanged) { open(Route(Page.REPORT,id),replace = true); return@perform }
+            if (edit) {
+                val reason = editProblem
+                if (reason.isNotEmpty() || actionWait > 0) throw ServiceError(0,reason.ifEmpty { "Wait before saving again." })
+                if (!editChanged) {
+                    workspace.saveDraft(route.draft,null)
+                    clearForm()
+                    open(reportDestination,replace = true)
+                    return@perform
+                }
+            }
             if (record.id != route.id || record.str("asset_id") != route.context || record.int("version") != route.version)
                 throw ServiceError(0,"Review the updated work order before saving.")
             if (!edit) reconcileRepair()
             val fix = reportBody(edit)
+            if (edit) {
+                if (!flush()) return@perform
+                val attempt = workspace.stageEdit(route,record,fields,fix)
+                fields = attempt.fields
+                val response = workspace.sendEdit(attempt)
+                if (route != attempt.route || attempt.generation != workspace.epoch) return@perform
+                if (!response.accepted) {
+                    competingEdit = response.current
+                    editFailure = response.reason
+                    return@perform
+                }
+                clearForm()
+                open(reportDestination,replace = true)
+                notice = "Report updated"
+                return@perform
+            }
             val row = when {
-                edit -> editChange(record,fix)
                 active -> change(session.id,"/sessions/${session.id}/close",obj("fix_record" to fix))
                 else -> change(id,"/jobs/$id/close",obj("fix_record" to fix,"expected_asset_id" to route.context,
                     "expected_fix_count" to record.strings("fix_record_ids").size))
             }
-            val target = Route(Page.REPORT,if (edit) id else fix.id)
+            val target = Route(Page.REPORT,fix.id)
             save(listOf(row),if (workspace.offline) Route(Page.SYNC) else target)
         }
     }

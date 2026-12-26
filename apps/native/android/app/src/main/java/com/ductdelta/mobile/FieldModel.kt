@@ -110,6 +110,12 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var dayFailed by mutableStateOf(false)
     var dayGeneration by mutableIntStateOf(0)
     var originalEdit by mutableStateOf<Map<String,String>>(emptyMap())
+    var competingEdit by mutableStateOf(obj())
+    var editFailure by mutableStateOf("")
+    var editDeadline:Instant? = null
+    val reportDestination get() = stack.dropLast(1).lastOrNull()?.takeIf {
+        it.page == Page.REPORT && it.id == route.id
+    } ?: Route(Page.REPORT,route.id)
     var showDiscard by mutableStateOf(false)
     var reviewDraft by mutableStateOf(false)
     var editingPlan by mutableStateOf(false)
@@ -234,6 +240,11 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         pendingLink = null
         showLeaveIssue = false
         focusIssue = false
+        showDiscard = false
+        originalEdit = emptyMap()
+        competingEdit = obj()
+        editFailure = ""
+        editDeadline = null
         actionWait = 0
         actionRetryUntil = 0
         stopTransfer()
@@ -276,7 +287,9 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     fun flush(): Boolean {
         if (!dirty || route.draft.isEmpty() || !workspace.signedIn) return true
         return try {
-            workspace.saveDraft(route.draft, if (fields.values.all { it.isBlank() }) null else Record(fields))
+            val clear = if (route.page == Page.EDIT) originalEdit.isNotEmpty() && !editChanged
+                else fields.values.all { it.isBlank() }
+            workspace.saveDraft(route.draft, if (clear) null else Record(fields))
             dirty = false
             true
         } catch (_: Exception) {
@@ -373,6 +386,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             loginTime = Instant.now().epochSecond
             return
         }
+        editDeadline?.let { if (it <= Instant.now()) { editDeadline = null; revision++ } }
         if (actionWait > 0) actionWait = (actionRetryUntil - Instant.now().epochSecond).coerceIn(0L,Int.MAX_VALUE.toLong()).toInt()
         retrySeconds = workspace.retryIn()
         if (!validSession(origin, workspace.profile)) {
@@ -449,6 +463,9 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         reportLinks = null
         reportEquipment = obj()
         originalEdit = emptyMap()
+        competingEdit = obj()
+        editFailure = ""
+        editDeadline = null
         editingPlan = false
         copyResult = ""
         record = obj()
@@ -513,7 +530,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (closeCorrection()) return
         if (route.page == Page.IDENTIFY && results.flag("unit_match")) { results = obj(); return }
         if (route.page == Page.START && issueChanged) { showLeaveIssue = true; return }
-        if (editChanged) { showDiscard = true; return }
+        if (editChanged && editProblem.isEmpty()) { showDiscard = true; return }
         if (!signedIn && codeSent) {
             codeSent = false
             fields = mapOf("email" to field("email"))
@@ -581,7 +598,12 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 }
             } else if (pendingJob) obj("id" to route.id)
             else if (route.page == Page.HELP) workspace.loadHelp(route.id)
-            else workspace.get(path, save = cacheable)
+            else if (route.page == Page.EDIT || route.page == Page.REPORT) {
+                val id = route.id
+                val response = workspace.get(path,save = cacheable) { workspace.readableReport(it,id) }
+                if (!workspace.readableReport(response,id)) throw ServiceError(403,"This report is no longer available.")
+                response
+            } else workspace.get(path, save = cacheable)
         } catch (e:IOException) {
             if (e is ServiceError && e.status in listOf(403,404,410)) {
                 currentWork = obj()
@@ -589,6 +611,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 results = obj()
                 reportLinks = null
                 reportEquipment = obj()
+                competingEdit = obj()
                 photo = PhotoReview()
             }
             throw e
@@ -620,6 +643,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             record = obj(); results = obj()
             throw ServiceError(0,"This assignment or unit changed. Return to the work order to review it.")
         }
+        if (route.page == Page.EDIT && workspace.newerReport(data,record)) competingEdit = data
         record = data
         if (route.page == Page.VISIT && visitWritable(currentWork,data,user.id,workspace.queue)) {
             preferredDayJob = route.context

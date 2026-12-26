@@ -64,21 +64,38 @@ extension FieldModel {
                 try workspace.saveDraft(route.draft,fields:reviewed)
             }
         }
+        if !closing { editDeadline = workspace.editAccess(record,route).deadline }
         if route.page == .edit && record.int("version") == route.version && record.str("asset_id") == route.context {
             let saved = fields
             prefill(record)
             originalEdit = fields
             if !saved.isEmpty { fields = saved }
+            if fields["_editContext"] == nil { fields["_editContext"] = editContext }
         }
     }
 
-    var editChanged:Bool { route.page == .edit && !originalEdit.isEmpty && fields != originalEdit }
+    private var editContext:String {
+        ["job_id","session_id","confirmed_by"].map { record.str($0) }.joined(separator:"|")
+    }
+
+    var editProblem:String {
+        guard route.page == .edit else { return "" }
+        if !editFailure.isEmpty { return editFailure }
+        if let context = fields["_editContext"],context != editContext {
+            return "The original visit changed. Copy your edits before opening the latest report."
+        }
+        return workspace.editLinkIssue(record,route) ?? ""
+    }
+
+    var editChanged:Bool {
+        route.page == .edit && !originalEdit.isEmpty && changedReportEdits(originalEdit,fields)
+    }
 
     func leaveEditor() {
         perform { [self] in
             try workspace.saveDraft(route.draft,fields:nil)
             clearForm()
-            try await open(Route(.report,route.id),replace:true)
+            try await open(reportDestination,replace:true)
         }
     }
 

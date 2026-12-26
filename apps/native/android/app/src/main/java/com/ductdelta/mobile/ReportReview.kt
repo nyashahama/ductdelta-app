@@ -59,20 +59,32 @@ suspend fun FieldModel.prepareReport(acceptedVisit:Record? = null) {
             workspace.saveDraft(route.draft,Record(reviewed))
         }
     }
+    if (!closing) editDeadline = workspace.editAccess(record,route).deadline
     if (route.page == Page.EDIT && record.int("version") == route.version && record.str("asset_id") == route.context) {
         val saved = fields
         prefill(record)
         originalEdit = fields
         if (saved.isNotEmpty()) fields = saved
+        if ("_editContext" !in fields) fields = fields + ("_editContext" to editContext)
     }
 }
 
-val FieldModel.editChanged get() = route.page == Page.EDIT && originalEdit.isNotEmpty() && fields != originalEdit
+private val FieldModel.editContext get() = listOf("job_id","session_id","confirmed_by").joinToString("|") { record.str(it) }
+
+val FieldModel.editProblem:String get() {
+    if (route.page != Page.EDIT) return ""
+    if (editFailure.isNotEmpty()) return editFailure
+    if ("_editContext" in fields && fields["_editContext"] != editContext)
+        return "The original visit changed. Copy your edits before opening the latest report."
+    return workspace.editLinkIssue(record,route).orEmpty()
+}
+
+val FieldModel.editChanged get() = route.page == Page.EDIT && originalEdit.isNotEmpty() && changedReportEdits(originalEdit,fields)
 
 fun FieldModel.leaveEditor() = perform {
     workspace.saveDraft(route.draft,null)
     clearForm()
-    open(Route(Page.REPORT,route.id),replace = true)
+    open(reportDestination,replace = true)
 }
 
 fun FieldModel.copyReport(customer:Boolean,copy:(String)->Boolean) {

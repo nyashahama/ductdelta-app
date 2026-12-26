@@ -110,6 +110,13 @@ final class FieldModel {
     var dayFailed = false
     var dayGeneration = 0
     var originalEdit:[String:String] = [:]
+    var competingEdit:Record = [:]
+    var editFailure = ""
+    var editDeadline:Date?
+    var reportDestination:Route {
+        if let parent = stack.dropLast().last,parent.page == .report,parent.id == route.id { return parent }
+        return Route(.report,route.id)
+    }
     var showDiscard = false
     var reviewDraft = false
     var editingPlan = false
@@ -236,6 +243,11 @@ final class FieldModel {
         reportEquipment = [:]
         pendingLink = nil
         showLeaveIssue = false
+        showDiscard = false
+        competingEdit = [:]
+        originalEdit = [:]
+        editFailure = ""
+        editDeadline = nil
         actionWait = 0
         actionRetryUntil = 0
         stopTransfer()
@@ -291,7 +303,9 @@ final class FieldModel {
     @discardableResult func flush() -> Bool {
         guard dirty, !route.draft.isEmpty, workspace.signedIn else { return true }
         do {
-            try workspace.saveDraft(route.draft, fields: fields.values.allSatisfy { $0.trimmed.isEmpty } ? nil : fields)
+            let clear = route.page == .edit ? !originalEdit.isEmpty && !editChanged :
+                fields.values.allSatisfy { $0.trimmed.isEmpty }
+            try workspace.saveDraft(route.draft,fields:clear ? nil : fields)
             dirty = false
             return true
         } catch {
@@ -390,6 +404,7 @@ final class FieldModel {
             loginTime = Int(Date().timeIntervalSince1970)
             return
         }
+        if let deadline = editDeadline,deadline <= Date() { editDeadline = nil; revision += 1 }
         if actionWait > 0 { actionWait = max(0,actionRetryUntil - Int(Date().timeIntervalSince1970)) }
         retrySeconds = workspace.retryIn()
         if !validSession(workspace.origin, workspace.profile) {
@@ -470,6 +485,9 @@ final class FieldModel {
         reportLinks = nil
         reportEquipment = [:]
         originalEdit = [:]
+        competingEdit = [:]
+        editFailure = ""
+        editDeadline = nil
         editingPlan = false
         copyResult = ""
         record = [:]
@@ -532,7 +550,7 @@ final class FieldModel {
         if closeCorrection() { return }
         if route.page == .identify && results.flag("unit_match") { results = [:]; return }
         if route.page == .start, issueChanged { showLeaveIssue = true; return }
-        if editChanged { showDiscard = true; return }
+        if editChanged && editProblem.isEmpty { showDiscard = true; return }
         if codeSent {
             codeSent = false
             fields = ["email":field("email")]
@@ -610,7 +628,15 @@ final class FieldModel {
             }
             if pending { fromServer = ["id":route.id] }
             else if route.page == .help { fromServer = try await workspace.loadHelp(route.id) }
-            else { fromServer = try await workspace.get(path,save:cacheable) }
+            else if route.page == .edit || route.page == .report {
+                let id = route.id
+                fromServer = try await workspace.get(path,save:cacheable) { [workspace] row in
+                    workspace.readableReport(row,id)
+                }
+                guard workspace.readableReport(fromServer,id) else {
+                    throw ServiceError("This report is no longer available.",status:403)
+                }
+            } else { fromServer = try await workspace.get(path,save:cacheable) }
         } catch {
             if let failure = error as? ServiceError, [403,404,410].contains(failure.status) {
                 currentWork = [:]
@@ -618,6 +644,7 @@ final class FieldModel {
                 results = [:]
                 reportLinks = nil
                 reportEquipment = [:]
+                competingEdit = [:]
                 photo = PhotoReview()
             }
             throw error
@@ -648,6 +675,7 @@ final class FieldModel {
                 throw ServiceError("This assignment or unit changed. Return to the work order to review it.")
             }
         }
+        if route.page == .edit,workspace.newerReport(data,record) { competingEdit = data }
         record = data
         if route.page == .visit && visitWritable(currentWork,data,user.id,workspace.queue) {
             preferredDayJob = route.context

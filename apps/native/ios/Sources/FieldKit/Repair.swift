@@ -73,46 +73,49 @@ extension FieldModel {
     }
 
     func prefill(_ report:Record) {
-        let check = serviceCheck(report.str("notes"),evidence)
-        let result = report.str("service_result")
-        var form = ["result":result,"notes":check.notes,
-            "codes":report.strings("fault_codes").joined(separator:", "),"root_cause":report.str("root_cause"),
-            "action":report.str("action"),"parts":String(report.rows("parts_used").count),"gas":String(report.rows("refrigerant").count)]
-        if ["restored","unverified"].contains(result) { form[result] = check.verification }
-        else if !check.verification.isEmpty { form["_previousVerification"] = check.verification }
-        if let after = check.after {
-            form["after"] = plainNumber(after)
-            form["confirmAfter"] = plainNumber(after)
-        }
-        for (i,part) in report.rows("parts_used").enumerated() {
-            form["part\(i)"] = part.str("part_number")
-            form["desc\(i)"] = part.str("description")
-            form["qty\(i)"] = part.number("quantity").map { plainNumber($0.doubleValue) }
-        }
-        for (i,gas) in report.rows("refrigerant").enumerated() {
-            form["type\(i)"] = gas.str("refrigerant")
-            form["charged\(i)"] = gas.number("charged_lb").map { plainNumber($0.doubleValue) }
-            form["recovered\(i)"] = gas.number("recovered_lb").map { plainNumber($0.doubleValue) }
-        }
-        fields = form
+        fields = reportEditFields(report,evidence)
     }
 
     func closeOut() async throws {
         let edit = route.page == .edit
-        if edit && !editChanged { try await open(Route(.report,route.id),replace:true); return }
+        if edit {
+            let reason = editProblem
+            guard reason.isEmpty,actionWait == 0 else { throw ServiceError(reason.fallback("Wait before saving again.")) }
+            if !editChanged {
+                try workspace.saveDraft(route.draft,fields:nil)
+                clearForm()
+                try await open(reportDestination,replace:true)
+                return
+            }
+        }
         guard record.id == route.id,record.str("asset_id") == route.context,record.int("version") == route.version else {
             throw ServiceError("Review the updated work order before saving.")
         }
         if !edit { try reconcileRepair() }
         let fix = try reportBody(edit:edit), session = record.obj("session")
+        if edit {
+            guard flush() else { return }
+            let attempt = try workspace.stageEdit(route,record,fields,fix)
+            fields = attempt.fields
+            let response = try await workspace.sendEdit(attempt)
+            guard route == attempt.route && attempt.generation == workspace.epoch else { return }
+            if !response.accepted {
+                editFailure = response.reason
+                competingEdit = response.current
+                return
+            }
+            clearForm()
+            try await open(reportDestination,replace:true)
+            notice = "Report updated"
+            return
+        }
         let row:Record
-        if edit { row = try editChange(record,fix) }
-        else if ["active","concluded"].contains(session.str("status")) {
+        if ["active","concluded"].contains(session.str("status")) {
             row = change(session.id,"/sessions/\(session.id)/close",["fix_record":fix])
         } else {
             row = change(route.id,"/jobs/\(route.id)/close",["fix_record":fix,"expected_asset_id":route.context,
                 "expected_fix_count":record.strings("fix_record_ids").count])
         }
-        try await save([row],Route(.report,edit ? route.id : fix.id))
+        try await save([row],Route(.report,fix.id))
     }
 }
