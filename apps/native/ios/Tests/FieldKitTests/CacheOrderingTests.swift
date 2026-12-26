@@ -66,6 +66,67 @@ final class CacheOrderingTests:XCTestCase {
         }
     }
 
+    func testEqualVersionReadRenewsAccessWithoutReplacingDetailsOrDelayingNextWrite() throws {
+        let cache = open()
+        for (path,row) in [("/fix-records/report",report),("/jobs/work",job)] {
+            let first = cache.begin(), denied = cache.begin(), confirmed = cache.begin()
+            try cache.write(path,row.adding(["notes":"saved"]),ticket:first)
+            let next = cache.begin()
+            XCTAssertEqual(try cache.write(path,row,ticket:confirmed).str("notes"),"saved")
+            try cache.invalidate(path,denied)
+            XCTAssertEqual(try open().read(path).str("notes"),"saved",path)
+            try cache.write(path,row.adding(["notes":"updated"]),ticket:next)
+            XCTAssertEqual(try open().read(path).str("notes"),"updated",path)
+        }
+    }
+
+    func testEqualVersionDayRowConfirmsOnlyItsJobAfterWholePageSucceeds() throws {
+        let cache = open()
+        let first = cache.begin(), denied = cache.begin(), day = cache.begin()
+        let other = job.adding(["id":"other"])
+        try cache.write("/jobs/work",job.adding(["session":visit]),ticket:first)
+        try cache.write("/jobs/other",other,ticket:first)
+        XCTAssertThrowsError(try cache.write(dayPath,["items":[other,other]],ticket:day))
+        try cache.write(dayPath,["items":[job]],ticket:day)
+        try cache.invalidate("/jobs/work",denied)
+        try cache.invalidate("/jobs/other",denied)
+        let again = open()
+        XCTAssertEqual(try again.read(dayPath).rows("items").first?.obj("session").id,"visit")
+        XCTAssertTrue(try again.read("/jobs/other").isEmpty)
+    }
+
+    func testEqualVersionConfirmationCannotHideLaterRefusal() throws {
+        let cache = open()
+        for (path,row) in [("/fix-records/report",report),("/jobs/work",job)] {
+            let first = cache.begin(), confirmed = cache.begin(), denied = cache.begin()
+            try cache.write(path,row,ticket:first)
+            try cache.write(path,row,ticket:confirmed)
+            try cache.invalidate(path,denied)
+            XCTAssertTrue(try open().read(path).isEmpty,path)
+        }
+    }
+
+    func testStaleOrConflictingReadsCannotRenewAccess() throws {
+        let cache = open()
+        let first = cache.begin(), denied = cache.begin(), later = cache.begin()
+        let closed = job.adding(["version":2,"status":"closed"])
+        let saved = report.adding(["version":2,"asset_id":"unit"])
+        try cache.write("/jobs/work",closed,ticket:first)
+        try cache.write("/fix-records/report",saved,ticket:first)
+        try cache.write("/jobs/work",job,ticket:later)
+        try cache.write("/jobs/work",closed.adding(["status":"open"]),ticket:later)
+        try cache.write(dayPath,["items":[closed.adding(["assigned_to":"other"])]],ticket:later)
+        try cache.write(dayPath,["items":[closed],"saved":true],ticket:later)
+        try cache.write("/fix-records/report",report,ticket:later)
+        try cache.write("/fix-records/report",saved.adding(["asset_id":"other"]),ticket:later)
+        try cache.write("/fix-records/report",saved.adding(["refused":true]),ticket:later)
+        XCTAssertThrowsError(try cache.write("/fix-records/report",saved.adding(["job_id":"other"]),ticket:later))
+        try cache.invalidate("/fix-records/report",denied)
+        XCTAssertTrue(try open().read("/fix-records/report").isEmpty)
+        try cache.invalidate("/jobs/work",denied)
+        XCTAssertTrue(try open().read("/jobs/work").isEmpty)
+    }
+
     func testOlderRefusalKeepsNewerReadAndReceiptEvenAfterLateMerge() throws {
         let cache = open()
         let old = cache.begin()

@@ -38,6 +38,21 @@ final class ReadCache: @unchecked Sendable {
         let authorized = max(writes[path]?.authorized ?? 0,start ?? 0)
         writes[path] = (begin(),authorized)
     }
+    private func canConfirm(_ row:Record) -> Bool {
+        !row.flag("refused") && !row.flag("saved") && !row.flag("pending")
+    }
+    // An overlapping read can confirm access to the retained revision. Keep
+    // its commit time so the next read can still update same-version details.
+    private func confirm(_ path:String,_ row:Record,_ old:Record?,_ ticket:Int?) {
+        guard let ticket,let old,let prior = writes[path],
+              prior.authorized < ticket,ticket < prior.committed,
+              row.id == old.id,row.int("version") > 0,row.int("version") == old.int("version"),
+              canConfirm(row),canConfirm(old) else { return }
+        let fields = path.hasPrefix("/jobs/") ? ["tenant_id","asset_id","assigned_to","status"] :
+            ["tenant_id","asset_id","job_id","session_id"]
+        guard fields.allSatisfy({ row.str($0) == old.str($0) }) else { return }
+        writes[path] = (prior.committed,ticket)
+    }
     private func file(_ path:String) -> String {
         root + (helpVisit(path) == nil ? "\nrecords\n" : "\nreplies\n") + path
     }
@@ -223,6 +238,8 @@ final class ReadCache: @unchecked Sendable {
             var locations = PageLocations()
             var ids = [String]()
             var seen = Set<String>()
+            var retained = [(String,Record)]()
+            let confirmJobs = ticket != nil && path == "/jobs" && canConfirm(response)
             for raw in rows {
                 guard !raw.id.isEmpty, seen.insert(raw.id).inserted else { throw ServiceError("Check this list and try again.") }
                 let key = path+"/"+raw.id
@@ -231,6 +248,7 @@ final class ReadCache: @unchecked Sendable {
                 try locations.check(path == "/assets" ? item : item.obj("asset"))
                 let used = Self.upsert(&next,key,item,start,writes[key]?.committed ?? 0,now)
                 if used { touched.append(key) }
+                else if confirmJobs,filter.allows(item,user) { retained.append((key,item)) }
                 let best = next.current(key)
                 if path != "/jobs" || filter.allows(best,user) { ids.append(raw.id) }
             }
@@ -244,6 +262,7 @@ final class ReadCache: @unchecked Sendable {
             if let ticket {
                 refusedTerms[filter.key]?.remove(filter.term.lowercased())
                 if filter.term.isEmpty { written(filter.key,ticket) }
+                for (key,item) in retained { confirm(key,item,next.items[key],ticket) }
             }
             for key in touched { written(key,ticket) }
             return response.adding(["items":normalized,"_saved_at":now])
@@ -266,6 +285,7 @@ final class ReadCache: @unchecked Sendable {
             next.trimDirectory()
             try commit(next)
             if used { written(path,start) }
+            else if path.hasPrefix("/jobs/") { confirm(path,item,next.items[path],ticket) }
             return next.current(path)
         }
 
@@ -279,7 +299,10 @@ final class ReadCache: @unchecked Sendable {
             resolved = keepingSteps(try mergeVisit(old,response),next.current("/jobs/"+job).obj("session"))
         }
         else if old.int("version") > response.int("version") ||
-            (writes[path]?.committed ?? 0) > start && old.int("version") == response.int("version") { return old }
+            (writes[path]?.committed ?? 0) > start && old.int("version") == response.int("version") {
+            confirm(path,response,old,ticket)
+            return old
+        }
         else { resolved = response }
         resolved["_saved_at"] = now
         if next.parents[path] == nil || directory.blocked.contains(path) {

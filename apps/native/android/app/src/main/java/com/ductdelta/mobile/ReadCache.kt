@@ -27,6 +27,18 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
         val authorized = maxOf(writes[path]?.authorized ?: 0L,start ?: 0L)
         writes[path] = Write(begin(),authorized)
     }
+    private fun canConfirm(row:Record) = !row.flag("refused") && !row.flag("saved") && !row.flag("pending")
+    // An overlapping read can confirm access to the retained revision. Keep
+    // its commit time so the next read can still update same-version details.
+    private fun confirm(path:String,row:Record,old:Record?,ticket:Long?) {
+        val prior = writes[path] ?: return
+        if (ticket == null || old == null || prior.authorized >= ticket || ticket >= prior.committed ||
+            row.id != old.id || row.int("version") <= 0 || row.int("version") != old.int("version") ||
+            !canConfirm(row) || !canConfirm(old)) return
+        val fields = if (path.startsWith("/jobs/")) listOf("tenant_id","asset_id","assigned_to","status")
+            else listOf("tenant_id","asset_id","job_id","session_id")
+        if (fields.all { row.str(it) == old.str(it) }) writes[path] = prior.copy(authorized = ticket)
+    }
     private fun file(path:String) = if (helpVisit(path) == null) "$root\nrecords\n$path" else "$root\nreplies\n$path"
     private fun check() {
         if (closed) throw CancellationException()
@@ -183,6 +195,8 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
             val locations = PageLocations()
             val ids = mutableListOf<String>()
             val seen = mutableSetOf<String>()
+            val retained = mutableListOf<Pair<String,Record>>()
+            val confirmJobs = ticket != null && path == "/jobs" && canConfirm(response)
             for (raw in rows) {
                 if (raw.id.isEmpty() || !seen.add(raw.id)) throw ServiceError(0,"Check this list and try again.")
                 val key = path+"/"+raw.id
@@ -190,6 +204,7 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
                 val item = if (path == "/jobs") checkedJob(raw) else raw
                 locations.check(if (path == "/assets") item else item.obj("asset"))
                 if (upsert(next,key,item,start,now)) touched.add(key)
+                else if (confirmJobs && filter.allows(item,user)) retained.add(key to item)
                 if (path != "/jobs" || filter.allows(next.current(key),user)) ids.add(raw.id)
             }
             if (path == "/jobs" && filter.term.isEmpty() && filter.view.isNotEmpty()) {
@@ -202,6 +217,7 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
             if (ticket != null) {
                 refusedTerms[filter.key]?.remove(filter.term.lowercase())
                 if (filter.term.isEmpty()) written(filter.key,ticket)
+                for ((key,item) in retained) confirm(key,item,next.items[key],ticket)
             }
             for (key in touched) written(key,ticket)
             return response.adding(obj("items" to JSONArray(normalized),"_saved_at" to now))
@@ -221,6 +237,7 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
             next.trimDirectory()
             commit(next)
             if (used) written(path,start)
+            else if (path.startsWith("/jobs/")) confirm(path,item,next.items[path],ticket)
             return next.current(path)
         }
         val job = response.str("job_id")
@@ -229,7 +246,10 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
         val old = storage.record(file(path))
         val resolved = if (path.startsWith("/sessions/")) keepingSteps(mergeVisit(old,response),next.current("/jobs/$job").obj("session"))
         else if (old.int("version") > response.int("version") ||
-            (writes[path]?.committed ?: 0L) > start && old.int("version") == response.int("version")) return old
+            (writes[path]?.committed ?: 0L) > start && old.int("version") == response.int("version")) {
+            confirm(path,response,old,ticket)
+            return old
+        }
         else response
         val saved = resolved.adding(obj("_saved_at" to now))
         if (next.parents[path] == null || path in directory.blocked) {
