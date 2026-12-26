@@ -571,7 +571,7 @@ final class FieldModel {
         }
         if [.reply,.inbox,.evidence].contains(route.page) && !lead { throw ServiceError(refusal(403,[:]),status:403) }
         let cacheable = ![Page.devices,.reply,.inbox,.evidence].contains(route.page)
-        if !cacheable { record = [:] }
+        if !cacheable || route.page == .help { record = [:] }
         let isJob = [Page.job,.start,.repair,.identify].contains(route.page)
         let pending = isJob && workspace.queue.contains { $0.str("path") == "/v1/jobs" && $0.obj("body").id == route.id }
         let fromServer:Record
@@ -588,6 +588,7 @@ final class FieldModel {
                 currentWork = job
             }
             if pending { fromServer = ["id":route.id] }
+            else if route.page == .help { fromServer = try await workspace.loadHelp(route.id) }
             else { fromServer = try await workspace.get(path,save:cacheable) }
         } catch {
             if let failure = error as? ServiceError, [403,404,410].contains(failure.status) {

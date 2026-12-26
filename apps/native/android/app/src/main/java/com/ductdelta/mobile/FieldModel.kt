@@ -540,7 +540,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         }
         if (route.page in listOf(Page.REPLY,Page.INBOX,Page.EVIDENCE) && !lead) throw ServiceError(403,refusal(403,obj()))
         val cacheable = route.page !in listOf(Page.DEVICES, Page.REPLY, Page.INBOX,Page.EVIDENCE)
-        if (!cacheable) record = obj()
+        if (!cacheable || route.page == Page.HELP) record = obj()
         val isJob = route.page in listOf(Page.JOB,Page.START,Page.REPAIR,Page.IDENTIFY)
         val pendingJob = isJob && workspace.queue.any { it.str("path") == "/v1/jobs" && it.obj("body").id == route.id }
         val fromServer = try {
@@ -556,6 +556,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 currentWork = job
             }
             if (pendingJob) obj("id" to route.id)
+            else if (route.page == Page.HELP) workspace.loadHelp(route.id)
             else workspace.get(path, save = cacheable)
         } catch (e:IOException) {
             if (e is ServiceError && e.status in listOf(403,404,410)) {
