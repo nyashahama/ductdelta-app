@@ -87,6 +87,36 @@ private fun VisitSymptom(text: String, inLog: Boolean) {
 }
 
 @Composable
+private fun FieldModel.CompareReading(review: EarlierReading) {
+    Kicker("Step " + review.step + " · Already answered")
+    Heading(review.title)
+    Panel {
+        Kicker("Draft on this phone")
+        Copy(review.value + " " + displayUnit(review.unit), Ink, 24, true)
+        HorizontalDivider()
+        Kicker("Recorded on the visit")
+        Copy((review.recorded + " " + displayUnit(review.recordedUnit)).trim(), Ink, 24, true)
+    }
+    Copy("Your draft hasn’t been sent. Discarding it leaves the recorded response unchanged.")
+    Action("Keep draft") { back() }
+    Link("View visit", Icons.AutoMirrored.Filled.List) { go(Page.VISIT, route.id, route.context) }
+    key(review) {
+        Confirm(
+            "Discard draft",
+            "Remove this reading from this phone? The recorded response stays on the visit.",
+            true,
+        ) {
+            perform {
+                if (!flush()) return@perform
+                workspace.discardEarlierReading(review, route, currentWork, record)
+                clearForm()
+                open(Route(Page.VISIT, route.id, route.context), replace = true)
+            }
+        }
+    }
+}
+
+@Composable
 fun FieldModel.Visit() {
     val readOnly = route.page in listOf(Page.EVIDENCE, Page.LOG)
     val view = workspace.displayVisit(record, readOnly = readOnly)
@@ -107,10 +137,25 @@ fun FieldModel.Visit() {
         return
     }
     if (route.page == Page.READING) {
-        if (!active || stopped || card == null || card.int("seq") != route.version) {
-            Alert("The check changed. Return to the visit.")
-            Action("Back to visit") { back() }
-        } else Reading(card)
+        if (
+            active &&
+                !stopped &&
+                card != null &&
+                card.str("kind") == "test" &&
+                card.int("seq") == route.version
+        ) {
+            Reading(card)
+        } else {
+            val review = workspace.earlierReading(route, currentWork, record)
+            if (review != null) CompareReading(review)
+            else {
+                Alert("The check changed. Update the visit to check for a recorded response.")
+                Action("Update visit") { perform { load() } }
+                Link("View visit", Icons.AutoMirrored.Filled.List) {
+                    go(Page.VISIT, route.id, route.context)
+                }
+            }
+        }
         return
     }
     val symptom =

@@ -48,4 +48,43 @@ final class SavedStepsTests: XCTestCase {
         XCTAssertNil(work.draftChoices(.gmt)[one.draft]?.route)
         XCTAssertEqual(work.draftChoices(.gmt)[five.draft]?.route, five)
     }
+
+    @MainActor func testReviewShowsOnlyThisCheckAndRejectsChangedAnswersAndDrafts() async throws {
+        let work = try ServiceStub().restore()
+        let job: Record = [
+            "id": b, "assigned_to": "tech", "status": "in_progress", "version": 2,
+            "asset_id": unit, "asset": ["id": unit], "session": ["id": a, "job_id": b, "status": "active"],
+        ]
+        let one = Route(.reading, a, b, 2)
+        let five = Route(.reading, a, b, 10)
+        for key in [one.draft, five.draft] { try work.saveDraft(key, fields: ["reading": "23.", "unit": "VAC"]) }
+        let previous = try XCTUnwrap(work.earlierReading(one, job, visit()))
+        XCTAssertEqual(previous.step, 1)
+        XCTAssertEqual(previous.value, "23.")
+        XCTAssertEqual(previous.recorded, "24")
+        XCTAssertNil(work.earlierReading(five, job, visit()))
+        XCTAssertNil(work.earlierReading(one, job.adding(["assigned_to": "other"]), visit()))
+        XCTAssertNil(work.earlierReading(one, job, visit().adding(["equipment_at_start": ["id": "other"]])))
+        let answer: Record = ["for_card_seq": 2, "quantity": ["unit": "VAC", "value": 24.5] as Record]
+        let corrected: Record = [
+            "kind": "correction", "id": "updated", "seq": 11,
+            "payload": ["corrects_seq": 3, "expected_result_id": "meter", "replacement": answer] as Record,
+        ]
+        let changed = visit([corrected])
+        let updated = try XCTUnwrap(work.earlierReading(one, job, changed))
+        XCTAssertEqual(updated.recorded, "24.5")
+        XCTAssertThrowsError(try work.discardEarlierReading(previous, one, job, changed))
+        let skip: Record = [
+            "kind": "skip", "id": "later", "seq": 12,
+            "payload": ["for_card_seq": 10, "reason": "no_tool"] as Record,
+        ]
+        XCTAssertEqual(work.earlierReading(five, job, visit([skip]))?.recorded, "Skipped")
+        XCTAssertNil(work.earlierReading(five, job, visit([skip.adding(["pending": true])])))
+        try work.saveDraft(one.draft, fields: ["reading": "23.4", "unit": "VAC"])
+        XCTAssertThrowsError(try work.discardEarlierReading(updated, one, job, changed))
+        try work.discardEarlierReading(XCTUnwrap(work.earlierReading(one, job, changed)), one, job, changed)
+        XCTAssertNil(work.drafts[one.draft])
+        XCTAssertEqual(work.drafts.obj(five.draft).str("reading"), "23.")
+        XCTAssertTrue(work.queue.isEmpty)
+    }
 }

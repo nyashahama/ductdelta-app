@@ -82,4 +82,76 @@ class SavedStepsTests {
         assertNull(work.draftChoices(zone)[one.draft]?.route)
         assertEquals(five, work.draftChoices(zone)[five.draft]?.route)
     }
+
+    @Test
+    fun reviewShowsOnlyThisCheckAndRejectsChangedAnswersAndDrafts() {
+        val work = ServiceStub().restore()
+        val job =
+            obj(
+                "id" to b,
+                "assigned_to" to "tech",
+                "status" to "in_progress",
+                "version" to 2,
+                "asset_id" to unit,
+                "asset" to obj("id" to unit),
+                "session" to obj("id" to a, "job_id" to b, "status" to "active"),
+            )
+        val one = Route(Page.READING, a, b, 2)
+        val five = Route(Page.READING, a, b, 10)
+        for (key in listOf(one.draft, five.draft)) work.saveDraft(
+            key,
+            obj("reading" to "23.", "unit" to "VAC"),
+        )
+        val previous = requireNotNull(work.earlierReading(one, job, visit()))
+        assertEquals(1, previous.step)
+        assertEquals("23.", previous.value)
+        assertEquals("24", previous.recorded)
+        assertNull(work.earlierReading(five, job, visit()))
+        assertNull(work.earlierReading(one, job.adding(obj("assigned_to" to "other")), visit()))
+        assertNull(
+            work.earlierReading(one, job, visit().put("equipment_at_start", obj("id" to "other")))
+        )
+        val answer = obj("for_card_seq" to 2, "quantity" to obj("unit" to "VAC", "value" to 24.5))
+        val corrected =
+            obj(
+                "kind" to "correction",
+                "id" to "updated",
+                "seq" to 11,
+                "payload" to
+                    obj(
+                        "corrects_seq" to 3,
+                        "expected_result_id" to "meter",
+                        "replacement" to answer,
+                    ),
+            )
+        fun extended(event: Record) = visit().apply { getJSONArray("events").put(event) }
+        val changed = extended(corrected)
+        val updated = requireNotNull(work.earlierReading(one, job, changed))
+        assertEquals("24.5", updated.recorded)
+        assertThrows(ServiceError::class.java) {
+            work.discardEarlierReading(previous, one, job, changed)
+        }
+        val skip =
+            obj(
+                "kind" to "skip",
+                "id" to "later",
+                "seq" to 12,
+                "payload" to obj("for_card_seq" to 10, "reason" to "no_tool"),
+            )
+        assertEquals("Skipped", work.earlierReading(five, job, extended(skip))?.recorded)
+        assertNull(work.earlierReading(five, job, extended(skip.put("pending", true))))
+        work.saveDraft(one.draft, obj("reading" to "23.4", "unit" to "VAC"))
+        assertThrows(ServiceError::class.java) {
+            work.discardEarlierReading(updated, one, job, changed)
+        }
+        work.discardEarlierReading(
+            requireNotNull(work.earlierReading(one, job, changed)),
+            one,
+            job,
+            changed,
+        )
+        assertFalse(work.drafts.has(one.draft))
+        assertEquals("23.", work.drafts.obj(five.draft).str("reading"))
+        assertTrue(work.queue.isEmpty())
+    }
 }

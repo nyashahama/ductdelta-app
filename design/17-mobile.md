@@ -58,7 +58,9 @@ source paths, schema and web checks describe the earlier client.
   same sign-in. A changed draft, receipt or new session ends that review.
   Group draft readings by visit and order them by card sequence. Show the
   actual step number. Reject a reading link if its unit is incompatible
-  with the saved check.
+  with the saved check. When another phone answers the same check, compare
+  the unsent digits with the recorded reading, correction or skip. Never
+  reopen the keypad for that check. Recheck both values on discard.
 - On iPhone, open secondary visit actions and the Day job picker with
   standard buttons and scrollable sheets. Keep a single note editor and
   close the active sheet on an account or visit change. Wrap long job

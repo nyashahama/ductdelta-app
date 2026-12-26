@@ -52,6 +52,32 @@ extension FieldScreen {
         m.submit(event(route.id, kind, payload), Route(.visit, route.id, route.context))
     }
 
+    @ViewBuilder private func compareReading(_ review: EarlierReading) -> some View {
+        kicker("Step " + String(review.step) + " · Already answered")
+        heading(review.title)
+        panel {
+            kicker("Draft on this phone")
+            copy(review.value + " " + displayUnit(review.unit), .ink, 24, true)
+            Divider()
+            kicker("Recorded on the visit")
+            copy([review.recorded, displayUnit(review.recordedUnit)].joinedNonEmpty(" "), .ink, 24, true)
+        }
+        copy("Your draft hasn’t been sent. Discarding it leaves the recorded response unchanged.")
+        action("Keep draft") { m.back() }
+        link("View visit", "list.bullet") { m.go(.visit, route.id, route.context) }
+        Confirm(
+            "Discard draft", "Remove this reading from this phone? The recorded response stays on the visit.",
+            danger: true
+        ) {
+            m.perform {
+                guard m.flush() else { return }
+                try workspace.discardEarlierReading(review, route, m.currentWork, m.record)
+                m.clearForm()
+                try await m.open(Route(.visit, route.id, route.context), replace: true)
+            }
+        }.id(review)
+    }
+
     @ViewBuilder var visit: some View {
         let readOnly = [.evidence, .log].contains(route.page)
         let session = workspace.displayVisit(data, readOnly: readOnly)
@@ -66,10 +92,14 @@ extension FieldScreen {
         if session.id != route.id || session.str("job_id") != route.context {
             warning("This visit doesn’t match the job. Return to the work order.", danger: true)
         } else if route.page == .reading {
-            if active, !stopped, let card, card.int("seq") == route.version {
+            if active, !stopped, let card, card.str("kind") == "test", card.int("seq") == route.version {
                 ReadingInstrument(m: m, card: card)
+            } else if let review = workspace.earlierReading(route, m.currentWork, m.record) {
+                compareReading(review)
             } else {
-                warning("The check changed. Return to the visit.")
+                warning("The check changed. Update the visit to check for a recorded response.")
+                action("Update visit") { m.perform { try await m.load() } }
+                link("View visit", "list.bullet") { m.go(.visit, route.id, route.context) }
             }
         } else {
             let symptom = events.first { $0.str("kind") == "symptom" }?.obj("payload").str("text") ?? ""
