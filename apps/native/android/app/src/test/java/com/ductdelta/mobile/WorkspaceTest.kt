@@ -79,7 +79,7 @@ class WorkspaceTest {
         w.enqueue(rows + note)
         var batches = 0
         service.request = { _,body ->
-            assertTrue(++batches < 4)
+            assertTrue(++batches < 7)
             val sent = body?.rows("mutations").orEmpty()
             assertFalse(sent.any { it.has("speech_after") })
             val results = sent.map {
@@ -90,7 +90,7 @@ class WorkspaceTest {
             obj("results" to JSONArray(results))
         }
         w.sync()
-        assertEquals(2,batches)
+        assertEquals(5,batches)
         assertEquals(101,w.queue.size)
         assertTrue(w.queue.all { it.int("speech_after") > 0 })
         assertTrue(sendable(w.queue).isEmpty())

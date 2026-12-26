@@ -68,7 +68,7 @@ final class WorkspaceTests:XCTestCase {
         var batches = 0
         service.request = { [self] path,body in
             batches += 1
-            XCTAssertLessThan(batches,4)
+            XCTAssertLessThan(batches,7)
             let sent = body?.rows("mutations") ?? []
             XCTAssertFalse(sent.contains { $0["speech_after"] != nil })
             let results:[Record] = sent.map { item in
@@ -80,7 +80,7 @@ final class WorkspaceTests:XCTestCase {
             return ["results":results]
         }
         try await w.sync()
-        XCTAssertEqual(batches,2)
+        XCTAssertEqual(batches,5)
         XCTAssertEqual(w.queue.count,101)
         XCTAssertTrue(w.queue.allSatisfy { $0.int("speech_after") > 0 })
         XCTAssertTrue(sendable(w.queue).isEmpty)

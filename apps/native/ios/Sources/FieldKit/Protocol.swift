@@ -84,11 +84,33 @@ func reconcile(_ queue: [Record], _ results: [Record]) -> [Record] {
 func sendable(_ queue: [Record]) -> [Record] {
     var blocked = Set<String>()
     let now = Int(Date().timeIntervalSince1970)
-    return Array(queue.filter { row in
+    let ready = queue.filter { row in
         let key = row.str("resource_id")
         if row["error"] != nil { blocked.insert(key) }
         return !blocked.contains(key) && row.int("speech_after") <= now
-    }.prefix(100))
+    }
+    // Keep a setup or one card's observations in a single request when they fit.
+    // Scan groups in reverse start order because moving a cut can split another group.
+    let limit = 25
+    guard ready.count > limit else { return ready }
+    var spans:[String:(first:Int,last:Int)] = [:]
+    for (index,row) in ready.enumerated() {
+        let resource = row.str("resource_id"), path = row.str("path")
+        let card = row.obj("body").obj("payload").int("for_card_seq")
+        let group:String
+        if card > 0, row.str("method") == "POST", path == "/v1/sessions/" + resource + "/events" {
+            group = "card:\(resource):\(card)"
+        } else if ["/v1/sites","/v1/assets","/v1/jobs"].contains(where:{ path == $0 || path.hasPrefix($0 + "/") }) {
+            group = "job:" + resource
+        } else { continue }
+        spans[group] = (spans[group]?.first ?? index,index)
+    }
+    var cut = limit
+    for span in spans.values.sorted(by: { $0.first > $1.first }) where
+        span.first < cut && span.last >= cut && span.last - span.first < limit {
+        cut = span.first
+    }
+    return Array(ready.prefix(cut > 0 ? cut : limit))
 }
 
 // The same canonical origin scopes both bearer credentials and pending work.

@@ -74,11 +74,31 @@ fun reconcile(queue: List<Record>, results: List<Record>): List<Record> {
 fun sendable(queue: List<Record>): List<Record> {
     val blocked = mutableSetOf<String>()
     val now = Instant.now().epochSecond
-    return queue.filter {
+    val ready = queue.filter {
         val key = it.str("resource_id")
         if (it.has("error")) blocked.add(key)
         key !in blocked && it.int("speech_after") <= now
-    }.take(100)
+    }
+    // Move the boundary back around setup and observation groups, in reverse start order.
+    val limit = 25
+    if (ready.size <= limit) return ready
+    val spans = linkedMapOf<String,IntRange>()
+    ready.forEachIndexed { index,row ->
+        val resource = row.str("resource_id")
+        val path = row.str("path")
+        val card = row.obj("body").obj("payload").int("for_card_seq")
+        val group = when {
+            card > 0 && row.str("method") == "POST" && path == "/v1/sessions/$resource/events" -> "card:$resource:$card"
+            listOf("/v1/sites","/v1/assets","/v1/jobs").any { path == it || path.startsWith("$it/") } -> "job:$resource"
+            else -> return@forEachIndexed
+        }
+        spans[group] = (spans[group]?.first ?: index)..index
+    }
+    var cut = limit
+    for (span in spans.values.toList().asReversed()) {
+        if (span.first < cut && span.last >= cut && span.last - span.first < limit) cut = span.first
+    }
+    return ready.take(if (cut > 0) cut else limit)
 }
 
 // The same canonical origin scopes both bearer credentials and pending work.
