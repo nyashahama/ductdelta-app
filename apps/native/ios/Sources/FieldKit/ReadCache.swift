@@ -115,7 +115,13 @@ final class ReadCache: @unchecked Sendable {
         if directory.blocked.contains(filter.key) { return [:] }
         if filter.directory { return directory.results(filter,user) }
         if directory.items[path] != nil { return directory.current(path) }
-        if helpVisit(path) != nil || Self.record(path) { return try storage.record(file(path)) }
+        if helpVisit(path) != nil || Self.record(path) {
+            let row = try storage.record(file(path))
+            if path.hasPrefix("/sessions/"), Self.record(path) {
+                return keepingSteps(row,directory.current("/jobs/" + row.str("job_id")).obj("session"))
+            }
+            return row
+        }
         return [:]
     }
 
@@ -184,7 +190,9 @@ final class ReadCache: @unchecked Sendable {
         }
         let old = try storage.record(file(path))
         var resolved:Record
-        if path.hasPrefix("/sessions/") { resolved = try mergeVisit(old,response) }
+        if path.hasPrefix("/sessions/") {
+            resolved = keepingSteps(try mergeVisit(old,response),next.current("/jobs/"+job).obj("session"))
+        }
         else if old.int("version") > response.int("version") ||
             (writes[path] ?? 0) > start && old.int("version") == response.int("version") { return old }
         else { resolved = response }
@@ -210,6 +218,9 @@ final class ReadCache: @unchecked Sendable {
                 for name in ["asset","session","fix_record_ids","fix_record_id","ended_diagnoses","assignee"] where row[name] == nil {
                     item[name] = old[name]
                 }
+            }
+            if !item.obj("session").id.isEmpty {
+                item["session"] = keepingSteps(item.obj("session"),old.obj("session"))
             }
             next.rememberUnit(item.obj("asset"))
             next.remember(key,item)

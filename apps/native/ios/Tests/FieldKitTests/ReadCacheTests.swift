@@ -9,6 +9,19 @@ final class ReadCacheTests:XCTestCase {
     var details:Record { ["session":session,"asset":asset,"fix_record_ids":["report"],"fix_record_id":"report"] }
     var day:Record { ["items":[job.adding(["details":details])],"next_cursor":"more"] }
 
+    @MainActor func testRememberHigherCheckCountOnlyForMatchingSession() async throws {
+        let w = try ServiceStub().restore()
+        try w.store("/sessions/visit",session.adding(["step_count":1]))
+        try w.store("/jobs/work",job.adding(["session":session.adding(["step_count":3])]))
+        try w.store("/jobs/work",job.adding(["session":session.adding(["step_count":2])]))
+        XCTAssertEqual(try w.cached("/sessions/visit").int("step_count"),3)
+        try w.store("/sessions/visit",session.adding(["step_count":4]))
+        try w.store("/sessions/visit",session)
+        XCTAssertEqual(try w.cached("/sessions/visit").int("step_count"),4)
+        try w.store("/sessions/another",session.adding(["id":"another","step_count":1]))
+        XCTAssertEqual(try w.cached("/sessions/another").int("step_count"),1)
+    }
+
     @MainActor func testContradictorySiteLabelsCannotOverwriteAnotherJob() async throws {
         let service = ServiceStub(), w = try service.restore()
         try w.store(dayPath,day)

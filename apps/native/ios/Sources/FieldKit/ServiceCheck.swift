@@ -57,6 +57,7 @@ struct RepairEvidence {
 }
 
 func repairReading(_ session:Record,_ specs:[String:UnitSpec]) -> RepairEvidence? {
+    guard !missingStep(session) else { return nil }
     let events = session.rows("events")
     guard !events.contains(where:safetyStop) else { return nil }
     guard let response = events.last(where: { $0.str("kind") == "reading" }) else { return nil }

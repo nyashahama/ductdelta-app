@@ -119,7 +119,7 @@ fun currentCard(session: Record): Record? {
             }
         }
     }
-    return current
+    return current?.takeIf { it.int("step") >= session.int("step_count") }
 }
 
 class UnitSpec(data: Record) {

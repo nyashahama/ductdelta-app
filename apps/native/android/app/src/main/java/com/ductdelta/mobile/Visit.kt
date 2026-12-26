@@ -69,6 +69,10 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
         }
     }
     if (stopped) Alert("Safety concern reported. Do not perform this check. Consult your lead.",true)
+    else if (active && missingStep(view)) {
+        Alert("A newer check is missing. Update this visit before following instructions.")
+        Action("Update visit") { perform { load() } }
+    }
     else if (active && card != null) Step(card)
     else if (active && confirmed != null) Panel(Sky) {
         Kicker("Cause confirmed")
@@ -119,7 +123,7 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
                 Copy(text.ifEmpty { if (active) "Waiting for transcription." else "Transcript unavailable." },Ink)
             } else if (kind == "step_card") {
                 val trusted = reviewedCard(row)
-                Copy(if (stopped || trusted == null) "Guidance withheld" else trusted.str("title"),Ink,16,true)
+                Copy(if (stopped || missingStep(view) || trusted == null) "Guidance withheld" else trusted.str("title"),Ink,16,true)
             } else Copy(text,Ink)
             if (kind == "photo" && !row.flag("pending")) {
                 Link("View photo", Icons.Default.Search) { photoID = row.id }

@@ -30,14 +30,15 @@ suspend fun FieldModel.prepareReport() {
         try {
             val visit = workspace.get("/sessions/$id")
             if (visit.id != id || visit.str("job_id") != job) throw ServiceError(0,"The visit does not match this report.")
-            results = if (closing) workspace.displayVisit(visit) else visit
+            results = if (closing) workspace.displayVisit(keepingSteps(visit,summary)) else visit
+            if (closing && missingStep(results)) results = results.adding(obj("missing" to true))
         } catch (e:IOException) {
             if (!workspace.signedIn || workspace.updateRequired) throw e
             if (closing) results = workspace.displayVisit(obj("id" to id,"job_id" to job,"missing" to true))
         }
     }
     if (closing && fields.isNotEmpty()) {
-        val reviewed = reviewRepair(fields,evidenceKey,stopped)
+        val reviewed = reviewRepair(fields,evidenceKey,stopped || results.flag("missing"))
         if (reviewed != fields) {
             workspace.saveDraft(route.draft,Record(reviewed))
             fields = reviewed

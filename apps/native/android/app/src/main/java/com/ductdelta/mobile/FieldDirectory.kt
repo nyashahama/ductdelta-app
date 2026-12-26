@@ -80,7 +80,7 @@ fun mergeVisit(old:Record,response:Record):Record {
             throw ServiceError(0,"Visit events changed. Refresh before continuing.")
         events[seq] = event
     }
-    val next = response.adding(obj("events" to JSONArray(events.values)))
+    val next = keepingSteps(response,old).adding(obj("events" to JSONArray(events.values)))
     val prior = old.str("status")
     if (prior in listOf("closed","abandoned") || prior == "concluded" && response.str("status") == "active")
         next.put("status",prior)

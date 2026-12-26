@@ -91,7 +91,12 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
         if (filter.key in directory.blocked) return obj()
         if (filter.directory) return directory.results(filter,user)
         if (directory.items.containsKey(path)) return directory.current(path)
-        if (helpVisit(path) != null || isRecord(path)) return storage.record(file(path))
+        if (helpVisit(path) != null || isRecord(path)) {
+            val row = storage.record(file(path))
+            if (path.startsWith("/sessions/") && isRecord(path))
+                return keepingSteps(row,directory.current("/jobs/" + row.str("job_id")).obj("session"))
+            return row
+        }
         return obj()
     }
 
@@ -151,7 +156,7 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
         if (job.isEmpty() || "/jobs/$job" in next.blocked || next.parents.getOrDefault(path,job) != job)
             throw ServiceError(403,"Check access to this work order.")
         val old = storage.record(file(path))
-        val resolved = if (path.startsWith("/sessions/")) mergeVisit(old,response)
+        val resolved = if (path.startsWith("/sessions/")) keepingSteps(mergeVisit(old,response),next.current("/jobs/$job").obj("session"))
         else if (old.int("version") > response.int("version") ||
             (writes[path] ?: 0L) > start && old.int("version") == response.int("version")) return old
         else response
@@ -176,6 +181,7 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
                 for (name in listOf("asset","session","fix_record_ids","fix_record_id","ended_diagnoses","assignee"))
                     if (!row.has(name)) item.put(name,old.opt(name))
             }
+            if (item.obj("session").id.isNotEmpty()) item.put("session",keepingSteps(item.obj("session"),old.obj("session")))
             next.rememberUnit(item.obj("asset"))
             next.remember(key,item)
         } else if (key.startsWith("/assets/")) next.rememberUnit(item)

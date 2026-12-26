@@ -34,7 +34,8 @@ extension FieldModel {
                 guard visit.id == id, visit.str("job_id") == job else {
                     throw ServiceError("The visit does not match this report.")
                 }
-                results = closing ? workspace.displayVisit(visit) : visit
+                results = closing ? workspace.displayVisit(keepingSteps(visit,summary)) : visit
+                if closing && missingStep(results) { results["missing"] = true }
             } catch {
                 if !workspace.signedIn || workspace.updateRequired { throw error }
                 if closing {
@@ -44,7 +45,7 @@ extension FieldModel {
             }
         }
         if closing, !fields.isEmpty {
-            let reviewed = reviewRepair(fields,evidenceKey,stopped)
+            let reviewed = reviewRepair(fields,evidenceKey,stopped || results.flag("missing"))
             if reviewed != fields {
                 try workspace.saveDraft(route.draft,fields:reviewed)
                 fields = reviewed

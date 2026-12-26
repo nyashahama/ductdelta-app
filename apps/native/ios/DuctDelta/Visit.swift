@@ -31,6 +31,10 @@ extension FieldScreen {
                 }
             }
             if stopped { warning("Safety concern reported. Do not perform this check. Consult your lead.",danger:true) }
+            else if active && missingStep(session) {
+                warning("A newer check is missing. Update this visit before following instructions.")
+                action("Update visit") { m.perform { try await m.load() } }
+            }
             else if active, let card { step(card) }
             else if active, let cause = acceptedCause(session) {
                 panel(.sky) {
@@ -53,7 +57,7 @@ extension FieldScreen {
             }
             heading("Visit log",21)
             ForEach(events.indices.reversed().map { $0 },id:\.self) { index in
-                if events[index].str("kind") != "transcript" { logRow(events[index],events:events,active:active,stopped:stopped) }
+                if events[index].str("kind") != "transcript" { logRow(events[index],events:events,active:active,stopped:stopped || missingStep(session)) }
             }
             if active {
                 heading("End diagnosis",20)

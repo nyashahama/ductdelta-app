@@ -110,6 +110,7 @@ func currentCard(_ session: Record) -> Record? {
             trigger = triggersCheck(event,events) ? seq : 0
         }
     }
+    guard let current, current.int("step") >= session.int("step_count") else { return nil }
     return current
 }
 

@@ -3,6 +3,19 @@ package com.ductdelta.mobile
 import org.json.JSONArray
 
 private val triggers = setOf("symptom","reading","answer","skip","correction","resumed","conclusion_rejected")
+// The job summary and visit log arrive independently. Never lower the
+// expected step or borrow a count from another diagnosis.
+fun keepingSteps(visit:Record,summary:Record):Record =
+    if (visit.id.isNotEmpty() && visit.id == summary.id && visit.str("job_id") == summary.str("job_id") &&
+        summary.int("step_count") > visit.int("step_count")) visit.adding(obj("step_count" to summary.int("step_count")))
+    else visit
+
+fun missingStep(visit:Record):Boolean {
+    if (visit.str("status") !in listOf("active","concluded") || visit.int("step_count") <= 0) return false
+    val latest = visit.rows("events").lastOrNull { it.str("kind") == "step_card" }?.obj("payload")?.int("step_number") ?: 0
+    return latest < visit.int("step_count") && !awaitingCheck(visit)
+}
+
 fun triggersCheck(row:Record, events:List<Record>):Boolean {
     val payload = row.obj("payload")
     return when (row.str("kind")) {
@@ -63,6 +76,7 @@ fun visitPreview(visit:Record,stage:String):String {
     val card = currentCard(visit)
     return when {
         events.any(::safetyStop) -> "Safety stop · Consult your lead"
+        missingStep(visit) -> "Update visit · New check available"
         acceptedCause(visit) != null -> "Cause confirmed"
         card != null -> "Step ${card.int("step")} · ${card.str("title")}"
         awaitingCheck(visit) -> progressLabel(stage)

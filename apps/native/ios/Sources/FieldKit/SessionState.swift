@@ -1,5 +1,20 @@
 import Foundation
 
+/// The work order and event log arrive independently. Never step back to
+/// an older instruction, or borrow a count from a different diagnosis.
+func keepingSteps(_ visit:Record,_ summary:Record) -> Record {
+    guard !visit.id.isEmpty, visit.id == summary.id, visit.str("job_id") == summary.str("job_id"),
+          summary.int("step_count") > visit.int("step_count") else { return visit }
+    return visit.adding(["step_count":summary.int("step_count")])
+}
+
+func missingStep(_ visit:Record) -> Bool {
+    guard ["active","concluded"].contains(visit.str("status")),visit.int("step_count") > 0 else { return false }
+    let events = visit.rows("events")
+    let latest = events.last(where:{ $0.str("kind") == "step_card" })?.obj("payload").int("step_number") ?? 0
+    return latest < visit.int("step_count") && !awaitingCheck(visit)
+}
+
 func triggersCheck(_ row:Record, _ events:[Record]) -> Bool {
     let payload = row.obj("payload")
     switch row.str("kind") {
@@ -57,6 +72,7 @@ func progressLabel(_ stage:String) -> String {
 func visitPreview(_ visit:Record,_ stage:String) -> String {
     let events = visit.rows("events")
     if events.contains(where:safetyStop) { return "Safety stop · Consult your lead" }
+    if missingStep(visit) { return "Update visit · New check available" }
     if acceptedCause(visit) != nil { return "Cause confirmed" }
     if let card = currentCard(visit) { return "Step \(card.int("step")) · \(card.str("title"))" }
     if awaitingCheck(visit) { return progressLabel(stage) }

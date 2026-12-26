@@ -14,6 +14,19 @@ class ReadCacheTests {
     private val details = obj("session" to session,"asset" to asset,"fix_record_ids" to JSONArray(listOf("report")),"fix_record_id" to "report")
     private val day = obj("items" to JSONArray(listOf(job.adding(obj("details" to details)))),"next_cursor" to "more")
 
+    @Test fun rememberHigherCheckCountOnlyForMatchingSession() {
+        val w = ServiceStub().restore()
+        w.store("/sessions/visit",session.adding(obj("step_count" to 1)))
+        w.store("/jobs/work",job.adding(obj("session" to session.adding(obj("step_count" to 3)))))
+        w.store("/jobs/work",job.adding(obj("session" to session.adding(obj("step_count" to 2)))))
+        assertEquals(3,w.cached("/sessions/visit").int("step_count"))
+        w.store("/sessions/visit",session.adding(obj("step_count" to 4)))
+        w.store("/sessions/visit",session)
+        assertEquals(4,w.cached("/sessions/visit").int("step_count"))
+        w.store("/sessions/another",session.adding(obj("id" to "another","step_count" to 1)))
+        assertEquals(1,w.cached("/sessions/another").int("step_count"))
+    }
+
     @Test fun contradictorySiteLabelsCannotOverwriteAnotherJob() {
         val w = ServiceStub().restore()
         w.store(dayPath,day)

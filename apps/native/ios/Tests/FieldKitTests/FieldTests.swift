@@ -55,6 +55,13 @@ final class FieldTests: XCTestCase {
             return ["id":"visit","status":"active","events":[symptom,step]]
         }
         XCTAssertNotNil(currentCard(example()))
+        let gap = example().adding(["step_count":2])
+        XCTAssertNil(currentCard(gap))
+        XCTAssertEqual(visitPreview(gap,""),"Update visit · New check available")
+        let lastAnswer = gap.adding(["events":gap.rows("events") + [["kind":"answer","seq":3,"payload":["for_card_seq":2]]]])
+        XCTAssertTrue(awaitingCheck(lastAnswer))
+        XCTAssertEqual(visitPreview(lastAnswer,""),progressLabel(""))
+        XCTAssertNotNil(currentCard(example(["step_number":3]).adding(["step_count":2])))
         for edit:Record in [["verified":false],["source":"unknown"],["id":"../other"]] {
             XCTAssertNil(currentCard(example(["card":card.adding(["citations":[ref.adding(edit)]])])))
         }

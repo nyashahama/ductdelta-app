@@ -91,7 +91,7 @@ func mergeVisit(_ old:Record,_ response:Record) throws -> Record {
         }
         events[seq] = event
     }
-    var next = response
+    var next = keepingSteps(response,old)
     next["events"] = events.keys.sorted().compactMap { events[$0] }
     let prior = old.str("status")
     if ["closed","abandoned"].contains(prior) || prior == "concluded" && response.str("status") == "active" {

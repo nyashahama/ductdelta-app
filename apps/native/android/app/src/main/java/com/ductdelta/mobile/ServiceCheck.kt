@@ -49,6 +49,7 @@ class RepairEvidence(val card:Record,val unit:String,val spec:UnitSpec,val befor
 }
 
 fun repairReading(session:Record,specs:Map<String,UnitSpec>):RepairEvidence? {
+    if (missingStep(session)) return null
     val events = session.rows("events")
     if (events.any(::safetyStop)) return null
     val response = events.lastOrNull { it.str("kind") == "reading" } ?: return null
