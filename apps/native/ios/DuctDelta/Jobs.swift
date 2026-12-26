@@ -203,7 +203,7 @@ extension FieldScreen {
             }
         }
         earlierSafety
-        if m.results.obj("pending")["result"] != nil { planSummary(m.results) }
+        if !m.results.flag("blocked"),m.results.obj("pending")["result"] != nil { planSummary(m.results) }
         if mine && !data.flag("pending") {
             if !data.str("asset_id").isEmpty && unit.id.isEmpty { warning("Unit details unavailable. Refresh before continuing.") }
             else if unit.id.isEmpty { action("Identify unit") { m.go(.identify,id,"",version) } }
@@ -214,13 +214,14 @@ extension FieldScreen {
                     }
                 } else { action("Start diagnosis") { m.go(.start,id,unit.id,version) } }
                 action("Record repair",primary:false) { m.go(.repair,id,unit.id,version) }
-                let planDraft = Route(.plan,id,unit.id,version).draft
-                let title = workspace.drafts[planDraft] != nil ? "Continue follow-up draft" : m.results.obj("pending").isEmpty ? "Leave a follow-up" : "Review follow-up"
-                link(title,"calendar") { m.go(.plan,id,unit.id,version) }
                 unitManualLink(data.str("asset_id"),unit)
                 if !active && data.strings("fix_record_ids").isEmpty && data.str("fix_record_id").isEmpty {
                     link("Change unit","pencil") { m.go(.identify,id,"",version) } }
             }
+        }
+        if let target = workspace.planRoute(data,id) {
+            let title = workspace.drafts[target.draft] != nil ? "Continue follow-up draft" : m.results.obj("pending").isEmpty ? "Leave a follow-up" : "Review follow-up"
+            link(title,"calendar") { m.go(.plan,id,target.context,target.version) }
         }
         historyLinks
         if (!active || !mine) && !session.id.isEmpty { link("Diagnosis log","list.bullet") { m.go(.log,session.id,id) } }

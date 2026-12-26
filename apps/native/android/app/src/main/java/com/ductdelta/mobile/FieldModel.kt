@@ -710,7 +710,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             val session = data.obj("session")
             if (session.str("status") in listOf("active","concluded")) loadComparison(session.id)
         }
-        if (route.page == Page.JOB && !data.flag("pending") && assignedWork(data,user.id) && data.str("asset_id").isNotEmpty()) {
+        if (route.page == Page.JOB && workspace.planRoute(data,route.id) != null) {
             checkingPlan = true
             try { results = loadPlan(route.id,data) } catch (e: IOException) {
                 if (!workspace.signedIn || workspace.updateRequired) throw e

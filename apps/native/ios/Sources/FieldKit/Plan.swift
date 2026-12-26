@@ -17,14 +17,25 @@ func planDate(_ text: String) -> String? {
     return date
 }
 
+// Only an explicit null means the visit is awaiting identification. A missing
+// or malformed unit must never confirm a draft with an empty route context.
+private func planUnit(_ job:Record) -> String? {
+    let asset = job.str("asset_id")
+    if job["asset_id"] is NSNull {
+        return job["asset"] == nil || job["asset"] is NSNull ? "" : nil
+    }
+    guard validReportSession(asset),job.obj("asset").isEmpty || job.obj("asset").id == asset else { return nil }
+    return asset
+}
+
 func planReceipt(_ job:Record,_ id:String,_ asset:String,_ version:Int) -> Bool {
-    !asset.isEmpty && job.id == id && job.str("asset_id") == asset && job.int("version") > version
+    validReportSession(id) && job.id == id && planUnit(job) == asset && job.int("version") > version
 }
 
 func samePlan(_ lhs: Record,_ rhs: Record) -> Bool {
     let a = lhs.obj("job"), b = rhs.obj("job")
     let left = lhs.obj("pending"), right = rhs.obj("pending")
-    return a.id == b.id && a.int("version") == b.int("version") && a.str("asset_id") == b.str("asset_id")
+    return a.id == b.id && a.int("version") == b.int("version") && planUnit(a) == planUnit(b)
         && (planFields + ["owner_name","job_id"]).allSatisfy { left.str($0) == right.str($0) }
         && left.flag("owner_active") == right.flag("owner_active") && left.flag("overdue") == right.flag("overdue")
 }
@@ -40,6 +51,20 @@ func customerPlanText(_ state:Record,_ id:String,_ asset:String,_ today:String) 
 }
 
 extension Workspace {
+    private func planAccess(_ row:Record) -> Bool {
+        !row.flag("refused") && (row["tenant_id"] == nil || row.str("tenant_id") == profile.obj("tenant").id)
+    }
+
+    func planRoute(_ job:Record,_ id:String) -> Route? {
+        let user = profile.obj("user"), assignee = job.obj("assignee")
+        guard signedIn,!updateRequired,validSession(origin,profile),validReportSession(id),job.id == id,
+              assignedWork(job,user.id),assignee.isEmpty || assignee.id == user.id && assignee.flag("active"),
+              [profile,user,job,assignee,job.obj("asset")].allSatisfy(planAccess),
+              job.str("pending_creation").isEmpty,!jobView(job,queue).flag("pending"),
+              job.int("version") > 0,let unit = planUnit(job) else { return nil }
+        return Route(.plan,id,unit,job.int("version"))
+    }
+
     func followUp(_ jobID:String, local:Record? = nil) async throws -> Record {
         let state:Record
         do { state = try await get("/jobs/" + jobID + "/follow-up",save:false) }
@@ -57,9 +82,9 @@ extension Workspace {
         let user = profile.obj("user").id
         let linked = saved.id == jobID && saved.str("asset_id") == job.str("asset_id") &&
             visitWritable(saved,saved.obj("session"),user,[])
-        let blocked = !assignedWork(job,user) || job.str("asset_id").isEmpty ||
+        let blocked = planRoute(job,jobID) == nil || !planAccess(pending) ||
             (saved.id == jobID && saved.int("version") > job.int("version")) ||
-            jobView(linked ? saved : job,queue).flag("pending")
+            (linked && jobView(saved,queue).flag("pending"))
         if !blocked,let local { try recoverPlanRepair(local,state) }
         return blocked ? state.adding(["blocked":true]) : state
     }

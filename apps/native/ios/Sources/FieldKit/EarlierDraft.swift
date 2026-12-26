@@ -25,9 +25,10 @@ private func compatibleDraft(_ name:String,_ value:Record) -> (Route,[String:Str
         return (Route(.help,id),["question":text,"recipient":person,"_key":value.id,"_fingerprint":person+text.trimmed])
     case "lead-reply" where id == value.id:
         return (Route(.reply,id),["reply":value.str("text")])
-    case "follow-up" where value.int("version") > 0 && UUID(uuidString:value.str("asset")) != nil:
+    case "follow-up" where value.int("version") > 0:
         let input = value.obj("input")
-        guard planFields.allSatisfy({ input[$0] is String }) else { return nil }
+        guard value["asset"] is NSNull || UUID(uuidString:value.str("asset")) != nil,
+              planFields.allSatisfy({ input[$0] is String }) else { return nil }
         var fields = Dictionary(uniqueKeysWithValues:planFields.map { ($0,input.str($0)) })
         if UUID(uuidString:value.str("key")) != nil {
             fields["_key"] = value.str("key")

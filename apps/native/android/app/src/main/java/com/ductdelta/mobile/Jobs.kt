@@ -194,7 +194,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
                 }
             }
             EarlierSafety()
-            if (results.obj("pending").has("result")) PlanSummary(results)
+            if (!results.flag("blocked") && results.obj("pending").has("result")) PlanSummary(results)
             if (mine && !job.flag("pending")) {
                 if (job.str("asset_id").isNotEmpty() && asset.id.isEmpty()) Alert("Unit details unavailable. Refresh before continuing.")
                 else if (asset.id.isEmpty()) Action("Identify unit") { go(Page.IDENTIFY,id,version = version) }
@@ -203,13 +203,14 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
                         go(Page.VISIT,session.id,id)
                     } else Action("Start diagnosis") { go(Page.START,id,asset.id,version) }
                     Action("Record repair", false) { go(Page.REPAIR,id,asset.id,version) }
-                    val planDraft = Route(Page.PLAN,id,asset.id,version).draft
-                    val title = if (workspace.drafts.has(planDraft)) "Continue follow-up draft" else if (results.obj("pending").has("result")) "Review follow-up" else "Leave a follow-up"
-                    Link(title,Icons.Default.DateRange) { go(Page.PLAN,id,asset.id,version) }
                     UnitManualLink(job.str("asset_id"),asset)
                     if (!active && job.strings("fix_record_ids").isEmpty() && job.str("fix_record_id").isEmpty())
                         Link("Change unit", Icons.Default.Edit) { go(Page.IDENTIFY,id,version = version) }
                 }
+            }
+            workspace.planRoute(job,id)?.let { target ->
+                val title = if (workspace.drafts.has(target.draft)) "Continue follow-up draft" else if (results.obj("pending").has("result")) "Review follow-up" else "Leave a follow-up"
+                Link(title,Icons.Default.DateRange) { go(Page.PLAN,id,target.context,target.version) }
             }
             HistoryLinks()
             if ((!active || !mine) && session.id.isNotEmpty()) Link("Diagnosis log",Icons.AutoMirrored.Filled.List) { go(Page.LOG,session.id,id) }

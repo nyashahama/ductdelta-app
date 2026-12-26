@@ -260,9 +260,9 @@ private fun FieldModel.showReceipt(receipt:Record,message:String) {
 @Composable private fun FieldModel.FollowUp() {
     val plan = record.obj("pending")
     val job = record.obj("job")
-    val blocked = job.id != route.id || route.version <= 0 || route.context.isEmpty() ||
-        !assignedWork(job,user.id) || record.flag("blocked") || jobView(job,workspace.queue).flag("pending")
-    val stale = blocked || job.int("version") != route.version || job.str("asset_id") != route.context
+    val current = workspace.planRoute(job,route.id)
+    val blocked = current == null || route.version <= 0 || record.flag("blocked")
+    val stale = blocked || current != route
     val offline = record.flag("offline")
     if (job.str("external_ref").isNotEmpty()) Kicker(job.str("external_ref"))
     if (!blocked && plan.has("result") && (!editingPlan || stale)) PlanSummary(record)
@@ -309,6 +309,8 @@ private fun FieldModel.showReceipt(receipt:Record,message:String) {
     Copy("Use eight digits, year first. Dates follow " + zone.id + ". Saving a follow-up keeps the job open.")
     if (offline) Action("Save draft",enabled = !busy) { if (flush()) back() }
     else Action("Save follow-up",enabled = !busy) { perform {
+        if (record.flag("offline") || record.flag("blocked") || workspace.planRoute(record.obj("job"),route.id) != route)
+            throw ServiceError(0,"Review the current work order before saving this follow-up.")
         if (selected !in outcomes.toMap() || record.rows("owners").none { it.id == owner }) throw ServiceError(0,"Select a reason and active owner.")
         val date = planDate(field("update_by"))
         if (date == null) throw ServiceError(0,"Enter today or a later date as YYYY-MM-DD.")

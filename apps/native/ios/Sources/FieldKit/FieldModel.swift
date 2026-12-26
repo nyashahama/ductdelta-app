@@ -746,7 +746,7 @@ final class FieldModel {
             let session = data.obj("session")
             if ["active","concluded"].contains(session.str("status")) { try await loadComparison(session.id) }
         }
-        if route.page == .job && !data.flag("pending") && assignedWork(data,user.id) && !data.str("asset_id").isEmpty {
+        if route.page == .job && workspace.planRoute(data,route.id) != nil {
             checkingPlan = true
             defer { checkingPlan = false }
             do { results = try await loadPlan(route.id,local:data) }

@@ -53,9 +53,8 @@ extension Workspace {
             guard plan, !queue.contains(where:{ $0.str("resource_id") == id }) else { return Route(.job,id) }
             let job = try await get("/jobs/"+id)
             guard job.id == id else { return nil }
-            guard assignedWork(job,user.id), !jobView(job,queue).flag("pending"),
-                  let unit = linkID(job.str("asset_id")), job.int("version") > 0 else { return Route(.job,id) }
-            return Route(.plan,id,unit,job.int("version"))
+            guard let target = planRoute(job,id), target.context.isEmpty || linkID(target.context) != nil else { return Route(.job,id) }
+            return target
         case "asset": return Route(.unit,id)
         case "fix": return Route(.report,id)
         case "page": return Route(.document,id)

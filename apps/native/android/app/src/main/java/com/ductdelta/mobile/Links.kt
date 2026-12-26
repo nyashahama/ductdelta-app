@@ -50,10 +50,9 @@ suspend fun Workspace.resolveLink(address:String,scheme:String = "ductdelta"):Ro
             if (!plan || queue.any { it.str("resource_id") == id }) return Route(Page.JOB,id)
             val job = get("/jobs/$id")
             if (job.id != id) return null
-            val unit = linkID(job.str("asset_id"))
-            if (!assignedWork(job,user.id) || jobView(job,queue).flag("pending") ||
-                unit == null || job.int("version") <= 0) return Route(Page.JOB,id)
-            Route(Page.PLAN,id,unit,job.int("version"))
+            val target = planRoute(job,id) ?: return Route(Page.JOB,id)
+            if (target.context.isNotEmpty() && linkID(target.context) == null) return Route(Page.JOB,id)
+            target
         }
         "asset" -> Route(Page.UNIT,id)
         "fix" -> Route(Page.REPORT,id)

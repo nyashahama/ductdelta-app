@@ -13,15 +13,24 @@ fun planDate(text:String):String? {
     return if (date.length != 10 || date.startsWith("0000-")) null else runCatching { LocalDate.parse(date).toString() }.getOrNull()
 }
 
+// Only an explicit null means the visit is awaiting identification. A missing
+// or malformed unit must never confirm a draft with an empty route context.
+private fun planUnit(job:Record):String? {
+    val asset = job.str("asset_id")
+    if (job.has("asset_id") && job.isNull("asset_id")) return if (job.isNull("asset")) "" else null
+    if (!validReportSession(asset) || job.obj("asset").length() > 0 && job.obj("asset").id != asset) return null
+    return asset
+}
+
 fun planReceipt(job:Record,id:String,asset:String,version:Int):Boolean =
-    asset.isNotEmpty() && job.id == id && job.str("asset_id") == asset && job.int("version") > version
+    validReportSession(id) && job.id == id && planUnit(job) == asset && job.int("version") > version
 
 fun samePlan(lhs: Record,rhs: Record): Boolean {
     val a = lhs.obj("job")
     val b = rhs.obj("job")
     val left = lhs.obj("pending")
     val right = rhs.obj("pending")
-    return a.id == b.id && a.int("version") == b.int("version") && a.str("asset_id") == b.str("asset_id")
+    return a.id == b.id && a.int("version") == b.int("version") && planUnit(a) == planUnit(b)
         && (planFields + listOf("owner_name","job_id")).all { left.str(it) == right.str(it) }
         && left.flag("owner_active") == right.flag("owner_active") && left.flag("overdue") == right.flag("overdue")
 }
@@ -41,6 +50,19 @@ fun FieldModel.companyDay(offset:Long = 0) = LocalDate.now(zone).plusDays(offset
 
 suspend fun FieldModel.loadPlan(jobID:String,local:Record) = workspace.followUp(jobID,local)
 
+private fun Workspace.planAccess(row:Record) =
+    !row.flag("refused") && (!row.has("tenant_id") || row.str("tenant_id") == profile.obj("tenant").id)
+
+fun Workspace.planRoute(job:Record,id:String):Route? {
+    val user = profile.obj("user")
+    val assignee = job.obj("assignee")
+    if (!signedIn || updateRequired || !validSession(origin,profile) || !validReportSession(id) || job.id != id ||
+        !assignedWork(job,user.id) || assignee.length() > 0 && (assignee.id != user.id || !assignee.flag("active")) ||
+        listOf(profile,user,job,assignee,job.obj("asset")).any { !planAccess(it) } ||
+        job.str("pending_creation").isNotEmpty() || jobView(job,queue).flag("pending") || job.int("version") <= 0) return null
+    return Route(Page.PLAN,id,planUnit(job) ?: return null,job.int("version"))
+}
+
 suspend fun Workspace.followUp(jobID:String,local:Record? = null):Record {
     val state = try { get("/jobs/$jobID/follow-up",false) } catch (e: IOException) {
         if (!offline || local == null || local.id != jobID) throw e
@@ -56,9 +78,9 @@ suspend fun Workspace.followUp(jobID:String,local:Record? = null):Record {
     val user = profile.obj("user").id
     val linked = saved.id == jobID && saved.str("asset_id") == job.str("asset_id") &&
         visitWritable(saved,saved.obj("session"),user,emptyList())
-    val blocked = !assignedWork(job,user) || job.str("asset_id").isEmpty() ||
+    val blocked = planRoute(job,jobID) == null || !planAccess(pending) ||
         (saved.id == jobID && saved.int("version") > job.int("version")) ||
-        jobView(if (linked) saved else job,queue).flag("pending")
+        (linked && jobView(saved,queue).flag("pending"))
     if (!blocked && local != null) recoverPlanRepair(local,state)
     return if (blocked) state.adding(obj("blocked" to true)) else state
 }

@@ -26,7 +26,8 @@ private fun compatibleDraft(name:String,value:Record):Pair<Route,Record>? {
         }
         "lead-reply" -> if (id == value.id) Route(Page.REPLY,id) to obj("reply" to value.str("text")) else null
         "follow-up" -> {
-            if (value.int("version") < 1 || !identifier.matches(value.str("asset"))) return null
+            val unlinked = value.has("asset") && value.isNull("asset")
+            if (value.int("version") < 1 || !unlinked && !identifier.matches(value.str("asset"))) return null
             val input = value.obj("input")
             val fields = obj()
             for (key in listOf("result","owner_id","summary","next_action","update_by")) {

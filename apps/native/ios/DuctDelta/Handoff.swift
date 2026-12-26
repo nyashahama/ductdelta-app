@@ -141,9 +141,9 @@ extension FieldScreen {
 
     @ViewBuilder var followUp: some View {
         let plan = data.obj("pending"), job = data.obj("job")
-        let blocked = job.id != route.id || route.version <= 0 || route.context.isEmpty ||
-            !assignedWork(job,m.user.id) || data.flag("blocked") || jobView(job,workspace.queue).flag("pending")
-        let stale = blocked || job.int("version") != route.version || job.str("asset_id") != route.context
+        let current = workspace.planRoute(job,route.id)
+        let blocked = current == nil || route.version <= 0 || data.flag("blocked")
+        let stale = blocked || current != route
         let offline = data.flag("offline")
         let draft = m.reviewDraft
         if !job.str("external_ref").isEmpty { kicker(job.str("external_ref")) }
@@ -201,6 +201,9 @@ extension FieldScreen {
     }
 
     func savePlan(_ selected:String, _ owner:String) async throws {
+        guard !data.flag("offline"),!data.flag("blocked"),workspace.planRoute(data.obj("job"),route.id) == route else {
+            throw ServiceError("Review the current work order before saving this follow-up.")
+        }
         guard outcomes.contains(where:{ $0.0 == selected }), data.rows("owners").contains(where:{ $0.id == owner }) else {
             throw ServiceError("Select a reason and active owner.")
         }
