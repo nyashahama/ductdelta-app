@@ -39,6 +39,13 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
     }
 }
 
+@Composable private fun VisitSymptom(text:String,inLog:Boolean) {
+    var expanded by remember(text) { mutableStateOf(false) }
+    val preview = remember(text) { visitSymptomPreview(text) }
+    SelectionContainer { Copy(if (expanded) text else preview,if (inLog) Ink else Muted,16,!inLog) }
+    if (text != preview) Action(if (expanded) "Show less" else "Show full symptom",false) { expanded = !expanded }
+}
+
 @Composable fun FieldModel.Visit() {
     val readOnly = route.page in listOf(Page.EVIDENCE,Page.LOG)
     val view = if (readOnly) record else workspace.displayVisit(record)
@@ -59,7 +66,8 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
         return
     }
     val symptom = events.firstOrNull { it.str("kind") == "symptom" }?.obj("payload")?.str("text").orEmpty()
-    if (symptom.isNotBlank()) Copy(symptom,Muted,16,true)
+    val missing = !stopped && missingStep(view)
+    if (symptom.isNotBlank()) VisitSymptom(symptom,false)
     if (!active) {
         Kicker(if (route.page == Page.EVIDENCE) "Latest synced evidence · Read only" else "Visit log · Read only")
         val unit = view.obj("equipment_at_start")
@@ -69,7 +77,7 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
         }
     }
     if (stopped) Alert("Safety concern reported. Do not perform this check. Consult your lead.",true)
-    else if (active && missingStep(view)) {
+    else if (active && missing) {
         Alert("A newer check is missing. Update this visit before following instructions.")
         Action("Update visit") { perform { load() } }
     }
@@ -108,7 +116,10 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
     var gallery by remember { mutableStateOf<PhotoGallery?>(null) }
     gallery?.let { EvidenceViewer(it) { gallery = null } }
     Heading("Visit log",21)
-    events.asReversed().filter { it.str("kind") != "transcript" }.forEach { row ->
+    var limit by remember(route) { mutableIntStateOf(VisitLog.BATCH_SIZE) }
+    val log = VisitLog(events,limit)
+    for (index in log.indices) key(index) {
+        val row = events[index]
         val p = row.obj("payload")
         val kind = row.str("kind")
         val content = if (kind == "correction") p.obj("replacement") else p
@@ -119,19 +130,20 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
             val title = if (kind == "audio") voiceTitle(p) else kind.words()
             Kicker(joined(title,if (row.flag("pending")) "Waiting to sync" else format(row.str("created_at"))))
             if (kind == "audio") {
-                val transcript = events.firstOrNull { it.str("kind") == "transcript" && it.obj("payload").int("audio_seq") == row.int("seq") }
-                val text = transcript?.obj("payload")?.str("text").orEmpty()
-                Copy(text.ifEmpty { if (active) "Waiting for transcription." else "Transcript unavailable." },Ink)
+                val words = log.transcripts[row.int("seq")].orEmpty()
+                SelectionContainer { Copy(words.ifEmpty { if (active) "Waiting for transcription." else "Transcript unavailable." },Ink) }
             } else if (kind == "step_card") {
                 val trusted = reviewedCard(row)
-                Copy(if (stopped || missingStep(view) || trusted == null) "Guidance withheld" else trusted.str("title"),Ink,16,true)
-            } else Copy(text,Ink)
+                Copy(if (stopped || missing || trusted == null) "Guidance withheld" else trusted.str("title"),Ink,16,true)
+            } else if (kind == "symptom" && text.isNotBlank()) VisitSymptom(text,true)
+            else if (text.isNotBlank()) SelectionContainer { Copy(text,Ink) }
             for (number in 1..photoCount(row)) {
                 val group = photoGallery(id,events,row,number,workspace.queue) ?: continue
                 Link("View " + group.label.lowercase(),Icons.Default.Search) { gallery = group }
             }
         }
     }
+    if (log.remaining > 0) Action("Show earlier entries (${log.remaining} remaining)",false) { limit += VisitLog.BATCH_SIZE }
     if (active) {
         Heading("End diagnosis",20)
         Options(listOf("fixed_without_app","wrong_asset","escalated","other").map { it to it.words() },field("end")) { set("end",it) }

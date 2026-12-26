@@ -1,5 +1,38 @@
 import SwiftUI
 
+private struct VisitSymptom:View {
+    let text:String
+    let inLog:Bool
+    @State private var expanded = false
+
+    var body:some View {
+        let preview = visitSymptomPreview(text)
+        copy(expanded ? text : preview,inLog ? .ink : .muted,16,!inLog).textSelection(.enabled)
+        if text != preview {
+            action(expanded ? "Show less" : "Show full symptom",primary:false) { expanded.toggle() }
+        }
+    }
+}
+
+private struct VisitEntries<Row:View>:View {
+    let events:[Record]
+    let render:(Record,String) -> Row
+    @State private var limit = VisitLog.batchSize
+
+    var body:some View {
+        let log = VisitLog(events,limit:limit)
+        LazyVStack(alignment:.leading,spacing:12) {
+            ForEach(log.indices,id:\.self) { index in
+                let row = events[index]
+                render(row,log.transcripts[row.int("seq")] ?? "")
+            }
+        }
+        if log.remaining > 0 {
+            action("Show earlier entries (\(log.remaining) remaining)",primary:false) { limit += VisitLog.batchSize }
+        }
+    }
+}
+
 extension FieldScreen {
     func displayUnit(_ key:String) -> String { m.specs[key]?.label ?? key }
     func observe(_ kind:String, _ payload:Record) {
@@ -21,7 +54,8 @@ extension FieldScreen {
             else { warning("The check changed. Return to the visit.") }
         } else {
             let symptom = events.first { $0.str("kind") == "symptom" }?.obj("payload").str("text") ?? ""
-            if !symptom.isEmpty { copy(symptom,.muted,16,true) }
+            let missing = !stopped && missingStep(session)
+            if !symptom.isEmpty { VisitSymptom(text:symptom,inLog:false) }
             if !active {
                 kicker(route.page == .evidence ? "Latest synced evidence · Read only" : "Visit log · Read only")
                 let unit = session.obj("equipment_at_start")
@@ -31,7 +65,7 @@ extension FieldScreen {
                 }
             }
             if stopped { warning("Safety concern reported. Do not perform this check. Consult your lead.",danger:true) }
-            else if active && missingStep(session) {
+            else if active && missing {
                 warning("A newer check is missing. Update this visit before following instructions.")
                 action("Update visit") { m.perform { try await m.load() } }
             }
@@ -56,8 +90,8 @@ extension FieldScreen {
                 correction(events)
             }
             heading("Visit log",21)
-            ForEach(events.indices.reversed().map { $0 },id:\.self) { index in
-                if events[index].str("kind") != "transcript" { logRow(events[index],events:events,active:active,stopped:stopped || missingStep(session)) }
+            VisitEntries(events:events) { row,transcript in
+                logRow(row,events:events,transcript:transcript,active:active,stopped:stopped || missing)
             }
             if active {
                 heading("End diagnosis",20)
@@ -121,7 +155,7 @@ extension FieldScreen {
         }
     }
 
-    func logRow(_ row:Record,events:[Record],active:Bool,stopped:Bool) -> some View {
+    func logRow(_ row:Record,events:[Record],transcript:String,active:Bool,stopped:Bool) -> some View {
         let p = row.obj("payload"), kind = row.str("kind")
         let content = kind == "correction" ? p.obj("replacement") : p
         let q = content.obj("quantity")
@@ -131,13 +165,14 @@ extension FieldScreen {
             let title = kind == "audio" ? voiceTitle(p) : kind.words
             kicker([title,row.flag("pending") ? "Waiting to sync" : m.format(row.str("created_at"))].joinedNonEmpty())
             if kind == "audio" {
-                let transcript = events.first { $0.str("kind") == "transcript" && $0.obj("payload").int("audio_seq") == row.int("seq") }
-                let words = transcript?.obj("payload").str("text") ?? ""
-                copy(words.fallback(active ? "Waiting for transcription." : "Transcript unavailable."),.ink)
+                copy(transcript.fallback(active ? "Waiting for transcription." : "Transcript unavailable."),.ink)
+                    .textSelection(.enabled)
             } else if kind == "step_card" {
                 let trusted = reviewedCard(row)
                 copy(stopped ? "Guidance withheld" : trusted?.str("title") ?? "Guidance withheld",.ink,16,true)
-            } else if !text.isEmpty { copy(text,.ink) }
+            } else if kind == "symptom" && !text.isEmpty {
+                VisitSymptom(text:text,inLog:true)
+            } else if !text.isEmpty { copy(text,.ink).textSelection(.enabled) }
             evidenceImages(row,events)
         }
     }
