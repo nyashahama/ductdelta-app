@@ -7,21 +7,30 @@ struct PhotoCommit {
 
 extension Workspace {
     /// Never rely on the card or assignment displayed before the picker opened.
-    func commitPhoto(_ photo:PhotoReview,_ route:Route,_ fields:[String:String]) throws -> PhotoCommit {
+    private func photoJob(_ scope:PhotoScope,_ route:Route) throws -> Record {
         try expireIfNeeded()
         let changed = ServiceError("This job or step changed. Discard the photo and review the work order.")
-        guard signedIn,!updateRequired,let scope = photo.scope,let token = photo.token,
-              scope.epoch == epoch,scope.route == route else { throw changed }
+        guard signedIn,!updateRequired,scope.epoch == epoch,scope.route == route else { throw changed }
         let id = route.page == .visit ? route.context : route.id
         let source = try cached("/jobs/" + id)
         let job = jobView(source.isEmpty ? ["id":id] : source,queue)
         let user = profile.obj("user").id
         guard job.id == id,!id.isEmpty else { throw changed }
+        if scope.purpose == .nameplate {
+            let allowed = job.flag("pending") ? job.flag("can_identify") : assignedWork(job,user)
+            guard route.page == .identify,allowed,job.int("version") == route.version else { throw changed }
+        }
+        return job
+    }
+
+    func commitPhoto(_ photo:PhotoReview,_ route:Route,_ fields:[String:String]) throws -> PhotoCommit {
+        let changed = ServiceError("This job or step changed. Discard the photo and review the work order.")
+        guard let scope = photo.scope,let token = photo.token else { throw changed }
+        let job = try photoJob(scope,route), user = profile.obj("user").id
         switch scope.purpose {
         case .nameplate:
-            let allowed = job.flag("pending") ? job.flag("can_identify") : assignedWork(job,user)
-            guard allowed,job.int("version") == route.version,let bytes = photo.bytesForUse(token,scope) else { throw changed }
-            return PhotoCommit(fields:try stageNameplate(route.draft,fields:fields,bytes:bytes),row:nil)
+            guard let bytes = photo.bytesForUse(token,scope) else { throw changed }
+            return PhotoCommit(fields:try stageNameplate(route.draft,fields:forNewPlate(fields),bytes:bytes),row:nil)
         case .issue:
             guard assignedWork(job,user), !job.flag("pending"), job.int("version") == route.version,
                   !route.context.isEmpty,job.str("asset_id") == route.context,job.obj("asset").id == route.context,
@@ -52,48 +61,157 @@ extension FieldModel {
         perform { [self] in
             guard photo.token == token else { return }
             let purpose = photo.purpose
+            if purpose == .nameplate && !workspace.offline && actionWait == 0 {
+                try await readPlate(photo)
+                return
+            }
             let commit = try workspace.commitPhoto(photo,route,fields)
-            // At this point the attachment and journal are durable. An upload
-            // failure is a sync retry, never a second use of the same preview.
             photo = PhotoReview()
             clearForm()
             fields = commit.fields
             if let row = commit.row { try await finishSave([row],route) }
-            else if purpose == .nameplate && !workspace.offline { try await readPlate() }
+            else if purpose == .nameplate { results = [:] }
+        }
+    }
+
+    func removePlate() {
+        guard !busy,!photo.pending,!field("_plate").isEmpty else { return }
+        do {
+            let kept = try workspace.removePlate(route,fields)
+            clearForm()
+            fields = kept
+            results = [:]
+            notice = ""
+            error = ""
+        } catch { self.error = "Couldn’t remove the photo. Check the work order and try again." }
+    }
+
+    func plateFlag(_ name:String) -> String? { plateWarning(fields,name) }
+
+    func readPlate(_ preview:PhotoReview? = nil) async throws {
+        guard actionWait == 0 else { return }
+        let original = fields, target = route
+        transferProgress = "Reading nameplate"
+        defer { transferProgress = "" }
+        let read:PlateRead
+        do {
+            read = try await workspace.scanPlate(target,original,preview) {
+                self.route == target && self.fields == original && self.photo.token == preview?.token
+            }
+        } catch is CancellationError {
+            if photo.token == preview?.token { photo = PhotoReview() }
+            return
+        }
+        photo = PhotoReview()
+        clearForm()
+        fields = read.fields
+        // Staging always drops the previous upload key. Remember only the
+        // completed upload for this file, retaining the bytes for sync.
+        if preview != nil,let key = fields["plate"] { set("plate",key); flush() }
+        results = read.match.map { ["items":[$0]] } ?? [:]
+        notice = read.notice
+    }
+}
+
+private func plateSite(_ fields:[String:String]) -> [String:String] {
+    var site = fields.filter { ["site","address","siteId","selectedSite","siteVersion","_jobSite"].contains($0.key) }
+    site["mode"] = "new"
+    return site
+}
+
+private func forNewPlate(_ fields:[String:String]) -> [String:String] {
+    // Earlier builds removed a photo by blanking _plate, leaving its read behind.
+    fields["_plate"] != nil || fields["plate"] != nil ? plateSite(fields) : fields
+}
+
+func plateWarning(_ fields:[String:String],_ name:String) -> String? {
+    guard let value = fields["_check_" + name],value == fields[name,default:""].trimmed else { return nil }
+    return value.isEmpty ? "Not found on the label" : "Check this against the label"
+}
+
+struct PlateRead {
+    var fields:[String:String]
+    var match:Record?
+    var notice = "Review every field against the nameplate."
+
+    mutating func apply(_ response:Record) {
+        let scan = response.obj("fields")
+        for name in ["manufacturer","model","serial","voltage","refrigerant"] {
+            let item = scan.obj(name), value = item.str("value").trimmed
+            // Re-reading this file must respect a correction, including a cleared value.
+            if fields[name,default:""].trimmed.isEmpty && fields["_read_" + name] == nil && !value.isEmpty {
+                fields[name] = value
+                fields["_read_" + name] = value
+            }
+            let confidence = item.number("confidence")?.doubleValue ?? 0
+            fields["_check_" + name] = value.isEmpty || !(0.8...1).contains(confidence) ? value : nil
+        }
+        let make = fields["manufacturer",default:""].trimmed, model = fields["model",default:""].trimmed
+        let serial = fields["serial",default:""].trimmed, existing = response.obj("existing_asset")
+        guard !make.isEmpty,make.lowercased() == scan.obj("manufacturer").str("value").trimmed.lowercased() else { return }
+        let id = response.obj("equipment_model").id
+        if !id.isEmpty,!model.isEmpty,model == scan.obj("model").str("value").trimmed {
+            fields["modelId"] = id
+            fields["matched"] = make + "|" + model
+        }
+        if !existing.id.isEmpty,!serial.isEmpty,serial == scan.obj("serial").str("value").trimmed,
+           serial == existing.str("serial"),make.lowercased() == existing.str("manufacturer_text").lowercased() {
+            fields["mode"] = "existing"
+            match = existing
+            notice = "Possible match. Compare the unit and site before linking."
         }
     }
 }
 
-extension FieldModel {
-    func readPlate() async throws {
-        guard actionWait == 0 else { return }
-        guard let bytes = try workspace.stagedMedia(field("_plate")) else { throw ServiceError("Choose a new photo.") }
-        do {
-            let key = try await workspace.upload(bytes,kind:"photo")
-            set("plate",key)
-            var body: Record = ["photo_key":key]
-            if !field("siteId").isEmpty && field("site") == field("selectedSite") { body["site_id"] = field("siteId") }
-            let response = try await workspace.request("/assets/identify",method:"POST",body:body)
-            for name in ["manufacturer","model","serial","voltage","refrigerant"] {
-                let value = response.obj("fields").obj(name).str("value")
-                if !value.isEmpty && field(name).isEmpty { set(name,value) }
-            }
-            let scan = response.obj("fields")
-            if field("manufacturer") == scan.obj("manufacturer").str("value") && field("model") == scan.obj("model").str("value") {
-                set("modelId",response.obj("equipment_model").id)
-                set("matched",field("manufacturer") + "|" + field("model"))
-            }
-            let existing = response.obj("existing_asset")
-            if !existing.id.isEmpty {
-                set("mode","existing")
-                results = ["items":[existing]]
-                notice = "Possible match. Compare the unit and site before linking."
-            } else { notice = "Review every field against the nameplate." }
-        } catch is URLError {
-            notice = "Photo saved on this phone. Type the details or retry when connected."
-        } catch let issue as ServiceError where issue.retryAfter == 0 && [422,503].contains(issue.status) {
-            notice = "Couldn’t read the label. Type the details or try another photo."
+extension Workspace {
+    func removePlate(_ route:Route,_ fields:[String:String]) throws -> [String:String] {
+        _ = try photoJob(PhotoScope(epoch:epoch,route:route,purpose:.nameplate),route)
+        guard let file = fields["_plate"],!file.isEmpty,drafts.obj(route.draft).str("_plate") == file else {
+            throw CancellationError()
         }
+        let kept = plateSite(fields)
+        try saveDraft(route.draft,fields:kept.count == 1 ? nil : kept)
+        return kept
     }
 
+    // Keep the previous file and corrections durable until the technician's
+    // replacement has finished reading. A cancelled upload cannot commit.
+    func scanPlate(_ route:Route,_ fields:[String:String],_ preview:PhotoReview?,
+                   current:() -> Bool) async throws -> PlateRead {
+        let scope = preview?.scope ?? PhotoScope(epoch:epoch,route:route,purpose:.nameplate)
+        let file = fields["_plate",default:""]
+        func check() throws {
+            try Task.checkCancellation()
+            guard current(),scope.purpose == .nameplate,drafts.obj(route.draft).str("_plate") == file else {
+                throw CancellationError()
+            }
+            _ = try photoJob(scope,route)
+        }
+        try check()
+        let bytes = try preview == nil ? stagedMedia(file) : preview?.preview
+        guard let bytes else { throw ServiceError("Choose a new photo.") }
+        var read = PlateRead(fields:preview == nil ? fields : forNewPlate(fields))
+        var key = read.fields["plate",default:""]
+        do {
+            if key.isEmpty { key = try await upload(bytes,kind:"photo") }
+            try check()
+            var body:Record = ["photo_key":key]
+            if let site = fields["siteId"],!site.isEmpty,fields["site"]?.trimmed == fields["selectedSite"] {
+                body["site_id"] = site
+            }
+            let response = try await request("/assets/identify",method:"POST",body:body)
+            read.apply(response)
+        } catch let error as URLError {
+            if error.code == .cancelled { throw CancellationError() }
+            read.notice = "Photo saved on this phone. Type the details or retry when connected."
+        } catch let issue as ServiceError where issue.retryAfter == 0 && [422,503].contains(issue.status) {
+            if issue.status == 422 { key = "" }
+            read.notice = "Couldn’t read the label. Type the details or try another photo."
+        }
+        try check()
+        if preview != nil { read.fields = try stageNameplate(route.draft,fields:read.fields,bytes:bytes) }
+        read.fields["plate"] = key.isEmpty ? nil : key
+        if preview == nil { try saveDraft(route.draft,fields:read.fields) }
+        return read
+    }
 }
