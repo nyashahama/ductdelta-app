@@ -32,7 +32,7 @@ import java.util.UUID
 private fun MediaRecorder.hasInput():Boolean = Build.VERSION.SDK_INT < 29 ||
     runCatching { activeRecordingConfiguration?.isClientSilenced == false }.getOrDefault(false)
 
-@Composable fun FieldModel.Voice(purpose:String = "voice note",onRecord:(ByteArray,Int)->Unit) {
+@Composable fun FieldModel.Voice(purpose:VoicePurpose,onRecord:(ByteArray,Int)->Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val send by rememberUpdatedState(onRecord)
@@ -178,8 +178,8 @@ private fun MediaRecorder.hasInput():Boolean = Build.VERSION.SDK_INT < 29 ||
 
     val ready = pending
     if (ready != null) {
-        Copy("Recording saved on this screen. Send or discard the $purpose.",Ink)
-        Action("Send $purpose",enabled = !busy) { if (active()) { send(ready.first,ready.second); pending = null } }
+        Copy("Recording ready. Choose what to do with your " + purpose.subject + ".",Ink)
+        Action(purpose.commit,enabled = !busy) { if (active()) { send(ready.first,ready.second); pending = null } }
         Action("Discard recording",false) { pending = null }
         return
     }
@@ -192,10 +192,9 @@ private fun MediaRecorder.hasInput():Boolean = Build.VERSION.SDK_INT < 29 ||
         return
     }
     val label = when {
-        audio != null && gate.held -> "Release to send $purpose"
-        audio != null -> "Stop and send $purpose"
+        audio != null -> purpose.recording(gate.held)
         take != null -> "Preparing microphone…"
-        else -> "Record $purpose"
+        else -> "Record " + purpose.subject
     }
     fun tap() {
         if (audio != null && !busy) end(TakeEnd.SEND)
@@ -205,7 +204,7 @@ private fun MediaRecorder.hasInput():Boolean = Build.VERSION.SDK_INT < 29 ||
         .semantics(mergeDescendants = true) {
             role = Role.Button
             onClick(label) { tap(); true }
-            onLongClick("Hold and release to send") { begin(false); true }
+            if (take == null) onLongClick("Start hands-free recording") { begin(false); true }
         }.focusable().pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown()
@@ -235,7 +234,7 @@ private fun MediaRecorder.hasInput():Boolean = Build.VERSION.SDK_INT < 29 ||
         }.heightIn(min = 54.dp).padding(14.dp),contentAlignment = Alignment.Center) {
         Copy(label,if (audio == null) OnSecondary else White,17,true)
     }
-    if (audio != null) Copy("Recording $purpose · $elapsed of 59 seconds. $label.",Ink,16,true)
-    else if (take == null) Copy("Tap for hands-free recording or hold and release to send.",size = 15)
+    if (audio != null) Copy("Recording " + purpose.subject + " · $elapsed of 59 seconds. $label.",Ink,16,true)
+    else if (take == null) Copy(purpose.hint,size = 15)
     if (take != null) Action("Cancel recording",false) { end(TakeEnd.CANCEL) }
 }

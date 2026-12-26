@@ -168,7 +168,7 @@ extension FieldScreen {
         Photo(m:m,purpose:.visitNote)
         let card = currentCard(workspace.displayVisit(data))
         if !["ask","inspect"].contains(card?.str("kind") ?? "") {
-            Voice(purpose:"voice note") { bytes,duration in attach(bytes,"audio",["duration_ms":duration]) }
+            Voice(purpose:.note) { bytes,duration in attach(bytes,"audio",["duration_ms":duration]) }
                 .id(card?.int("seq") ?? 0)
         }
     }
@@ -265,7 +265,7 @@ extension FieldScreen {
                     observe("answer",["for_card_seq":seq,"text":field(name)])
                 }
                 if !waiting {
-                    Voice(purpose:"voice answer") { bytes,duration in
+                    Voice(purpose:.answer) { bytes,duration in
                         attach(bytes,"audio",["duration_ms":duration,"for_card_seq":seq])
                     }.id(seq)
                 }

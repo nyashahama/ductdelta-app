@@ -291,7 +291,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     }
     Input("symptom",if (comparing) "Your observation" else "Confirm the symptom",record.str("reported_fault"),3)
     if (record.str("reported_fault").isNotBlank()) Action("Use reported issue",false) { set("symptom",record.str("reported_fault")) }
-    if (!comparing && !reviewingAudio(fields) && field("issueAudio").isEmpty()) Voice("symptom") { bytes,_ -> transcribe(bytes) }
+    if (!comparing && !reviewingAudio(fields) && field("issueAudio").isEmpty()) Voice(VoicePurpose.SYMPTOM) { bytes,_ -> transcribe(bytes) }
     if (reviewingAudio(fields)) {
         if (fields["transcript"] != null) {
             Input("transcript","Review transcription",lines = 3)

@@ -150,7 +150,7 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
         Action("Save note",false,enabled = field("note").isNotBlank()) { observation("note",obj("text" to field("note"))) }
         Photo(PhotoPurpose.VisitNote)
         if (card?.str("kind") !in listOf("ask","inspect")) key(card?.int("seq")) {
-            Voice("voice note") { bytes,duration -> addMedia(bytes,"audio",obj("duration_ms" to duration)) }
+            Voice(VoicePurpose.NOTE) { bytes,duration -> addMedia(bytes,"audio",obj("duration_ms" to duration)) }
         }
     }
     if (active && !correcting) UnsentCorrections(latest?.field)
@@ -248,7 +248,7 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
                 observation("answer",obj("for_card_seq" to seq,"text" to field(name)))
             }
             if (!waiting) key(seq) {
-                Voice("voice answer") { bytes,duration ->
+                Voice(VoicePurpose.ANSWER) { bytes,duration ->
                     addMedia(bytes,"audio",obj("for_card_seq" to seq,"duration_ms" to duration))
                 }
             }

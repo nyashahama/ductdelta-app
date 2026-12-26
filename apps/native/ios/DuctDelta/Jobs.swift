@@ -301,7 +301,7 @@ extension FieldScreen {
         }
 
         if !comparing && !reviewingAudio(m.fields) && field("issueAudio").isEmpty {
-            Voice(purpose:"symptom") { bytes,_ in m.transcribe(bytes) }
+            Voice(purpose:.symptom) { bytes,_ in m.transcribe(bytes) }
         }
         if reviewingAudio(m.fields) {
             if !field("transcript").isEmpty || m.fields["transcript"] != nil {

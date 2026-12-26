@@ -2,7 +2,7 @@ import AVFoundation
 import SwiftUI
 
 struct Voice: View {
-    var purpose = "voice note"
+    let purpose:VoicePurpose
     let send: (Data, Int) -> Void
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
@@ -17,19 +17,21 @@ struct Voice: View {
     @State private var duration = 0
     @State private var elapsed = 0
     @State private var isHolding = false
+    @State private var targetSize = CGSize.zero
+    @GestureState private var pressing = false
     @State private var suppressTap = Date.distantPast
 
     private var label:String {
-        if let _ = audio { return gate.held ? "Release to send \(purpose)" : "Stop and send \(purpose)" }
+        if audio != nil { return purpose.recording(held:gate.held) }
         if take != nil { return "Preparing microphone…" }
-        return "Record \(purpose)"
+        return "Record \(purpose.name)"
     }
 
     var body: some View {
         VStack(spacing:10) {
             if let review {
-                copy("Recording limit reached. Send or discard the \(purpose).",.ink)
-                action("Send \(purpose)") {
+                copy("Recording limit reached. Your \(purpose.name) is ready.",.ink)
+                action(purpose.commit) {
                     guard phase == .active else { return }
                     send(review,duration)
                     self.review = nil
@@ -42,25 +44,39 @@ struct Voice: View {
                 }
                 action("Continue without voice",primary:false) { denied = false }
             } else {
-                GeometryReader { proxy in
-                    Button {
-                        guard Date() > suppressTap, !isHolding else { return }
-                        if audio != nil { finish(.send) }
-                        else if take == nil { begin(false) }
-                    } label: {
-                        Label(label,systemImage:audio == nil ? "mic" : "stop.circle.fill")
-                            .font(.custom("Geist-SemiBold",size:17)).padding(.horizontal,10)
-                            .frame(maxWidth:.infinity,maxHeight:.infinity)
-                            .foregroundStyle(audio == nil ? Color.onSecondary : .white)
-                            .background(audio == nil ? Color.sky : .cobalt,in:RoundedRectangle(cornerRadius:16))
+                Button {
+                    guard Date() > suppressTap, !isHolding else { return }
+                    if audio != nil { finish(.send) }
+                    else if take == nil { begin(false) }
+                } label: {
+                    Label(label,systemImage:audio == nil ? "mic" : "stop.circle.fill")
+                        .font(.custom("Geist-SemiBold",size:17))
+                        .fixedSize(horizontal:false,vertical:true)
+                        .padding(12)
+                        .frame(maxWidth:.infinity,minHeight:64)
+                        .foregroundStyle(audio == nil ? Color.onSecondary : .white)
+                        .background(audio == nil ? Color.sky : .cobalt,in:RoundedRectangle(cornerRadius:16))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(audio == nil ? purpose.hint : label)
+                .onGeometryChange(for:CGSize.self) { $0.size } action: { targetSize = $0 }
+                .simultaneousGesture(hold(targetSize))
+                .onChange(of:pressing) { _,down in
+                    guard !down,isHolding else { return }
+                    // A scroll or a system interruption can cancel a gesture
+                    // without delivering its successful onEnded callback.
+                    let previous = take
+                    Task { @MainActor in
+                        await Task.yield()
+                        guard !pressing,isHolding,take == previous else { return }
+                        finish(.cancel)
+                        isHolding = false
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint(audio == nil ? "Tap for hands-free recording, or hold and release to send." : label)
-                    .simultaneousGesture(hold(proxy.size))
-                }.frame(height:72)
+                }
                 if audio != nil {
-                    copy("Recording \(purpose) · \(elapsed) of 59 seconds. \(label).",.ink,16,true)
-                } else if take == nil { copy("Tap for hands-free recording or hold and release to send.",.muted,15) }
+                    copy("Recording \(purpose.name) · \(elapsed) of 59 seconds. \(label).",.ink,16,true)
+                } else if take == nil { copy(purpose.hint,.muted,15) }
                 if take != nil { action("Cancel recording",primary:false) { finish(.cancel) } }
             }
             if !failure.isEmpty { warning(failure) }
@@ -82,6 +98,7 @@ struct Voice: View {
     private func hold(_ size:CGSize) -> some Gesture {
         LongPressGesture(minimumDuration:0.42,maximumDistance:12)
             .sequenced(before:DragGesture(minimumDistance:0))
+            .updating($pressing) { _,active,_ in active = true }
             .onChanged { value in
                 guard case .second(true,let drag) = value else { return }
                 if !isHolding && take == nil { isHolding = true; begin(true) }
