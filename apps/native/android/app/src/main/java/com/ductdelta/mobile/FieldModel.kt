@@ -403,7 +403,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         open(Route(page,id,context,version))
     }
 
-    suspend fun open(next: Route, replace: Boolean = false,review:RepairStart? = null,keepParent:Boolean = false) {
+    suspend fun open(next: Route, replace: Boolean = false,review:RepairStart? = null,keepParent:Boolean = false,cachedDay:Boolean = false) {
         if (photo.pending) throw ServiceError(0,"Use or discard the photo first.")
         if (next.page == Page.REPAIR) {
             val item = workspace.corrections(next.id).firstOrNull()
@@ -455,6 +455,11 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (review != null) {
             record = review.job
             prepareReport(acceptedVisit = review.visit)
+        } else if (cachedDay && next == Route(Page.DAY)) {
+            // A queued action has already committed. Show the journal and
+            // saved directory immediately, even on a slow connection.
+            record = workspace.cached(dayPath).adding(obj("saved" to true))
+            selectDay(record)
         } else load()
     }
 

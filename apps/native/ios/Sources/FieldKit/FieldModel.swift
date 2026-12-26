@@ -441,7 +441,7 @@ final class FieldModel {
         perform { try await self.open(Route(page,id,context,version)) }
     }
 
-    func open(_ next: Route, replace: Bool = false,review:RepairStart? = nil,keepParent:Bool = false) async throws {
+    func open(_ next: Route, replace: Bool = false,review:RepairStart? = nil,keepParent:Bool = false,cachedDay:Bool = false) async throws {
         guard !photo.pending else { throw ServiceError("Use or discard the photo first.") }
         if next.page == .repair, let item = workspace.corrections(for:next.id).first,
            let job = try? workspace.cached("/jobs/" + next.id),
@@ -491,6 +491,11 @@ final class FieldModel {
         if let review {
             record = review.job
             try await prepareReport(acceptedVisit:review.visit)
+        } else if cachedDay && next == Route(.day) {
+            // A queued action has already committed. Show the journal and
+            // saved directory immediately, even on a slow connection.
+            record = try workspace.cached(dayPath).adding(["saved":true])
+            selectDay(record)
         } else { try await load() }
     }
 

@@ -6,6 +6,20 @@ final class DayResumeTests:XCTestCase {
     var job:Record { ["id":"j","assigned_to":"tech","version":2,"status":"in_progress","asset_id":"u",
         "external_ref":"WO-5","asset":["id":"u","site_name":"Grove"],"session":visit] }
 
+    @MainActor func testQueuedActionCanReturnToSavedDayWithoutANetworkAttempt() async throws {
+        let api = ServiceStub(), work = try api.restore()
+        let model = FieldModel(workspace:work,specs:[:])
+        try work.store(dayPath,["items":[job]])
+        api.request = { path,_ in
+            XCTFail("Unexpected request to " + path)
+            throw ServiceError("No service")
+        }
+        try await model.open(Route(.day),replace:true,cachedDay:true)
+        XCTAssertTrue(model.record.flag("saved"))
+        XCTAssertEqual(model.dayOrder.id,job.id)
+        XCTAssertEqual(model.record.rows("items").map { $0.id },[job.id])
+    }
+
     @MainActor func testOverviewRequiresTheSameAccountJobUnitAndReadableVisit() async throws {
         let service = ServiceStub(), work = try service.restore()
         let next = try XCTUnwrap(work.dayResume(job,visit,""))
