@@ -110,9 +110,9 @@ class ReadCache(private val storage: Storage, private val root: String, private 
             refusedPages[path.removePrefix("/library/pages/")] = begin()
             return
         }
-        if (filter.directory && filter.term.isNotEmpty()) {
-            // Keep refused searches in this signed-in session only, separate
-            // from saved lists for the same assignment scope.
+        if (filter.path == "/jobs" && filter.term.isNotEmpty()) {
+            // A job query is scoped to its words. Refusing site or unit
+            // directory access covers every term in that picker.
             barrier = begin()
             refusedTerms.getOrPut(path) { mutableSetOf() }.add(filter.term.lowercase())
             return
@@ -305,7 +305,7 @@ class ReadCache(private val storage: Storage, private val root: String, private 
             commit(next)
             if (ticket != null) {
                 refusedTerms[filter.key]?.remove(filter.term.lowercase())
-                if (filter.term.isEmpty()) written(filter.key, ticket)
+                if (filter.term.isEmpty() || path != "/jobs") written(filter.key, ticket)
                 for ((key, item) in retained) confirm(key, item, next.items[key], ticket)
             }
             for (key in touched) written(key, ticket)

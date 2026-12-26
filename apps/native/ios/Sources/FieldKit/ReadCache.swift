@@ -111,9 +111,9 @@ final class ReadCache: @unchecked Sendable {
             refusedPages[String(path.dropFirst("/library/pages/".count))] = begin()
             return
         }
-        if filter.directory, !filter.term.isEmpty {
-            // Keep the words in this signed-in session only. Denying one
-            // search must not remove every saved list in the same scope.
+        if filter.path == "/jobs", !filter.term.isEmpty {
+            // A job query is scoped to its words. Refusing site or unit
+            // directory access covers every term in that picker.
             barrier = begin()
             refusedTerms[path, default: []].insert(filter.term.lowercased())
             return
@@ -309,7 +309,7 @@ final class ReadCache: @unchecked Sendable {
             try commit(next)
             if let ticket {
                 refusedTerms[filter.key]?.remove(filter.term.lowercased())
-                if filter.term.isEmpty { written(filter.key, ticket) }
+                if filter.term.isEmpty || path != "/jobs" { written(filter.key, ticket) }
                 for (key, item) in retained { confirm(key, item, next.items[key], ticket) }
             }
             for key in touched { written(key, ticket) }

@@ -25,6 +25,10 @@ source paths, schema and web checks describe the earlier client.
   before showing detail. Ignore unrecognized actions, mismatched records
   and preview links in Release. A technician must review the active unit,
   assignment, step and any conflicting work before a write.
+- A site or unit directory refusal applies to the entire picker, including
+  later pages and other terms. Only a fresh authorized list can bring it
+  back. Keep work on individually authorized visits intact. A job search
+  refusal is scoped to the requested words and assignment filter.
 - Each platform writes the draft and outbox changes for a local operation
   together. Stage media privately before referencing it in this journal.
   Keep the original request ID until a matching receipt arrives. Retry
