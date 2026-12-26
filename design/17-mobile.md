@@ -89,7 +89,9 @@ source paths, schema and web checks describe the earlier client.
 
 - With the Android keyboard open, fit the focused form label and as many
   lines as the usable height allows. Respect the text setting. Longer
-  entries scroll within the field until the keyboard is closed.
+  entries scroll within the field until the keyboard is closed. Submitting
+  a manuals search dismisses the keyboard, including after clearing and
+  retyping a query on Android 8.
 - When a short Android screen has enlarged text, first reduce the sign-in
   margins, then the padding inside the email field. Preserve the chosen
   type size and the native cursor. Keep a short error and Send code visible

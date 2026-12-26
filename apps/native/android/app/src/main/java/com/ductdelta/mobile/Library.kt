@@ -14,6 +14,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -175,7 +177,23 @@ fun FieldModel.Library() {
         }
     }
     val valid = validManualQuery(term)
-    val find = { if (valid && document.isEmpty()) search(libraryRequest) else results = obj() }
+    // Android 8 can reopen the IME after composing a freshly cleared field.
+    // Finish the focus change after that frame, only for an explicit submit.
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var submitted by remember(term, model, document) { mutableStateOf(false) }
+    if (submitted) {
+        LaunchedEffect(Unit) {
+            withFrameNanos {}
+            focus.clearFocus(force = true)
+            keyboard?.hide()
+            submitted = false
+        }
+    }
+    val find = {
+        submitted = true
+        if (valid && document.isEmpty()) search(libraryRequest) else results = obj()
+    }
     Input("q", "Search manuals", "Fault code, part or keyword", onSearch = find)
     LibraryMenu("Page type", pageTypes, field("kind")) { set("kind", it) }
     if (valid && document.isEmpty()) Action("Search", icon = Icons.Default.Search, onClick = find)
