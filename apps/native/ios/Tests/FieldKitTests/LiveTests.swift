@@ -4,7 +4,7 @@ import XCTest
 import FoundationNetworking
 #endif
 
-private final class TestStorage: Storage {
+final class TestStorage: Storage {
     var records: [String: Data] = [:]
     func read(_ key: String) -> Data? { records[key] }
     func write(_ key: String, _ data: Data?) { records[key] = data }

@@ -59,7 +59,7 @@ fun reconcile(queue: List<Record>, results: List<Record>): List<Record> {
     return queue.mapNotNull { row ->
         val result = receipts[row.id]?.singleOrNull() ?: return@mapNotNull row
         when (val status = result.int("status")) {
-            in 200..299 -> null
+            in 200..299 -> if (validReceipt(row,result.obj("body"))) null else row
             401, 408, 424, 426, 429 -> row
             in 400..499 -> row.adding(obj("error" to refusal(status, result.obj("problem"))))
             else -> row

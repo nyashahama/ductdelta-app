@@ -69,7 +69,7 @@ func reconcile(_ queue: [Record], _ results: [Record]) -> [Record] {
         guard let matches = receipts[row.id], matches.count == 1, let receipt = matches.first else { return row }
         let status = receipt.int("status")
         switch status {
-        case 200...299: return nil
+        case 200...299: return validReceipt(row,receipt.obj("body")) ? nil : row
         case 401, 408, 424, 426, 429: return row
         case 400...499: return row.adding(["error": refusal(status, receipt.obj("problem"))])
         default: return row

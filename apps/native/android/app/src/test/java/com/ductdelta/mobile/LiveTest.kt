@@ -9,21 +9,13 @@ import org.junit.Test
 import java.net.URL
 
 class LiveTest {
-    private class TestStorage : Storage {
-        val records = mutableMapOf<String, ByteArray>()
-        override fun write(key: String, bytes: ByteArray?) {
-            if (bytes == null) records.remove(key) else records[key] = bytes
-        }
-        override fun read(key: String) = records[key]
-        override fun clear(scope: String) { records.keys.removeAll { it == scope || it.startsWith("$scope\n") } }
-    }
 
     @Test fun fieldDay() {
         val origin = System.getenv("FIELD_FIXTURE").orEmpty()
         assumeTrue("Requires the disposable field-day API", allowedOrigin(origin,true) && origin.startsWith("http://127.0.0.1:"))
         runBlocking {
             val api = API(origin,true)
-            val storage = TestStorage()
+            val storage = MemoryStore()
             val field = Workspace(origin,api,storage)
             val email = "alex@example.test"
             field.authenticate(email)

@@ -1,0 +1,133 @@
+package com.ductdelta.mobile
+
+import org.json.JSONArray
+
+/** A 2xx response is only a receipt for the same resource and operation. */
+fun validReceipt(row: Record, body: Record): Boolean {
+    val path = row.str("path").split("/")
+    if (path.size !in 3..5 || path[1] != "v1") return false
+    val resource = path[2]
+    val sent = row.obj("body")
+    val target = path.getOrNull(3) ?: sent.id
+    val action = path.getOrNull(4).orEmpty()
+    if (target.isEmpty()) return false
+    if (action == "close" || resource == "fix-records") {
+        val linked = when (resource) {
+            "sessions" -> body.str("session_id")
+            "jobs" -> body.str("job_id")
+            "fix-records" -> body.id
+            else -> return false
+        }
+        return linked == target && body.id.isNotEmpty() && body.str("job_id").isNotEmpty() &&
+            body.str("asset_id").isNotEmpty() && body.int("version") > 0 && body.str("root_cause").isNotBlank() &&
+            (action != "close" || sent.obj("fix_record").id == body.id) &&
+            (!sent.has("expected_asset_id") || sent.str("expected_asset_id") == body.str("asset_id"))
+    }
+    if (resource == "sessions") {
+        val session = if (action == "abandon") body else body.obj("session")
+        if (session.id != target || session.str("job_id").isEmpty() ||
+            session.str("status") !in listOf("active","concluded","closed","abandoned")) return false
+        val received = body.obj("event")
+        val payload = received.obj("payload")
+        if (action.isEmpty()) return session.str("job_id") == sent.str("job_id")
+        if (received.int("seq") < 2 || received.id.isEmpty()) return false
+        return when (action) {
+            "events" -> received.id == sent.id && received.str("kind") == sent.str("kind") &&
+                payload.int("for_card_seq") == sent.obj("payload").int("for_card_seq") &&
+                (!safetyStop(sent) || safetyStop(received))
+            "conclusion" -> received.id == sent.str("event_id") && payload.int("card_seq") == sent.int("card_seq") &&
+                received.str("kind") == (if (sent.str("decision") == "accept") "conclusion_accepted" else "conclusion_rejected")
+            "abandon" -> received.id == sent.str("event_id") && received.str("kind") == "abandoned" &&
+                session.str("status") == "abandoned" && payload.str("reason") == sent.str("reason")
+            else -> false
+        }
+    }
+    if (body.id != target || body.int("version") <= 0) return false
+    return when(resource) {
+        "jobs" -> body.str("status") in setOf("open","in_progress","closed","cancelled") &&
+            (!sent.has("asset_id") || sent.str("asset_id") == body.str("asset_id"))
+        "assets" -> body.str("site_id").isNotBlank() && body.str("model_text").isNotBlank()
+        "sites" -> body.str("name").isNotBlank()
+        else -> false
+    }
+}
+
+private fun Workspace.rememberJob(job:Record) {
+    val previous = cached("/jobs/" + job.id)
+    if (previous.int("version") > job.int("version")) return
+    val next = previous.adding(job)
+    next.remove("details")
+    val unit = next.str("asset_id")
+    if (next.obj("asset").id != unit) next.put("asset",if (unit.isEmpty()) null else cached("/assets/$unit"))
+    store("/jobs/" + job.id,next)
+    for (path in listOf(dayPath,historyPath)) {
+        val page = cached(path)
+        val items = page.rows("items")
+        val existing = items.indexOfFirst { it.id == next.id }
+        val mine = next.str("assigned_to") == profile.obj("user").id
+        val show = mine && (path == dayPath || next.str("status") in listOf("closed","cancelled"))
+        val rows = items.filterNot { it.id == next.id }.toMutableList()
+        if (show) rows.add(existing.coerceAtLeast(0),next)
+        if (show || existing >= 0) store(path,page.adding(obj("items" to JSONArray(rows))))
+    }
+}
+
+// These writes are replay-safe and happen before dropping a durable queue item.
+// A failed disk write leaves its idempotency key available on the next launch.
+fun Workspace.rememberReceipt(row:Record, body:Record): Boolean {
+    val path = row.str("path").split("/")
+    val action = path.getOrNull(4).orEmpty()
+    when {
+        action == "close" || path[2] == "fix-records" -> {
+            val target = "/fix-records/" + body.id
+            if (cached(target).int("version") <= body.int("version")) store(target,body)
+            val jobId = body.str("job_id")
+            val job = cached("/jobs/$jobId")
+            val sessionID = body.str("session_id")
+            if (action == "close" && sessionID.isNotBlank()) {
+                val visit = cached("/sessions/$sessionID")
+                if (visit.length() > 0 && visit.str("job_id") != jobId) return false
+                if (visit.length() > 0) store("/sessions/$sessionID",visit.adding(obj("status" to "closed")))
+            }
+            if (action == "close" && job.id == jobId && job.str("asset_id") == body.str("asset_id") &&
+                (body.id !in job.strings("fix_record_ids") || job.str("fix_record_id") == body.id)) {
+                val next = job.adding(obj("status" to "closed","closed_at" to body.str("confirmed_at"),
+                    "fix_record_id" to body.id,"fix_record_ids" to JSONArray((listOf(body.id) + job.strings("fix_record_ids")).distinct())))
+                if (sessionID.isNotEmpty() && next.obj("session").id == sessionID) next.obj("session").put("status","closed")
+                rememberJob(next)
+            }
+        }
+        path[2] == "jobs" -> rememberJob(body)
+        path[2] == "sessions" -> {
+            val summary = if (action == "abandon") body else body.obj("session")
+            val target = "/sessions/" + summary.id
+            val old = cached(target)
+            if (old.length() > 0 && old.str("job_id") != summary.str("job_id")) return false
+            val event = body.obj("event")
+            val events = old.rows("events").toMutableList()
+            if (event.id.isNotEmpty()) {
+                if (events.any { (it.id == event.id) != (it.int("seq") == event.int("seq")) }) return false
+                if (events.none { it.id == event.id }) events.add(event)
+            }
+            val next = old.adding(summary)
+            next.remove("event")
+            next.put("events",JSONArray(events.sortedBy { it.int("seq") }))
+            if (old.str("status") in listOf("closed","abandoned")) next.put("status",old.str("status"))
+            store(target,next)
+            val job = cached("/jobs/" + summary.str("job_id"))
+            if (job.length() > 0 && job.str("status") !in listOf("cancelled","closed") &&
+                (job.obj("session").id == summary.id || action.isEmpty() && job.str("asset_id") == row.obj("body").str("expected_asset_id"))) {
+                val updated = job.adding(obj("session" to summary))
+                if (action.isEmpty()) updated.put("status","in_progress")
+                rememberJob(updated)
+            }
+        }
+        path[2] in listOf("assets","sites") -> {
+            val target = "/" + path[2] + "/" + body.id
+            val old = cached(target)
+            if (old.int("version") <= body.int("version")) store(target,old.adding(body))
+        }
+        else -> return false
+    }
+    return true
+}

@@ -1,0 +1,92 @@
+import XCTest
+@testable import FieldKit
+
+final class ServiceStub:Transport {
+    let origin = "https://field.example.test"
+    let storage = TestStorage()
+    var request:(String,Record?) async throws -> Record = { _,_ in throw URLError(.notConnectedToInternet) }
+    var stream:(String,Int,@MainActor (String)->Void) async throws -> Void = { _,_,_ in XCTFail("Unexpected stream") }
+    func follow(_ id:String,after:Int,token:String,progress:@escaping @MainActor (String)->Void) async throws {
+        XCTAssertEqual(token,"test")
+        try await stream(id,after,progress)
+    }
+    func send(_ path:String,method:String,token:String,body:Record?,key:String,version:Int) async throws -> Record {
+        XCTAssertEqual(token,"test")
+        return try await request(path,body)
+    }
+    func download(_ address:String,token:String) async throws -> Data { throw URLError(.unsupportedURL) }
+    func upload(_ data:Data,slot:Record) async throws { throw URLError(.unsupportedURL) }
+    @MainActor func restore(_ user:String = "tech",role:String = "tech") throws -> Workspace {
+        try storage.save("credentials",["origin":origin,"token":"test","expires_at":"2099-01-01T00:00:00Z",
+            "tenant":["id":"team"],"user":["id":user,"role":role,"active":true] as Record])
+        let workspace = Workspace(origin:origin,api:self,storage:storage)
+        try workspace.restore()
+        return workspace
+    }
+}
+
+final class WorkspaceTests:XCTestCase {
+    let symptom: Record = ["kind":"symptom","id":"symptom","seq":1,"payload":["text":"Noise"]]
+    var visit:Record { ["id":"v","job_id":"job","status":"active","events":[symptom]] }
+
+    @MainActor func testStreamInvalidatesOnlyVisibleVisit() async throws {
+        let service = ServiceStub()
+        let workspace = try service.restore()
+        service.stream = { id,cursor,report in
+            XCTAssertEqual(id,"v")
+            XCTAssertEqual(cursor,1)
+            await report("reading_pages")
+        }
+        service.request = { [self] path,_ in
+            XCTAssertEqual(path,"/sessions/v")
+            return visit.adding(["events":[symptom,["kind":"error","seq":2] as Record]])
+        }
+        var stage = ""
+        var log = [Int]()
+        try await workspace.observeVisit("v",job:"job",initial:visit,progress:{ stage = $0 }) { log.append($0.rows("events").count) }
+        XCTAssertEqual(stage,"reading_pages")
+        XCTAssertEqual(log,[1,2])
+        try await workspace.observeVisit("v",job:"wrong",initial:visit,progress:{ _ in XCTFail() }) { _ in XCTFail() }
+    }
+
+    @MainActor func testSaveBeforeAckAndKeepSafetyStopOnRestart() async throws {
+        let service = ServiceStub()
+        let w = try service.restore()
+        try w.store("/sessions/v",visit)
+        let row = event("v","skip",["for_card_seq":2,"reason":"unsafe"])
+        try w.enqueue([row])
+        let answer = row.obj("body").adding(["seq":3])
+        service.request = { [self] path,_ in
+            XCTAssertEqual(path,"/sync")
+            let body:Record = ["session":visit,"event":answer]
+            return ["results":[["id":row.id,"status":201,"body":body] as Record]]
+        }
+        try await w.sync()
+        XCTAssertTrue(w.queue.isEmpty)
+        service.request = { _,_ in throw URLError(.notConnectedToInternet) }
+        let restarted = try service.restore()
+        let data = try await restarted.get("/sessions/v")
+        XCTAssertTrue(data.rows("events").contains(where:safetyStop))
+        XCTAssertTrue(restarted.offline)
+    }
+
+    @MainActor func testIsolationAndRevocation() async throws {
+        let service = ServiceStub()
+        let w = try service.restore()
+        try w.saveDraft("draft",fields:["note":"synthetic"])
+        try w.store("/sessions/v",visit)
+        try w.enqueue([event("v","note",["text":"Test"])])
+        service.request = { _,_ in throw ServiceError("Expired",status:401) }
+        do { _ = try await w.get("/sessions/v"); XCTFail() } catch {}
+        XCTAssertFalse(w.signedIn)
+        let next = try service.restore("other")
+        XCTAssertTrue(next.queue.isEmpty)
+        XCTAssertTrue(next.drafts.isEmpty)
+        let restored = try service.restore()
+        XCTAssertEqual(restored.queue.count,1)
+        XCTAssertEqual(restored.drafts.obj("draft").str("note"),"synthetic")
+        XCTAssertTrue(try restored.cached("/sessions/v").isEmpty)
+        _ = try await restored.signOut()
+        XCTAssertTrue(try service.restore().queue.isEmpty)
+    }
+}

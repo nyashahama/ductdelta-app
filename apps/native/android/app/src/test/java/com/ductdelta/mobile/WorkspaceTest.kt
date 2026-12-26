@@ -1,0 +1,102 @@
+package com.ductdelta.mobile
+
+import java.io.IOException
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.junit.Assert.*
+import org.junit.Test
+
+internal class MemoryStore : Storage {
+    val records = mutableMapOf<String,ByteArray>()
+    override fun write(key:String,bytes:ByteArray?) {
+        if (bytes == null) records.remove(key) else records[key] = bytes
+    }
+    override fun read(key:String) = records[key]
+    override fun clear(scope:String) { records.keys.removeAll { it == scope || it.startsWith("$scope\n") } }
+}
+
+internal class ServiceStub : Transport {
+    val origin = "https://field.example.test"
+    val storage = MemoryStore()
+    var request: suspend (String, Record?) -> Record = { _, _ -> throw IOException() }
+    var stream: suspend (String, Int, suspend (String) -> Unit) -> Unit = { _,_,_ -> error("Unexpected stream") }
+    override suspend fun follow(id: String, after: Int, token:String, progress: suspend (String)->Unit) {
+        assertEquals("test",token)
+        stream(id,after,progress)
+    }
+    override suspend fun send(path: String, method:String, token:String, body:Record?, key:String,version:Int):Record {
+        assertEquals("test",token)
+        return request(path,body)
+    }
+    override suspend fun download(address:String,token:String): ByteArray = error("Unexpected download")
+    override suspend fun upload(bytes:ByteArray,slot:Record): Unit = error("Unexpected upload")
+    fun restore(user:String = "tech", role:String = "tech"):Workspace {
+        storage.save("credentials",obj("origin" to origin,"token" to "test","expires_at" to "2099-01-01T00:00:00Z",
+            "tenant" to obj("id" to "team"),"user" to obj("id" to user,"role" to role,"active" to true)))
+        return Workspace(origin,this,storage).apply { restore() }
+    }
+}
+
+class WorkspaceTest {
+    private val symptom = obj("kind" to "symptom","id" to "symptom","seq" to 1,"payload" to obj("text" to "Noise"))
+    private val visit = obj("id" to "v","job_id" to "job","status" to "active","events" to JSONArray().put(symptom))
+    @Test fun streamInvalidatesOnlyTheVisibleVisit() = runBlocking {
+        val service = ServiceStub()
+        val workspace = service.restore()
+        service.stream = { id,cursor,report ->
+            assertEquals("v",id)
+            assertEquals(1,cursor)
+            report("reading_pages")
+        }
+        service.request = { path,_ ->
+            assertEquals("/sessions/v",path)
+            visit.adding(obj("events" to JSONArray().put(symptom).put(obj("kind" to "error","seq" to 2))))
+        }
+        var stage = ""
+        val log = mutableListOf<Int>()
+        workspace.observeVisit("v","job",visit,{ stage=it }) { log.add(it.rows("events").size) }
+        assertEquals("reading_pages",stage)
+        assertEquals(listOf(1,2),log)
+        workspace.observeVisit("v","wrong",visit,{ fail() }) { fail() }
+    }
+
+    @Test fun saveBeforeAckAndKeepSafetyStopOnRestart() = runBlocking {
+        val service = ServiceStub()
+        val w = service.restore()
+        w.store("/sessions/v",visit)
+        val row = event("v","skip",obj("for_card_seq" to 2,"reason" to "unsafe"))
+        w.enqueue(listOf(row))
+        val answer = row.obj("body").adding(obj("seq" to 3))
+        service.request = { path, _ ->
+            assertEquals("/sync",path)
+            val body = obj("session" to visit, "event" to answer)
+            obj("results" to JSONArray().put(obj("id" to row.id,"status" to 201,"body" to body)))
+        }
+        w.sync()
+        assertTrue(w.queue.isEmpty())
+        service.request = { _,_ -> throw IOException() }
+        val restarted = service.restore()
+        assertTrue(restarted.get("/sessions/v").rows("events").any(::safetyStop))
+        assertTrue(restarted.offline)
+    }
+
+    @Test fun unsentWorkIsIsolatedAndRevocationRemovesCachedContent() = runBlocking {
+        val service = ServiceStub()
+        val w = service.restore()
+        w.saveDraft("draft",obj("note" to "synthetic"))
+        w.store("/sessions/v",visit)
+        w.enqueue(listOf(event("v","note",obj("text" to "Test"))))
+        service.request = { _,_ -> throw ServiceError(401,"Expired") }
+        assertTrue(runCatching { w.get("/sessions/v") }.isFailure)
+        assertFalse(w.signedIn)
+        val next = service.restore("other")
+        assertTrue(next.queue.isEmpty())
+        assertEquals(0,next.drafts.length())
+        val restored = service.restore()
+        assertEquals(1,restored.queue.size)
+        assertEquals("synthetic",restored.drafts.obj("draft").str("note"))
+        assertEquals(0,restored.cached("/sessions/v").length())
+        restored.signOut()
+        assertTrue(service.restore().queue.isEmpty())
+    }
+}

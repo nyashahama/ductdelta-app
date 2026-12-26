@@ -55,7 +55,11 @@ extension FieldTests {
         let a = change("a", "/jobs/a", ["asset_id": "b"], method: "PATCH", version: 3)
         let b = change("a", "/jobs/a/close", [:])
         let c = event("c", "note", ["text": "test"])
-        let ok: Record = ["id": a.id, "status": 200]
+        let ok: Record = ["id": a.id, "status": 200,"body":["id":"a","asset_id":"b","version":4,"status":"open"] as Record]
+        let wrong = ok.adding(["body":["id":"wrong"]])
+        XCTAssertEqual(reconcile([a],[wrong]).first?.id, a.id)
+        let unrelated: Record = ["id":c.id,"status":201,"body":["session":["id":"d"]]]
+        XCTAssertEqual(reconcile([c],[unrelated]).first?.id,c.id)
         XCTAssertEqual(a.str("if_match"), "\"3\"")
         XCTAssertEqual(reconcile([a], [ok, ok]).first?.id, a.id)
         XCTAssertEqual(reconcile([a], []).first?.id, a.id)

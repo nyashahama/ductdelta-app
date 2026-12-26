@@ -1,0 +1,138 @@
+import Foundation
+
+/// A 2xx response is only a receipt for the same resource and operation.
+func validReceipt(_ row:Record,_ body:Record) -> Bool {
+    let path = row.str("path").components(separatedBy:"/")
+    guard (3...5).contains(path.count), path[1] == "v1" else { return false }
+    let resource = path[2], sent = row.obj("body")
+    let target = path.count > 3 ? path[3] : sent.id
+    let action = path.count > 4 ? path[4] : ""
+    guard !target.isEmpty else { return false }
+    if action == "close" || resource == "fix-records" {
+        let linked:String
+        switch resource {
+        case "sessions": linked = body.str("session_id")
+        case "jobs": linked = body.str("job_id")
+        case "fix-records": linked = body.id
+        default: return false
+        }
+        return target == linked && !body.id.isEmpty && !body.str("job_id").isEmpty && !body.str("asset_id").isEmpty &&
+            body.int("version") > 0 && !body.str("root_cause").trimmed.isEmpty &&
+            (action != "close" || sent.obj("fix_record").id == body.id) &&
+            (sent["expected_asset_id"] == nil || sent.str("expected_asset_id") == body.str("asset_id"))
+    }
+    if resource == "sessions" {
+        let session = action == "abandon" ? body : body.obj("session")
+        guard session.id == target, !session.str("job_id").isEmpty,
+              ["active","concluded","closed","abandoned"].contains(session.str("status")) else { return false }
+        let received = body.obj("event"), payload = received.obj("payload")
+        if action.isEmpty { return session.str("job_id") == sent.str("job_id") }
+        guard received.int("seq") >= 2, !received.id.isEmpty else { return false }
+        switch action {
+        case "events":
+            return received.id == sent.id && received.str("kind") == sent.str("kind") &&
+                payload.int("for_card_seq") == sent.obj("payload").int("for_card_seq") && (!safetyStop(sent) || safetyStop(received))
+        case "conclusion":
+            return received.id == sent.str("event_id") && payload.int("card_seq") == sent.int("card_seq") &&
+                received.str("kind") == (sent.str("decision") == "accept" ? "conclusion_accepted" : "conclusion_rejected")
+        case "abandon":
+            return received.id == sent.str("event_id") && received.str("kind") == "abandoned" &&
+                session.str("status") == "abandoned" && payload.str("reason") == sent.str("reason")
+        default: return false
+        }
+    }
+    guard body.id == target, body.int("version") > 0 else { return false }
+    switch resource {
+    case "jobs":
+        return ["open","in_progress","closed","cancelled"].contains(body.str("status")) &&
+            (sent["asset_id"] == nil || sent.str("asset_id") == body.str("asset_id"))
+    case "assets": return !body.str("site_id").isEmpty && !body.str("model_text").isEmpty
+    case "sites": return !body.str("name").isEmpty
+    default: return false
+    }
+}
+
+extension Workspace {
+    private func rememberJob(_ job:Record) throws {
+        let previous = try cached("/jobs/" + job.id)
+        guard previous.int("version") <= job.int("version") else { return }
+        var next = previous.adding(job)
+        next.removeValue(forKey:"details")
+        let unit = next.str("asset_id")
+        if next.obj("asset").id != unit {
+            next["asset"] = unit.isEmpty ? nil : try cached("/assets/" + unit)
+        }
+        try store("/jobs/" + job.id,next)
+        for path in [dayPath,historyPath] {
+            let page = try cached(path)
+            var items = page.rows("items")
+            let existing = items.firstIndex { $0.id == next.id }
+            let mine = next.str("assigned_to") == profile.obj("user").id
+            let show = mine && (path == dayPath || ["closed","cancelled"].contains(next.str("status")))
+            if let existing { items.remove(at:existing) }
+            if show { items.insert(next,at:existing ?? 0) }
+            if show || existing != nil { try store(path,page.adding(["items":items])) }
+        }
+    }
+
+    // Write through the cache first. A failed write leaves the original queue
+    // item and idempotency key available for replay after a restart.
+    func rememberReceipt(_ row:Record,_ body:Record) throws -> Bool {
+        let path = row.str("path").components(separatedBy:"/")
+        let action = path.count > 4 ? path[4] : ""
+        if action == "close" || path[2] == "fix-records" {
+            let target = "/fix-records/" + body.id
+            if try cached(target).int("version") <= body.int("version") { try store(target,body) }
+            let jobID = body.str("job_id"), sessionID = body.str("session_id")
+            var job = try cached("/jobs/" + jobID)
+            if action == "close", !sessionID.isEmpty {
+                let visit = try cached("/sessions/" + sessionID)
+                if !visit.isEmpty {
+                    guard visit.str("job_id") == jobID else { return false }
+                    try store("/sessions/" + sessionID,visit.adding(["status":"closed"]))
+                }
+            }
+            if action == "close", job.id == jobID, job.str("asset_id") == body.str("asset_id"),
+               !job.strings("fix_record_ids").contains(body.id) || job.str("fix_record_id") == body.id {
+                job["status"] = "closed"
+                job["closed_at"] = body.str("confirmed_at")
+                job["fix_record_id"] = body.id
+                job["fix_record_ids"] = [body.id] + job.strings("fix_record_ids").filter { $0 != body.id }
+                if !sessionID.isEmpty && job.obj("session").id == sessionID {
+                    job["session"] = job.obj("session").adding(["status":"closed"])
+                }
+                try rememberJob(job)
+            }
+        } else if path[2] == "jobs" {
+            try rememberJob(body)
+        } else if path[2] == "sessions" {
+            let summary = action == "abandon" ? body : body.obj("session")
+            let target = "/sessions/" + summary.id
+            let old = try cached(target)
+            guard old.isEmpty || old.str("job_id") == summary.str("job_id") else { return false }
+            let event = body.obj("event")
+            var events = old.rows("events")
+            if !event.id.isEmpty {
+                if events.contains(where:{ ($0.id == event.id) != ($0.int("seq") == event.int("seq")) }) { return false }
+                if !events.contains(where:{ $0.id == event.id }) { events.append(event) }
+            }
+            var next = old.adding(summary)
+            next.removeValue(forKey:"event")
+            next["events"] = events.sorted { $0.int("seq") < $1.int("seq") }
+            if ["closed","abandoned"].contains(old.str("status")) { next["status"] = old.str("status") }
+            try store(target,next)
+            var job = try cached("/jobs/" + summary.str("job_id"))
+            if !job.isEmpty, !["cancelled","closed"].contains(job.str("status")),
+               job.obj("session").id == summary.id || (action.isEmpty && job.str("asset_id") == row.obj("body").str("expected_asset_id")) {
+                job["session"] = summary
+                if action.isEmpty { job["status"] = "in_progress" }
+                try rememberJob(job)
+            }
+        } else if ["assets","sites"].contains(path[2]) {
+            let target = "/" + path[2] + "/" + body.id
+            let old = try cached(target)
+            if old.int("version") <= body.int("version") { try store(target,old.adding(body)) }
+        } else { return false }
+        return true
+    }
+}

@@ -189,6 +189,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     }
 
     fun enqueue(changes: List<Record>, draft: String = "") {
+        require(signedIn && (queue + changes).map { it.id }.toSet().size == queue.size + changes.size)
         val edits = json(drafts.toString())
         edits.remove(draft)
         persist(queue + changes, edits)
@@ -266,7 +267,13 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         }
         val results = request("/sync", "POST", obj("mutations" to JSONArray(wire))).rows("results")
             .filter { receipt -> batch.any { it.id == receipt.id } }
-        val remaining = reconcile(queue, results).map { row ->
+        val confirmed = results.filter { receipt ->
+            if (receipt.int("status") !in 200..299) return@filter true
+            val row = batch.single { it.id == receipt.id }
+            results.count { it.id == receipt.id } == 1 && validReceipt(row,receipt.obj("body")) &&
+                rememberReceipt(row,receipt.obj("body"))
+        }
+        val remaining = reconcile(queue, confirmed).map { row ->
             val result = results.singleOrNull { it.id == row.id }
             if (row.has("blob") && result?.int("status") == 404 && result.obj("problem").str("code") == "upload_not_found") {
                 json(row.toString()).apply { remove("error"); obj("body").obj("payload").remove("key") }
@@ -276,8 +283,6 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         for (row in batch) {
             if (remaining.any { it.id == row.id }) continue
             if (row.has("blob")) storage.write("$scope\nfiles\n${row.id}", null)
-            val body = results.single { it.id == row.id }.obj("body")
-            if (body.has("root_cause") && body.id.isNotBlank()) store("/fix-records/${body.id}", body)
         }
     }
 }

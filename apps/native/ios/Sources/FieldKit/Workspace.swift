@@ -193,6 +193,9 @@ final class Workspace {
     }
 
     func enqueue(_ changes: [Record], draft: String = "") throws {
+        guard Set((queue + changes).map(\.id)).count == queue.count + changes.count else {
+            throw ServiceError("This change is already waiting to sync.")
+        }
         var edits = drafts
         edits.removeValue(forKey: draft)
         try persist(queue + changes, edits)
@@ -289,7 +292,13 @@ final class Workspace {
         let response = try await request("/sync", method: "POST", body: ["mutations": wire])
         let ids = Set(batch.map(\.id))
         let results = response.rows("results").filter { ids.contains($0.id) }
-        let remaining: [Record] = reconcile(queue, results).map { row in
+        let confirmed = try results.filter { receipt -> Bool in
+            guard (200...299).contains(receipt.int("status")) else { return true }
+            guard let row = batch.first(where:{ $0.id == receipt.id }),
+                  results.filter({ $0.id == receipt.id }).count == 1, validReceipt(row,receipt.obj("body")) else { return false }
+            return try rememberReceipt(row,receipt.obj("body"))
+        }
+        let remaining: [Record] = reconcile(queue, confirmed).map { row in
             let receipts = results.filter { $0.id == row.id }
             if row["blob"] != nil, receipts.count == 1, let receipt = receipts.first,
                receipt.int("status") == 404, receipt.obj("problem").str("code") == "upload_not_found" {
@@ -304,8 +313,6 @@ final class Workspace {
         try persist(remaining, drafts)
         for row in batch where !remaining.contains(where: { $0.id == row.id }) {
             if row["blob"] != nil { try storage.write(scope + "\nfiles\n" + row.id, nil) }
-            if let body = results.first(where: { $0.id == row.id })?.obj("body"),
-               body["root_cause"] != nil, !body.id.isEmpty { try store("/fix-records/" + body.id, body) }
         }
     }
 }
