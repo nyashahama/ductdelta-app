@@ -6,6 +6,12 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.semantics.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -16,6 +22,41 @@ fun Record.title() = str("site_name").ifBlank { str("manufacturer_text").ifBlank
 fun String.words() = replace("_", " ").replaceFirstChar { it.uppercase() }
 fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw ServiceError(0, "Enter $label.") }
 
+@Composable private fun FieldModel.DayHeader(jobs:List<Record>,hasMore:Boolean) {
+    val count = if (hasMore) "All jobs" else if (jobs.size == 1) "1 job" else jobs.size.toString()+" jobs"
+    var expanded by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { Kicker(format(Instant.now().toString(), "EEEE, d MMMM")) }
+            TextButton({ go(Page.HISTORY) }) { Copy("History",Blue,16,true) }
+        }
+        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.weight(1f)) { Heading("Your day",30) }
+            if (jobs.isNotEmpty()) Box {
+                TextButton({ expanded = true },
+                    Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Choose job" },
+                    colors = ButtonDefaults.textButtonColors(containerColor = Sky)) {
+                    Copy(count,OnSecondary,15,true)
+                    Icon(Icons.Default.ArrowDropDown,null,tint = OnSecondary)
+                }
+                DropdownMenu(expanded,{ expanded = false },containerColor = White) {
+                    for (job in jobs) DropdownMenuItem(text = {
+                        Copy(joined(job.str("external_ref"),workspace.withJobSite(job).obj("asset").title()),Ink)
+                    }, onClick = { expanded = false; go(Page.JOB,job.id) })
+                    if (hasMore) DropdownMenuItem(text = { Copy("Show more",Blue,16,true) },onClick = {
+                        expanded = false
+                        if (results.has("items")) search("",true) else more()
+                    })
+                }
+            }
+            IconButton({ go(Page.PROFILE) },Modifier.size(48.dp).semantics { contentDescription = "Open profile" }) {
+                TechnicianBadge()
+            }
+        }
+    }
+}
+
 @Composable fun FieldModel.Jobs() {
     val today = route.page == Page.DAY
     val find = route.page == Page.FIND
@@ -23,12 +64,10 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     val scope = field("assigned").ifBlank { "me" }
     val search = { search(query("/jobs", "assigned" to field("assigned").ifBlank { "me" }, "q" to field("q"), "include" to "details", "limit" to "50",
         "view" to if (today) "day" else if (find) "" else "history")) }
+    val source = if (results.has("items")) results else record
+    val jobs = listJobs(source.rows("items"),workspace.queue,route.page,filter,results.has("items"))
     if (today) {
-        Kicker(format(Instant.now().toString(), "EEEE, d MMMM"))
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Heading("Your day", 35)
-            androidx.compose.material3.TextButton({ go(Page.HISTORY) }) { Copy("History", Blue, 16, true) }
-        }
+        DayHeader(jobs,source.str("next_cursor").isNotBlank())
         if (!workspace.earlierClear)
             Link("Review earlier work",Icons.Default.Refresh,"Earlier version of DuctDelta") { go(Page.SYNC) }
         if (lead) Link("Lead inbox", Icons.Default.Email) { go(Page.INBOX) }
@@ -42,8 +81,6 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         Input("q","Site, unit, reference or issue","Search work orders",onDone = search)
         Action("Search", icon = Icons.Default.Search, onClick = search)
     }
-    val source = if (results.has("items")) results else record
-    val jobs = listJobs(source.rows("items"),workspace.queue,route.page,filter,results.has("items"))
     if (source.flag("saved") && jobs.isNotEmpty())
         Copy(if (route.page == Page.HISTORY) "Showing completed jobs saved on this phone." else "Showing saved jobs.",Blue,15,true)
     if (jobs.isEmpty() && !busy) {
@@ -86,7 +123,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         Copy(asset.str("site_address"), Muted,15)
         Copy(job.str("reported_fault").take(140), Ink, 17)
         Copy(asset.equipment, Muted, 15)
-        Copy(joined(if (job.str("assigned_to") == user.id) "" else job.obj("assignee").str("name"),
+        Copy(joined(assignedToLabel(job,user.id),
             format(job.str("closed_at").ifBlank { job.str("opened_at") })), Muted,14)
         val item = workspace.corrections(job.id).firstOrNull()
         if (item != null) Action("Open unsent report") { go(Page.CORRECT,item.id,item.job) }
@@ -116,7 +153,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
             Panel {
                 Kicker("Reported issue")
                 Copy(job.str("reported_fault").ifBlank { "No issue recorded" }, Ink, 19, true)
-                Copy(joined(job.obj("assignee").str("name"),format(job.str("opened_at"))), size = 15)
+                Copy(joined(assignedToLabel(job,user.id),format(job.str("opened_at"))), size = 15)
                 if (asset.id.isNotBlank() && job.flag("pending")) Copy(asset.equipment,Ink,16,true)
                 else if (asset.id.isNotBlank()) Link(asset.equipment, Icons.Default.Build,"Unit details and history") { go(Page.UNIT,asset.id) }
             }

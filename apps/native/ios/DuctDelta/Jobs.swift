@@ -16,16 +16,51 @@ extension FieldScreen {
         return listJobs(source.rows("items"),workspace.queue,route.page,field("q"),m.results["items"] != nil)
     }
 
+    private func dayHeader(_ orders:[Record],_ more:Bool) -> some View {
+        let count = more ? "All jobs" : orders.count == 1 ? "1 job" : "\(orders.count) jobs"
+        return VStack(alignment:.leading,spacing:0) {
+            HStack(spacing:8) {
+                kicker(m.format(Date(),"EEEE, d MMMM"))
+                Button("History") { m.go(.history) }
+                    .font(.custom("Geist-SemiBold",size:16))
+                    .frame(minWidth:48,minHeight:48)
+            }
+            HStack(spacing:10) {
+                heading("Your day",30)
+                if !orders.isEmpty {
+                    Menu {
+                        ForEach(orders,id:\.id) { job in
+                            let site = workspace.withJobSite(job).obj("asset").site
+                            Button([job.str("external_ref"),site].joinedNonEmpty()) {
+                                m.go(.job,job.id)
+                            }
+                        }
+                        if more {
+                            Button("Show more") {
+                                if m.results["items"] != nil { m.search("",append:true) }
+                                else { m.more() }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing:4) {
+                            Text(count).font(.custom("Geist-SemiBold",size:15))
+                            Image(systemName:"chevron.down").font(.footnote.bold())
+                        }.padding(.horizontal,10).frame(minHeight:48)
+                            .foregroundStyle(Color.onSecondary).background(Color.sky,in:Capsule())
+                    }.accessibilityLabel("Choose job").accessibilityValue(count)
+                }
+                Button { m.go(.profile) } label: { technicianBadge }
+                    .buttonStyle(.plain).accessibilityLabel("Open profile")
+            }
+        }
+    }
+
     @ViewBuilder var jobs: some View {
         let today = route.page == .day
         let orders = visibleJobs
         let source = m.results["items"] != nil ? m.results : data
         if today {
-            kicker(m.format(Date(),"EEEE, d MMMM"))
-            HStack {
-                heading("Your day",35)
-                Button("History") { m.go(.history) }.frame(minHeight:48)
-            }
+            dayHeader(orders,!source.str("next_cursor").isEmpty)
             if !workspace.earlierClear {
                 link("Review earlier work","arrow.triangle.2.circlepath","Earlier version of DuctDelta") { m.go(.sync) }
             }
@@ -88,7 +123,7 @@ extension FieldScreen {
                         copy(unit.str("site_address"),.muted,15)
                         copy(String(job.str("reported_fault").prefix(140)),.ink,17)
                         copy(unit.equipment,.muted,15)
-                        copy([job.str("assigned_to") == m.user.id ? "" : job.obj("assignee").str("name"),
+                        copy([assignedToLabel(job,m.user.id),
                               m.format(job.str("closed_at").fallback(job.str("opened_at")))].joinedNonEmpty(),.muted,14)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("job-" + job.id)
@@ -130,7 +165,7 @@ extension FieldScreen {
         panel {
             kicker("Reported issue")
             copy(data.str("reported_fault").fallback("No issue recorded"),.ink,19,true)
-            copy([data.obj("assignee").str("name"),m.format(data.str("opened_at"))].joinedNonEmpty(),.muted,15)
+            copy([assignedToLabel(data,m.user.id),m.format(data.str("opened_at"))].joinedNonEmpty(),.muted,15)
             if !unit.id.isEmpty && data.flag("pending") { copy(unit.equipment,.ink,16,true) }
             else if !unit.id.isEmpty { link(unit.equipment,"wrench","Unit details and history") { m.go(.unit,unit.id) } }
         }
