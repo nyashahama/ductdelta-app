@@ -17,6 +17,43 @@ final class CheckCorrectionTests:XCTestCase {
             .adding(["status":422,"error":"Review"])
     }
 
+    @MainActor func testOfflineCorrectionRechecksOwnerAndKeepsQueuePosition() async throws {
+        let api = ServiceStub(), work = try api.restore()
+        let first = change("new","/jobs",["id":"new","reported_fault":"Leaks"])
+        let last = change("end","/jobs",["id":"end","reported_fault":"Smoke"])
+        let refused = refused()
+        try work.store("/jobs/job",job)
+        try work.enqueue([first,refused,last])
+        let review = try XCTUnwrap(work.correction(refused.id))
+        XCTAssertNil(work.correction(refused.id,job:"other"))
+        XCTAssertEqual(work.corrections(for:"job"),[review])
+        XCTAssertEqual(try api.restore().queue.map(\.id),[first.id,refused.id,last.id])
+        XCTAssertThrowsError(try work.correct(review,work.epoch + 1,"unverified","Site closed"))
+        try work.store("/jobs/job",job.adding(["version":4]))
+        XCTAssertThrowsError(try work.correct(review,work.epoch,"unverified","Site closed"))
+        let current = try XCTUnwrap(work.correction(refused.id))
+        try work.correct(current,work.epoch,"unverified","Site closed")
+        XCTAssertThrowsError(try work.correct(current,work.epoch,"unverified","Site closed"))
+        let again = try api.restore()
+        XCTAssertEqual(again.queue.count,3)
+        XCTAssertEqual(again.queue.first?.id,first.id)
+        XCTAssertEqual(again.queue.last?.id,last.id)
+        XCTAssertNotEqual(again.queue[1].id,refused.id)
+        XCTAssertEqual(again.queue[1].obj("body").obj("fix_record").str("service_result"),"unverified")
+        XCTAssertTrue(again.corrections().isEmpty)
+    }
+
+    @MainActor func testGuidedCorrectionFindsOnlyTheActiveVisit() async throws {
+        let work = try ServiceStub().restore(), row = refused(true)
+        try work.store("/jobs/job",job.adding(["status":"in_progress","session":visit]))
+        try work.store("/sessions/visit",visit)
+        try work.enqueue([row])
+        XCTAssertEqual(work.correction(row.id)?.job,"job")
+        XCTAssertEqual(work.corrections(for:"job").first?.session,"visit")
+        try work.store("/sessions/visit",visit.adding(["status":"closed"]))
+        XCTAssertNil(work.correction(row.id))
+    }
+
     func testCorrectionOnlyReplacesEvidenceAndIDsOnce() throws {
         for guided in [false,true] {
             let row = refused(guided), detail = guided ? visit : [:]

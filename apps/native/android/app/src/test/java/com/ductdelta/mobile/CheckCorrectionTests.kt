@@ -22,6 +22,45 @@ class CheckCorrectionTests {
             .put("status",422).put("error","Review")
     }
 
+    @Test fun offlineCorrectionRechecksOwnerAndKeepsQueuePosition() = kotlinx.coroutines.runBlocking {
+        val api = ServiceStub()
+        val work = api.restore()
+        val first = change("new","/jobs",obj("id" to "new","reported_fault" to "Leaks"))
+        val last = change("end","/jobs",obj("id" to "end","reported_fault" to "Smoke"))
+        val row = refused()
+        work.store("/jobs/job",job)
+        work.enqueue(listOf(first,row,last))
+        val review = requireNotNull(work.correction(row.id))
+        assertNull(work.correction(row.id,"other"))
+        assertEquals(listOf(review),work.corrections("job"))
+        assertEquals(listOf(first.id,row.id,last.id),api.restore().queue.map { it.id })
+        assertTrue(runCatching { work.correct(review,work.epoch+1,"unverified","Site closed") }.isFailure)
+        work.store("/jobs/job",job.adding(obj("version" to 4)))
+        assertTrue(runCatching { work.correct(review,work.epoch,"unverified","Site closed") }.isFailure)
+        val current = requireNotNull(work.correction(row.id))
+        work.correct(current,work.epoch,"unverified","Site closed")
+        assertTrue(runCatching { work.correct(current,work.epoch,"unverified","Site closed") }.isFailure)
+        val again = api.restore()
+        assertEquals(3,again.queue.size)
+        assertEquals(first.id,again.queue.first().id)
+        assertEquals(last.id,again.queue.last().id)
+        assertNotEquals(row.id,again.queue[1].id)
+        assertEquals("unverified",again.queue[1].obj("body").obj("fix_record").str("service_result"))
+        assertTrue(again.corrections().isEmpty())
+    }
+
+    @Test fun guidedCorrectionFindsOnlyTheActiveVisit() = kotlinx.coroutines.runBlocking {
+        val work = ServiceStub().restore()
+        val row = refused(true)
+        work.store("/jobs/job",job.adding(obj("status" to "in_progress","session" to visit)))
+        work.store("/sessions/visit",visit)
+        work.enqueue(listOf(row))
+        assertEquals("job",work.correction(row.id)?.job)
+        assertEquals("visit",work.corrections("job").firstOrNull()?.session)
+        work.store("/sessions/visit",visit.adding(obj("status" to "closed")))
+        assertNull(work.correction(row.id))
+    }
+
     @Test fun correctionOnlyReplacesEvidenceAndIDsOnce() {
         for (guided in listOf(false,true)) {
             val row = refused(guided)
