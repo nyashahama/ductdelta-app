@@ -39,7 +39,7 @@ private struct VisitNoteSheet:View {
                     focused = false
                     m.saveNote(target)
                     dismiss()
-                }
+                }.accessibilityIdentifier("visit-note-save")
                 copy("Closing keeps this draft on your phone. Saved notes appear in the visit log.",.muted,15)
             }.padding(20)
         }.scrollDismissesKeyboard(.interactively)

@@ -102,7 +102,10 @@ final class FieldUITests: XCTestCase {
         observation.typeText("Vent checked")
         tap("Hide keyboard")
         capture("39-visit-note")
-        tap("Save note")
+        let directSave = app.buttons["visit-note-save"]
+        ready(directSave,"Save note")
+        XCTAssertEqual(directSave.label,"Save note")
+        directSave.tap()
         let banner = "Offline · 1 waiting"
         XCTAssertTrue(app.buttons[banner].firstMatch.waitForExistence(timeout:30))
         app.terminate()
