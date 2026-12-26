@@ -59,6 +59,10 @@ source paths, schema and web checks describe the earlier client.
   Group draft readings by visit and order them by card sequence. Show the
   actual step number. Reject a reading link if its unit is incompatible
   with the saved check.
+- On iPhone, open secondary visit actions and the Day job picker with
+  standard buttons and scrollable sheets. Keep a single note editor and
+  close the active sheet on an account or visit change. Wrap long job
+  labels without losing their distinguishing details.
 - Use the current authenticated visit and verified evidence for a step.
   Preserve local safety stops even after a failed send or discard. Keep
   unsent observations out of read-only logs. Bind corrections to the

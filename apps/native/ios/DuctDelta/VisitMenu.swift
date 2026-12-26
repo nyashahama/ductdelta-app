@@ -64,10 +64,15 @@ private struct VisitNoteSheet: View {
     }
 }
 
+private enum VisitSheet: Int, Identifiable {
+    case note, actions
+    var id: Int { rawValue }
+}
+
 struct VisitMenu: View {
     let m: FieldModel
     let target: VisitTools
-    @State private var writing = false
+    @State private var presented: VisitSheet?
 
     var body: some View {
         Button {
@@ -76,23 +81,56 @@ struct VisitMenu: View {
             Image(systemName: "list.bullet").frame(width: 48, height: 48)
         }.accessibilityLabel("Visit log")
         Button {
-            writing = true
+            presented = .note
         } label: {
             Image(systemName: "square.and.pencil").frame(width: 48, height: 48)
         }.accessibilityLabel("Note")
-            .sheet(isPresented: $writing) {
-                VisitNoteSheet(m: m, target: target).presentationDragIndicator(.visible)
-            }
-            .onChange(of: target) { _, _ in writing = false }
-        Menu {
-            Button("Add note", systemImage: "square.and.pencil") { writing = true }
-            Button("Ask a lead", systemImage: "envelope") { m.go(.help, target.id) }
-            Button("Plan a follow-up", systemImage: "calendar") { m.visitDestination(.plan, target) }
-            Button("Record repair", systemImage: "wrench") { m.visitDestination(.repair, target) }
-            Button("Refresh", systemImage: "arrow.clockwise") { m.perform { try await m.refresh() } }
+        Button {
+            presented = .actions
         } label: {
-            Label("More actions", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
-                .frame(width: 48, height: 48).contentShape(Rectangle())
+            Image(systemName: "ellipsis.circle").frame(width: 48, height: 48)
+        }.accessibilityLabel("More actions")
+            .sheet(item: $presented) { mode in
+                VisitSheetContent(m: m, target: target, mode: mode)
+                    .presentationDragIndicator(.visible)
+            }
+            .onChange(of: target) { _, _ in presented = nil }
+    }
+}
+
+private struct VisitSheetContent: View {
+    let m: FieldModel
+    let target: VisitTools
+    let mode: VisitSheet
+    @Environment(\.dismiss) private var dismiss
+    @State private var writing = false
+
+    private func open(_ action: () -> Void) {
+        dismiss()
+        if m.visitTarget == target { action() }
+    }
+
+    var body: some View {
+        if mode == .note || writing {
+            VisitNoteSheet(m: m, target: target)
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        heading("Visit actions")
+                        Button {
+                            dismiss()
+                        } label: {
+                            Image(systemName: "xmark").frame(width: 48, height: 48)
+                        }.accessibilityLabel("Close actions")
+                    }
+                    link("Add note", "square.and.pencil") { writing = true }
+                    link("Ask a lead", "envelope") { open { m.go(.help, target.id) } }
+                    link("Plan a follow-up", "calendar") { open { m.visitDestination(.plan, target) } }
+                    link("Record repair", "wrench") { open { m.visitDestination(.repair, target) } }
+                    link("Refresh", "arrow.clockwise") { open { m.perform { try await m.refresh() } } }
+                }.padding(20)
+            }.presentationDetents([.height(430), .large])
         }
     }
 }

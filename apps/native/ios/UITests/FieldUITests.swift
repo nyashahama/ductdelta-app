@@ -44,18 +44,6 @@ final class FieldUITests: XCTestCase {
                 "Start diagnosis", "View latest report", "View nameplate", "View report",
             ].contains(label)
         let button = lazyRow ? reveal(label) : app.buttons[label].firstMatch
-        // iOS 18 can expose a menu and its UIKit button at the same
-        // bounds. Require the named menu and an enabled, tappable button.
-        if ["More actions", "Choose job"].contains(label),
-            button.waitForExistence(timeout: 10), !button.isHittable
-        {
-            let actions = button.descendants(matching: .button)
-            if actions.count == 1, actions.firstMatch.frame == button.frame {
-                ready(actions.firstMatch, label)
-                actions.firstMatch.tap()
-                return
-            }
-        }
         ready(button, label)
         button.tap()
     }
@@ -131,6 +119,9 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Close note"].waitForExistence(timeout: 15))
         tap("Close note")
         tap("More actions")
+        XCTAssertTrue(app.buttons["Close actions"].waitForExistence(timeout: 10))
+        ready(app.buttons["Add note"].firstMatch, "Add note")
+        capture("64-visit-actions")
         tap("Add note")
         let observation = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
         ready(observation, "Observation")

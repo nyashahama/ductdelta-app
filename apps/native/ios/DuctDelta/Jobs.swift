@@ -7,8 +7,6 @@ extension Dictionary where Key == String, Value == Any {
 
 extension FieldScreen {
     private func dayHeader(_ orders: [Record], _ more: Bool) -> some View {
-        let labels = workLabels(orders.map { workspace.withJobSite($0) }, m.zone)
-        let count = more ? "All jobs" : orders.count == 1 ? "1 job" : "\(orders.count) jobs"
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 kicker(m.format(Date(), "EEEE, d MMMM"))
@@ -18,27 +16,7 @@ extension FieldScreen {
             }
             HStack(spacing: 10) {
                 heading("Your day", 30)
-                if !orders.isEmpty {
-                    Menu {
-                        ForEach(orders, id: \.id) { job in
-                            let title = labels[job.id]?.picker ?? ""
-                            Button(title.fallback(job.str("reported_fault")).fallback("Work order")) {
-                                m.go(.job, job.id)
-                            }
-                        }
-                        if more {
-                            Button("Show more") {
-                                m.more()
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(count).font(.custom("Geist-SemiBold", size: 15))
-                            Image(systemName: "chevron.down").font(.footnote.bold())
-                        }.padding(.horizontal, 10).frame(minHeight: 48)
-                            .foregroundStyle(Color.onSecondary).background(Color.sky, in: Capsule())
-                    }.accessibilityLabel("Choose job").accessibilityValue(count)
-                }
+                if !orders.isEmpty { DayJobPicker(m: m, orders: orders, more: more) }
                 Button {
                     m.go(.profile)
                 } label: {
@@ -455,5 +433,54 @@ private struct SiteAddressRow: View {
             .buttonStyle(.plain)
             if !feedback.isEmpty { copy(feedback, .ink, 15, true) }
         }
+    }
+}
+
+private struct DayJobPicker: View {
+    let m: FieldModel
+    let orders: [Record]
+    let more: Bool
+    @State private var picking = false
+
+    var body: some View {
+        let count = more ? "All jobs" : orders.count == 1 ? "1 job" : "\(orders.count) jobs"
+        Button {
+            picking = true
+        } label: {
+            HStack(spacing: 4) {
+                Text(count).font(.custom("Geist-SemiBold", size: 15))
+                Image(systemName: "chevron.down").font(.footnote.bold())
+            }.padding(.horizontal, 10).frame(minHeight: 48)
+                .foregroundStyle(Color.onSecondary).background(Color.sky, in: Capsule())
+        }.accessibilityLabel("Choose job").accessibilityValue(count)
+            .sheet(isPresented: $picking) {
+                let labels = workLabels(orders.map { m.workspace.withJobSite($0) }, m.zone)
+                VStack(spacing: 8) {
+                    HStack {
+                        heading("Choose job")
+                        Button {
+                            picking = false
+                        } label: {
+                            Image(systemName: "xmark").frame(width: 48, height: 48)
+                        }.accessibilityLabel("Close job list")
+                    }.padding(.horizontal, 20).padding(.top, 16)
+                    ScrollView {
+                        LazyVStack(spacing: 8) {
+                            ForEach(orders, id: \.id) { job in
+                                let title = labels[job.id]?.picker ?? ""
+                                link(title.fallback(job.str("reported_fault")).fallback("Work order")) {
+                                    picking = false
+                                    m.go(.job, job.id)
+                                }
+                                Divider()
+                            }
+                            if more {
+                                action("Show more", primary: false, enabled: !m.busy) { m.more() }
+                            }
+                        }.padding(.horizontal, 20).padding(.bottom, 20)
+                    }
+                }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+            }
+            .onChange(of: m.workspace.epoch) { _, _ in picking = false }
     }
 }
