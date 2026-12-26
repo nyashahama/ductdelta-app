@@ -1,0 +1,78 @@
+"""Launch a single isolated device tour with one lost acknowledgement.
+
+The public preview fixture has no link controls. Only the device walkthroughs
+use this subclass. Neither app knows about the controls or receives a test flag.
+"""
+from threading import Lock
+from uuid import UUID
+
+from fixture import Handler, ThreadingHTTPServer, events, visit
+
+
+class DeviceServer(ThreadingHTTPServer):
+    def __init__(self, address, handler, *, log=None):
+        if address[0] != "127.0.0.1":
+            raise ValueError("The walkthrough only runs on loopback")
+        super().__init__(address, handler)
+        self.log = events if log is None else log
+        self.lock = Lock()
+        self.offline = False
+        self.original = None
+        self.receipt = None
+        self.replayed = False
+
+
+class DeviceHandler(Handler):
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        server = self.server
+        if self.command == "GET" and self.path == "/__field/reconnect":
+            with server.lock:
+                server.offline = False
+            self.respond({"connected": True})
+            return False
+        if self.command == "GET" and self.path == "/__field/result":
+            with server.lock:
+                notes = [e for e in server.log if e["kind"] == "note"]
+                ok = server.replayed and len(notes) == 1
+            self.respond({"replayed": ok}, 200 if ok else 409)
+            return False
+        if self.path.startswith("/v1/") and server.offline:
+            self.close_connection = True
+            return False
+        return True
+
+    def sync(self, body):
+        mutations = body.get("mutations", [])
+        if len(mutations) != 1 or mutations[0]["body"].get("kind") != "note":
+            return super().sync(body)
+        row = mutations[0]
+        sent = row["body"]
+        server = self.server
+        with server.lock:
+            if server.original is None:
+                if (row.get("method") != "POST" or row.get("path") != "/v1/sessions/visit/events"
+                        or row.get("resource_id") != "visit" or row["id"] != row["idempotency_key"]
+                        or UUID(row["id"]).version != 7 or UUID(sent["id"]).version != 7
+                        or not sent.get("client_created_at")
+                        or sent.get("payload") != {"text": "Vent checked", "v": 1}):
+                    return self.respond({}, 422)
+                note = dict(sent, seq=len(server.log)+1, actor="tech", actor_user_id="tech",
+                            created_at="2026-07-01T12:15:00Z")
+                server.log.append(note)
+                server.original = row
+                server.receipt = dict(id=row["id"], status=201, body=dict(session=visit, event=note))
+                # The server committed the note, but the radio dropped before
+                # the client could read its response. Remain offline across launch.
+                server.offline = True
+                self.close_connection = True
+                return
+            if row != server.original:
+                return self.respond({}, 409)
+            server.replayed = True
+            return self.respond(dict(results=[server.receipt]))
+
+
+if __name__ == "__main__":
+    DeviceServer(("127.0.0.1", 8787), DeviceHandler).serve_forever()

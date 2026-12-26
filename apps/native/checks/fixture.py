@@ -250,24 +250,27 @@ class Handler(BaseHTTPRequestHandler):
             routes[resource+"/help"] = routes["/sessions/visit/help"]
             return self.respond(dict(session=session, event=issue), 201)
         if self.path == "/v1/sync":
-            results = []
-            for mutation in body["mutations"]:
-                sent = mutation["body"]
-                if mutation["path"] == "/v1/sessions/visit/events" and sent["kind"] == "reading":
-                    reading = sent["payload"]
-                    if reading["for_card_seq"] != 2 or reading["quantity"] != {"unit": "degF", "value": 54}:
-                        return self.respond({}, 422)
-                    if len(events) == 2:
-                        events.append(dict(sent, seq=3, actor="tech", actor_user_id="tech", created_at="2026-07-01T12:10:00Z"))
-                        follow = dict(kind="ask", title="Is the fan running?", instruction="Use the status display.",
-                                      safety=[], choices=["Yes", "No"], citations=[], hypotheses=[])
-                        events.append(dict(id="c2", seq=4, kind="step_card", payload=dict(v=1, step_number=2,
-                            for_seq=3, card=follow, validation=events[1]["payload"]["validation"])))
-                    results.append(dict(id=mutation["id"], status=201, body=dict(session=visit, event=events[2])))
-                else:
-                    results.append(dict(id=mutation["id"], status=422, problem=dict(detail="Unexpected test action")))
-            return self.respond(dict(results=results))
+            return self.sync(body)
         self.respond({}, 404)
+
+    def sync(self, body):
+        results = []
+        for mutation in body["mutations"]:
+            sent = mutation["body"]
+            if mutation["path"] == "/v1/sessions/visit/events" and sent["kind"] == "reading":
+                reading = sent["payload"]
+                if reading["for_card_seq"] != 2 or reading["quantity"] != {"unit": "degF", "value": 54}:
+                    return self.respond({}, 422)
+                if len(events) == 2:
+                    events.append(dict(sent, seq=3, actor="tech", actor_user_id="tech", created_at="2026-07-01T12:10:00Z"))
+                    follow = dict(kind="ask", title="Is the fan running?", instruction="Use the status display.",
+                                  safety=[], choices=["Yes", "No"], citations=[], hypotheses=[])
+                    events.append(dict(id="c2", seq=4, kind="step_card", payload=dict(v=1, step_number=2,
+                        for_seq=3, card=follow, validation=events[1]["payload"]["validation"])))
+                results.append(dict(id=mutation["id"], status=201, body=dict(session=visit, event=events[2])))
+            else:
+                results.append(dict(id=mutation["id"], status=422, problem=dict(detail="Unexpected test action")))
+        return self.respond(dict(results=results))
 
 
 if __name__ == "__main__":
