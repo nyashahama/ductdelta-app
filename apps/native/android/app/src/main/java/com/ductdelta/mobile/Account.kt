@@ -239,6 +239,20 @@ private fun FieldModel.SignedInDevices() {
 }
 
 @Composable
+private fun FieldModel.DiscardControl(name: String, earlier: Boolean = false) {
+    val review = workspace.draftRemoval(name) ?: return
+    key(review) {
+        Confirm(
+            if (earlier) "Discard earlier draft" else "Discard draft",
+            "Remove this draft from this phone?",
+            true,
+        ) {
+            perform { workspace.discardDraft(review) }
+        }
+    }
+}
+
+@Composable
 fun FieldModel.Profile() {
     val changes =
         if (route.page == Page.SYNC && route.id.isNotEmpty())
@@ -344,13 +358,7 @@ fun FieldModel.Profile() {
                                     }
                                 }
                             }
-                            Confirm(
-                                "Discard earlier draft",
-                                "Remove this copy from this phone?",
-                                true,
-                            ) {
-                                perform { workspace.saveDraft(key, null) }
-                            }
+                            DiscardControl(key, earlier = true)
                         }
                     }
                     continue
@@ -363,9 +371,7 @@ fun FieldModel.Profile() {
                             perform { open(next) }
                         }
                     } else Alert(choice.detail)
-                    Confirm("Discard draft", "Remove this draft from this phone?", true) {
-                        perform { workspace.saveDraft(key, null) }
-                    }
+                    DiscardControl(key)
                 }
             }
         }

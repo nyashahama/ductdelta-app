@@ -156,9 +156,7 @@ extension FieldScreen {
                                     }
                                 }
                             }
-                            Confirm("Discard earlier draft", "Remove this copy from this phone?", danger: true) {
-                                m.perform { try workspace.saveDraft(key, fields: nil) }
-                            }
+                            discardControl(key, earlier: true)
                         }
                     }
                 } else if let choice = choices[key] {
@@ -170,15 +168,24 @@ extension FieldScreen {
                         } else {
                             warning(choice.detail)
                         }
-                        Confirm("Discard draft", "Remove this draft from this phone?", danger: true) {
-                            m.perform { try workspace.saveDraft(key, fields: nil) }
-                        }
+                        discardControl(key)
                     }
                 }
             }
         case .sync: sync
         case .correct: correctServiceCheck
         default: EmptyView()
+        }
+    }
+
+    @ViewBuilder private func discardControl(_ key: String, earlier: Bool = false) -> some View {
+        if let review = workspace.draftRemoval(key) {
+            Confirm(
+                earlier ? "Discard earlier draft" : "Discard draft", "Remove this draft from this phone?",
+                danger: true
+            ) {
+                m.perform { try workspace.discardDraft(review) }
+            }.id(review)
         }
     }
 

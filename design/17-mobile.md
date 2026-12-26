@@ -54,6 +54,8 @@ source paths, schema and web checks describe the earlier client.
   distinguish similar visits. A changed unit or assignment removes these
   details. Keep readings, address, fault and notes inside their forms.
   Show a damaged entry without a navigation link and preserve the others.
+  Discard only the precise stored copy the owner reviewed, during the
+  same sign-in. A changed draft, receipt or new session ends that review.
 - Use the current authenticated visit and verified evidence for a step.
   Preserve local safety stops even after a failed send or discard. Keep
   unsent observations out of read-only logs. Bind corrections to the
