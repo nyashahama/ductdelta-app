@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
@@ -107,6 +108,16 @@ val rounded = RoundedCornerShape(16.dp)
 @Composable fun FieldModel.Input(name: String, label: String, hint: String = "", lines: Int = 1,
                                  keyboard: KeyboardType = KeyboardType.Text, onDone: (() -> Unit)? = null) {
     val focus = LocalFocusManager.current
+    val target = remember { androidx.compose.ui.focus.FocusRequester() }
+    if (name == "symptom" && route.page == Page.START && focusIssue) {
+        LaunchedEffect(route,busy) {
+            if (!busy) {
+                withFrameNanos { }
+                target.requestFocus()
+                focusIssue = false
+            }
+        }
+    }
     val type = when (name) { "email" -> KeyboardType.Email; "code" -> KeyboardType.NumberPassword; else -> keyboard }
     val semantic = when (name) {
         "email" -> Modifier.semantics { contentType = ContentType.EmailAddress }
@@ -117,7 +128,7 @@ val rounded = RoundedCornerShape(16.dp)
         Copy(label, Ink, 15, true)
         OutlinedTextField(fields[name].orEmpty(), { input ->
             if (name == "code") enterCode(input) else set(name,input)
-        }, Modifier.fillMaxWidth().then(semantic).semantics { contentDescription = label },
+        }, Modifier.fillMaxWidth().focusRequester(target).then(semantic).semantics { contentDescription = label },
             enabled = !busy, singleLine = lines == 1, minLines = lines, maxLines = if (lines > 1) 8 else 1,
             textStyle = TextStyle(fontFamily = Face, fontSize = 17.sp, lineHeight = 23.sp, color = Ink),
             shape = RoundedCornerShape(14.dp),

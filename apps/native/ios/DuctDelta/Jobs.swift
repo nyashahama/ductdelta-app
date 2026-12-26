@@ -230,70 +230,92 @@ extension FieldScreen {
                         copy("Compare the original issue with your unsent observations below.")
                     }
                 }
-                startEvidence(unit,comparing)
+                startEvidence(comparing)
             }
         }
     }
 
-    @ViewBuilder func startEvidence(_ unit:Record,_ comparing:Bool) -> some View {
+    @ViewBuilder func startEvidence(_ comparing:Bool) -> some View {
         input("symptom",comparing ? "Your observation" : "Confirm the symptom",data.str("reported_fault"),lines:3)
         if !data.str("reported_fault").isEmpty {
             action("Use reported issue",primary:false) { set("symptom",data.str("reported_fault")) }
         }
-        if !comparing && field("pendingAudio").isEmpty && field("issueAudio").isEmpty {
-            Voice(purpose:"symptom") { bytes,_ in
-                m.perform {
-                    let key = try await workspace.upload(bytes,kind:"audio")
-                    let text = try await workspace.request("/jobs/\(route.id)/symptom-transcript",method:"POST",
-                        body:["audio_key":key,"expected_asset_id":unit.id])
-                    guard !text.str("text").trimmed.isEmpty else { throw ServiceError("No words transcribed. Try again or type the symptom.") }
-                    set("transcript",text.str("text"))
-                    set("pendingAudio",key)
+
+        if !comparing && !reviewingAudio(m.fields) && field("issueAudio").isEmpty {
+            Voice(purpose:"symptom") { bytes,_ in m.transcribe(bytes) }
+        }
+        if reviewingAudio(m.fields) {
+            if !field("transcript").isEmpty || m.fields["transcript"] != nil {
+                input("transcript","Review transcription",lines:3)
+                copy(comparing ? "Only approved words can be added to this visit." : "Review the words before you attach the recording. You can keep the text and remove the audio.")
+                action("Append to symptom",primary:false,enabled:!field("transcript").isEmpty) { m.approveVoice(append:true) }
+                action("Use transcription",primary:false,enabled:!field("transcript").isEmpty) { m.approveVoice(append:false) }
+            } else if !comparing {
+                copy("Recording saved on this phone. Retry to get a transcript, or discard it and type the issue.")
+                action(m.actionWait > 0 ? "Retry in \(m.actionWait) s" : "Retry transcription",enabled:m.actionWait == 0) { m.transcribe() }
+            }
+            link("Discard recording and type",danger:true) {
+                m.removeIssueAudio()
+                Task { @MainActor in
+                    await Task.yield()
+                    if route.page == .start && !reviewingAudio(m.fields) { focus = "symptom" }
                 }
             }
-        }
-        if !field("pendingAudio").isEmpty {
-            input("transcript","Review transcription",lines:3)
-            copy("Review the words before you attach the recording. You can remove the audio and keep the text.")
-            if !field("transcript").isEmpty {
-            action("Append to symptom",primary:false) {
-                set("symptom",field("symptom").fallback(data.str("reported_fault")) + "\n" + field("transcript"))
-                set("issueAudio",field("pendingAudio")); set("pendingAudio",""); set("transcript","")
-            }
-            action("Use transcription",primary:false) {
-                set("symptom",field("transcript")); set("issueAudio",field("pendingAudio"))
-                set("pendingAudio",""); set("transcript","")
-            }
-            }
-            link("Discard recording",danger:true) { set("transcript",""); set("pendingAudio","") }
         } else {
             if !field("issueAudio").isEmpty {
                 copy(comparing ? "Only the reviewed text can be added to an existing visit." : "Reviewed audio will be attached to the symptom.",.ink)
-                link("Remove audio and keep text","minus.circle") { set("issueAudio","") }
+                link("Remove audio and keep text","minus.circle") { m.removeIssueAudio() }
             }
             startAttachments(comparing)
         }
     }
 
     @ViewBuilder func startAttachments(_ comparing:Bool) -> some View {
-        let photos = m.startPhotos
-        if photos.count < 10 && (!comparing || m.results.str("status") == "active") {
-            Photo { bytes in m.perform {
-                guard let index = (0..<10).first(where:{ field("issuePhoto\($0)").isEmpty }) else { return }
-                set("issuePhoto\(index)",try await workspace.upload(bytes,kind:"photo"))
-            } }
-        }
+        let photos = issuePhotos(m.fields)
         if !photos.isEmpty {
-            copy("Photos attached · \(photos.count)",.cobalt)
-            link("Remove last photo",danger:true) {
-                if let last = (0..<10).last(where:{ !field("issuePhoto\($0)").isEmpty }) { set("issuePhoto\(last)","") }
+            let index = min(issueImage,photos.count - 1)
+            let slot = photos[index], file = field("_" + slot)
+            panel {
+                kicker("Photo \(index + 1) of \(photos.count)")
+                if !file.isEmpty { MediaImage(workspace:workspace,id:file,address:"",local:true).id(file) }
+                if photos.count > 1 {
+                    HStack {
+                        action("Previous",primary:false,enabled:index > 0) { issueImage = index - 1 }
+                        action("Next",primary:false,enabled:index + 1 < photos.count) { issueImage = index + 1 }
+                    }
+                }
+                link("Remove photo \(index + 1)",danger:true) {
+                    m.saveIssueFields(removingPhoto(m.fields,slot))
+                    issueImage = max(0,index - 1)
+                }
+            }
+        }
+        if photos.count < 10 && (!comparing || m.results.str("status") == "active") {
+            Photo { bytes in
+                m.perform {
+                    m.fields = try workspace.stageIssuePhoto(route,m.fields,bytes)
+                    issueImage = photos.count
+                }
             }
         }
         if comparing {
-            if m.results.str("status") == "active" { action("Add new observations to visit") { m.addToCurrent() } }
+            if m.results.str("status") == "active" && visitWritable(data,m.results,m.user.id,workspace.queue) {
+                action("Add new observations to visit") { m.addToCurrent() }
+            }
             Confirm("Continue without adding","Discard this unsent issue and its photos?",danger:true) {
                 m.perform { try await m.finishStart(m.results.id) }
             }
-        } else { action("Start diagnosis") { m.startDiagnosis() } }
+        } else {
+            action(m.actionWait > 0 ? "Retry in \(m.actionWait) s" : "Start diagnosis",enabled:!m.issueText.isEmpty && m.actionWait == 0) { m.startDiagnosis() }
+            let report = workspace.drafts.obj(m.manualRepair.draft).str("symptom")
+            if !photos.isEmpty || !field("issueAudio").isEmpty {
+                copy("A repair without diagnosis uses the text only. Your photos and recording stay in this draft.")
+            }
+            if !report.isEmpty && !field("symptom").isEmpty && report != field("symptom") {
+                Confirm("Close without diagnosis","Replace the symptom in the saved repair draft? Other report fields will stay as entered.") { m.closeWithoutDiagnosis() }
+            } else {
+                action("Close without diagnosis",primary:false) { m.closeWithoutDiagnosis() }
+            }
+        }
     }
 }

@@ -37,6 +37,7 @@ struct FieldScreen: View {
     @State var showCauses = false
     @State var showCorrection = false
     @State var photoID = ""
+    @State var issueImage = 0
     var route: Route { m.route }
     var data: Record { m.record }
     var workspace: Workspace { m.workspace }
@@ -86,6 +87,7 @@ struct FieldScreen: View {
                             showCauses = false
                             showCorrection = false
                             photoID = ""
+                            issueImage = 0
                             proxy.scrollTo("start",anchor:.top)
                         }
                         .onChange(of:m.signedIn) { _,_ in proxy.scrollTo("start",anchor:.top) }
@@ -102,7 +104,22 @@ struct FieldScreen: View {
                     }.background(Color.mist)
                 } else if m.signedIn && !nested && !workspace.updateRequired { tabBar }
             }.background(Color.white).disabled(m.busy)
-        }.overlay { if phase != .active { Color.white.ignoresSafeArea() } }
+        }.overlay {
+            if !m.transferProgress.isEmpty {
+                ZStack {
+                    Color.navy.opacity(0.36).ignoresSafeArea()
+                    panel(.mist) {
+                        ProgressView(m.transferProgress)
+                        action("Stop sending",primary:false) { m.stopTransfer() }
+                    }.padding(25)
+                }.accessibilityAddTraits(.isModal)
+            }
+        }.confirmationDialog("Leave this issue?",isPresented:Binding(get:{m.showLeaveIssue},set:{m.showLeaveIssue = $0}),titleVisibility:.visible) {
+            Button("Save for later") { m.leaveIssue(discard:false) }
+            Button("Discard changes",role:.destructive) { m.leaveIssue(discard:true) }
+            Button("Keep editing",role:.cancel) {}
+        } message: { Text("Save the issue and attachments on this phone or discard your changes.") }
+            .overlay { if phase != .active { Color.white.ignoresSafeArea() } }
             .alert("Discard report edits?",isPresented:Binding(get:{m.showDiscard},set:{m.showDiscard = $0})) {
                 Button("Keep editing",role:.cancel) {}
                 Button("Discard edits",role:.destructive) { m.leaveEditor() }

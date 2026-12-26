@@ -50,21 +50,71 @@ extension Workspace {
 }
 
 extension FieldModel {
-    var startPhotos:[String] { (0..<10).map { field("issuePhoto" + String($0)) }.filter { !$0.isEmpty } }
+    var issueText:String { field("symptom").fallback(record.str("reported_fault")) }
+    var issueChanged:Bool { !issuePhotos(fields).isEmpty || reviewingAudio(fields) || !field("issueAudio").isEmpty ||
+        !field("symptom").isEmpty && field("symptom") != record.str("reported_fault") }
+    var manualRepair:Route { Route(.repair,route.id,route.context,route.version) }
+
+    func saveIssueFields(_ next:[String:String]) {
+        guard !busy else { return }
+        do {
+            try workspace.saveDraft(route.draft,fields:next.values.allSatisfy { $0.trimmed.isEmpty } ? nil : next)
+            fields = next
+        } catch { self.error = "Couldn’t save your changes. Free some space and try again." }
+    }
+
+    func removeIssueAudio() {
+        saveIssueFields(fields.filter { !["pendingAudio","issueAudio","_issueAudio","_timeissueAudio","transcript","_attempt"].contains($0.key) })
+    }
+
+    func approveVoice(append:Bool) {
+        guard !field("transcript").isEmpty, !field("pendingAudio").isEmpty else { return }
+        var next = fields
+        next["symptom"] = append ? [issueText,field("transcript")].joinedNonEmpty("\n") : field("transcript")
+        next["issueAudio"] = next.removeValue(forKey:"pendingAudio")
+        next.removeValue(forKey:"transcript")
+        saveIssueFields(next)
+    }
+
+    func transcribe(_ audio:Data? = nil) {
+        perform { [self] in
+            guard flush() else { return }
+            if let audio { fields = try workspace.stageMedia(route.draft,fields:fields,bytes:audio,key:"issueAudio") }
+            transferProgress = "Transcribing recording"
+            defer { if workspace.signedIn { fields = workspace.issueFields(route) } }
+            do { try await workspace.transcribeIssue(route) }
+            catch let refusal as ServiceError where refusal.status == 409 {
+                transferProgress = ""
+                try await load()
+                guard !results.id.isEmpty else { throw refusal }
+                notice = "A diagnosis started while you were recording. The recording wasn’t added. Review the typed issue and any photos."
+            }
+        }
+    }
 
     func startDiagnosis() {
         perform { [self] in
-            let issue = field("symptom").fallback(record.str("reported_fault"))
-            guard !issue.isEmpty, issue.count <= 4000 else { throw ServiceError("Enter a symptom of up to 4,000 characters.") }
-            let previous = (try? JSONSerialization.jsonObject(with:Data(field("_attempt").utf8)) as? Record) ?? [:]
-            let body = diagnosisRequest(route.id,route.context,issue,startPhotos,previous,audio:field("issueAudio"))
-            set("_attempt",String(decoding:try JSONSerialization.data(withJSONObject:body),as:UTF8.self))
-            guard flush() else { return }
-            let id = try await workspace.beginDiagnosis(body)
-            if id != body.id {
+            guard flush(), actionWait == 0 else { return }
+            let attempt:StartedIssue
+            do {
+                defer { if workspace.signedIn { fields = workspace.issueFields(route) } }
+                attempt = try await workspace.sendIssue(route,issueText) { transferProgress = $0 }
+            }
+            if attempt.received != attempt.id {
                 record = try await workspace.get(route.path)
-                try await loadComparison(id)
-            } else { try await finishStart(id) }
+                try await loadComparison(attempt.received)
+            } else { try await finishStart(attempt.received) }
+        }
+    }
+
+    func closeWithoutDiagnosis() {
+        perform { [self] in
+            guard flush() else { return }
+            let next = manualRepair
+            var report = workspace.drafts.obj(next.draft)
+            if !field("symptom").isEmpty { report["symptom"] = field("symptom") }
+            if !report.isEmpty { try workspace.saveDraft(next.draft,fields:report) }
+            try await open(next)
         }
     }
 
@@ -80,21 +130,21 @@ extension FieldModel {
 
     func addToCurrent() {
         perform { [self] in
+            guard flush() else { return }
             let id = results.id
             let job = try await workspace.request(route.path)
             try workspace.checkJob(job,route.id,route.context)
-            guard job.obj("session").id == id, job.obj("session").str("status") == "active" else {
+            let visit = try await workspace.request("/sessions/" + id)
+            guard visit.id == id,visitWritable(job,visit,user.id,workspace.queue),job.obj("session").str("status") == "active" else {
+                results = [:]
                 throw ServiceError("The diagnosis changed. Review the work order.",status:409)
             }
-            let saved = results.rows("events")
-            let symptom = saved.first { $0.str("kind") == "symptom" }?.obj("payload") ?? [:]
-            let issue = field("symptom").fallback(record.str("reported_fault"))
-            var rows = [Record]()
-            if !issue.isEmpty, issue != symptom.str("text") { rows.append(event(id,"note",["text":issue])) }
-            let existing = symptom.strings("photo_keys") + saved.map { $0.obj("payload").str("key") }
-            for photo in startPhotos where !existing.contains(photo) { rows.append(event(id,"photo",["key":photo])) }
+            let rows = try workspace.addObservations(route,visit,issueText)
             if rows.isEmpty { try await finishStart(id) }
-            else { try await save(rows,Route(.visit,id,route.id)) }
+            else {
+                clearForm()
+                try await finishSave(rows,Route(.visit,id,route.id))
+            }
         }
     }
 

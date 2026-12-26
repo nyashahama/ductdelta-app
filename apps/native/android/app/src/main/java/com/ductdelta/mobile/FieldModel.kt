@@ -61,6 +61,16 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var currentWork by mutableStateOf(obj())
         private set
     var results by mutableStateOf(obj())
+    var transferProgress by mutableStateOf("")
+    private var operation:Job? = null
+    private var actionRetryUntil = 0L
+    var actionWait by mutableIntStateOf(0)
+        private set
+    var showLeaveIssue by mutableStateOf(false)
+    var focusIssue by mutableStateOf(false)
+    fun stopTransfer() {
+        if (transferProgress.isNotEmpty()) operation?.cancel()
+    }
     var busy by mutableStateOf(false)
     var notice by mutableStateOf("")
     var error by mutableStateOf("")
@@ -119,18 +129,23 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         busy = true
         error = ""
         notice = ""
-        viewModelScope.launch {
+        operation = viewModelScope.launch {
             try {
                 block()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ServiceError) {
+                if (e.retryAfter > 0 && route.page in listOf(Page.START,Page.EDIT,Page.IDENTIFY)) {
+                    actionWait = e.retryAfter
+                    actionRetryUntil = Instant.now().epochSecond + actionWait
+                }
                 error = if (e.status == 401 && codeSent) "Use the most recent code sent to your work email." else e.message.orEmpty()
             } catch (_: IOException) {
                 error = if (workspace.offline) "No connection. Check your network and try again." else "Couldn't open this data. Try again."
             } catch (_: Exception) {
                 error = "Couldn’t complete this action. Check your entries and try again."
             } finally {
+                transferProgress = ""
                 if (signedIn && !workspace.signedIn) reset()
                 signedIn = workspace.signedIn
                 retrySeconds = workspace.retryIn()
@@ -142,6 +157,11 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun reset() {
+        showLeaveIssue = false
+        focusIssue = false
+        actionWait = 0
+        actionRetryUntil = 0
+        stopTransfer()
         preparing?.cancel()
         browsing.clear()
         deniedSearch.clear()
@@ -267,6 +287,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             loginTime = Instant.now().epochSecond
             return
         }
+        if (actionWait > 0) actionWait = (actionRetryUntil - Instant.now().epochSecond).coerceIn(0L,Int.MAX_VALUE.toLong()).toInt()
         val previous = retrySeconds
         retrySeconds = workspace.retryIn()
         if (previous > 0 && retrySeconds == 0 && workspace.queue.isNotEmpty()) resume()
@@ -319,7 +340,20 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     val canBack get() = stack.size > 1
+    fun leaveIssue(discard:Boolean) {
+        showLeaveIssue = false
+        perform {
+            if (discard) {
+                workspace.saveDraft(route.draft,null)
+                clearForm()
+            }
+            open(stack.dropLast(1).lastOrNull() ?: Route(Page.DAY))
+        }
+    }
+
     fun back() {
+        if (busy) { stopTransfer(); return }
+        if (route.page == Page.START && issueChanged) { showLeaveIssue = true; return }
         if (editChanged) { showDiscard = true; return }
         if (!signedIn && codeSent) {
             codeSent = false
@@ -390,9 +424,10 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (fromServer.id.isNotBlank() && route.id.isNotBlank() && fromServer.id != route.id)
             throw ServiceError(0,"This record does not match the visit.")
         val data = if (isJob) jobView(fromServer,workspace.queue) else fromServer
+        val comparing = route.page == Page.START && data.obj("session").str("status") in listOf("active","concluded")
         if (route.page in listOf(Page.START,Page.IDENTIFY,Page.REPAIR) &&
             !(pendingJob && route.page == Page.IDENTIFY && data.flag("can_identify")) &&
-            (!assignedWork(data,user.id) || data.int("version") != route.version ||
+            (!assignedWork(data,user.id) || (!comparing && data.int("version") != route.version) ||
                 route.page != Page.IDENTIFY && (data.str("asset_id") != route.context || data.obj("asset").id != route.context))) {
             record = obj(); results = obj()
             throw ServiceError(0,"This assignment or unit changed. Return to the work order to review it.")

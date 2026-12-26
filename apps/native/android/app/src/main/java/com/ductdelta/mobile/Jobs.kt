@@ -218,53 +218,67 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     }
     Input("symptom",if (comparing) "Your observation" else "Confirm the symptom",record.str("reported_fault"),3)
     if (record.str("reported_fault").isNotBlank()) Action("Use reported issue",false) { set("symptom",record.str("reported_fault")) }
-    if (!comparing && field("pendingAudio").isEmpty() && field("issueAudio").isEmpty()) Voice("symptom") { bytes, _ -> perform {
-        val key = workspace.upload(bytes,"audio")
-        val text = workspace.request("/jobs/${route.id}/symptom-transcript","POST",obj("audio_key" to key,"expected_asset_id" to asset.id))
-        if (text.str("text").isBlank()) throw ServiceError(0,"No words transcribed. Try again or type the symptom.")
-        set("transcript",text.str("text"))
-        set("pendingAudio",key)
-    } }
-    if (field("pendingAudio").isNotEmpty()) {
-        Input("transcript","Review transcription",lines = 3)
-        Copy("Review the words before you attach the recording. You can remove the audio and keep the text.")
-        if (field("transcript").isNotEmpty()) {
-        Action("Append to symptom",false) {
-            set("symptom",field("symptom").ifBlank { record.str("reported_fault") } + "\n" + field("transcript"))
-            set("issueAudio",field("pendingAudio")); set("pendingAudio",""); set("transcript","")
+    if (!comparing && !reviewingAudio(fields) && field("issueAudio").isEmpty()) Voice("symptom") { bytes,_ -> transcribe(bytes) }
+    if (reviewingAudio(fields)) {
+        if (fields["transcript"] != null) {
+            Input("transcript","Review transcription",lines = 3)
+            Copy(if (comparing) "Only approved words can be added to this visit." else "Review the words before you attach the recording. You can keep the text and remove the audio.")
+            Action("Append to symptom",false,enabled = field("transcript").isNotEmpty()) { approveVoice(true) }
+            Action("Use transcription",false,enabled = field("transcript").isNotEmpty()) { approveVoice(false) }
+        } else if (!comparing) {
+            Copy("Recording saved on this phone. Retry to get a transcript, or discard it and type the issue.")
+            Action(if (actionWait > 0) "Retry in $actionWait s" else "Retry transcription",enabled = actionWait == 0) { transcribe() }
         }
-        Action("Use transcription",false) {
-            set("symptom",field("transcript")); set("issueAudio",field("pendingAudio"))
-            set("pendingAudio",""); set("transcript","")
+        Link("Discard recording and type",danger = true) {
+            removeIssueAudio()
+            focusIssue = !reviewingAudio(fields)
         }
-        }
-        Link("Discard recording",danger = true) { set("transcript",""); set("pendingAudio","") }
         return
     }
     if (field("issueAudio").isNotEmpty()) {
         Copy(if (comparing) "Only the reviewed text can be added to an existing visit." else "Reviewed audio will be attached to the symptom.",Ink)
-        Link("Remove audio and keep text") { set("issueAudio","") }
+        Link("Remove audio and keep text") { removeIssueAudio() }
     }
-    val photos = startPhotos()
-    if (photos.size < 10 && (!comparing || results.str("status") == "active")) {
-        Photo { bytes -> perform {
-            val index = (0 until 10).first { field("issuePhoto$it").isEmpty() }
-            set("issuePhoto$index",workspace.upload(bytes,"photo"))
-        } }
-    }
+    val photos = issuePhotos(fields)
+    var current by remember(route) { mutableIntStateOf(0) }
     if (photos.isNotEmpty()) {
-        Copy("Photos attached · " + photos.size,Blue)
-        Link("Remove last photo",danger = true) {
-            val last = (0 until 10).last { field("issuePhoto$it").isNotEmpty() }
-            set("issuePhoto$last","")
+        val index = minOf(current,photos.lastIndex)
+        val slot = photos[index]
+        val file = field("_" + slot)
+        Panel {
+            Kicker("Photo " + (index + 1) + " of " + photos.size)
+            if (file.isNotEmpty()) MediaImage(file,"",local = true)
+            if (photos.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { Action("Previous",false,enabled = index > 0) { current = index - 1 } }
+                Box(Modifier.weight(1f)) { Action("Next",false,enabled = index < photos.lastIndex) { current = index + 1 } }
+            }
+            Link("Remove photo " + (index + 1),danger = true) {
+                saveIssueFields(removingPhoto(fields,slot))
+                current = maxOf(0,index - 1)
+            }
         }
     }
+    if (photos.size < 10 && (!comparing || results.str("status") == "active")) {
+        Photo { bytes -> perform {
+            fields = workspace.stageIssuePhoto(route,fields,bytes)
+            current = photos.size
+        } }
+    }
     if (comparing) {
-        if (results.str("status") == "active") Action("Add new observations to visit") { addToCurrent() }
+        if (results.str("status") == "active" && visitWritable(record,results,user.id,workspace.queue))
+            Action("Add new observations to visit") { addToCurrent() }
         Confirm("Continue without adding","Discard this unsent issue and its photos?",true) {
             perform { finishStart(existing.id) }
         }
-    } else Action("Start diagnosis") { startDiagnosis() }
+    } else {
+        Action(if (actionWait > 0) "Retry in $actionWait s" else "Start diagnosis",enabled = !busy && issueText.isNotBlank() && actionWait == 0) { startDiagnosis() }
+        val report = workspace.drafts.obj(manualRepair.draft).str("symptom")
+        if (photos.isNotEmpty() || field("issueAudio").isNotBlank())
+            Copy("A repair without diagnosis uses the text only. Your photos and recording stay in this draft.")
+        if (report.isNotBlank() && field("symptom").isNotBlank() && report != field("symptom"))
+            Confirm("Close without diagnosis","Replace the symptom in the saved repair draft? Other report fields will stay as entered.") { closeWithoutDiagnosis() }
+        else Action("Close without diagnosis",false) { closeWithoutDiagnosis() }
+    }
 }
 
 private suspend fun FieldModel.readPlate() {

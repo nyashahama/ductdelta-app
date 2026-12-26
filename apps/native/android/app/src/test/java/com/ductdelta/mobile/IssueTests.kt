@@ -74,6 +74,46 @@ class IssueTests {
         assertEquals(attempt.received,attempt.id)
     }
 
+    @Test fun stoppedSendingKeepsOnlyCompletedKeysAndCannotStartVisit() = runBlocking {
+        val api = ServiceStub()
+        val w = api.restore()
+        w.store(route.path,job)
+        val first = w.stageIssuePhoto(route,mapOf("symptom" to "Noise"),photo)
+        val second = w.stageIssuePhoto(route,first,audio)
+        var issued = 0
+        api.put = { _,_ -> }
+        api.request = { path,_ ->
+            assertEquals("/uploads",path)
+            issued++
+            obj("key" to "ready")
+        }
+        try {
+            w.sendIssue(route,"Noise") { progress ->
+                if (progress == "Sending photo 2 of 2") throw kotlinx.coroutines.CancellationException()
+            }
+            fail()
+        } catch (_:kotlinx.coroutines.CancellationException) {}
+        val resumed = api.restore()
+        assertEquals(1,issued)
+        assertEquals("ready",resumed.issueFields(route)["issuePhoto0"])
+        assertNull(resumed.issueFields(route)["issuePhoto1"])
+        assertNull(resumed.issueFields(route)["_attempt"])
+        assertArrayEquals(audio,resumed.stagedMedia(second["_issuePhoto1"].orEmpty()))
+    }
+
+    @Test fun missingSecondPhotoPreservesEntireDraft() = runBlocking {
+        val api = ServiceStub()
+        val w = api.restore()
+        val first = w.stageIssuePhoto(route,mapOf("symptom" to "Noise"),photo)
+        val fields = w.stageIssuePhoto(route,first,audio) + ("_issuePhoto1" to uuid7())
+        w.saveDraft(route.draft,Record(fields))
+        val visit = obj("id" to "v","job_id" to "job","status" to "active")
+        assertThrows(ServiceError::class.java) { w.addObservations(route,visit,"Noise") }
+        assertTrue(w.queue.isEmpty())
+        assertEquals(fields,w.issueFields(route))
+        assertArrayEquals(photo,w.stagedMedia(first["_issuePhoto0"].orEmpty()))
+    }
+
     @Test fun additionalObservationsMoveAsOneChangeSetAndSkipSharedPhotos() = runBlocking {
         val api = ServiceStub()
         val w = api.restore()

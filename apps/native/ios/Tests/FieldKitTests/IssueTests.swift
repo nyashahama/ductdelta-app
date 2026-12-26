@@ -59,6 +59,45 @@ final class IssueTests:XCTestCase {
         XCTAssertEqual(attempt.received,attempt.id)
     }
 
+    @MainActor func testStoppedSendingKeepsOnlyCompletedKeysAndCannotStartVisit() async throws {
+        let api = ServiceStub(), w = try api.restore()
+        try w.store(route.path,job)
+        let first = try w.stageIssuePhoto(route,["symptom":"Noise"],photo)
+        let second = try w.stageIssuePhoto(route,first,audio)
+        var issued = 0
+        api.put = { _,_ in }
+        api.request = { path,_ in
+            XCTAssertEqual(path,"/uploads")
+            issued += 1
+            return ["key":"ready"]
+        }
+        do {
+            _ = try await w.sendIssue(route,"Noise") { progress in
+                if progress == "Sending photo 2 of 2" { throw CancellationError() }
+            }
+            XCTFail()
+        } catch is CancellationError {}
+        let resumed = try api.restore()
+        XCTAssertEqual(issued,1)
+        XCTAssertEqual(resumed.issueFields(route)["issuePhoto0"],"ready")
+        XCTAssertNil(resumed.issueFields(route)["issuePhoto1"])
+        XCTAssertNil(resumed.issueFields(route)["_attempt"])
+        XCTAssertEqual(try resumed.stagedMedia(second["_issuePhoto1"] ?? ""),audio)
+    }
+
+    @MainActor func testMissingSecondPhotoPreservesEntireDraft() async throws {
+        let api = ServiceStub(), w = try api.restore()
+        let first = try w.stageIssuePhoto(route,["symptom":"Noise"],photo)
+        var fields = try w.stageIssuePhoto(route,first,audio)
+        fields["_issuePhoto1"] = uuid7()
+        try w.saveDraft(route.draft,fields:fields)
+        let visit:Record = ["id":"v","job_id":"job","status":"active"]
+        XCTAssertThrowsError(try w.addObservations(route,visit,"Noise"))
+        XCTAssertTrue(w.queue.isEmpty)
+        XCTAssertEqual(w.issueFields(route),fields)
+        XCTAssertEqual(try w.stagedMedia(first["_issuePhoto0"] ?? ""),photo)
+    }
+
     @MainActor func testAdditionalObservationsMoveAsOneChangeSetAndSkipSharedPhotos() async throws {
         let api = ServiceStub(), w = try api.restore()
         var fields = try w.stageIssuePhoto(route,["symptom":"Noise"],photo)

@@ -46,20 +46,58 @@ suspend fun Workspace.beginDiagnosis(body:Record):String {
     return session.id
 }
 
-fun FieldModel.startPhotos() = (0 until 10).map { field("issuePhoto$it") }.filter { it.isNotBlank() }
+val FieldModel.issueText get() = field("symptom").ifBlank { record.str("reported_fault") }
+val FieldModel.issueChanged get() = issuePhotos(fields).isNotEmpty() || reviewingAudio(fields) || field("issueAudio").isNotEmpty() ||
+    field("symptom").isNotEmpty() && field("symptom") != record.str("reported_fault")
+val FieldModel.manualRepair get() = Route(Page.REPAIR,route.id,route.context,route.version)
+
+fun FieldModel.saveIssueFields(next:Map<String,String>) {
+    if (busy) return
+    try {
+        workspace.saveDraft(route.draft,if (next.values.all { it.isBlank() }) null else Record(next))
+        fields = next
+    } catch (_:Exception) { error = "Couldn’t save your changes. Free some space and try again." }
+}
+
+fun FieldModel.removeIssueAudio() = saveIssueFields(fields - setOf("pendingAudio","issueAudio","_issueAudio","_timeissueAudio","transcript","_attempt"))
+
+fun FieldModel.approveVoice(append:Boolean) {
+    if (field("transcript").isBlank() || field("pendingAudio").isBlank()) return
+    val text = if (append) listOf(issueText,field("transcript")).filter { it.isNotBlank() }.joinToString("\n") else field("transcript")
+    saveIssueFields(fields - setOf("transcript","pendingAudio") + mapOf("symptom" to text,"issueAudio" to field("pendingAudio")))
+}
+
+fun FieldModel.transcribe(audio:ByteArray? = null) = perform {
+    if (!flush()) return@perform
+    if (audio != null) fields = workspace.stageMedia(route.draft,fields,audio,"issueAudio")
+    transferProgress = "Transcribing recording"
+    try { workspace.transcribeIssue(route) }
+    catch (refusal:ServiceError) {
+        if (refusal.status != 409) throw refusal
+        transferProgress = ""
+        load()
+        if (results.id.isEmpty()) throw refusal
+        notice = "A diagnosis started while you were recording. The recording wasn’t added. Review the typed issue and any photos."
+    } finally { if (workspace.signedIn) fields = workspace.issueFields(route) }
+}
 
 fun FieldModel.startDiagnosis() = perform {
-    val issue = field("symptom").ifBlank { record.str("reported_fault") }
-    if (issue.isBlank() || issue.length > 4000) throw ServiceError(0,"Enter a symptom of up to 4,000 characters.")
-    val previous = field("_attempt").takeIf { it.isNotEmpty() }?.let(::json) ?: obj()
-    val body = diagnosisRequest(route.id,route.context,issue,startPhotos(),previous,field("issueAudio"))
-    set("_attempt",body.toString())
-    if (!flush()) return@perform
-    val id = workspace.beginDiagnosis(body)
-    if (id != body.id) {
+    if (!flush() || actionWait > 0) return@perform
+    val attempt = try { workspace.sendIssue(route,issueText) { transferProgress = it } }
+        finally { if (workspace.signedIn) fields = workspace.issueFields(route) }
+    if (attempt.received != attempt.id) {
         record = workspace.get(route.path)
-        loadComparison(id)
-    } else finishStart(id)
+        loadComparison(attempt.received)
+    } else finishStart(attempt.received)
+}
+
+fun FieldModel.closeWithoutDiagnosis() = perform {
+    if (!flush()) return@perform
+    val next = manualRepair
+    val report = json(workspace.drafts.obj(next.draft).toString())
+    if (field("symptom").isNotEmpty()) report.put("symptom",field("symptom"))
+    if (report.length() > 0) workspace.saveDraft(next.draft,report)
+    open(next)
 }
 
 suspend fun FieldModel.loadComparison(id:String) {
@@ -72,20 +110,21 @@ suspend fun FieldModel.loadComparison(id:String) {
 }
 
 fun FieldModel.addToCurrent() = perform {
+    if (!flush()) return@perform
     val id = results.id
     val job = workspace.request(route.path)
     workspace.checkJob(job,route.id,route.context)
-    if (job.obj("session").id != id || job.obj("session").str("status") != "active")
+    val visit = workspace.request("/sessions/$id")
+    if (visit.id != id || !visitWritable(job,visit,user.id,workspace.queue) || job.obj("session").str("status") != "active") {
+        results = obj()
         throw ServiceError(409,"The diagnosis changed. Review the work order.")
-    val saved = results.rows("events")
-    val symptom = saved.firstOrNull { it.str("kind") == "symptom" }?.obj("payload") ?: obj()
-    val issue = field("symptom").ifBlank { record.str("reported_fault") }
-    val rows = mutableListOf<Record>()
-    if (issue.isNotBlank() && issue != symptom.str("text")) rows.add(event(id,"note",obj("text" to issue)))
-    val existing = symptom.strings("photo_keys") + saved.map { it.obj("payload").str("key") }
-    for (photo in startPhotos().filterNot { it in existing }) rows.add(event(id,"photo",obj("key" to photo)))
+    }
+    val rows = workspace.addObservations(route,visit,issueText)
     if (rows.isEmpty()) finishStart(id)
-    else save(rows,Route(Page.VISIT,id,route.id))
+    else {
+        clearForm()
+        finishSave(rows,Route(Page.VISIT,id,route.id))
+    }
 }
 
 suspend fun FieldModel.finishStart(id:String) {

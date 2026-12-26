@@ -69,7 +69,21 @@ class MainActivity : ComponentActivity() {
     val tabs = signedIn && !nested && !workspace.updateRequired
     val compact = LocalWindowInfo.current.containerSize.width < with(LocalDensity.current) { 360.dp.roundToPx() }
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    BackHandler(nested || codeSent || busy) { if (!busy) back() }
+    BackHandler(nested || codeSent || busy) { back() }
+    if (transferProgress.isNotEmpty()) AlertDialog(
+        onDismissRequest = { stopTransfer() },
+        title = { Heading(transferProgress,20) },
+        text = { LinearProgressIndicator(Modifier.fillMaxWidth()) },
+        confirmButton = { TextButton({ stopTransfer() }) { Copy("Stop sending",Blue,16,true) } })
+    if (showLeaveIssue) AlertDialog(
+        onDismissRequest = { showLeaveIssue = false },
+        title = { Heading("Leave this issue?") },
+        text = { Column {
+            Copy("Save the issue and attachments on this phone or discard your changes.")
+            TextButton({ leaveIssue(true) }) { Copy("Discard changes",Red,16,true) }
+        } },
+        confirmButton = { TextButton({ leaveIssue(false) }) { Copy("Save for later",Blue,16,true) } },
+        dismissButton = { TextButton({ showLeaveIssue = false }) { Copy("Keep editing",Blue,16,true) } })
     if (showDiscard) AlertDialog(
         onDismissRequest = { showDiscard = false },
         title = { Heading("Discard report edits?") },

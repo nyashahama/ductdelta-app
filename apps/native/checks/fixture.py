@@ -41,6 +41,8 @@ routes = {
     "/me": profile,
     "/jobs": dict(items=jobs),
     "/jobs/job": dict(order, **details),
+    **{"/jobs/" + job["id"]: dict(job, **job["details"]) for job in jobs[1:]},
+    **{"/jobs/" + job["id"] + "/follow-up": dict(job=job, pending=None, owners=[user]) for job in jobs[1:]},
     "/jobs/job/follow-up": dict(job=order, pending=None, owners=[user]),
     "/sessions/visit": dict(visit, events=events),
     "/sessions/visit/help": dict(active=True, recipients=[dict(id="lead", name="Jo Field",role="lead")],requests=[]),
@@ -96,6 +98,25 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond({}, 401)
         if self.path == "/v1/auth/sign-out":
             return self.respond({})
+        if self.path == "/v1/sessions":
+            job = routes["/jobs/work0"]
+            if not body.get("id") or body.get("job_id") != job["id"] or body.get("expected_asset_id") != job["asset_id"] or \
+                    body.get("symptom") != job["reported_fault"] or body.get("source") != "typed":
+                return self.respond({}, 422)
+            session = dict(id=body["id"], job_id="work0", status="active", created_at="2026-07-01T13:00:00Z")
+            job.update(status="in_progress", session=session, version=2)
+            jobs[1].update(status="in_progress", version=2)
+            jobs[1]["details"].update(session=session)
+            issue = dict(id="freezer", seq=1, kind="symptom", actor="tech", actor_user_id=user["id"],
+                         payload=dict(v=1, text=body["symptom"]))
+            prompt = dict(kind="ask", title="Is the freezer display lit?", instruction="Use the status display.",
+                          safety=[], choices=["Yes", "No"], citations=[], hypotheses=[])
+            step = dict(id="display", seq=2, kind="step_card", payload=dict(v=1, step_number=1,
+                        for_seq=1, card=prompt, validation=events[1]["payload"]["validation"]))
+            resource = "/sessions/" + session["id"]
+            routes[resource] = dict(session, events=[issue, step])
+            routes[resource+"/help"] = routes["/sessions/visit/help"]
+            return self.respond(dict(session=session, event=issue), 201)
         if self.path == "/v1/sync":
             results = []
             for mutation in body["mutations"]:

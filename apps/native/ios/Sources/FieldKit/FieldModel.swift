@@ -75,6 +75,14 @@ final class FieldModel {
     private(set) var currentWork:Record = [:]
     var results: Record = [:]
     var fields: [String:String] = [:]
+    var transferProgress = ""
+    private var operation:Task<Void,Never>?
+    private var actionRetryUntil = 0
+    private(set) var actionWait = 0
+    var showLeaveIssue = false
+    func stopTransfer() {
+        if !transferProgress.isEmpty { operation?.cancel() }
+    }
     var busy = false
     var notice = ""
     var error = ""
@@ -135,8 +143,10 @@ final class FieldModel {
         busy = true
         error = ""
         notice = ""
-        Task {
+        operation = Task {
             defer {
+                operation = nil
+                transferProgress = ""
                 if signedIn && !workspace.signedIn { reset() }
                 signedIn = workspace.signedIn
                 retrySeconds = workspace.retryIn()
@@ -147,6 +157,10 @@ final class FieldModel {
             do { try await action() }
             catch is CancellationError { return }
             catch let issue as ServiceError {
+                if issue.retryAfter > 0 && [.start,.edit,.identify].contains(route.page) {
+                    actionWait = issue.retryAfter
+                    actionRetryUntil = Int(Date().timeIntervalSince1970) + actionWait
+                }
                 error = issue.status == 401 && codeSent ? "Use the most recent code sent to your email." : issue.message
             } catch is URLError { error = "No connection. Check your network and try again." }
             catch { self.error = "Couldn’t complete this action. Check your entries and try again." }
@@ -164,6 +178,10 @@ final class FieldModel {
     }
 
     private func reset() {
+        showLeaveIssue = false
+        actionWait = 0
+        actionRetryUntil = 0
+        stopTransfer()
         preparing?.cancel()
         browsing = [:]
         deniedSearch = []
@@ -299,6 +317,7 @@ final class FieldModel {
             loginTime = Int(Date().timeIntervalSince1970)
             return
         }
+        if actionWait > 0 { actionWait = max(0,actionRetryUntil - Int(Date().timeIntervalSince1970)) }
         let previous = retrySeconds
         retrySeconds = workspace.retryIn()
         if previous > 0 && retrySeconds == 0 && !workspace.queue.isEmpty { resume() }
@@ -353,7 +372,20 @@ final class FieldModel {
         try await load()
     }
 
+    func leaveIssue(discard:Bool) {
+        showLeaveIssue = false
+        perform { [self] in
+            if discard {
+                try workspace.saveDraft(route.draft,fields:nil)
+                clearForm()
+            }
+            try await open(stack.dropLast().last ?? Route(.day))
+        }
+    }
+
     func back() {
+        if busy { stopTransfer(); return }
+        if route.page == .start, issueChanged { showLeaveIssue = true; return }
         if editChanged { showDiscard = true; return }
         if codeSent {
             codeSent = false
@@ -423,7 +455,8 @@ final class FieldModel {
         }
         let data = isJob ? jobView(fromServer,workspace.queue) : fromServer
         if [.start,.identify,.repair].contains(route.page) && !(pending && route.page == .identify && data.flag("can_identify")) {
-            guard assignedWork(data,user.id) && data.int("version") == route.version &&
+            let comparing = route.page == .start && ["active","concluded"].contains(data.obj("session").str("status"))
+            guard assignedWork(data,user.id) && (comparing || data.int("version") == route.version) &&
                 (route.page == .identify || data.str("asset_id") == route.context && data.obj("asset").id == route.context) else {
                 record = [:]; results = [:]
                 throw ServiceError("This assignment or unit changed. Return to the work order to review it.")
