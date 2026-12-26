@@ -11,7 +11,37 @@ permissions:
   contents: read
 
 jobs:
+  android-build:
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: native-android-build-${{ github.ref }}
+      cancel-in-progress: false
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@d9d69bd53b82c40a04b07db222e699e178d0a04e # v6.5.0
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Check helper scripts, package settings and theme
+        run: python3 -m unittest discover -s apps/native/checks
+      - working-directory: apps/native/android
+        run: ./gradlew testDebugUnitTest assembleDebug lintDebug
+      - name: Check the unsigned Android release
+        run: apps/native/checks/android_release.sh
+      - name: Share one debug package across emulator versions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ductdelta-debug
+          path: apps/native/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
   android:
+    needs: android-build
     strategy:
       fail-fast: false
       matrix:
@@ -22,23 +52,17 @@ jobs:
       cancel-in-progress: false
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Check helper scripts, package settings and theme
-        if: matrix.api == 36
-        run: python3 -m unittest discover -s apps/native/checks
-      - working-directory: apps/native/android
-        run: ./gradlew testDebugUnitTest assembleDebug lintDebug
+          name: ductdelta-debug
+          path: apps/native/android/app/build/outputs/apk/debug
       - name: Enable hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
+      - uses: reactivecircus/android-emulator-runner@c9c93e6ba9c4194322e114c40970d5983d9a07cc # v2.38.0
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
@@ -46,14 +70,11 @@ jobs:
           disable-animations: true
           script: apps/native/checks/android.sh
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-screens-${{ matrix.api }}
           path: apps/native/android-shots
           retention-days: 7
-      - name: Check the unsigned Android release
-        if: "!cancelled() && matrix.api == 36"
-        run: apps/native/checks/android_release.sh
   ios:
     strategy:
       fail-fast: false
@@ -71,7 +92,7 @@ jobs:
       cancel-in-progress: false
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - working-directory: apps/native/ios
         run: swift test
       - name: Use a stable Xcode 26 toolchain when installed
@@ -89,7 +110,7 @@ jobs:
                   print("DEVELOPER_DIR=" + choices[max(choices)] + "/Contents/Developer",file=env)
           PY
       - name: Cache the XcodeGen release archive
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/xcodegen.zip
           key: xcodegen-2.44.1-a2e905fb68446e9b
@@ -129,7 +150,7 @@ jobs:
             xcrun xcresulttool export attachments --path build/Upgrade.xcresult --output-path build/screens/upgrade
           fi
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
           path: apps/native/ios/build/screens/
