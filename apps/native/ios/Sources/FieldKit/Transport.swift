@@ -155,9 +155,16 @@ protocol Storage {
     func read(_ key: String) throws -> Data?
     func write(_ key: String, _ data: Data?) throws
     func clear(_ scope: String) throws
+    func reconcileFiles(_ folder:String,_ expected:[String:Int]) throws -> Set<String>
 }
 
 extension Storage {
+    func reconcileFiles(_ folder:String,_ expected:[String:Int]) throws -> Set<String> {
+        var available = Set<String>()
+        for (id,size) in expected where try read(folder+"\n"+id)?.count == size { available.insert(id) }
+        return available
+    }
+
     func record(_ key: String) throws -> Record {
         guard let data = try read(key) else { return [:] }
         guard let value = try JSONSerialization.jsonObject(with: data) as? Record else {

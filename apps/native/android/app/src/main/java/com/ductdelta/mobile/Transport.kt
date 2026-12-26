@@ -144,6 +144,9 @@ interface Storage {
     fun read(key: String): ByteArray?
     fun write(key: String, bytes: ByteArray?)
     fun clear(scope: String)
+    fun reconcileFiles(folder:String,expected:Map<String,Int>) = expected.filter { (id,bytes) ->
+        read(folder+"\n"+id)?.size == bytes
+    }.keys.toSet()
     fun record(key: String) = read(key)?.let { json(it.decodeToString()) } ?: obj()
     fun save(key: String, data: Record) = write(key, data.toString().toByteArray())
 }
@@ -161,8 +164,25 @@ class PrivateStorage(context: Context) : Storage {
         }
     }
 
+    private fun digest(name:String) = MessageDigest.getInstance("SHA-256").digest(name.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    @Synchronized override fun reconcileFiles(folder:String,expected:Map<String,Int>):Set<String> {
+        val dir = file(folder)
+        if (!dir.exists()) return emptySet()
+        val entries = dir.listFiles() ?: throw IOException("Couldn't read saved pages.")
+        val names = expected.keys.associateBy(::digest)
+        val available = mutableSetOf<String>()
+        for (entry in entries) {
+            val id = names[entry.name]
+            // PrivateStorage prepends a 12-byte IV and includes the 16-byte GCM tag.
+            if (id != null && entry.length() == expected.getValue(id).toLong()+28) available.add(id)
+            else if (!entry.delete()) throw IOException("Couldn't clear an incomplete scan.")
+        }
+        return available
+    }
+
     private fun file(key: String) = key.split('\n').fold(root) { dir, name ->
-        File(dir, MessageDigest.getInstance("SHA-256").digest(name.toByteArray()).joinToString("") { "%02x".format(it) })
+        File(dir,digest(name))
     }
 
     @Synchronized override fun read(key: String): ByteArray? {

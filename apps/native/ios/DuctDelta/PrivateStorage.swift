@@ -5,6 +5,24 @@ import Security
 // Keychain holds only the current credentials. Separate protected directories
 // let expiry remove read copies without removing the owner's outstanding work.
 struct PrivateStorage: Storage {
+    private func digest(_ name:String) -> String {
+        SHA256.hash(data: Data(name.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    func reconcileFiles(_ folder:String,_ expected:[String:Int]) throws -> Set<String> {
+        let root = try location(folder)
+        guard FileManager.default.fileExists(atPath:root.path) else { return [] }
+        let names = Dictionary(uniqueKeysWithValues:expected.keys.map { (digest($0),$0) })
+        let files = try FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:[.fileSizeKey])
+        var available = Set<String>()
+        for file in files {
+            if let id = names[file.lastPathComponent],try file.resourceValues(forKeys:[.fileSizeKey]).fileSize == expected[id] {
+                available.insert(id)
+            } else { try FileManager.default.removeItem(at:file) }
+        }
+        return available
+    }
+
     private func location(_ key: String) throws -> URL {
         var base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                 appropriateFor: nil, create: true)
@@ -12,8 +30,7 @@ struct PrivateStorage: Storage {
         flags.isExcludedFromBackup = true
         try base.setResourceValues(flags)
         for part in key.components(separatedBy: "\n") {
-            let digest = SHA256.hash(data: Data(part.utf8)).map { String(format: "%02x", $0) }.joined()
-            base.appendPathComponent(digest)
+            base.appendPathComponent(digest(part))
         }
         return base
     }

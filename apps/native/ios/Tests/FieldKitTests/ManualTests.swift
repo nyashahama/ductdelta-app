@@ -48,6 +48,33 @@ final class ManualTests:XCTestCase {
         XCTAssertNil(index.exact(model,"doc",2))
     }
 
+    func testStorageRechecksFilesAfterRestartAndRetainsTextWhenAScanWillNotFit() throws {
+        let storage = TestStorage()
+        let png = try XCTUnwrap(Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+        let store = ManualStore(storage,"demo",limit:png.count)
+        let other = page.adding(["id":"p2","number":2])
+        let text = try store.replace(bundle(model,[page,other]),model,"Aero")
+        XCTAssertFalse(text.complete(model))
+        XCTAssertFalse(try store.install("p1",Data([0,1]),protected:[]).available.contains("p1"))
+        XCTAssertTrue(try store.install("p1",png,protected:[]).available.contains("p1"))
+        XCTAssertFalse(try store.install("p2",png,protected:[model]).available.contains("p2"))
+        XCTAssertEqual(try store.read("p1"),png)
+        XCTAssertTrue(try store.install("p2",png,protected:[]).available.contains("p2"))
+        XCTAssertNil(try store.read("p1"))
+        store.close()
+        XCTAssertThrowsError(try store.read("p2"))
+        let again = ManualStore(storage,"demo")
+        XCTAssertEqual(try again.load().available,["p2"])
+        let copy = try again.replace(bundle(model,[page]),model,"Aero")
+        XCTAssertTrue(copy.available.isEmpty)
+        XCTAssertNil(try again.read("p2"))
+        XCTAssertTrue(try again.install("p1",png,protected:[]).complete(model))
+        storage.records = storage.records.filter { $0.value != png }
+        let missing = try ManualStore(storage,"demo").load()
+        XCTAssertFalse(missing.complete(model))
+        XCTAssertEqual(missing.index.page("p1").str("text"),"Power supply")
+    }
+
     func testReserveBeforeWritingAndNeverEvictProtectedScans() {
         let scans = [Scan(id:"b",bytes:4,used:2),Scan(id:"a",bytes:4,used:2),Scan(id:"c",bytes:2,used:1)]
         XCTAssertEqual(scanEvictions(scans,4,protected:["c"],limit:10),["a"])
