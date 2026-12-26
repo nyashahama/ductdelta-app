@@ -851,6 +851,10 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (closeCorrection()) return
+        if (route.page == Page.NEW && field("siteMode") == "find") {
+            cancelJobSiteSearch()
+            return
+        }
         if (route.page == Page.IDENTIFY && results.flag("unit_match")) {
             results = obj()
             return
@@ -1184,7 +1188,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 if (key.path !in deniedSearch) deniedSearch.add(key.path)
                 if (key == lookup) {
                     results = obj()
-                    lookupFailure = error.message ?: refusal(error.status,obj())
+                    lookupFailure = error.message ?: refusal(error.status, obj())
                 }
             }
         }
@@ -1204,6 +1208,17 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             return@perform
         }
         val base = if (append) searchPath else path
+        if (route.page == Page.IDENTIFY && ReadFilter(base).path in listOf("/sites", "/assets")) {
+            searchPath = base
+            if (!append) results = obj()
+            try {
+                results = workspace.directoryPage(base, results)
+            } catch (failure: ServiceError) {
+                if (failure.status in listOf(403, 404, 410)) results = obj()
+                throw failure
+            }
+            return@perform
+        }
         val request =
             if (append)
                 searchPath +

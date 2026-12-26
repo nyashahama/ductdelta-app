@@ -208,28 +208,33 @@ extension FieldModel {
         error = ""
     }
 
+    func cancelJobSiteSearch() {
+        fields["siteMode"] = nil
+        fields["siteQuery"] = nil
+        focusRequest = ""
+        results = [:]
+        error = ""
+    }
+
     func findJobSites(more: Bool = false, retry: Bool = false) {
         guard !busy, route.page == .new else { return }
+        let opening = field("siteMode") != "find"
         fields["siteMode"] = "find"
         let term = field("siteQuery")
         let previous = more ? results : [:]
-        let cursor = previous.str("next_cursor")
-        let request = query("/sites", [("q", term), ("limit", "50"), ("cursor", cursor)])
+        let base = query("/sites", [("q", term), ("limit", "50")])
         if !more { results = [:] }
         perform { [self] in
-            let data: Record
-            if workspace.offline && !retry {
-                data = try workspace.cached(request).adding(["saved": true])
-            } else {
-                data = try await workspace.get(request)
+            do {
+                let data = try await workspace.directoryPage(
+                    base, previous: previous, preferSaved: opening && !retry)
+                guard route.page == .new, field("siteMode") == "find", field("siteQuery") == term else { return }
+                let sites = data.rows("items").filter { !$0.str("name").trimmed.isEmpty }
+                results = data.adding(["items": sites, "term": term])
+            } catch let failure as ServiceError where [403, 404, 410].contains(failure.status) {
+                results = [:]
+                throw failure
             }
-            guard route.page == .new, field("siteMode") == "find", field("siteQuery") == term else { return }
-            var seen = Set<String>()
-            let rows = previous.flag("saved") == data.flag("saved") ? previous.rows("items") : []
-            let sites = (rows + data.rows("items")).filter {
-                !$0.str("name").trimmed.isEmpty && seen.insert($0.id).inserted
-            }
-            results = data.adding(["items": sites, "term": term])
         }
     }
 

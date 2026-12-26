@@ -704,6 +704,10 @@ final class FieldModel {
             return
         }
         if closeCorrection() { return }
+        if route.page == .new && field("siteMode") == "find" {
+            cancelJobSiteSearch()
+            return
+        }
         if route.page == .identify && results.flag("unit_match") {
             results = [:]
             return
@@ -1012,6 +1016,17 @@ final class FieldModel {
                 return
             }
             let base = append ? searchPath : path
+            if route.page == .identify, ["/sites", "/assets"].contains(ReadFilter(base).path) {
+                searchPath = base
+                if !append { results = [:] }
+                do {
+                    results = try await workspace.directoryPage(base, previous: results)
+                } catch let failure as ServiceError where [403, 404, 410].contains(failure.status) {
+                    results = [:]
+                    throw failure
+                }
+                return
+            }
             let request =
                 append ? searchPath + "&" + query("", [("cursor", results.str("next_cursor"))]).dropFirst() : path
             let data: Record

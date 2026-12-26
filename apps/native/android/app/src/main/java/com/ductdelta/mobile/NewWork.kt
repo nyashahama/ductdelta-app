@@ -248,26 +248,32 @@ fun FieldModel.pickJobSite(site: Record = obj(), new: Boolean = false) {
     error = ""
 }
 
+fun FieldModel.cancelJobSiteSearch() {
+    fields = fields - "siteMode" - "siteQuery"
+    focusRequest = ""
+    results = obj()
+    error = ""
+}
+
 fun FieldModel.findJobSites(more: Boolean = false, retry: Boolean = false) {
     if (busy || route.page != Page.NEW) return
+    val opening = field("siteMode") != "find"
     fields = fields + ("siteMode" to "find")
     val term = field("siteQuery")
     val previous = if (more) results else obj()
-    val request =
-        query("/sites", "q" to term, "limit" to "50", "cursor" to previous.str("next_cursor"))
+    val base = query("/sites", "q" to term, "limit" to "50")
     if (!more) results = obj()
     perform {
-        val data =
-            if (workspace.offline && !retry) workspace.cached(request).adding(obj("saved" to true))
-            else workspace.get(request)
-        if (route.page != Page.NEW || field("siteMode") != "find" || field("siteQuery") != term)
-            return@perform
-        val rows =
-            if (previous.flag("saved") == data.flag("saved")) previous.rows("items")
-            else emptyList()
-        val sites =
-            (rows + data.rows("items")).filter { it.str("name").isNotBlank() }.distinctBy { it.id }
-        results = data.adding(obj("items" to org.json.JSONArray(sites), "term" to term))
+        try {
+            val data = workspace.directoryPage(base, previous, preferSaved = opening && !retry)
+            if (route.page != Page.NEW || field("siteMode") != "find" || field("siteQuery") != term)
+                return@perform
+            val sites = data.rows("items").filter { it.str("name").isNotBlank() }
+            results = data.adding(obj("items" to org.json.JSONArray(sites), "term" to term))
+        } catch (failure: ServiceError) {
+            if (failure.status in listOf(403, 404, 410)) results = obj()
+            throw failure
+        }
     }
 }
 
