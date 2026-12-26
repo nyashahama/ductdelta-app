@@ -140,6 +140,7 @@ class MainActivity : ComponentActivity() {
         val scroll = rememberScrollState()
         val check = if (page == Page.VISIT) currentCard(workspace.displayVisit(record))?.int("seq") ?: 0 else 0
         val focusOwner = androidx.compose.ui.platform.LocalFocusManager.current
+        LaunchedEffect(devices.review) { if (page == Page.DEVICES) scroll.scrollTo(0) }
         LaunchedEffect(route,check) {
             if (check > 0) {
                 focusOwner.clearFocus()

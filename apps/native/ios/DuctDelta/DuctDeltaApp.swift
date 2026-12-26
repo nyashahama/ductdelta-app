@@ -91,6 +91,7 @@ struct FieldScreen: View {
                         }.padding(.horizontal,!m.signedIn && (textSize >= .xxLarge || geometry.size.width < 360) ? 10 : geometry.size.width < 360 ? 14 : 20)
                             .padding(.bottom,24).frame(maxWidth:680)
                     }.scrollDismissesKeyboard(.interactively)
+                        .onChange(of:m.devices.review) { _,_ in proxy.scrollTo("start",anchor:.top) }
                         .onChange(of:m.error) { _,value in
                             if !value.isEmpty && m.focusRequest.isEmpty { proxy.scrollTo("start",anchor:.top) }
                         }

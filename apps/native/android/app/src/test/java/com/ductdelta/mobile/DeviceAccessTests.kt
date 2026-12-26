@@ -84,4 +84,23 @@ class DeviceAccessTests {
             assertTrue(runCatching { work.revokeDevice(review,list) }.isFailure)
         }
     }
+
+    @Test fun countdownDoesNotRevokeOrReopenAfterCancel() {
+        val work = ServiceStub().restore()
+        val review = checkNotNull(work.deviceReview(list,target.id))
+        val state = DevicePrompt()
+        state.review = review
+        state.pause(60,now = 1000L)
+        state.tick(60500L)
+        assertEquals(1,state.wait)
+        assertFalse(state.canConfirm(review,false))
+        state.review = null
+        state.tick(61000L)
+        assertEquals(0,state.wait)
+        assertNull(state.review)
+        assertFalse(state.canConfirm(review,false))
+        state.review = review
+        assertFalse(state.canConfirm(review,true))
+        assertTrue(state.canConfirm(review,false))
+    }
 }

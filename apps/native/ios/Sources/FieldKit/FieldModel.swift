@@ -91,6 +91,7 @@ final class FieldModel {
     var focusRequest = ""
     var transferProgress = ""
     private var operation:Task<Void,Never>?
+    var devices = DevicePrompt()
     private var actionRetryUntil = 0
     private(set) var actionWait = 0
     var showLeaveIssue = false
@@ -273,6 +274,7 @@ final class FieldModel {
         editDeadline = nil
         actionWait = 0
         actionRetryUntil = 0
+        devices = DevicePrompt()
         stopTransfer()
         preparing?.cancel()
         browsing = [:]
@@ -440,6 +442,7 @@ final class FieldModel {
             return
         }
         if let deadline = editDeadline,deadline <= Date() { editDeadline = nil; revision += 1 }
+        if devices.wait > 0 { devices.tick() }
         if actionWait > 0 { actionWait = max(0,actionRetryUntil - Int(Date().timeIntervalSince1970)) }
         retrySeconds = workspace.retryIn()
         if !validSession(workspace.origin, workspace.profile) {
@@ -516,6 +519,7 @@ final class FieldModel {
         if !next.id.isEmpty || ![Page.day,.library,.profile].contains(next.page) { selectDay([:]) }
         repairReady = false
         route = next
+        devices.review = nil
         correction = next.page == .correct ? workspace.correction(next.id,job:next.context) : nil
         correctionEpoch = workspace.epoch
         reportLinks = nil
@@ -584,6 +588,7 @@ final class FieldModel {
     func back() {
         if photo.pending { return }
         if busy { stopTransfer(); return }
+        if devices.review != nil { devices.review = nil; error = ""; notice = ""; return }
         if closeCorrection() { return }
         if route.page == .identify && results.flag("unit_match") { results = [:]; return }
         if route.page == .start, issueChanged { showLeaveIssue = true; return }
@@ -646,7 +651,7 @@ final class FieldModel {
         }
         if [.reply,.inbox,.evidence].contains(route.page) && !lead { throw ServiceError(refusal(403,[:]),status:403) }
         let cacheable = ![Page.devices,.reply,.inbox,.evidence].contains(route.page)
-        if !cacheable || route.page == .help { record = [:] }
+        if (!cacheable && devices.review == nil) || route.page == .help { record = [:] }
         let isJob = [Page.job,.start,.repair,.identify].contains(route.page)
         let pending = isJob && workspace.queue.contains { $0.str("path") == "/v1/jobs" && $0.obj("body").id == route.id }
         let fromServer:Record
@@ -681,6 +686,7 @@ final class FieldModel {
             } else { fromServer = try await workspace.get(path,save:cacheable) }
         } catch {
             if let failure = error as? ServiceError, [403,404,410].contains(failure.status) {
+                devices.review = nil
                 currentWork = [:]
                 record = [:]
                 results = [:]
@@ -690,6 +696,10 @@ final class FieldModel {
                 photo = PhotoReview()
             }
             throw error
+        }
+        if let selected = devices.review,workspace.deviceReview(fromServer,selected.target.id) != selected {
+            devices.review = nil
+            notice = "The device list changed. Review it before signing out a device."
         }
         let detail = [Page.report,.edit,.log,.unit,.job,.visit,.reading,.evidence].contains(route.page)
         guard (!detail && (fromServer.id.isEmpty || route.id.isEmpty)) || (!route.id.isEmpty && route.id == fromServer.id),

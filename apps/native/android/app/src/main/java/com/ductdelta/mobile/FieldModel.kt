@@ -85,6 +85,8 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var results by mutableStateOf(obj())
     var transferProgress by mutableStateOf("")
     private var operation:Job? = null
+    var devices by mutableStateOf(DevicePrompt())
+        private set
     private var actionRetryUntil = 0L
     var actionWait by mutableIntStateOf(0)
         private set
@@ -266,6 +268,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         editDeadline = null
         actionWait = 0
         actionRetryUntil = 0
+        devices = DevicePrompt()
         stopTransfer()
         preparing?.cancel()
         browsing.clear()
@@ -420,6 +423,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             return
         }
         editDeadline?.let { if (it <= Instant.now()) { editDeadline = null; revision++ } }
+        if (devices.wait > 0) devices.tick()
         if (actionWait > 0) actionWait = (actionRetryUntil - Instant.now().epochSecond).coerceIn(0L,Int.MAX_VALUE.toLong()).toInt()
         retrySeconds = workspace.retryIn()
         if (!validSession(origin, workspace.profile)) {
@@ -492,6 +496,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (next.id.isNotEmpty() || next.page !in listOf(Page.DAY, Page.LIBRARY, Page.PROFILE)) selectDay(obj())
         repairReady = false
         route = next
+        devices.review = null
         correction = if (next.page == Page.CORRECT) workspace.correction(next.id,next.context) else null
         correctionEpoch = workspace.epoch
         reportLinks = null
@@ -562,6 +567,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     fun back() {
         if (photo.pending) return
         if (busy) { stopTransfer(); return }
+        if (devices.review != null) { devices.review = null; error = ""; notice = ""; return }
         if (closeCorrection()) return
         if (route.page == Page.IDENTIFY && results.flag("unit_match")) { results = obj(); return }
         if (route.page == Page.START && issueChanged) { showLeaveIssue = true; return }
@@ -626,7 +632,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         }
         if (route.page in listOf(Page.REPLY,Page.INBOX,Page.EVIDENCE) && !lead) throw ServiceError(403,refusal(403,obj()))
         val cacheable = route.page !in listOf(Page.DEVICES, Page.REPLY, Page.INBOX,Page.EVIDENCE)
-        if (!cacheable || route.page == Page.HELP) record = obj()
+        if (!cacheable && devices.review == null || route.page == Page.HELP) record = obj()
         val isJob = route.page in listOf(Page.JOB,Page.START,Page.REPAIR,Page.IDENTIFY)
         val pendingJob = isJob && workspace.queue.any { it.str("path") == "/v1/jobs" && it.obj("body").id == route.id }
         val fromServer = try {
@@ -645,6 +651,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             } else workspace.get(path, save = cacheable)
         } catch (e:IOException) {
             if (e is ServiceError && e.status in listOf(403,404,410)) {
+                devices.review = null
                 currentWork = obj()
                 record = obj()
                 results = obj()
@@ -654,6 +661,11 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 photo = PhotoReview()
             }
             throw e
+        }
+        val selected = devices.review
+        if (selected != null && workspace.deviceReview(fromServer,selected.target.id) != selected) {
+            devices.review = null
+            notice = "The device list changed. Review it before signing out a device."
         }
         val detail = route.page in listOf(Page.REPORT,Page.EDIT,Page.LOG,Page.UNIT,Page.JOB,Page.VISIT,Page.READING,Page.EVIDENCE)
         if (detail && (route.id.isEmpty() || fromServer.id != route.id) ||

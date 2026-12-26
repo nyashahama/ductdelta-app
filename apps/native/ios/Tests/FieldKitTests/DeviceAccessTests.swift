@@ -72,4 +72,38 @@ final class DeviceAccessTests:XCTestCase {
             do { _ = try await work.revokeDevice(review,list); XCTFail("Unconfirmed sign-out") } catch {}
         }
     }
+
+    @MainActor func testCancelDuringWaitAndOfflineRefreshDoNotRemoveAnyDevice() async throws {
+        let api = ServiceStub(), model = FieldModel(workspace:try api.restore(),specs:[:])
+        var deletes = 0
+        api.request = { [self] path,_ in
+            if path == "/auth/sessions" { return list }
+            deletes += 1
+            throw ServiceError("Wait",status:429,retryAfter:60)
+        }
+        model.signedIn = true
+        try await model.open(Route(.devices))
+        model.selectDevice(target.id)
+        let review = try XCTUnwrap(model.devices.review)
+        model.signOutDevice(review)
+        while model.busy { await Task.yield() }
+        XCTAssertEqual(deletes,1)
+        XCTAssertGreaterThan(model.devices.wait,0)
+        model.signOutDevice(review)
+        while model.busy { await Task.yield() }
+        XCTAssertEqual(deletes,1)
+        api.request = { _,_ in throw URLError(.notConnectedToInternet) }
+        do { try await model.load(); XCTFail() } catch {}
+        XCTAssertEqual(model.devices.review,review)
+        XCTAssertEqual(model.devices.review?.target.signedIn,target.str("created_at"))
+        model.back()
+        XCTAssertNil(model.devices.review)
+        XCTAssertEqual(model.route.page,.devices)
+        XCTAssertGreaterThan(model.devices.wait,0)
+        model.devices.tick(now:Date().addingTimeInterval(62))
+        XCTAssertEqual(model.devices.wait,0)
+        model.signOutDevice(review)
+        XCTAssertFalse(model.busy)
+        XCTAssertEqual(deletes,1)
+    }
 }

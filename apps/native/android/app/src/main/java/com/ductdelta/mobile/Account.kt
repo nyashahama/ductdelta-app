@@ -151,6 +151,42 @@ private val CheckCorrection.assignmentLabel: String
     }
 }
 
+@Composable private fun FieldModel.SignedInDevices() {
+    val review = devices.review
+    if (review != null) {
+        val button = RetryAction("Sign it out",devices.wait,!workspace.offline)
+        Heading("Sign this device out?",26)
+        Panel {
+            Copy(review.target.name,Ink,18,true)
+            Copy(deviceDetail(review.target))
+        }
+        Copy("They’ll need a new code to sign in. You’ll stay signed in here.")
+        if (workspace.offline) Alert("Reconnect to sign this device out.")
+        Action(button.label,danger = true,enabled = button.enabled && !busy) { signOutDevice(review) }
+        Action("Keep signed in",false,enabled = !busy) { back() }
+        return
+    }
+    val rows = remember(record) { deviceRows(record) }
+    if (rows == null) {
+        Alert("Couldn’t verify the device list.")
+        Action("Try again") { perform { load() } }
+        return
+    }
+    val mine = rows.first()
+    Panel {
+        Kicker("This device")
+        Copy(mine.name,Ink,18,true)
+        Copy(deviceDetail(mine))
+    }
+    if (rows.size > 1) {
+        Heading("Other devices",22)
+        Copy("Select a device to review and sign it out.")
+        for (device in rows.drop(1)) {
+            Link(device.name,detail = deviceDetail(device)) { selectDevice(device.id) }
+        }
+    } else Copy("You’re only signed in on this phone.")
+}
+
 @Composable fun FieldModel.Profile() {
     val changes = if (route.page == Page.SYNC && route.id.isNotEmpty())
         workspace.queue.sortedByDescending { it.id == route.id } else workspace.queue
@@ -197,16 +233,7 @@ private val CheckCorrection.assignmentLabel: String
             }
             Confirm("Sign out","Remove this account’s saved data and unsent changes from this phone?",true) { logout() }
         }
-        Page.DEVICES -> record.rows("items").forEach { device ->
-            Panel {
-                Kicker(if (device.flag("current")) "This device" else device.str("kind").words())
-                Copy(device.str("user_agent").ifEmpty { "Device" },Ink)
-                Copy("Last active " + format(device.str("last_seen_at")))
-                if (!device.flag("current")) Confirm("Revoke access","Sign this device out?",true) {
-                    perform { workspace.request("/auth/sessions/${device.id}","DELETE"); load() }
-                }
-            }
-        }
+        Page.DEVICES -> SignedInDevices()
         Page.DRAFTS -> {
             PreviousWork()
             if (drafts.isEmpty() && workspace.earlierClear) Copy("No unfinished drafts on this phone.")

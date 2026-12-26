@@ -28,6 +28,37 @@ private struct QueuedReportPreview:View {
 }
 
 extension FieldScreen {
+    @ViewBuilder private var signedInDevices:some View {
+        if let review = m.devices.review {
+            let button = RetryAction("Sign it out",wait:m.devices.wait,enabled:!workspace.offline)
+            heading("Sign this device out?",26)
+            panel {
+                copy(review.target.name,.ink,18,true)
+                copy(m.deviceDetail(review.target))
+            }
+            copy("They’ll need a new code to sign in. You’ll stay signed in here.")
+            if workspace.offline { warning("Reconnect to sign this device out.") }
+            action(button.label,danger:true,enabled:button.enabled) { m.signOutDevice(review) }
+            action("Keep signed in",primary:false) { m.back() }
+        } else if let rows = deviceRows(data),let mine = rows.first {
+            panel {
+                kicker("This device")
+                copy(mine.name,.ink,18,true)
+                copy(m.deviceDetail(mine))
+            }
+            if rows.count > 1 {
+                heading("Other devices",22)
+                copy("Select a device to review and sign it out.")
+                ForEach(rows.dropFirst()) { device in
+                    link(device.name,nil,m.deviceDetail(device)) { m.selectDevice(device.id) }
+                }
+            } else { copy("You’re only signed in on this phone.") }
+        } else {
+            warning("Couldn’t verify the device list.")
+            action("Try again") { m.perform { try await m.load() } }
+        }
+    }
+
     @ViewBuilder var profile: some View {
         let pending = workspace.counts.summary
         switch route.page {
@@ -68,21 +99,7 @@ extension FieldScreen {
             }
             Confirm("Sign out","Remove this account’s saved data and unsent changes from this phone?",danger:true,m.logout)
         case .devices:
-            ForEach(data.rows("items"),id:\.id) { device in
-                panel {
-                    kicker(device.flag("current") ? "This device" : device.str("kind").words)
-                    copy(device.str("user_agent").fallback("Device"),.ink)
-                    copy("Last active " + m.format(device.str("last_seen_at")))
-                    if !device.flag("current") {
-                        Confirm("Revoke access","Sign this device out?",danger:true) {
-                            m.perform {
-                                try await workspace.request("/auth/sessions/" + device.id,method:"DELETE")
-                                try await m.load()
-                            }
-                        }
-                    }
-                }
-            }
+            signedInDevices
         case .drafts:
             previousWork
             if workspace.drafts.isEmpty && workspace.earlierClear { copy("No unfinished drafts on this phone.") }
