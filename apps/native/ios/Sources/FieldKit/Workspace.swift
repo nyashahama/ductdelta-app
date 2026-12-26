@@ -571,14 +571,19 @@ final class Workspace {
         for row in removed where row["blob"] != nil { try storage.write(scope + "\nfiles\n" + row.id, nil) }
     }
 
-    func retry(_ id: String) throws {
-        guard let current = queue.first(where: { $0.id == id }), ![409, 412].contains(current.int("status")) else {
-            return
+    func retry(_ id: String, _ expected: QueueReview? = nil) throws {
+        try expireIfNeeded()
+        let current = queue.first(where: { $0.id == id })
+        guard !syncing, !id.isEmpty, let current, let review = queueReview(current.str("resource_id")),
+            expected == nil || expected == review, review.retryID == id
+        else {
+            if expected == nil { return }
+            throw ServiceError("The saved changes have moved. Review Sync again.")
         }
         try persist(
             queue.map { item in
                 var row = item
-                if row.id == id {
+                if review.releases.contains(row.id) {
                     row.removeValue(forKey: "error")
                     row.removeValue(forKey: "status")
                     row.removeValue(forKey: "speech_after")

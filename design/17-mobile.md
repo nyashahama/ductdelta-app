@@ -62,7 +62,12 @@ source paths, schema and web checks describe the earlier client.
   and serial. Use saved company time and the original queue order to
   distinguish entries. Keep voice answers separate from voice notes.
   Round clip lengths to seconds and label a shorter clip Under 1 s.
-  Leave out impossible lengths.
+  Leave out impossible lengths. Bind a discard or retry to the exact
+  queued work and sign-in that the technician reviewed. Mention the
+  saved site choice when removing a new job. Warn that local removal
+  cannot undo a change the server may have received. Retry only the
+  first eligible refusal and its held dependants, stopping at the next
+  independent refusal.
 - Label a saved form from the current assignment or a pending new job.
   Use site and work order, then serial and company-local opening time to
   distinguish similar visits. A changed unit or assignment removes these

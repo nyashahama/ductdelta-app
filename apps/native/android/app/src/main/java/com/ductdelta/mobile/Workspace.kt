@@ -825,12 +825,22 @@ class Workspace(
         removed.filter { it.has("blob") }.forEach { storage.write("$scope\nfiles\n${it.id}", null) }
     }
 
-    fun retry(id: String) {
-        val current = queue.firstOrNull { it.id == id } ?: return
-        if (current.int("status") in listOf(409, 412)) return
+    fun retry(id: String, expected: QueueReview? = null) {
+        expireIfNeeded()
+        val review = queue.firstOrNull { it.id == id }?.let { queueReview(it.str("resource_id")) }
+        if (
+            syncLock.isLocked ||
+                id.isEmpty() ||
+                review == null ||
+                (expected != null && expected != review) ||
+                review.retryID != id
+        ) {
+            if (expected == null) return
+            throw ServiceError(0, "The saved changes have moved. Review Sync again.")
+        }
         persist(
             queue.map {
-                if (it.id == id)
+                if (it.id in review.releases)
                     json(it.toString()).apply {
                         remove("error")
                         remove("status")

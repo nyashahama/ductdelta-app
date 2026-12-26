@@ -377,6 +377,7 @@ fun FieldModel.Profile() {
         }
         Page.CORRECT -> CorrectServiceCheck()
         Page.SYNC -> {
+            val labels = workspace.queueLabels(zone)
             PreviousWork()
             val failed = changes.count { it.has("error") }
             if (workspace.earlierClear || changes.isNotEmpty())
@@ -403,6 +404,7 @@ fun FieldModel.Profile() {
                     }
                 }
             for ((resource, group) in changes.groupBy { it.str("resource_id") }) {
+                val snapshot = workspace.queueReview(resource)
                 val discard = group.firstNotNullOfOrNull { workspace.refusedEvent(it) }
                 Panel {
                     for (row in group) {
@@ -417,23 +419,7 @@ fun FieldModel.Profile() {
                             },
                             if (row.has("error")) Red else Blue,
                         )
-                        val label =
-                            if (body.str("kind") == "audio") voiceTitle(contents)
-                            else
-                                body
-                                    .str("kind")
-                                    .ifBlank {
-                                        row.str("path").substringAfterLast('/').takeUnless {
-                                            it == resource
-                                        } ?: "Job change"
-                                    }
-                                    .words()
-                        val names =
-                            mapOf(
-                                "/v1/jobs" to "New job",
-                                "/v1/sites" to "New site",
-                                "/v1/assets" to "New unit",
-                            )
+                        val label = labels[row.id] ?: continue
                         val review = conflictReview(row)
                         val ending = endRequest(row)
                         val closing =
@@ -443,15 +429,16 @@ fun FieldModel.Profile() {
                         val report =
                             if (closing && review == null) workspace.queuedReport(row.id, specs)
                             else null
-                        Copy(
-                            review?.title
-                                ?: ending?.let { "End diagnosis" }
-                                ?: names[row.str("path")]
-                                ?: if (closing) "Repair report" else label,
-                            Ink,
-                            18,
-                            true,
-                        )
+                        Column(
+                            Modifier.fillMaxWidth().clearAndSetSemantics {
+                                contentDescription = label.summary
+                            },
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Copy(label.title, Ink, 18, true)
+                            if (label.assignment.isNotEmpty()) Copy(label.assignment, Ink, 16, true)
+                            if (label.saved.isNotEmpty()) Copy(label.saved, Muted, 15)
+                        }
                         if (refusedCancellation(row, resource)) {
                             Confirm(
                                 "Dismiss cancellation",
@@ -537,33 +524,15 @@ fun FieldModel.Profile() {
                                     ) {
                                         perform { workspace.discardReport(row.id, generation) }
                                     }
-                                if (
-                                    !refused &&
-                                        !refusedCancellation(row, resource) &&
-                                        row.int("status") !in listOf(409, 412)
-                                )
+                                if (snapshot != null && snapshot.retryID == row.id)
                                     Action("Retry this change", false) {
                                         perform {
-                                            workspace.retry(row.id)
+                                            workspace.retry(row.id, snapshot)
                                             refresh()
                                         }
                                     }
                                 if (discard != null && discard.id == row.id)
-                                    key(discard) {
-                                        val saved =
-                                            runCatching {
-                                                    java.time.Instant.parse(
-                                                        body.str("client_created_at")
-                                                    )
-                                                }
-                                                .getOrNull()
-                                                ?.let {
-                                                    "Saved " +
-                                                        format(
-                                                            it.toString(),
-                                                            "d MMM yyyy · HH:mm:ss",
-                                                        )
-                                                }
+                                    key(discard, label) {
                                         val file =
                                             if (row.has("blob"))
                                                 "This also removes its file from this phone."
@@ -574,7 +543,7 @@ fun FieldModel.Profile() {
                                             else null
                                         val detail =
                                             listOfNotNull(
-                                                    saved,
+                                                    label.summary,
                                                     ending?.reason,
                                                     file,
                                                     stop,
@@ -640,19 +609,21 @@ fun FieldModel.Profile() {
                                 )
                         }
                     }
+                    val first = labels[group.first().id]
                     if (
-                        discard == null &&
+                        snapshot != null &&
+                            first != null &&
+                            discard == null &&
                             group.none {
                                 refusedCancellation(it, resource) || repairConflict(it) != null
                             }
-                    )
-                        Confirm(
-                            "Discard unsent changes",
-                            "Remove all ${group.size} listed changes for this record? This cannot be undone.",
-                            true,
-                        ) {
-                            perform { workspace.discard(resource) }
+                    ) {
+                        key(snapshot, first) {
+                            Confirm(snapshot.title, snapshot.detail(first), true) {
+                                perform { workspace.discard(snapshot) }
+                            }
                         }
+                    }
                 }
             }
         }

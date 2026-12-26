@@ -321,11 +321,11 @@ extension FieldScreen {
 
     @ViewBuilder var sync: some View {
         let groups = Dictionary(grouping: workspace.queue) { $0.str("resource_id") }
+        let labels = workspace.queueLabels(m.zone)
         let selected = workspace.queue.first { $0.id == route.id }?.str("resource_id")
-        let keys = groups.keys.sorted { lhs, rhs in
-            if lhs == selected || rhs == selected { return lhs == selected && rhs != selected }
-            return lhs < rhs
-        }
+        var visited = Set<String>()
+        let pending = workspace.queue.map { $0.str("resource_id") }.filter { visited.insert($0).inserted }
+        let keys = pending.filter { $0 == selected } + pending.filter { $0 != selected }
         previousWork
         let failed = workspace.queue.filter { $0["error"] != nil }.count
         if workspace.earlierClear || !workspace.queue.isEmpty {
@@ -355,42 +355,41 @@ extension FieldScreen {
         ForEach(keys, id: \.self) { key in
             let rows = groups[key] ?? []
             let group = rows.filter { $0.id == route.id } + rows.filter { $0.id != route.id }
+            let snapshot = workspace.queueReview(key)
             let discard = rows.first(where: { $0["error"] != nil }).flatMap { workspace.refusedEvent($0) }
             panel {
-                ForEach(group, id: \.id) { change in syncRow(change, key, discard) }
-                if discard == nil
-                    && !group.contains(where: { refusedCancellation($0, key) || repairConflict($0) != nil })
+                ForEach(group, id: \.id) { change in
+                    if let label = labels[change.id] { syncRow(change, key, discard, label, snapshot) }
+                }
+                if let snapshot, discard == nil, let first = group.first, let label = labels[first.id],
+                    !group.contains(where: { refusedCancellation($0, key) || repairConflict($0) != nil })
                 {
-                    Confirm(
-                        "Discard unsent changes",
-                        "Remove all \(group.count) listed changes for this record? This cannot be undone.",
-                        danger: true
-                    ) {
-                        m.perform { try workspace.discard(key) }
-                    }
+                    Confirm(snapshot.title, snapshot.detail(label), danger: true) {
+                        m.perform { try workspace.discard(snapshot) }
+                    }.id(snapshot).id(label)
                 }
             }
         }
     }
 
-    @ViewBuilder func syncRow(_ change: Record, _ resource: String, _ discard: RefusedEvent?) -> some View {
+    @ViewBuilder func syncRow(
+        _ change: Record, _ resource: String, _ discard: RefusedEvent?, _ label: QueueLabel,
+        _ snapshot: QueueReview?
+    ) -> some View {
         let body = change.obj("body")
         let contents = body.adding(body.obj("payload")).adding(body.obj("fix_record"))
         let last = change.str("path").components(separatedBy: "/").last ?? ""
         let failed = change["error"] != nil
         let pending = change.flag("awaiting_confirmation") ? "Awaiting confirmation" : "Waiting to send"
         kicker(failed ? "Needs attention" : pending, failed ? .danger : .cobalt)
-        let label =
-            body.str("kind") == "audio"
-            ? voiceTitle(contents) : body.str("kind").fallback(last == resource ? "Job change" : last).words
-        let names = ["/v1/jobs": "New job", "/v1/sites": "New site", "/v1/assets": "New unit"]
         let review = conflictReview(change)
         let ending = EndRequest(change)
         let closing = last == "close" && change.str("method") == "POST" && body["fix_record"] != nil
-        copy(
-            review?.title ?? (ending == nil ? nil : "End diagnosis") ?? names[change.str("path")]
-                ?? (closing ? "Repair report" : label),
-            .ink, 18, true)
+        VStack(alignment: .leading, spacing: 4) {
+            copy(label.title, .ink, 18, true)
+            if !label.assignment.isEmpty { copy(label.assignment, .ink, 16, true) }
+            if !label.saved.isEmpty { copy(label.saved, .muted, 15) }
+        }.accessibilityElement(children: .combine).accessibilityLabel(label.summary)
         if refusedCancellation(change, resource) {
             Confirm(
                 "Dismiss cancellation", "Remove this refused cancellation? The job and all other changes stay.",
@@ -464,23 +463,19 @@ extension FieldScreen {
                     m.perform { try workspace.discardReport(change.id, epoch: generation) }
                 }.id(change.id)
             }
-            if !refused && !refusedCancellation(change, resource) && ![409, 412].contains(change.int("status")) {
+            if let snapshot, snapshot.retryID == change.id {
                 action("Retry this change", primary: false) {
                     m.perform {
-                        try workspace.retry(change.id)
+                        try workspace.retry(change.id, snapshot)
                         try await m.refresh()
                     }
                 }
             }
             if let discard, discard.id == change.id {
-                let saved =
-                    timestamp(body.str("client_created_at")).map {
-                        "Saved " + m.format($0, "d MMM yyyy · HH:mm:ss")
-                    } ?? ""
                 let file = change["blob"] == nil ? "" : "This also removes its file from this phone."
                 let stop = safetyStop(body) ? "Guidance stays paused for safety." : ""
                 let detail = [
-                    saved, ending?.reason ?? "", file, stop,
+                    label.summary, ending?.reason ?? "", file, stop,
                     "Your other changes and drafts stay saved. This cannot be undone.",
                 ].joinedNonEmpty("\n")
                 let title = ending == nil ? "Discard this " + review.title.lowercased() : "Discard end request"
@@ -489,7 +484,7 @@ extension FieldScreen {
                         try workspace.discardRefusedEvent(discard)
                         if !workspace.offline && !sendable(workspace.queue).isEmpty { try await m.refresh() }
                     }
-                }.id(discard)
+                }.id(discard).id(label)
             }
         } else if let ending {
             copy(ending.reason, .ink)
