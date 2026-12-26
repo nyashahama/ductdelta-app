@@ -33,7 +33,7 @@ extension Workspace {
               !queue.contains(where:{ $0.str("resource_id") == route.id && $0["error"] != nil }) else { throw changedConclusion }
         var body:Record = ["event_id":uuid7(),"card_seq":seq,"decision":accept ? "accept" : "reject"]
         if !accept {
-            let reason = fields["reason"]?.trimmed ?? ""
+            let reason = fields[StepDraft(seq).rejection]?.trimmed ?? ""
             guard !reason.isEmpty else { throw ServiceError("Enter a reason to continue.") }
             body["reason"] = reason
         }

@@ -39,14 +39,18 @@ func remainingVisitFields(_ fields:[String:String],_ row:Record) -> [String:Stri
         if let saved = row["input"] as? String { next[saved] = nil }
         else { next["note"] = nil }
     case "answer": next["answer-\(payload.int("for_card_seq"))"] = nil
-    case "feedback": next["feedback"] = nil; next["why"] = nil
-    case "skip": next["skip"] = nil; next["why"] = nil
+    case "feedback","skip":
+        let draft = StepDraft(payload.int("for_card_seq"))
+        next[body.str("kind") == "skip" ? draft.skip : draft.feedback] = nil
+        next[draft.details] = nil
     case "correction":
         let result = payload.str("expected_result_id")
         next["correct-" + result] = nil
         next["unit-correct-" + result] = nil
     default:
-        if row.str("path").hasSuffix("/conclusion") { next["reason"] = nil }
+        if row.str("path").hasSuffix("/conclusion"), body.str("decision") == "reject" {
+            next[StepDraft(body.int("card_seq")).rejection] = nil
+        }
         if row.str("path").hasSuffix("/abandon") { return [:] }
     }
     return next.filter { !$0.value.trimmed.isEmpty }

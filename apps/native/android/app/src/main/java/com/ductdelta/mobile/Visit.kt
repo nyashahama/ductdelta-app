@@ -113,7 +113,7 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
             Alert("A newer check is missing. Update this visit before following instructions.")
             Action("Update visit") { perform { load() } }
         }
-        else if (active && card != null) Step(card)
+        else if (active && card != null) key(card.int("seq")) { Step(card) }
         else if (active && confirmed != null) Panel(Sky) {
             Kicker("Cause confirmed")
             Heading(confirmed,21)
@@ -126,8 +126,12 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
             if (events.lastOrNull()?.str("kind") == "error") Action("Try guidance again",false) { observation("resumed",obj()) }
         } else Kicker(status.words())
     }
-    if (active && !correcting) proposalFeedback(view)?.let { FlagProposal(it) }
-    if (!readOnly && !correcting) UnsentAnswers(card?.int("seq"),active)
+    val proposal = if (active && !correcting) proposalFeedback(view) else null
+    proposal?.let { key(it.seq) { FlagProposal(it) } }
+    if (!readOnly && !correcting) {
+        UnsentAnswers(card?.int("seq"),active)
+        UnsentReasons(if (active) card else null,proposal)
+    }
     if (active && !correcting) {
         Link("Ask a lead",Icons.Default.Email) { go(Page.HELP,id) }
         Link("Plan a follow-up",Icons.Default.DateRange) { perform {
@@ -224,8 +228,9 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
             for (part in proposal.rows("parts")) Copy(joined(part.str("part_number"),part.str("description")),Sky)
         }
         Confirm("Accept cause","Confirm your finding. Work performed and service checks must be entered separately.") { decide(seq,true) }
-        Input("reason","If you disagree, explain why",lines = 2)
-        Action("Reject and continue",false,enabled = field("reason").isNotBlank()) { decide(seq,false) }
+        val rejection = StepDraft(seq).rejection
+        Input(rejection,"If you disagree, explain why",lines = 2)
+        Action("Reject and continue",false,enabled = field(rejection).isNotBlank()) { decide(seq,false) }
     } else {
         if (kind == "test") Action("Enter reading") { go(Page.READING,id,route.context,seq) }
         for (choice in card.strings("choices")) Action(choice,false) {
@@ -252,17 +257,22 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
         var skipping by remember(seq) { mutableStateOf(false) }
         Link("Skip or report a concern",Icons.Default.Warning) { skipping = !skipping }
         if (skipping) {
-            Options(listOf("unsafe","no_access","no_tool","not_applicable","other").map { it to it.words() },field("skip")) { set("skip",it) }
-            Input("why","Details (optional)")
-            Action("Skip check",false,enabled = field("skip").isNotBlank()) {
-                observation("skip",obj("for_card_seq" to seq,"reason" to field("skip"),"note" to field("why").ifBlank { null }))
+            val draft = StepDraft(seq)
+            val visit = workspace.displayVisit(record)
+            val generation = workspace.epoch
+            val skipped = draft.report("skip",visit,fields)
+            val feedback = draft.report("feedback",visit,fields)
+            Options(StepDraft.skips.map { it to it.words() },field(draft.skip)) { set(draft.skip,it) }
+            Input(draft.details,"Details (optional)","Up to 1,000 characters")
+            val risk = skipped?.reason == "unsafe"
+            Action(if (risk) "Stop and skip unsafe check" else "Skip check",false,danger = risk,enabled = skipped != null) {
+                if (skipped != null) sendStepReport(skipped,generation)
             }
-            Options(listOf("wrong_unit_type","already_checked","unsafe_suggestion","inaccurate_citation","other").map { it to it.words() },
-                field("feedback")) { set("feedback",it) }
-            val unsafe = field("feedback") == "unsafe_suggestion"
-            Action(if (unsafe) "Stop and report safety concern" else "Request another check",false,enabled = field("feedback").isNotBlank()) {
-                observation("feedback",obj("for_card_seq" to seq,"reason" to field("feedback"),"request_alternative" to !unsafe,
-                    "note" to field("why").ifBlank { null }))
+            Options(StepDraft.reasons.map { it to it.words() },field(draft.feedback)) { set(draft.feedback,it) }
+            val unsafe = feedback?.reason == "unsafe_suggestion"
+            Action(if (unsafe) "Stop and report safety concern" else "Request another check",false,danger = unsafe,
+                enabled = feedback != null) {
+                if (feedback != null) sendStepReport(feedback,generation)
             }
         }
     }
@@ -272,6 +282,16 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
     var show by remember(seq) { mutableStateOf(false) }
     if (card.rows("hypotheses").isNotEmpty()) Link("Possible causes",Icons.AutoMirrored.Filled.List) { show = !show }
     if (show) card.rows("hypotheses").forEach { Copy(it.str("cause")) }
+}
+
+@Composable private fun FieldModel.UnsentReasons(card:Record?,proposal:ProposalFeedback?) {
+    for (draft in unsentStepFields(fields,card,proposal)) key(draft.seq) {
+        Panel(Sky) {
+            Kicker(if (draft.seq == 0) "Unsent details · Unknown step" else "Unsent details · Earlier step")
+            SelectionContainer { Copy(draft.text,Ink) }
+            Link("Dismiss unsent details",danger = true) { draft.names.forEach { set(it,"") } }
+        }
+    }
 }
 
 @Composable private fun FieldModel.LastResult(latest:VisitCorrection) {

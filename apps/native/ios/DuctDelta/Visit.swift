@@ -100,7 +100,7 @@ extension FieldScreen {
                     warning("A newer check is missing. Update this visit before following instructions.")
                     action("Update visit") { m.perform { try await m.load() } }
                 }
-                else if active, let card { step(card) }
+                else if active, let card { step(card).id(card.int("seq")) }
                 else if active, let cause = acceptedCause(session) {
                     panel(.sky) {
                         kicker("Cause confirmed")
@@ -116,8 +116,12 @@ extension FieldScreen {
                     if events.last?.str("kind") == "error" { action("Try guidance again",primary:false) { observe("resumed",[:]) } }
                 } else { kicker(status.words) }
             }
-            if active && !correcting, let target = proposalFeedback(session) { flagProposal(target) }
-            if !readOnly && !correcting { unsentAnswers(card?.int("seq"),active) }
+            let proposal = active && !correcting ? proposalFeedback(session) : nil
+            if let proposal { flagProposal(proposal).id(proposal.reason) }
+            if !readOnly && !correcting {
+                unsentAnswers(card?.int("seq"),active)
+                unsentReasons(active ? card : nil,proposal)
+            }
             if active && !correcting { tools }
             if active && !correcting { unsentCorrections(latest?.field) }
             heading("Visit log",21)
@@ -244,8 +248,9 @@ extension FieldScreen {
             Confirm("Accept cause","Confirm your finding. Work performed and service checks must be entered separately.") {
                 m.decide(seq,true)
             }
-            input("reason","If you disagree, explain why",lines:2)
-            action("Reject and continue",primary:false,enabled:!field("reason").isEmpty) { m.decide(seq,false) }
+            let rejection = StepDraft(seq).rejection
+            input(rejection,"If you disagree, explain why",lines:2)
+            action("Reject and continue",primary:false,enabled:!field(rejection).isEmpty) { m.decide(seq,false) }
         } else {
             if kind == "test" { action("Enter reading") { m.go(.reading,route.id,route.context,seq) } }
             ForEach(card.strings("choices"),id:\.self) { choice in
@@ -298,21 +303,28 @@ extension FieldScreen {
     }
 
     @ViewBuilder func skip(_ seq:Int) -> some View {
-        options(["unsafe","no_access","no_tool","not_applicable","other"].map { ($0,$0.words) },field("skip")) { set("skip",$0) }
-        input("why","Details (optional)")
-        action("Skip check",primary:false,enabled:!field("skip").isEmpty) {
-            var payload: Record = ["for_card_seq":seq,"reason":field("skip")]
-            if !field("why").isEmpty { payload["note"] = field("why") }
-            observe("skip",payload)
+        let draft = StepDraft(seq), visit = workspace.displayVisit(data), generation = workspace.epoch
+        let skipped = draft.report("skip",visit,m.fields), feedback = draft.report("feedback",visit,m.fields)
+        options(StepDraft.skips.map { ($0,$0.words) },field(draft.skip)) { set(draft.skip,$0) }
+        input(draft.details,"Details (optional)","Up to 1,000 characters")
+        let risk = skipped?.reason == "unsafe"
+        action(risk ? "Stop and skip unsafe check" : "Skip check",primary:false,danger:risk,enabled:skipped != nil) {
+            if let skipped { m.sendStepReport(skipped,generation) }
         }
-        options(["wrong_unit_type","already_checked","unsafe_suggestion","inaccurate_citation","other"].map { ($0,$0.words) },field("feedback")) {
-            set("feedback",$0)
+        options(StepDraft.reasons.map { ($0,$0.words) },field(draft.feedback)) { set(draft.feedback,$0) }
+        let unsafe = feedback?.reason == "unsafe_suggestion"
+        action(unsafe ? "Stop and report safety concern" : "Request another check",primary:false,danger:unsafe,enabled:feedback != nil) {
+            if let feedback { m.sendStepReport(feedback,generation) }
         }
-        let unsafe = field("feedback") == "unsafe_suggestion"
-        action(unsafe ? "Stop and report safety concern" : "Request another check",primary:false,enabled:!field("feedback").isEmpty) {
-            var payload: Record = ["for_card_seq":seq,"reason":field("feedback"),"request_alternative":!unsafe]
-            if !field("why").isEmpty { payload["note"] = field("why") }
-            observe("feedback",payload)
+    }
+
+    @ViewBuilder private func unsentReasons(_ card:Record?,_ proposal:ProposalFeedback?) -> some View {
+        ForEach(unsentStepFields(m.fields,card,proposal),id:\.seq) { draft in
+            panel(.sky) {
+                kicker(draft.seq == 0 ? "Unsent details · Unknown step" : "Unsent details · Earlier step")
+                copy(draft.text,.ink).textSelection(.enabled)
+                link("Dismiss unsent details",danger:true) { draft.names.forEach { set($0,"") } }
+            }
         }
     }
 

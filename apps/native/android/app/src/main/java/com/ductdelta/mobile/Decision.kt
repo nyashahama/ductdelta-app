@@ -31,7 +31,7 @@ fun Workspace.queueDecision(route:Route,original:Record,shown:Record,seq:Int,acc
         queue.any { it.str("resource_id") == route.id && it.has("error") }) changedConclusion()
     val body = obj("event_id" to uuid7(),"card_seq" to seq,"decision" to if (accept) "accept" else "reject")
     if (!accept) {
-        val reason = fields["reason"].orEmpty().trim()
+        val reason = fields[StepDraft(seq).rejection].orEmpty().trim()
         if (reason.isEmpty()) throw ServiceError(0,"Enter a reason to continue.")
         body.put("reason",reason)
     }

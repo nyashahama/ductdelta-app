@@ -41,15 +41,20 @@ fun remainingVisitFields(fields:Map<String,String>,row:Record):Map<String,String
         "photo" -> if (payload.str("caption").isNotBlank()) next.remove("note")
         "note" -> next.remove(row.str("input").ifEmpty { "note" })
         "answer" -> next.remove("answer-" + payload.int("for_card_seq"))
-        "feedback" -> { next.remove("feedback"); next.remove("why") }
-        "skip" -> { next.remove("skip"); next.remove("why") }
+        "feedback","skip" -> {
+            val draft = StepDraft(payload.int("for_card_seq"))
+            next.remove(if (body.str("kind") == "skip") draft.skip else draft.feedback)
+            next.remove(draft.details)
+        }
         "correction" -> {
             val result = payload.str("expected_result_id")
             next.remove("correct-" + result)
             next.remove("unit-correct-" + result)
         }
         else -> {
-            if (row.str("path").endsWith("/conclusion")) next.remove("reason")
+            if (row.str("path").endsWith("/conclusion") && body.str("decision") == "reject") {
+                next.remove(StepDraft(body.int("card_seq")).rejection)
+            }
             if (row.str("path").endsWith("/abandon")) return emptyMap()
         }
     }
