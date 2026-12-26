@@ -67,7 +67,7 @@ func link(_ title: String, _ icon: String? = nil, _ detail: String = "", danger:
             }
             Image(systemName:"chevron.right").foregroundStyle(Color.muted).accessibilityHidden(true)
         }.frame(maxWidth:.infinity,minHeight:52).contentShape(Rectangle())
-    }.buttonStyle(.plain)
+    }.buttonStyle(.plain).accessibilityLabel(title).accessibilityValue(detail)
 }
 
 func warning(_ message: String, danger: Bool = false) -> some View {

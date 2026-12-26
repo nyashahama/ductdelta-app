@@ -15,4 +15,4 @@ print(phones[0]["udid"])')
 xcrun simctl boot "$device" || xcrun simctl bootstatus "$device"
 xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath build/DerivedData -resultBundlePath build/Field.xcresult \
-  -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 test
+  -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 600 test

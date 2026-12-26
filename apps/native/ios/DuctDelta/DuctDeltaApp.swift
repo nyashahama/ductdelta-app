@@ -156,13 +156,13 @@ struct FieldScreen: View {
                 let selected = item.0 == route.page
                 Button { m.go(item.0) } label: {
                     VStack(spacing:4) {
-                        Image(systemName:item.1).font(.system(size:21))
+                        Image(systemName:item.1).font(.system(size:21)).accessibilityHidden(true)
                         Text(item.0.rawValue).font(.custom("Geist-SemiBold",size:13))
                             .lineLimit(1).minimumScaleFactor(0.8).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     }.padding(.vertical,9).frame(maxWidth:.infinity,minHeight:56)
                         .foregroundStyle(item.0 == .new ? Color.white : selected ? .cobalt : .muted)
                         .background(item.0 == .new ? Color.cobalt : selected ? .sky : .white,in:RoundedRectangle(cornerRadius:16))
-                }.accessibilityAddTraits(selected ? .isSelected : [])
+                }.accessibilityLabel(item.0.rawValue).accessibilityAddTraits(selected ? .isSelected : [])
             }
         }.padding(7).overlay(alignment:.top) { Divider() }
     }

@@ -32,7 +32,19 @@ routes = {
     "/jobs/job/follow-up": dict(job=order, pending=None, owners=[user]),
     "/sessions/visit": dict(visit, events=events),
     "/sessions/visit/help": dict(active=True, recipients=[dict(id="lead", name="Jo Field",role="lead")],requests=[]),
-    "/assets/unit": dict(asset, history=[]),
+    "/assets/unit": dict(asset, refrigerant="R-410A", voltage="208–230 V", history=[
+        dict(job_id="prior", status="closed", opened_at="2026-04-16T13:30:00Z",
+             reported_fault="Poor cooling in the lobby", root_cause="Restricted airflow", fix_record_id="report")]),
+    "/sessions/archive": dict(id="archive", job_id="prior", status="closed",
+        events=[dict(events[0], payload=dict(v=1, text="Poor cooling in the lobby")), events[1],
+                dict(id="before", seq=3, kind="reading", payload=dict(v=1, for_card_seq=2,
+                     quantity=dict(unit="degF", value=72), confirmed_out_of_range=False))]),
+    "/fix-records/report": dict(id="report", job_id="prior", asset_id="unit", session_id="archive", version=1,
+        confirmed_at="2026-04-16T14:15:00Z", confirmed_by="tech", editable_until="2099-01-01T00:00:00Z",
+        root_cause="Restricted airflow", symptom="Poor cooling in the lobby", action="Replaced the return air filter.",
+        service_result="restored", parts_used=[dict(part_number="FL-12", quantity=1)],
+        notes="Repair check (step 1, ref 2): 72 °F before, 54 °F after.\nVerification: Airflow and cooling restored",
+        fsm_summary="Unit: Aero AR-48 (S/N A1452)\nSymptom: Poor cooling in the lobby\nAction taken: Replaced filter"),
     "/library/search": dict(hits=[dict(page_id="page", document_title="AR-48 Service Manual", number=3,
                                        kind="spec", snippet="Operating temperature range")]),
     "/library/pages/page": dict(id="page", document_title="AR-48 Service Manual", number=3, kind="spec",
@@ -64,10 +76,28 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond({}, 202)
         if self.path == "/v1/auth/email/verify" and body.get("client") == "mobile" and body.get("email") == user["email"]:
             return self.respond(dict(profile, token="synthetic"))
+        if self.headers.get("Authorization") != "Bearer synthetic":
+            return self.respond({}, 401)
         if self.path == "/v1/auth/sign-out":
             return self.respond({})
         if self.path == "/v1/sync":
-            return self.respond(dict(results=[dict(id=m["id"], status=201, body={}) for m in body["mutations"]]))
+            results = []
+            for mutation in body["mutations"]:
+                sent = mutation["body"]
+                if mutation["path"] == "/v1/sessions/visit/events" and sent["kind"] == "reading":
+                    reading = sent["payload"]
+                    if reading["for_card_seq"] != 2 or reading["quantity"] != {"unit": "degF", "value": 54}:
+                        return self.respond({}, 422)
+                    if len(events) == 2:
+                        events.append(dict(sent, seq=3, created_at="2026-07-01T12:10:00Z"))
+                        follow = dict(kind="ask", title="Is the fan running?", instruction="Use the status display.",
+                                      safety=[], choices=["Yes", "No"], citations=[], hypotheses=[])
+                        events.append(dict(id="c2", seq=4, kind="step_card", payload=dict(v=1, step_number=2,
+                            for_seq=3, card=follow, validation=events[1]["payload"]["validation"])))
+                    results.append(dict(id=mutation["id"], status=201, body=dict(session=visit, event=events[2])))
+                else:
+                    results.append(dict(id=mutation["id"], status=422, problem=dict(detail="Unexpected test action")))
+            return self.respond(dict(results=results))
         self.respond({}, 404)
 
 

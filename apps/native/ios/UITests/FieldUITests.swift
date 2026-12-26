@@ -10,10 +10,18 @@ final class FieldUITests: XCTestCase {
         add(image)
     }
 
+    override func tearDown() {
+        if testRun?.hasSucceeded == false {
+            capture("failed")
+            print("Final screen", app.debugDescription)
+        }
+        super.tearDown()
+    }
+
     private func tap(_ label:String) {
         let button = app.buttons[label].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout:12), "Missing " + label)
-        if !button.isHittable { app.swipeUp() }
+        for _ in 0..<4 { if button.isHittable { break }; app.swipeUp() }
         let usable = XCTNSPredicateExpectation(predicate:NSPredicate { object,_ in
             guard let element = object as? XCUIElement else { return false }
             return element.exists && element.isEnabled && element.isHittable
@@ -55,20 +63,48 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Save reading"].firstMatch.isEnabled)
         capture("05-reading")
         tap("Back")
+        tap("Enter reading")
+        tap("Save reading")
+        XCTAssertTrue(app.staticTexts["Is the fan running?"].waitForExistence(timeout:12))
+        capture("06-next-step")
+        tap("Ask a lead")
+        XCTAssertTrue(app.staticTexts["Choose a lead"].waitForExistence(timeout:12))
+        capture("07-help")
         tap("Back")
+        tap("Back")
+        tap("Leave a follow-up")
+        XCTAssertTrue(app.staticTexts["Why is this open?"].waitForExistence(timeout:12))
+        capture("08-follow-up")
+        tap("Back")
+        tap("Aero · AR-48 · A1452")
+        XCTAssertTrue(app.buttons["View report"].waitForExistence(timeout:12))
+        capture("09-equipment")
+        tap("View report")
+        XCTAssertTrue(app.staticTexts["After · 54 °F"].waitForExistence(timeout:12))
+        capture("10-report")
+        tap("Edit report")
+        XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"root_cause").firstMatch.waitForExistence(timeout:12))
+        capture("11-edit")
+        tap("Back")
+        tap("Back")
+        tap("Back")
+        tap("Back")
+        tap("New job")
+        XCTAssertTrue(app.buttons["Create job"].waitForExistence(timeout:12))
+        capture("12-new")
         tap("Back")
         tap("Library")
         XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"q").firstMatch.waitForExistence(timeout:12))
-        capture("06-library")
+        capture("13-library")
         tap("Profile")
         XCTAssertTrue(app.buttons.containing(.staticText,identifier:"Saved drafts").firstMatch.exists ||
                       app.buttons["Saved drafts"].firstMatch.waitForExistence(timeout:5))
-        capture("07-profile")
+        capture("14-profile")
         tap("Day")
         app.terminate()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName","UICTContentSizeCategoryXXXL"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:12))
-        capture("08-large-type")
+        capture("15-large-type")
     }
 }
