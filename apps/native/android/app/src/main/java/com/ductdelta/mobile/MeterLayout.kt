@@ -5,6 +5,7 @@ package com.ductdelta.mobile
 internal class MeterLayout(height:Float,fontScale:Float) {
     val inlineBack = height < 565f
     val compact = height < 725f || fontScale > 1.2f
+    val titleLines = if (inlineBack && fontScale <= 1.2f) 1 else 2
     val sectionGap = if (inlineBack) 3 else 7
     val bottom = if (inlineBack) 4 else 24
     val keyHeight = 64

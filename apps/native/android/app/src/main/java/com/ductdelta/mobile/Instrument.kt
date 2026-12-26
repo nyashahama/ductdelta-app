@@ -192,9 +192,11 @@ import kotlin.math.sin
                 }
                 Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(if (short) 1.dp else 5.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(card.str("title"),Modifier.weight(1f).semantics { heading() },color = Sky,fontFamily = Face,
-                            fontWeight = FontWeight.SemiBold,fontSize = if (short) 13.sp else 15.sp,
-                            lineHeight = if (short) 17.sp else 20.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                        BasicText(card.str("title"),Modifier.weight(1f).semantics { heading() },
+                            style = TextStyle(color = Sky,fontFamily = Face,fontWeight = FontWeight.SemiBold,
+                                lineHeight = if (short) 17.sp else 20.sp,letterSpacing = (-0.2).sp),
+                            maxLines = layout.titleLines,overflow = TextOverflow.Ellipsis,
+                            autoSize = TextAutoSize.StepBased(12.sp,if (short) 13.sp else 15.sp))
                         Text(spec.label,color = Mint,fontFamily = Face,fontWeight = FontWeight.SemiBold,
                             fontSize = if (short) 14.sp else 17.sp,lineHeight = if (short) 17.sp else 22.sp)
                     }

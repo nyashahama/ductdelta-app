@@ -172,7 +172,7 @@ def compact_meter():
         find("54")
         find("Save reading",action=True)
         nodes = list(screen().iter("node"))
-        shot("37-compact-meter")
+        shot("40-compact-meter")
         visible = {n.get("text") for n in nodes}
         missing = {"54", "Save reading", *"123456789±0."} - visible
         assert not missing, f"Keypad clipped on compact Android: {missing}"
