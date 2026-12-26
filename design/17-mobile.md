@@ -84,6 +84,11 @@ source paths, schema and web checks describe the earlier client.
   network check. Open it from Day or History with the current scope.
   Use company time for the opening, closing or cancellation date.
   Show the timestamp at the top of each match, before the fault text.
+- History opens in the selected Day scope. Show saved visits during a slow
+  check, including jobs from other saved pages. Sort offline by completion
+  time, falling back to the opening time. Keep the first page if connectivity
+  drops during a live page request. Show more must never append an offline
+  first page to a server cursor or bring back a reopened visit.
 - Day highlights one active visit and gives the technician a job picker.
   Distinguish similar calls with equipment, serial, site and precise opening
   time. Keep the continuation action available from the top-level screens.

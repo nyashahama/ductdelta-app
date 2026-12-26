@@ -286,11 +286,19 @@ struct FieldDirectory {
         let all = items.keys.filter { $0.hasPrefix(prefix) }.map(current).filter {
             !$0.isEmpty && (!isJobs || filter.allows($0, user)) && matchesFieldRecord($0, filter.term)
         }
-        let ordered = all.sorted {
-            let key = isJobs ? (filter.view == "history" ? "closed_at" : "opened_at") : "name"
-            return isJobs
-                ? ($0.str(key), $0.id) > ($1.str(key), $1.id)
-                : ($0.str(key), $0.equipment, $0.id) < ($1.str(key), $1.equipment, $1.id)
+        let ordered: [Record]
+        if isJobs {
+            let precise = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+            let whole = Date.ISO8601FormatStyle()
+            ordered = all.map { row -> (Date, Record) in
+                let stamp =
+                    filter.view == "history"
+                    ? row.str("closed_at").fallback(row.str("opened_at")) : row.str("opened_at")
+                let time = (try? precise.parse(stamp)) ?? (try? whole.parse(stamp)) ?? .distantPast
+                return (time, row)
+            }.sorted { ($0.0, $0.1.id) > ($1.0, $1.1.id) }.map { $0.1 }
+        } else {
+            ordered = all.sorted { ($0.str("name"), $0.equipment, $0.id) < ($1.str("name"), $1.equipment, $1.id) }
         }
         let start = min(filter.offset, ordered.count)
         let end = min(start + filter.count, ordered.count)

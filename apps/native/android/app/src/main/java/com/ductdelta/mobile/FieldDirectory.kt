@@ -1,6 +1,8 @@
 package com.ductdelta.mobile
 
 import java.net.URLDecoder
+import java.time.Instant
+import java.time.format.DateTimeParseException
 import org.json.JSONArray
 
 /**
@@ -338,13 +340,29 @@ class FieldDirectory(data: Record = obj()) {
                         (!jobs || filter.allows(it, user)) &&
                         matchesFieldRecord(it, filter.term)
                 }
-        val key = if (filter.view == "history") "closed_at" else "opened_at"
         val ordered =
-            if (jobs)
-                all.sortedWith(
-                    compareByDescending<Record> { it.str(key) }.thenByDescending { it.id }
-                )
-            else all.sortedWith(compareBy({ it.str("name") }, { it.equipment }, { it.id }))
+            if (jobs) {
+                all.map { row ->
+                        val stamp =
+                            if (filter.view == "history")
+                                row.str("closed_at").ifBlank { row.str("opened_at") }
+                            else row.str("opened_at")
+                        val time =
+                            if (stamp.isBlank()) Instant.MIN
+                            else
+                                try {
+                                    Instant.parse(stamp)
+                                } catch (_: DateTimeParseException) {
+                                    Instant.MIN
+                                }
+                        time to row
+                    }
+                    .sortedWith(
+                        compareByDescending<Pair<Instant, Record>> { it.first }
+                            .thenByDescending { it.second.id }
+                    )
+                    .map { it.second }
+            } else all.sortedWith(compareBy({ it.str("name") }, { it.equipment }, { it.id }))
         val start = minOf(filter.offset, ordered.size)
         val end = minOf(start + filter.count, ordered.size)
         return obj(
