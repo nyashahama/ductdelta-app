@@ -128,7 +128,7 @@ final class WorkspaceTests:XCTestCase {
         service.stream = { id,cursor,report in
             XCTAssertEqual(id,"v")
             XCTAssertEqual(cursor,1)
-            await report("reading_pages")
+            report("reading_pages")
         }
         service.request = { [self] path,_ in
             XCTAssertEqual(path,"/sessions/v")

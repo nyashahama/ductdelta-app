@@ -5,7 +5,6 @@ python3 ../checks/fixture.py > ../fixture.log 2>&1 &
 server=$!
 trap 'kill "$server" || true; cat ../fixture.log' EXIT
 xcodebuild -version
-xcodegen version
 xcodegen generate
 xcrun simctl list devices available | grep -E 'iPhone|iOS'
 
