@@ -6,8 +6,11 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalContext
+import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.PersistableBundle
 import org.json.JSONArray
 
 @Composable fun FieldModel.Profile() {
@@ -101,10 +104,21 @@ import org.json.JSONArray
     }
 }
 
+fun copyLocally(context: Context,text: String): Boolean = runCatching {
+    val clip = ClipData.newPlainText("DuctDelta",text)
+    clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE",true) }
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+    true
+}.getOrDefault(false)
+
 @Composable fun ClipboardAction(label: String, text: String) {
-    val clipboard = LocalClipboardManager.current
-    var copied by remember(text) { mutableStateOf(false) }
-    Action(if (copied) "Copied" else label,false) { clipboard.setText(AnnotatedString(text)); copied = true }
+    val context = LocalContext.current
+    var copied by remember(text) { mutableStateOf<Boolean?>(null) }
+    Action(if (copied == true) "Copied" else label,false) { copied = copyLocally(context,text) }
+    if (copied == false) {
+        Copy("Select the text below to copy it.")
+        SelectionContainer { Copy(text,Ink) }
+    }
 }
 
 @Composable fun FieldModel.Library() {

@@ -134,6 +134,13 @@ struct StudioPhoto: View {
     }
 }
 
+@MainActor func copyLocally(_ text:String) -> Bool {
+    let board = UIPasteboard.general
+    let before = board.changeCount
+    board.setItems([["public.utf8-plain-text":text]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(300)])
+    return board.changeCount != before
+}
+
 struct CopyButton: View {
     let title: String
     let text: String
@@ -141,9 +148,7 @@ struct CopyButton: View {
     init(_ title: String, _ text: String) { self.title = title; self.text = text }
     var body: some View {
         action(copied ? "Copied" : title, primary:false, symbol:"doc.on.doc") {
-            UIPasteboard.general.setItems([["public.utf8-plain-text":text]],
-                options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(300)])
-            copied = true
+            copied = copyLocally(text)
         }
     }
 }

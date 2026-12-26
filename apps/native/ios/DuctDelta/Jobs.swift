@@ -136,7 +136,7 @@ extension FieldScreen {
                 action("Check sync",primary:false) { m.go(.sync) }
             }
         }
-        if m.results.obj("pending")["result"] != nil { planSummary(m.results.obj("pending")) }
+        if m.results.obj("pending")["result"] != nil { planSummary(m.results) }
         if ["open","in_progress"].contains(data.str("status")) && !data.flag("pending") {
             if unit.id.isEmpty { action("Identify unit") { m.go(.identify,id,"",version) } }
             else {
@@ -146,7 +146,9 @@ extension FieldScreen {
                     }
                 } else { action("Start diagnosis") { m.go(.start,id,unit.id,version) } }
                 action("Record repair",primary:false) { m.go(.repair,id,unit.id,version) }
-                link("Leave a follow-up","calendar") { m.go(.plan,id,unit.id,version) }
+                let planDraft = Route(.plan,id,unit.id,version).draft
+                let title = workspace.drafts[planDraft] != nil ? "Continue follow-up draft" : m.results.obj("pending").isEmpty ? "Leave a follow-up" : "Review follow-up"
+                link(title,"calendar") { m.go(.plan,id,unit.id,version) }
                 link("Unit manuals","book") { m.go(.library,unit.id,unit.str("equipment_model_id")) }
                 if !active { link("Change unit","pencil") { m.go(.identify,id,"",version) } }
             }

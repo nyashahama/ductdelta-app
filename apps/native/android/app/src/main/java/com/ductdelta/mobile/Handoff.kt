@@ -3,13 +3,14 @@ package com.ductdelta.mobile
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
-import java.time.LocalDate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.text.selection.SelectionContainer
 
-private val outcomes = listOf("awaiting_part" to "Waiting for a part", "awaiting_approval" to "Waiting for approval",
-    "temporary" to "Temporary work","unable_to_verify" to "Unable to verify","needs_lead" to "Lead review needed")
-
-@Composable fun FieldModel.PlanSummary(plan: Record) {
+@Composable fun FieldModel.PlanSummary(state: Record) {
+    val plan = state.obj("pending")
     val date = plan.str("update_by")
+    val asset = if (route.page == Page.PLAN) route.context else record.str("asset_id")
+    val context = LocalContext.current
     Panel(Sky) {
         Kicker("Saved follow-up")
         val result = outcomes.toMap()[plan.str("result")].orEmpty()
@@ -17,9 +18,16 @@ private val outcomes = listOf("awaiting_part" to "Waiting for a part", "awaiting
         Copy(plan.str("summary"),Ink)
         Copy("Next step: " + plan.str("next_action"))
         Copy(joined(plan.str("owner_name"),"Update by $date"),Ink,16,true)
-        if (plan.flag("overdue") || date < LocalDate.now(zone).toString()) Alert("Customer update overdue")
+        if (plan.flag("overdue") || date < companyDay()) Alert("Customer update overdue")
         if (!plan.flag("owner_active")) Alert("Choose a new owner.")
-        ClipboardAction("Copy customer update","$result. ${plan.str("summary")}\nNext step: ${plan.str("next_action")}\nWe’ll update you by $date.")
+        val update = customerUpdate(state,route.id,asset,companyDay())
+        if (update != null) {
+            Action("Copy customer update",false) { recheckPlan(state) { copyLocally(context,it) } }
+            if (copyResult.isNotEmpty()) {
+                Copy(copyResult,Ink,16,true)
+                if (copyResult != "Copied") SelectionContainer { Copy(update,Ink) }
+            }
+        }
     }
 }
 
@@ -48,41 +56,7 @@ private fun FieldModel.stableId(summary: String): String {
 @Composable fun FieldModel.Handoff() {
     val id = route.id
     when (route.page) {
-        Page.PLAN -> {
-            val plan = record.obj("pending")
-            val job = record.obj("job")
-            if (plan.has("result")) PlanSummary(plan)
-            if (job.int("version") != route.version || job.str("asset_id") != route.context) {
-                Alert("The saved plan or unit changed. Review your draft before starting a new plan.")
-                Copy(joined(field("summary"),field("next_action"),field("update_by")))
-                return
-            }
-            val selected = field("result").ifEmpty { plan.str("result") }
-            val owner = field("owner_id").ifEmpty { plan.str("owner_id").ifEmpty { job.str("assigned_to") } }
-            Heading("Why is this open?")
-            Options(outcomes,selected) { set("result",it) }
-            if (plan.has("result")) Action("Use saved plan",false) {
-                for (name in listOf("result","summary","next_action","update_by","owner_id")) set(name,plan.str(name))
-            }
-            Input("summary","Customer summary","What happened today?",3)
-            Input("next_action","Next step","What needs to happen?",2)
-            Copy("Who owns the next step?",Ink,16,true)
-            Options(record.rows("owners").map { it.id to it.str("name") },owner) { set("owner_id",it) }
-            Input("update_by","Update customer by","YYYY-MM-DD")
-            Copy("Dates follow ${zone.id}. Saving a follow-up keeps the job open.")
-            Action("Save follow-up") { perform {
-                if (selected.isEmpty() || record.rows("owners").none { it.id == owner }) throw ServiceError(0,"Select a reason and active owner.")
-                val date = runCatching { LocalDate.parse(field("update_by")) }.getOrNull()
-                if (date == null || date.isBefore(LocalDate.now(zone))) throw ServiceError(0,"Enter today or a later date as YYYY-MM-DD.")
-                val body = obj("result" to selected,"owner_id" to owner,"summary" to required("summary","a customer summary"),
-                    "next_action" to required("next_action","the next step"),"update_by" to date.toString())
-                val receipt = workspace.request(route.path,"POST",body,stableId(body.toString()),route.version)
-                if (receipt.id != id) throw ServiceError(0,"Couldn’t verify the follow-up.")
-                workspace.saveDraft(route.draft,null)
-                clearForm()
-                open(Route(Page.JOB,id))
-            } }
-        }
+        Page.PLAN -> FollowUp()
         Page.HELP -> {
             if (record.flag("saved")) {
                 Heading("Saved replies")
@@ -157,4 +131,64 @@ private fun FieldModel.stableId(summary: String): String {
         }
         else -> Unit
     }
+}
+
+@Composable private fun FieldModel.FollowUp() {
+    val plan = record.obj("pending")
+    val job = record.obj("job")
+    val stale = job.int("version") != route.version || job.str("asset_id") != route.context
+    val offline = record.flag("offline")
+    if (plan.has("result")) PlanSummary(record)
+    if (offline) Alert("The office plan and owners are unavailable. Save a draft and reconnect to review it.")
+    if (stale) Alert("The job or unit changed. Review the current work order before starting another plan.")
+    if (reviewDraft && (stale || (!editingPlan && !offline))) {
+        Panel {
+            Kicker("Unsent draft")
+            SelectionContainer { Copy(joined(field("result").words(),field("summary"),field("next_action"),field("update_by")),Ink) }
+            val person = record.rows("owners").firstOrNull { it.id == field("owner_id") }
+            Copy(person?.str("name") ?: "Choose an active owner")
+            if (planFields.any { field(it).isEmpty() }) Copy("Some details are missing.")
+            Confirm("Discard draft","Remove your unsent edits?",true) {
+                perform { workspace.saveDraft(route.draft,null); clearForm() }
+            }
+        }
+    }
+    if (stale) return
+    if (!offline && !editingPlan && (reviewDraft || plan.has("result"))) {
+        if (reviewDraft) Action("Continue draft") { editingPlan = true }
+        else Action("Edit follow-up") {
+            for (name in planFields) set(name,plan.str(name))
+            editingPlan = true
+        }
+        return
+    }
+    val selected = field("result")
+    val owner = field("owner_id").ifEmpty { if (offline || reviewDraft) "" else job.str("assigned_to") }
+    Heading("Why is this open?")
+    Options(outcomes,selected) { editingPlan = true; set("result",it) }
+    Input("summary","Customer summary","What happened today?",3)
+    Input("next_action","Next step","What needs to happen?",2)
+    if (!offline) {
+        Copy("Who owns the next step?",Ink,16,true)
+        Options(record.rows("owners").map { it.id to it.str("name") },owner) { set("owner_id",it) }
+    }
+    Input("update_by","Update customer by","YYYY-MM-DD")
+    Options(listOf(companyDay() to "Today",companyDay(1) to "Tomorrow"),field("update_by")) { set("update_by",it) }
+    Copy("Dates follow " + zone.id + ". Saving a follow-up keeps the job open.")
+    if (offline) Action("Save draft") { if (flush()) back() }
+    else Action("Save follow-up") { perform {
+        if (selected !in outcomes.toMap() || record.rows("owners").none { it.id == owner }) throw ServiceError(0,"Select a reason and active owner.")
+        val date = planDate(field("update_by"))
+        if (date == null || date < companyDay()) throw ServiceError(0,"Enter today or a later date as YYYY-MM-DD.")
+        val summary = required("summary","a customer summary")
+        val next = required("next_action","the next step")
+        if (summary.length > 1000 || next.length > 500)
+            throw ServiceError(0,"Use up to 1,000 characters for the summary and 500 for the next step.")
+        val body = obj("result" to selected,"owner_id" to owner,"summary" to summary,"next_action" to next,"update_by" to date)
+        val receipt = workspace.request(route.path,"POST",body,stableId(body.toString()),route.version)
+        if (!planReceipt(receipt,route.id,route.context,route.version)) throw ServiceError(0,"Couldn’t verify the follow-up.")
+        workspace.saveDraft(route.draft,null)
+        clearForm()
+        open(Route(Page.JOB,route.id))
+    } }
 }

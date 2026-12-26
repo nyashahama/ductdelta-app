@@ -71,6 +71,13 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         private set
     private var codeSeconds by mutableIntStateOf(0)
     val resendSeconds get() = if (field("email").lowercase() == resendAddress) codeSeconds else 0
+    var reviewDraft by mutableStateOf(false)
+    var editingPlan by mutableStateOf(false)
+    var checkingPlan by mutableStateOf(false)
+    var copyResult by mutableStateOf("")
+    var activity = 0
+        private set
+    private var resuming = false
     var refreshNumber by mutableIntStateOf(0)
     var revision by mutableIntStateOf(0)
     var fields by mutableStateOf<Map<String,String>>(emptyMap())
@@ -117,6 +124,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 retrySeconds = workspace.retryIn()
                 revision++
                 busy = false
+                if (resuming) { resuming = false; resume() }
             }
         }
     }
@@ -154,6 +162,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearForm() {
+        reviewDraft = false
         pendingSave?.cancel()
         dirty = false
         fields = emptyMap()
@@ -196,8 +205,19 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         load()
     }
 
+    fun pause() {
+        flush()
+        activity++
+        copyResult = ""
+        if (route.page == Page.JOB) results = obj()
+        if (route.page in listOf(Page.PLAN,Page.REPLY,Page.INBOX,Page.EVIDENCE)) record = obj()
+    }
+
     fun resume() {
-        if (signedIn && !busy) perform { refresh() }
+        if (signedIn) {
+            if (busy) resuming = true
+            else perform { refresh() }
+        }
     }
 
     private fun cooldown(email:String,seconds:Int) {
@@ -246,6 +266,8 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             else -> stack + next
         }
         route = next
+        editingPlan = false
+        copyResult = ""
         record = obj()
         results = obj()
         searchPath = ""
@@ -272,6 +294,21 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 else -> obj()
             }
             return
+        }
+        if (route.page == Page.JOB || route.page == Page.PLAN) {
+            results = obj()
+            copyResult = ""
+            if (route.page == Page.PLAN) {
+                checkingPlan = true
+                editingPlan = false
+                record = obj()
+                try {
+                    record = loadPlan(route.id,workspace.cached("/jobs/" + route.id))
+                    reviewDraft = planFields.any { field(it).isNotEmpty() }
+                }
+                finally { checkingPlan = false }
+                return
+            }
         }
         if (route.page in listOf(Page.REPLY,Page.INBOX,Page.EVIDENCE) && !lead) throw ServiceError(403,refusal(403,obj()))
         val cacheable = route.page !in listOf(Page.DEVICES, Page.REPLY, Page.INBOX,Page.EVIDENCE)
@@ -307,9 +344,10 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             if (session.str("status") in listOf("active","concluded")) loadComparison(session.id)
         }
         if (route.page == Page.JOB && !data.flag("pending") && data.str("asset_id").isNotEmpty()) {
-            try { results = workspace.get("/jobs/${route.id}/follow-up") } catch (e: IOException) {
+            checkingPlan = true
+            try { results = loadPlan(route.id,data) } catch (e: IOException) {
                 if (!workspace.signedIn || workspace.updateRequired) throw e
-            }
+            } finally { checkingPlan = false }
         }
     }
 

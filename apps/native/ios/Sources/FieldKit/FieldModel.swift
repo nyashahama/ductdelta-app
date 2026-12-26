@@ -84,6 +84,12 @@ final class FieldModel {
     private(set) var retrySeconds = 0
     private var codeSeconds = 0
     var resendSeconds:Int { field("email").lowercased() == resendAddress ? codeSeconds : 0 }
+    var reviewDraft = false
+    var editingPlan = false
+    var checkingPlan = false
+    var copyResult = ""
+    private(set) var activity = 0
+    private var resuming = false
     var refreshNumber = 0
     var revision = 0
     private var searchPath = ""
@@ -124,6 +130,7 @@ final class FieldModel {
                 retrySeconds = workspace.retryIn()
                 revision += 1
                 busy = false
+                if resuming { resuming = false; resume() }
             }
             do { try await action() }
             catch is CancellationError { return }
@@ -187,6 +194,7 @@ final class FieldModel {
         pendingSave?.cancel()
         dirty = false
         fields = [:]
+        reviewDraft = false
     }
 
     func login(resend: Bool = false) {
@@ -226,8 +234,19 @@ final class FieldModel {
         try await load()
     }
 
+    func pause() {
+        flush()
+        activity += 1
+        copyResult = ""
+        if route.page == .job { results = [:] }
+        if [.plan,.reply,.inbox,.evidence].contains(route.page) { record = [:] }
+    }
+
     func resume() {
-        if signedIn { perform { try await self.refresh() } }
+        if signedIn {
+            if busy { resuming = true }
+            else { perform { try await self.refresh() } }
+        }
     }
 
     private func cooldown(_ email:String,_ seconds:Int) {
@@ -280,6 +299,8 @@ final class FieldModel {
             stack.append(next)
         }
         route = next
+        editingPlan = false
+        copyResult = ""
         record = [:]
         results = [:]
         searchPath = ""
@@ -303,6 +324,19 @@ final class FieldModel {
             if route.page == .library { record = try workspace.cached("manuals") }
             else if route.page == .find { record = try workspace.cached(dayPath) }
             return
+        }
+        if route.page == .job || route.page == .plan {
+            results = [:]
+            copyResult = ""
+            if route.page == .plan {
+                checkingPlan = true
+                editingPlan = false
+                record = [:]
+                defer { checkingPlan = false }
+                record = try await loadPlan(route.id,local:workspace.cached("/jobs/" + route.id))
+                reviewDraft = planFields.contains { !field($0).isEmpty }
+                return
+            }
         }
         if [.reply,.inbox,.evidence].contains(route.page) && !lead { throw ServiceError(refusal(403,[:]),status:403) }
         let cacheable = ![Page.devices,.reply,.inbox,.evidence].contains(route.page)
@@ -338,7 +372,9 @@ final class FieldModel {
             if ["active","concluded"].contains(session.str("status")) { try await loadComparison(session.id) }
         }
         if route.page == .job && !data.flag("pending") && !data.str("asset_id").isEmpty {
-            do { results = try await workspace.get(path + "/follow-up") }
+            checkingPlan = true
+            defer { checkingPlan = false }
+            do { results = try await loadPlan(route.id,local:data) }
             catch { if !workspace.signedIn || workspace.updateRequired { throw error } }
         }
     }

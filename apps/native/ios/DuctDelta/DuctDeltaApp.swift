@@ -49,6 +49,7 @@ struct FieldScreen: View {
         GeometryReader { geometry in
             VStack(spacing:0) {
                 if m.signedIn && !workspace.updateRequired { topBar }
+                if m.checkingPlan { copy("Checking the office plan…",.muted,15) }
                 if m.busy { ProgressView().controlSize(.small).accessibilityLabel("Loading") }
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -99,7 +100,7 @@ struct FieldScreen: View {
             }.background(Color.white).disabled(m.busy)
         }.overlay { if phase != .active { Color.white.ignoresSafeArea() } }
             .onChange(of:phase) { _,phase in
-                if phase == .active { m.resume() } else { m.flush() }
+                if phase == .active { m.resume() } else { m.pause() }
             }.task {
                 m.start()
                 var seconds = 0

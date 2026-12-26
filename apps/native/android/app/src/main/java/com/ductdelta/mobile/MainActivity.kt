@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
         } }
     }
     override fun onResume() { super.onResume(); model.resume() }
-    override fun onPause() { model.flush(); super.onPause() }
+    override fun onPause() { model.pause(); super.onPause() }
 }
 
 @Composable private fun FieldModel.FieldApp() {
@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (checkingPlan) Copy("Checking the office plan…",size = 15)
         val scroll = rememberScrollState()
         LaunchedEffect(error,notice) { if (error.isNotEmpty() || notice.isNotEmpty()) scroll.scrollTo(0) }
         Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth().verticalScroll(scroll)

@@ -123,7 +123,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
                     Action("Check sync",false) { go(Page.SYNC) }
                 }
             }
-            if (results.obj("pending").has("result")) PlanSummary(results.obj("pending"))
+            if (results.obj("pending").has("result")) PlanSummary(results)
             if (job.str("status") in listOf("open","in_progress") && !job.flag("pending")) {
                 if (asset.id.isEmpty()) Action("Identify unit") { go(Page.IDENTIFY,id,version = version) }
                 else {
@@ -131,7 +131,9 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
                         go(Page.VISIT,session.id,id)
                     } else Action("Start diagnosis") { go(Page.START,id,asset.id,version) }
                     Action("Record repair", false) { go(Page.REPAIR,id,asset.id,version) }
-                    Link("Leave a follow-up",Icons.Default.DateRange) { go(Page.PLAN,id,asset.id,version) }
+                    val planDraft = Route(Page.PLAN,id,asset.id,version).draft
+                    val title = if (workspace.drafts.has(planDraft)) "Continue follow-up draft" else if (results.obj("pending").has("result")) "Review follow-up" else "Leave a follow-up"
+                    Link(title,Icons.Default.DateRange) { go(Page.PLAN,id,asset.id,version) }
                     Link("Unit manuals",Icons.Default.List) { go(Page.LIBRARY,asset.id,asset.str("equipment_model_id")) }
                     if (!active) Link("Change unit", Icons.Default.Edit) { go(Page.IDENTIFY,id,version = version) }
                 }

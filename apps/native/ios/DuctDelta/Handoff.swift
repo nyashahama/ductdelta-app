@@ -1,11 +1,10 @@
 import SwiftUI
 
-private let outcomes = [("awaiting_part","Waiting for a part"),("awaiting_approval","Waiting for approval"),
-    ("temporary","Temporary work"),("unable_to_verify","Unable to verify"),("needs_lead","Lead review needed")]
-
 extension FieldScreen {
-    func planSummary(_ plan:Record) -> some View {
+    func planSummary(_ state:Record) -> some View {
+        let plan = state.obj("pending")
         let date = plan.str("update_by")
+        let asset = route.page == .plan ? route.context : data.str("asset_id")
         let result = outcomes.first { $0.0 == plan.str("result") }?.1 ?? ""
         return panel(.sky) {
             kicker("Saved follow-up")
@@ -13,9 +12,17 @@ extension FieldScreen {
             copy(plan.str("summary"),.ink)
             copy("Next step: " + plan.str("next_action"))
             copy([plan.str("owner_name"),"Update by " + date].joinedNonEmpty(),.ink,16,true)
-            if plan.flag("overdue") || date < m.format(Date(),"yyyy-MM-dd") { warning("Customer update overdue") }
+            if plan.flag("overdue") || date < m.companyDay() { warning("Customer update overdue") }
             if !plan.flag("owner_active") { warning("Choose a new owner.") }
-            CopyButton("Copy customer update","\(result). \(plan.str("summary"))\nNext step: \(plan.str("next_action"))\nWe’ll update you by \(date).")
+            if let verified = customerPlanText(state,route.id,asset,m.companyDay()) {
+                action("Copy customer update",primary:false,symbol:"doc.on.doc") {
+                    m.recheckPlan(state) { text in copyLocally(text) }
+                }
+                if !m.copyResult.isEmpty {
+                    copy(m.copyResult,.ink,16,true)
+                    if m.copyResult != "Copied" { copy(verified,.ink).textSelection(.enabled) }
+                }
+            }
         }
     }
 
@@ -66,47 +73,73 @@ extension FieldScreen {
 
     @ViewBuilder var followUp: some View {
         let plan = data.obj("pending"), job = data.obj("job")
-        if plan["result"] != nil { planSummary(plan) }
-        if job.int("version") != route.version || job.str("asset_id") != route.context {
-            warning("The saved plan or unit changed. Review your draft before starting a new plan.")
-            copy([field("summary"),field("next_action"),field("update_by")].joinedNonEmpty())
-        } else {
-            let selected = field("result").fallback(plan.str("result"))
-            let owner = field("owner_id").fallback(plan.str("owner_id")).fallback(job.str("assigned_to"))
-            heading("Why is this open?")
-            options(outcomes,selected) { set("result",$0) }
-            if plan["result"] != nil {
-                action("Use saved plan",primary:false) {
-                    for key in ["result","summary","next_action","update_by","owner_id"] { set(key,plan.str(key)) }
+        let stale = job.int("version") != route.version || job.str("asset_id") != route.context
+        let offline = data.flag("offline")
+        let draft = m.reviewDraft
+        if !plan.isEmpty { planSummary(data) }
+        if offline { warning("The office plan and owners are unavailable. Save a draft and reconnect to review it.") }
+        if stale { warning("The job or unit changed. Review the current work order before starting another plan.") }
+        if draft && (stale || (!m.editingPlan && !offline)) {
+            panel {
+                kicker("Unsent draft")
+                let summary = [field("result").words,field("summary"),field("next_action"),field("update_by")].joinedNonEmpty("\n")
+                copy(summary,.ink).textSelection(.enabled)
+                let person = data.rows("owners").first { $0.id == field("owner_id") }
+                copy(person?.str("name") ?? "Choose an active owner")
+                if planFields.contains(where:{ field($0).isEmpty }) { copy("Some details are missing.") }
+                Confirm("Discard draft","Remove your unsent edits?",danger:true) {
+                    m.perform {
+                        try workspace.saveDraft(route.draft,fields:nil)
+                        m.clearForm()
+                    }
                 }
             }
-            input("summary","Customer summary","What happened today?",lines:3)
-            input("next_action","Next step","What needs to happen?",lines:2)
-            copy("Who owns the next step?",.ink,16,true)
-            options(data.rows("owners").map { ($0.id,$0.str("name")) },owner) { set("owner_id",$0) }
-            input("update_by","Update customer by","YYYY-MM-DD")
-            copy("Dates follow \(m.zone.identifier). Saving a follow-up keeps the job open.")
-            action("Save follow-up") { m.perform { try await savePlan(selected,owner) } }
+        }
+        if !stale {
+            if !offline && !m.editingPlan && (draft || !plan.isEmpty) {
+                if draft { action("Continue draft") { m.editingPlan = true } }
+                if !plan.isEmpty && !draft {
+                    action("Edit follow-up") {
+                        for key in planFields { set(key,plan.str(key)) }
+                        m.editingPlan = true
+                    }
+                }
+            } else { planForm(job,offline) }
         }
     }
 
+    @ViewBuilder func planForm(_ job:Record,_ offline:Bool) -> some View {
+        let selected = field("result")
+        let owner = field("owner_id").fallback(offline || m.reviewDraft ? "" : job.str("assigned_to"))
+        heading("Why is this open?")
+        options(outcomes,selected) { m.editingPlan = true; set("result",$0) }
+        input("summary","Customer summary","What happened today?",lines:3)
+        input("next_action","Next step","What needs to happen?",lines:2)
+        if !offline {
+            copy("Who owns the next step?",.ink,16,true)
+            options(data.rows("owners").map { ($0.id,$0.str("name")) },owner) { set("owner_id",$0) }
+        }
+        input("update_by","Update customer by","YYYY-MM-DD")
+        options([(m.companyDay(),"Today"),(m.companyDay(1),"Tomorrow")],field("update_by")) { set("update_by",$0) }
+        copy("Dates follow \(m.zone.identifier). Saving a follow-up keeps the job open.")
+        if offline { action("Save draft") { if m.flush() { m.back() } } }
+        else { action("Save follow-up") { m.perform { try await savePlan(selected,owner) } } }
+    }
+
     func savePlan(_ selected:String, _ owner:String) async throws {
-        guard !selected.isEmpty, data.rows("owners").contains(where:{ $0.id == owner }) else {
+        guard outcomes.contains(where:{ $0.0 == selected }), data.rows("owners").contains(where:{ $0.id == owner }) else {
             throw ServiceError("Select a reason and active owner.")
         }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier:"en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.timeZone = m.zone
-        let text = field("update_by")
-        guard let date = formatter.date(from:text), formatter.string(from:date) == text, text >= formatter.string(from:Date()) else {
+        guard let date = planDate(field("update_by")), date >= m.companyDay() else {
             throw ServiceError("Enter today or a later date as YYYY-MM-DD.")
         }
-        let body: Record = ["result":selected,"owner_id":owner,"summary":try m.required("summary","a customer summary"),
-                            "next_action":try m.required("next_action","the next step"),"update_by":text]
+        let summary = try m.required("summary","a customer summary")
+        let next = try m.required("next_action","the next step")
+        guard summary.count <= 1000, next.count <= 500 else { throw ServiceError("Use up to 1,000 characters for the summary and 500 for the next step.") }
+        let body: Record = ["result":selected,"owner_id":owner,"summary":summary,"next_action":next,"update_by":date]
         let key = try stableId(JSONSerialization.data(withJSONObject:body,options:.sortedKeys).base64EncodedString())
         let receipt = try await workspace.request(route.path,method:"POST",body:body,key:key,version:route.version)
-        guard receipt.id == route.id else { throw ServiceError("Couldn’t verify the follow-up.") }
+        guard planReceipt(receipt,route.id,route.context,route.version) else { throw ServiceError("Couldn’t verify the follow-up.") }
         try workspace.saveDraft(route.draft,fields:nil)
         m.clearForm()
         try await m.open(Route(.job,route.id))
