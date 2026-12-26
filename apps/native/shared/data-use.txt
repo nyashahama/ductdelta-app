@@ -1,0 +1,14 @@
+Your work account
+Your company controls your work data. DuctDelta uses your name, work email and role to sign you in and show your assignments. Technical logs help keep the service secure.
+
+On this phone
+Drafts stay on this phone. When you save work offline, the app queues it to send when you reconnect. Check Sync before signing out. Signing out removes local drafts and unsent changes.
+
+Photos and voice
+You can type instead of recording. Use the camera or choose a photo when needed. Include only details relevant to the job.
+
+How work is processed
+DuctDelta uses service providers for hosting and email. AI, search and transcription providers may process diagnostic requests, including readings, photos and voice notes. Customer records are not used to train AI models.
+
+Your choices
+To see, correct or delete work data, contact your company administrator. For privacy questions, you can also reply to an email from DuctDelta.

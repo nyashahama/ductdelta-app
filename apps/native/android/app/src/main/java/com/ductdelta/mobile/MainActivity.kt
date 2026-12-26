@@ -532,6 +532,7 @@ private fun FieldModel.Login(typing: Boolean, insets: SignInInsets) {
                     .onFailure { error = "Contact your company administrator directly." }
             }
         }
+        DataUse()
     }
 }
 

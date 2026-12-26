@@ -15,6 +15,38 @@ class ReleaseAssetTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.catalog = (Path(__file__).resolve().parents[1] / "shared/units.json").read_bytes()
 
+        self.explanation = (Path(__file__).resolve().parents[1] / "shared/data-use.txt").read_bytes()
+        (self.root / "data-use.txt").write_bytes(self.explanation)
+
+    def test_offline_explanation_is_readable_as_sections_on_both_platforms(self):
+        sections = self.explanation.decode().strip().split("\n\n")
+        self.assertGreater(len(sections), 1)
+        for section in sections:
+            heading, body = section.splitlines()
+            self.assertTrue(heading.strip() and body.strip())
+
+    def test_data_use_explanation_cannot_be_missing_or_out_of_date(self):
+        (self.root / "data-use.txt").unlink()
+        info = {"NSCameraUsageDescription":"Labels", "NSMicrophoneUsageDescription":"Notes"}
+        (self.root / "units.json").write_bytes(self.catalog)
+        source = Path(__file__).resolve().parents[1] / "ios/DuctDelta/PrivacyInfo.xcprivacy"
+        (self.root / "PrivacyInfo.xcprivacy").write_bytes(source.read_bytes())
+        for data in [None,b"Old notice"]:
+            with self.subTest(platform="iPhone",data=data):
+                if data:
+                    (self.root / "data-use.txt").write_bytes(data)
+                with self.assertRaisesRegex(ValueError,"data-use"):
+                    verify_ios_assets(self.root,info)
+            for bundle,prefix in [(True,"base/assets/"),(False,"assets/")]:
+                with self.subTest(bundle=bundle,data=data):
+                    file = self.root / ("app.aab" if bundle else "app.apk")
+                    with ZipFile(file,"w") as out:
+                        out.writestr(prefix + "units.json", self.catalog)
+                        if data:
+                            out.writestr(prefix + "data-use.txt",data)
+                    with ZipFile(file) as archive, self.assertRaisesRegex(ValueError,"data-use"):
+                        verify_android_assets(archive,bundle)
+
     def test_iphone_packages_file_access_reason_and_collection_disclosures(self):
         info = {"NSCameraUsageDescription":"Labels", "NSMicrophoneUsageDescription":"Notes"}
         (self.root / "units.json").write_bytes(self.catalog)
@@ -78,6 +110,7 @@ class ReleaseAssetTests(unittest.TestCase):
                 with self.subTest(bundle=bundle, present=data is not None):
                     file = self.root / ("app.aab" if bundle else "app.apk")
                     with ZipFile(file, "w") as out:
+                        out.writestr(name.replace("units.json","data-use.txt"),self.explanation)
                         if data is not None:
                             out.writestr(name, data)
                     with ZipFile(file) as archive:

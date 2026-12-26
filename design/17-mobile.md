@@ -5,7 +5,7 @@
 The release targets in [`apps/native`](../apps/native/README.md) use SwiftUI
 on iPhone and Kotlin with Jetpack Compose on Android. Each target owns its
 screens, device integrations, validation and transport. The apps share the
-unit catalog and branded artwork. The [API contract](openapi.yaml), safety
+unit catalog, data use explanation and branded artwork. The [API contract](openapi.yaml), safety
 rules and field workflows below apply to both targets. The Expo-specific
 source paths, schema and web checks describe the earlier client.
 
@@ -32,6 +32,9 @@ source paths, schema and web checks describe the earlier client.
   visible in Sync, with explicit recovery for conflicts.
 - Show the platform, app version and exact build on App details. Keep the
   bundled font license available there without a network connection.
+  Make Data & privacy available before sign-in and on App details. Bundle
+  one offline explanation of work data, queued changes, optional media,
+  service providers and who to contact. Leave Done visible while scrolling.
 - List signed-in devices from a live response only. Identify sessions by
   platform, company-local sign-in time to the second, and a stable number
   for ties. Never offer the current phone as a remote sign-out target.

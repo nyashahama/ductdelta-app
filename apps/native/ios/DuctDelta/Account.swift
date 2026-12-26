@@ -111,6 +111,7 @@ extension FieldScreen {
             }
             copy([m.company.str("name"), m.zone.identifier, m.company.str("unit_system").words].joinedNonEmpty())
             copy(workspace.origin)
+            DataUse()
             FontLicense()
         case .signOut:
             heading("Sign out of DuctDelta?")

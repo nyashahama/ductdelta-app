@@ -1,7 +1,8 @@
 # DuctDelta native field apps
 
 Run commands from the repository root. Both apps bundle
-[`shared/units.json`](shared/units.json) and resources from
+[`shared/units.json`](shared/units.json), the offline
+[Data & privacy explanation](shared/data-use.txt) and resources from
 [`apps/mobile/assets`](../mobile/assets).
 
 | Client | Tools |
@@ -132,7 +133,10 @@ two similar sessions and retries a rate-limited sign-out.
 Run `just native-android-release-check` and, on macOS, `just native-ios-release-check`.
 Both scripts build against the reserved test origin `https://field.example.test`
 with build number 8712. They inspect the packaged identifiers, version, URL
-scheme, fonts and byte-for-byte contents of the reading unit catalog.
+scheme, fonts and byte-for-byte contents of the reading unit catalog and
+the offline Data & privacy explanation. Review the shared explanation
+against the current [privacy notice](../site/src/pages/privacy.astro)
+and active service providers before submitting.
 The Android script checks the APK and App Bundle, including
 rejection of missing origin and invalid build numbers. The iPhone script
 checks the device family, orientation, appearance, camera and microphone

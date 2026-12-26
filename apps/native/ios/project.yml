@@ -17,6 +17,7 @@ targets:
       - DuctDelta
       - Sources/FieldKit
       - ../shared/units.json
+      - ../shared/data-use.txt
       - ../../mobile/assets/studio.png
       - ../../mobile/assets/icon.png
       - ../../mobile/assets/fonts

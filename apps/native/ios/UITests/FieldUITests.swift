@@ -468,6 +468,11 @@ final class FieldUITests: XCTestCase {
         let build = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Build [0-9]+")).firstMatch
         XCTAssertTrue(build.waitForExistence(timeout: 10))
         capture("25-link")
+        tap("Data & privacy")
+        XCTAssertTrue(app.staticTexts["Your work account"].firstMatch.waitForExistence(timeout: 10))
+        capture("59-data-use")
+        XCTAssertTrue(app.staticTexts["Your choices"].firstMatch.waitForExistence(timeout: 10))
+        tap("Done")
         tap("Geist font license")
         let license = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "SIL Open Font License"))
             .firstMatch

@@ -494,6 +494,7 @@ struct FieldScreen: View {
                     }
                 }
             }
+            DataUse()
         }
     }
 

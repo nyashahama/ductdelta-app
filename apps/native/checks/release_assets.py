@@ -4,6 +4,7 @@ from pathlib import Path
 
 
 CATALOG = Path(__file__).resolve().parents[1] / "shared/units.json"
+SHARED = (CATALOG, CATALOG.with_name("data-use.txt"))
 
 
 def verify_privacy(app):
@@ -29,13 +30,15 @@ def verify_ios_assets(app, info):
     transport = info.get("NSAppTransportSecurity", {})
     if not isinstance(transport, dict) or set(transport) - {"NSAllowsLocalNetworking"}:
         raise ValueError("Unexpected transport exception")
-    catalog = app / "units.json"
-    if not catalog.is_file() or catalog.read_bytes() != CATALOG.read_bytes():
-        raise ValueError(f"{app} missing or mismatched units.json")
+    for source in SHARED:
+        packaged = app / source.name
+        if not packaged.is_file() or packaged.read_bytes() != source.read_bytes():
+            raise ValueError(f"{app} missing or mismatched {source.name}")
     verify_privacy(app)
 
 
 def verify_android_assets(archive, bundle):
-    name = "base/assets/units.json" if bundle else "assets/units.json"
-    if archive.namelist().count(name) != 1 or archive.read(name) != CATALOG.read_bytes():
-        raise ValueError(f"{archive.filename} missing or mismatched {name}")
+    for source in SHARED:
+        name = ("base/assets/" if bundle else "assets/") + source.name
+        if archive.namelist().count(name) != 1 or archive.read(name) != source.read_bytes():
+            raise ValueError(f"{archive.filename} missing or mismatched {name}")
