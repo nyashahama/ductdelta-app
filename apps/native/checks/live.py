@@ -39,7 +39,7 @@ def harness(platform):
     new = 'exec.CommandContext(ctx, "python3", "../../apps/native/checks/live.py", front.URL)'
     original = source.read_text()
     assert original.count(old) == 1, "Review the mobile fixture driver"
-    with tempfile.TemporaryDirectory(dir=native) as root:
+    with tempfile.TemporaryDirectory(prefix="ductdelta-native-") as root:
         directory = Path(root)
         modified = directory / source.name
         modified.write_text(original.replace(old, new))

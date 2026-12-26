@@ -10,13 +10,12 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: native-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   android:
     runs-on: ubuntu-24.04
+    concurrency:
+      group: native-android-${{ github.ref }}
+      cancel-in-progress: false
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
@@ -26,7 +25,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - working-directory: apps/native/android
-        run: ./gradlew testDebugUnitTest assembleDebug
+        run: ./gradlew testDebugUnitTest assembleDebug lintDebug
       - name: Enable hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -46,7 +45,10 @@ jobs:
           path: apps/native/android-shots
           retention-days: 7
   ios:
-    runs-on: macos-latest
+    runs-on: macos-15
+    concurrency:
+      group: native-ios-${{ github.ref }}
+      cancel-in-progress: false
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
