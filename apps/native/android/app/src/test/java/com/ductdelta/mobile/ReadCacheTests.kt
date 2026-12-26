@@ -14,6 +14,17 @@ class ReadCacheTests {
     private val details = obj("session" to session,"asset" to asset,"fix_record_ids" to JSONArray(listOf("report")),"fix_record_id" to "report")
     private val day = obj("items" to JSONArray(listOf(job.adding(obj("details" to details)))),"next_cursor" to "more")
 
+    @Test fun contradictorySiteLabelsCannotOverwriteAnotherJob() {
+        val w = ServiceStub().restore()
+        w.store(dayPath,day)
+        val changed = asset.adding(obj("id" to "other","site_name" to "Another customer"))
+        val conflicting = job.adding(obj("id" to "j2","asset_id" to "other","details" to obj("asset" to changed)))
+        val entries = day.rows("items") + conflicting
+        assertThrows(ServiceError::class.java) { w.store(dayPath,obj("items" to JSONArray(entries))) }
+        assertEquals(1,w.cached(dayPath).rows("items").size)
+        assertEquals("Shop",w.cached("/jobs/work").obj("asset").str("site_name"))
+    }
+
     @Test fun refusedWorkErasesItsChildrenAcrossRestartButLeavesDraftAndOtherWork() = runBlocking {
         val service = ServiceStub()
         val w = service.restore()

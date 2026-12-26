@@ -9,6 +9,17 @@ final class ReadCacheTests:XCTestCase {
     var details:Record { ["session":session,"asset":asset,"fix_record_ids":["report"],"fix_record_id":"report"] }
     var day:Record { ["items":[job.adding(["details":details])],"next_cursor":"more"] }
 
+    @MainActor func testContradictorySiteLabelsCannotOverwriteAnotherJob() async throws {
+        let service = ServiceStub(), w = try service.restore()
+        try w.store(dayPath,day)
+        let changed = asset.adding(["id":"other","site_name":"Another customer"])
+        let conflicting = job.adding(["id":"j2","asset_id":"other","details":["asset":changed]])
+        let entries = day.rows("items") + [conflicting]
+        XCTAssertThrowsError(try w.store(dayPath,["items":entries]))
+        XCTAssertEqual(try w.cached(dayPath).rows("items").count,1)
+        XCTAssertEqual(try w.cached("/jobs/work").obj("asset").str("site_name"),"Shop")
+    }
+
     @MainActor func testRefusedWorkErasesItsChildrenAcrossRestartButLeavesDraftAndOtherWork() async throws {
         let service = ServiceStub()
         let w = try service.restore()

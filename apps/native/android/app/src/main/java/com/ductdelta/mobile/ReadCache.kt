@@ -109,6 +109,7 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
         if (filter.directory) {
             val rows = response.rows("items")
             if (response.optJSONArray("items")?.length() != rows.size) throw ServiceError(0,"The list could not be read.")
+            val locations = PageLocations()
             val ids = mutableListOf<String>()
             val seen = mutableSetOf<String>()
             for (raw in rows) {
@@ -116,6 +117,7 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
                 val key = path+"/"+raw.id
                 if (key in next.blocked) continue
                 val item = if (path == "/jobs") checkedJob(raw) else raw
+                locations.check(if (path == "/assets") item else item.obj("asset"))
                 if (upsert(next,key,item,start,now)) touched.add(key)
                 if (path != "/jobs" || filter.allows(next.current(key),user)) ids.add(raw.id)
             }

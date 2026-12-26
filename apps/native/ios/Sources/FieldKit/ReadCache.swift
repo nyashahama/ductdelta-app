@@ -134,6 +134,7 @@ final class ReadCache: @unchecked Sendable {
         if next.blocked.contains(filter.key) { return [:] }
         if filter.directory {
             guard let rows = response["items"] as? [Record] else { throw ServiceError("The list could not be read.") }
+            var locations = PageLocations()
             var ids = [String]()
             var seen = Set<String>()
             for raw in rows {
@@ -141,6 +142,7 @@ final class ReadCache: @unchecked Sendable {
                 let key = path+"/"+raw.id
                 if next.blocked.contains(key) { continue }
                 let item = try path == "/jobs" ? checkedJob(raw) : raw
+                try locations.check(path == "/assets" ? item : item.obj("asset"))
                 let used = Self.upsert(&next,key,item,start,writes[key] ?? 0,now)
                 if used { touched.append(key) }
                 let best = next.current(key)

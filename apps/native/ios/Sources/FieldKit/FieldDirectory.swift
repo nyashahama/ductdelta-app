@@ -42,6 +42,26 @@ func matchesFieldRecord(_ row:Record,_ term:String) -> Bool {
     return fields.contains { $0.localizedCaseInsensitiveContains(term) }
 }
 
+/// Never relabel one work order using contradictory metadata from a sibling
+/// on the same page. The server may return different revisions of a site.
+struct PageLocations {
+    private var labels:[String:[String]] = [:]
+    mutating func check(_ unit:Record) throws {
+        if unit.id.isEmpty { return }
+        let key = "unit/"+unit.id+"/"+String(unit.int("version"))
+        try compare(key,["site_id","manufacturer_text","model_text","serial"].map(unit.str))
+        if !unit.str("site_id").isEmpty && !unit.str("site_name").isEmpty {
+            try compare("site/"+unit.str("site_id")+"/"+String(unit.int("site_version")),["site_name","site_address"].map(unit.str))
+        }
+    }
+    private mutating func compare(_ key:String,_ value:[String]) throws {
+        if let previous = labels[key], previous != value {
+            throw ServiceError("Site or equipment details conflict. Refresh before choosing a job.")
+        }
+        labels[key] = value
+    }
+}
+
 func checkedJob(_ value:Record) throws -> Record {
     let details = value.obj("details")
     var job = value.adding(details)

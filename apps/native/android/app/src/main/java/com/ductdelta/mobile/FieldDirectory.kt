@@ -34,6 +34,23 @@ fun matchesFieldRecord(row:Record,term:String):Boolean {
     return fields.any { it.contains(term,true) }
 }
 
+// Different revisions can coexist. The same revision must not relabel
+// another job in the same response.
+class PageLocations {
+    private val labels = mutableMapOf<String,List<String>>()
+    fun check(unit:Record) {
+        if (unit.id.isEmpty()) return
+        compare("unit/"+unit.id+"/"+unit.int("version"),listOf("site_id","manufacturer_text","model_text","serial").map(unit::str))
+        if (unit.str("site_id").isNotEmpty() && unit.str("site_name").isNotEmpty()) {
+            compare("site/"+unit.str("site_id")+"/"+unit.int("site_version"),listOf("site_name","site_address").map(unit::str))
+        }
+    }
+    private fun compare(key:String,value:List<String>) {
+        val previous = labels.put(key,value)
+        if (previous != null && previous != value) throw ServiceError(0,"Site or equipment details conflict. Refresh before choosing a job.")
+    }
+}
+
 fun checkedJob(value:Record):Record {
     val details = value.obj("details")
     val job = value.adding(details)

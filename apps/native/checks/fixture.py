@@ -8,16 +8,18 @@ profile = dict(user=user, tenant=dict(id="team", name="Brightline Mechanical", t
                                      unit_system="imperial"), expires_at="2099-01-01T00:00:00Z")
 asset = dict(id="unit", manufacturer_text="Aero", model_text="AR-48", serial="A1452",
              site_name="Civic Center", site_address="120 Market Street", equipment_model_id="model",
-             site_id="site", has_manuals=True, version=1)
+             site_id="site", site_version=1, has_manuals=True, version=1)
 visit = dict(id="visit", job_id="job", status="active", created_at="2026-07-01T12:00:00Z")
 order = dict(id="job", asset_id="unit", assigned_to="tech", reported_fault="No cooling in the west lobby",
              external_ref="WO-1042", status="in_progress", opened_at="2026-07-01T12:00:00Z", version=1)
 details = dict(asset=asset, session=visit, fix_record_ids=[], fix_record_id=None)
 jobs = [dict(order, details=details)]
 for index, site in enumerate(["Grove Bakery", "Northside Medical Center", "Parkside Apartments"]):
-    jobs.append(dict(order, id=f"work{index}", external_ref=f"WO-{1050+index}", status="open",
+    location = dict(asset, id=f"unit{index}", serial=f"A{1850+index}", site_name=site, site_id=f"site{index}",
+                    site_address=["32 Grove Street", "51 North Road", "4 Parkside Drive"][index])
+    jobs.append(dict(order, id=f"work{index}", asset_id=location["id"], external_ref=f"WO-{1050+index}", status="open",
                      reported_fault=["Freezer temperature rising", "Intermittent fan noise", "Water near the air handler"][index],
-                     details=dict(details, session=None, asset=dict(asset, site_name=site))))
+                     details=dict(details, session=None, asset=location)))
 card = dict(kind="test", title="Check supply air temperature", instruction="Read the temperature shown on the display.",
             expected=dict(value=55, unit="degF", tolerance=3), safety=["Keep all equipment guards in place."],
             citations=[dict(source="page", id="page", verified=True, claim="Operating temperature range", label="AR-48 · Page 3")],
