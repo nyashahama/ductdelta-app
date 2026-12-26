@@ -103,5 +103,33 @@ extension LiveTests {
         try await tech.request(help, method: "POST", body: question.adding(["id": newID]))
         let cancelled = try await tech.request(help + "/" + newID + "/cancel", method: "POST", body: [:])
         XCTAssertEqual(cancelled.str("status"), "cancelled")
+
+        // A lost reply must leave the reviewable evidence on this phone.
+        let route = Route(.visit, visit, job)
+        let contact = ["end": "escalated", "endNote": "Lead confirmed the equipment number."]
+        let target = try XCTUnwrap(visitTools(route, current, visitLog, owner, tech.queue, tech.epoch))
+        try tech.saveDraft(route.draft, fields: contact)
+        let review = VisitEnding(target, contact, tech.drafts)
+        XCTAssertTrue(review.detail.contains("report"))
+        try tech.queueEnd(review)
+        _ = try await tech.request("/sync", method: "POST", body: ["mutations": tech.queue.map(wireMutation)])
+        XCTAssertNotNil(tech.drafts[report.draft])
+        try await tech.sync()
+        XCTAssertTrue(tech.queue.isEmpty)
+        XCTAssertNil(tech.drafts[route.draft])
+        XCTAssertNil(tech.drafts[report.draft])
+        let ended = try tech.cached(route.path)
+        XCTAssertEqual(ended.str("status"), "abandoned")
+        XCTAssertEqual(ended.obj("equipment_at_start").id, asset)
+        let logged = try tech.cached(moved.path)
+        XCTAssertEqual(logged.rows("ended_diagnoses").map(\.id), [visit])
+        XCTAssertEqual(logged.rows("ended_diagnoses").first?.str("reason"), "escalated")
+        let online = try await tech.get(route.path, save: false)
+        for copy in [ended, online] {
+            let entries = copy.rows("events").filter { $0.str("kind") == "abandoned" }
+            XCTAssertEqual(entries.count, 1)
+            XCTAssertEqual(entries.first?.obj("payload").str("note"), contact["endNote"])
+            XCTAssertEqual(entries.first?.str("actor_user_id"), owner)
+        }
     }
 }

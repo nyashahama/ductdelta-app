@@ -33,7 +33,12 @@ final class Workspace {
     private(set) var lastSync = ""
     func retryIn() -> Int { replay.retryIn(nowMs: nowMs) }
     var replayDue: Bool {
-        !syncing && signedIn && !updateRequired && replay.isDue(nowMs: nowMs) && !sendable(queue).isEmpty
+        guard !syncing, signedIn, !updateRequired, replay.mayStart(nowMs: nowMs), !queue.isEmpty else {
+            return false
+        }
+        let waiting = sendable(queue)
+        return !waiting.isEmpty
+            && (replay.isDue(nowMs: nowMs) || waiting.contains { $0.str("path").hasSuffix("/abandon") })
     }
     var canPoll: Bool { !syncing && !updateRequired && replay.mayStart(nowMs: nowMs) }
     private var reads: ReadCache?

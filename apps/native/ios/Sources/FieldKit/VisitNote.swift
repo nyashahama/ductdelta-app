@@ -18,7 +18,7 @@ struct VisitText {
 }
 
 // A note belongs to a visit, even if its current question changes.
-struct VisitTools: Equatable {
+struct VisitTools: Hashable {
     let id: String, job: String, unit: String, epoch: Int
 
     func note(_ value: String, _ current: VisitTools?) -> Record? {

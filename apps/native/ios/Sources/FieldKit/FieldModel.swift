@@ -545,7 +545,8 @@ final class FieldModel {
     // Automatic retries must not disable the form while a slow request is in flight.
     private func replayWaitingWork() {
         let epoch = workspace.epoch
-        let before = workspace.queue.map(\.id)
+        let start = route
+        let before = workspace.queue
         Task { [self] in
             guard foreground, !busy, epoch == workspace.epoch else { return }
             do { try await workspace.sync(interrupt: false) } catch {
@@ -553,8 +554,20 @@ final class FieldModel {
             }
             guard epoch == workspace.epoch else { return }
             retrySeconds = workspace.retryIn()
-            if foreground && !busy && before != workspace.queue.map(\.id)
-                && [.day, .job, .visit, .sync].contains(route.page) && !workspace.updateRequired
+            revision += 1
+            guard foreground, !busy, !workspace.updateRequired,
+                before.map({ [$0.id, $0.str("error")] }) != workspace.queue.map({ [$0.id, $0.str("error")] })
+            else { return }
+            // A confirmed end carries the log. A second, possibly unavailable
+            // job read must not block viewing it or starting the next visit.
+            if route.page == .job, record.id == route.id,
+                before.contains(where: { $0.str("end_job") == route.id && $0.str("path").hasSuffix("/abandon") }),
+                let saved = try? workspace.cached(route.path), saved.id == route.id,
+                saved.obj("session").str("status") == "abandoned"
+            {
+                record = jobView(saved, workspace.queue)
+                reportLinks = workspace.reportOptions(route.id, offline: workspace.offline)
+            } else if [.day, .sync].contains(route.page) || (route == start && [.job, .visit].contains(route.page))
             {
                 perform { try await self.load() }
             }
@@ -582,7 +595,7 @@ final class FieldModel {
 
     func open(
         _ next: Route, replace: Bool = false, review: RepairStart? = nil, keepParent: Bool = false,
-        cachedDay: Bool = false
+        cachedDay: Bool = false, savedJob: Record? = nil
     ) async throws {
         guard !photo.pending else { throw ServiceError("Use or discard the photo first.") }
         if next.page == .repair, let item = workspace.corrections(for: next.id).first,
@@ -646,6 +659,8 @@ final class FieldModel {
         if let review {
             record = review.job
             try await prepareReport(acceptedVisit: review.visit)
+        } else if let savedJob, next == Route(.job, savedJob.id) {
+            record = jobView(savedJob, workspace.queue)
         } else if cachedDay && next == Route(.day) {
             // A queued action has already committed. Show the journal and
             // saved directory immediately, even on a slow connection.

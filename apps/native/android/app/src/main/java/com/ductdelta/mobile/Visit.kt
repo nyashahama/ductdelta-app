@@ -278,11 +278,14 @@ fun FieldModel.Visit() {
                 content.str("text"),
                 content.str("choice"),
                 content.str("caption"),
-                content.str("reason").words(),
+                if (kind == "abandoned") endReason(content.str("reason"))
+                else content.str("reason").words(),
                 if (q.length() > 0) "${q.decimal("value")} ${displayUnit(q.str("unit"))}" else "",
             )
         Panel {
-            val title = if (kind == "audio") voiceTitle(p) else kind.words()
+            val title =
+                if (kind == "audio") voiceTitle(p)
+                else if (kind == "abandoned") "Diagnosis ended" else kind.words()
             Kicker(
                 joined(
                     title,
@@ -310,7 +313,7 @@ fun FieldModel.Visit() {
                 )
             } else if (kind == "symptom" && text.isNotBlank()) VisitSymptom(text, true)
             else if (text.isNotBlank()) SelectionContainer { Copy(text, Ink) }
-            if (kind == "feedback" && p.str("note").isNotBlank())
+            if (kind in listOf("feedback", "abandoned") && p.str("note").isNotBlank())
                 SelectionContainer { Copy(p.str("note"), Ink) }
             for (number in 1..photoCount(row)) {
                 val group = photoGallery(id, events, row, number, workspace.queue) ?: continue
@@ -322,32 +325,19 @@ fun FieldModel.Visit() {
         Action("Show earlier entries (${log.remaining} remaining)", false) {
             limit += VisitLog.BATCH_SIZE
         }
-    if (active && !correcting) {
-        Heading("End diagnosis", 20)
-        Options(
-            listOf("fixed_without_app", "wrong_asset", "escalated", "other").map {
-                it to it.words()
-            },
-            field("end"),
-        ) {
-            set("end", it)
-        }
-        if (field("end").isNotEmpty())
-            Confirm(
-                "End diagnosis",
-                "The job stays open. This ends guided checks for this visit.",
-                true,
-            ) {
-                submit(
-                    change(
-                        id,
-                        "/sessions/$id/abandon",
-                        obj("event_id" to uuid7(), "reason" to field("end")),
-                    ),
-                    Route(Page.JOB, route.context),
-                )
+    if (active && !correcting)
+        visitTarget?.let { target ->
+            Heading("End diagnosis", 20)
+            Options(endReasons, field("end")) { set("end", it) }
+            if (field("end").isNotEmpty()) {
+                val review = visitEnding(target, fields, workspace.drafts)
+                if (review.reason == "escalated")
+                    Copy("This records the contact. It won’t send a lead request.")
+                Input("endNote", "End note", "Optional", lines = 2)
+                if (review.problem.isNotEmpty()) Alert(review.problem, true)
+                else key(review) { Confirm(review.label, review.detail, true) { endVisit(review) } }
             }
-    }
+        }
 }
 
 @Composable

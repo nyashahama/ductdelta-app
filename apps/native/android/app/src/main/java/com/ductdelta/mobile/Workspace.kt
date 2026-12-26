@@ -62,13 +62,21 @@ class Workspace(
 
     fun retryIn(): Int = replay.retryIn(System.currentTimeMillis())
 
-    val replayDue
-        get() =
-            !syncLock.isLocked &&
-                signedIn &&
-                !updateRequired &&
-                replay.isDue(System.currentTimeMillis()) &&
-                sendable(queue).isNotEmpty()
+    val replayDue: Boolean
+        get() {
+            val now = System.currentTimeMillis()
+            if (
+                syncLock.isLocked ||
+                    !signedIn ||
+                    updateRequired ||
+                    !replay.mayStart(now) ||
+                    queue.isEmpty()
+            )
+                return false
+            val waiting = sendable(queue)
+            return waiting.isNotEmpty() &&
+                (replay.isDue(now) || waiting.any { it.str("path").endsWith("/abandon") })
+        }
 
     val canPoll
         get() = !syncLock.isLocked && !updateRequired && replay.mayStart(System.currentTimeMillis())

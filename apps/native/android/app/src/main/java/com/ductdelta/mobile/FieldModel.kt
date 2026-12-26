@@ -661,7 +661,8 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     // Keep controls available during a scheduled network retry.
     private fun replayWaitingWork() {
         val epoch = workspace.epoch
-        val before = workspace.queue.map { it.id }
+        val start = route
+        val before = workspace.queue
         viewModelScope.launch {
             if (!foreground || busy || epoch != workspace.epoch) return@launch
             try {
@@ -673,12 +674,34 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             }
             if (epoch != workspace.epoch) return@launch
             retrySeconds = workspace.retryIn()
+            revision++
             if (
-                foreground &&
-                    !busy &&
-                    before != workspace.queue.map { it.id } &&
-                    route.page in listOf(Page.DAY, Page.JOB, Page.VISIT, Page.SYNC) &&
-                    !workspace.updateRequired
+                !foreground ||
+                    busy ||
+                    workspace.updateRequired ||
+                    before.map { it.id to it.str("error") } ==
+                        workspace.queue.map { it.id to it.str("error") }
+            )
+                return@launch
+            // A confirmed end carries the log. A second, possibly unavailable
+            // job read must not block viewing it or starting the next visit.
+            if (
+                route.page == Page.JOB &&
+                    record.id == route.id &&
+                    before.any {
+                        it.str("end_job") == route.id && it.str("path").endsWith("/abandon")
+                    }
+            ) {
+                val saved = runCatching { workspace.cached(route.path) }.getOrNull()
+                if (saved?.id == route.id && saved.obj("session").str("status") == "abandoned") {
+                    record = jobView(saved, workspace.queue)
+                    reportLinks = workspace.reportOptions(route.id, offline = workspace.offline)
+                    return@launch
+                }
+            }
+            if (
+                route.page in listOf(Page.DAY, Page.SYNC) ||
+                    (route == start && route.page in listOf(Page.JOB, Page.VISIT))
             )
                 perform { load() }
         }
@@ -711,6 +734,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         review: RepairStart? = null,
         keepParent: Boolean = false,
         cachedDay: Boolean = false,
+        savedJob: Record? = null,
     ) {
         if (photo.pending) throw ServiceError(0, "Use or discard the photo first.")
         if (next.page == Page.REPAIR) {
@@ -781,6 +805,8 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (review != null) {
             record = review.job
             prepareReport(acceptedVisit = review.visit)
+        } else if (savedJob != null && next == Route(Page.JOB, savedJob.id)) {
+            record = jobView(savedJob, workspace.queue)
         } else if (cachedDay && next == Route(Page.DAY)) {
             // A queued action has already committed. Show the journal and
             // saved directory immediately, even on a slow connection.

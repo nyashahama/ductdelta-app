@@ -180,19 +180,19 @@ extension FieldScreen {
             VisitEntries(events: events) { row, transcript in
                 logRow(row, events: events, transcript: transcript, active: active, stopped: stopped || missing)
             }
-            if active && !correcting {
+            if active && !correcting, let target = m.visitTarget {
                 heading("End diagnosis", 20)
-                options(
-                    ["fixed_without_app", "wrong_asset", "escalated", "other"].map { ($0, $0.words) }, field("end")
-                ) { set("end", $0) }
+                options(endReasons, field("end")) { set("end", $0) }
                 if !field("end").isEmpty {
-                    Confirm(
-                        "End diagnosis", "The job stays open. This ends guided checks for this visit.", danger: true
-                    ) {
-                        m.submit(
-                            change(
-                                route.id, route.path + "/abandon", ["event_id": uuid7(), "reason": field("end")]),
-                            Route(.job, route.context))
+                    let review = VisitEnding(target, m.fields, workspace.drafts)
+                    if review.reason == "escalated" {
+                        copy("This records the contact. It won’t send a lead request.")
+                    }
+                    input("endNote", "End note", "Optional", lines: 2)
+                    if !review.problem.isEmpty {
+                        warning(review.problem, danger: true)
+                    } else {
+                        Confirm(review.label, review.detail, danger: true) { m.endVisit(review) }.id(review)
                     }
                 }
             }
@@ -253,11 +253,12 @@ extension FieldScreen {
         let q = content.obj("quantity")
         let quantity = (q["value"] as? NSNumber).map { $0.stringValue + " " + displayUnit(q.str("unit")) } ?? ""
         let text = [
-            content.str("text"), content.str("choice"), content.str("caption"), content.str("reason").words,
+            content.str("text"), content.str("choice"), content.str("caption"),
+            kind == "abandoned" ? endReason(content.str("reason")) : content.str("reason").words,
             quantity,
         ].joinedNonEmpty()
         return panel {
-            let title = kind == "audio" ? voiceTitle(p) : kind.words
+            let title = kind == "audio" ? voiceTitle(p) : kind == "abandoned" ? "Diagnosis ended" : kind.words
             kicker(
                 [title, row.flag("pending") ? "Waiting to sync" : m.format(row.str("created_at"))].joinedNonEmpty())
             if kind == "audio" {
@@ -271,7 +272,9 @@ extension FieldScreen {
             } else if !text.isEmpty {
                 copy(text, .ink).textSelection(.enabled)
             }
-            if kind == "feedback", !p.str("note").isEmpty { copy(p.str("note"), .ink).textSelection(.enabled) }
+            if ["feedback", "abandoned"].contains(kind), !p.str("note").isEmpty {
+                copy(p.str("note"), .ink).textSelection(.enabled)
+            }
             evidenceImages(row, events)
         }
     }

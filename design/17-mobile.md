@@ -1278,6 +1278,10 @@ a new, unsent job with no work or equipment changes in progress. Save
 the cancellation after creation, keep both through interruptions and show
 the confirmed cancellation in History. A pending close blocks resuming
 the visit, including when the close was submitted through the session endpoint.
+Keep the optional end note separate from an unfinished visit observation.
+Use a clear reason, explain that choosing Contacted a lead sends no message
+and show the note in the log or a refused request. Include the kinds of draft
+at risk in the confirmation and recheck their contents with the assignment.
 Return from ending a diagnosis after the local transaction. A late reply
 must not pull the technician away from another visit. Until the server
 confirms, show “Ending diagnosis” on Day

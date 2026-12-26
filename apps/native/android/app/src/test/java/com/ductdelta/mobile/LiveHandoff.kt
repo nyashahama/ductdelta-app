@@ -112,4 +112,35 @@ internal suspend fun handoff(tech: Workspace, asset: String) {
     tech.request(help, "POST", question.adding(obj("id" to next)))
     val cancelled = tech.request("$help/$next/cancel", "POST", obj())
     assertEquals("cancelled", cancelled.str("status"))
+
+    // A lost reply must leave the reviewable evidence on this phone.
+    val route = Route(Page.VISIT, visit, job)
+    val contact = mapOf("end" to "escalated", "endNote" to "Lead confirmed the equipment number.")
+    val target = requireNotNull(visitTools(route, current, log, owner, tech.queue, tech.epoch))
+    tech.saveDraft(route.draft, Record(contact))
+    val review = visitEnding(target, contact, tech.drafts)
+    assertTrue(review.detail.contains("report"))
+    tech.queueEnd(review)
+    tech.request(
+        "/sync",
+        "POST",
+        obj("mutations" to org.json.JSONArray(tech.queue.map(::wireMutation))),
+    )
+    assertTrue(tech.drafts.has(report.draft))
+    tech.sync()
+    assertTrue(tech.queue.isEmpty())
+    assertFalse(tech.drafts.has(route.draft))
+    assertFalse(tech.drafts.has(report.draft))
+    val ended = tech.cached(route.path)
+    assertEquals("abandoned", ended.str("status"))
+    assertEquals(asset, ended.obj("equipment_at_start").id)
+    val logged = tech.cached(moved.path)
+    assertEquals(visit, logged.rows("ended_diagnoses").single().id)
+    assertEquals("escalated", logged.rows("ended_diagnoses").single().str("reason"))
+    val online = tech.get(route.path, save = false)
+    for (copy in listOf(ended, online)) {
+        val entry = copy.rows("events").single { it.str("kind") == "abandoned" }
+        assertEquals(contact["endNote"], entry.obj("payload").str("note"))
+        assertEquals(owner, entry.str("actor_user_id"))
+    }
 }
