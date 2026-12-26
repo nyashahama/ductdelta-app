@@ -741,7 +741,11 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun save(rows: List<Record>, destination: Route) {
-        val keep = if (route.page == Page.VISIT && rows.size == 1) remainingVisitFields(fields,rows.first()) else emptyMap()
+        val keep = when {
+            route.page == Page.READING -> fields
+            route.page == Page.VISIT && rows.size == 1 -> remainingVisitFields(fields,rows.first())
+            else -> emptyMap()
+        }
         workspace.enqueue(rows,route.draft,if (keep.isEmpty()) null else Record(keep))
         clearForm()
         finishSave(rows, destination)

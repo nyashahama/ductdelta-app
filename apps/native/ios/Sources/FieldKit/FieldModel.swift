@@ -780,7 +780,8 @@ final class FieldModel {
     }
 
     func save(_ rows: [Record], _ destination: Route) async throws {
-        let keep = route.page == .visit && rows.count == 1 ? remainingVisitFields(fields,rows[0]) : [:]
+        let keep = route.page == .reading ? fields :
+            route.page == .visit && rows.count == 1 ? remainingVisitFields(fields,rows[0]) : [:]
         try workspace.enqueue(rows,draft:route.draft,retaining:keep.isEmpty ? nil : keep)
         clearForm()
         try await finishSave(rows, destination)

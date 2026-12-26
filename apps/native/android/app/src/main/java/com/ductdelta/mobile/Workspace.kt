@@ -475,7 +475,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val edits = json(drafts.toString())
         val saved = draftForSave(name,fields,drafts)
         if (saved == null) edits.remove(name) else edits.put(name,saved)
-        persist(queue, edits)
+        persist(latestReadingDrafts(queue,editing = name),edits)
     }
 
     fun enqueue(changes: List<Record>, draft: String = "", retaining:Record? = null) {
@@ -487,8 +487,10 @@ class Workspace(val origin: String, private val api: Transport, private val stor
             return enqueueWithCapture(changes,asset.id,bytes,"photo",draft,retaining)
         }
         val edits = json(drafts.toString())
-        if (retaining == null) edits.remove(draft) else edits.put(draft,retaining)
-        persist(queue + changes, edits)
+        val source = Route.fromDraft(draft)
+        if (source?.page != Page.READING) edits.put(draft,retaining)
+        val pending = changes.map { queueReadingDraft(it,source,retaining,edits) }
+        persist(latestReadingDrafts(queue + pending),edits)
     }
 
     // Move only a reviewed refusal into a draft, in a single journal write.
@@ -570,7 +572,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     fun discard(resource: String) {
         check(!syncLock.isLocked)
         val removed = queue.filter { it.str("resource_id") == resource }
-        persist(queue - removed.toSet(), discardingJobSite(removed,drafts))
+        val edits = restoringReadings(removed,discardingJobSite(removed,drafts))
+        persist(queue - removed.toSet(),edits)
         removed.filter { it.has("blob") }.forEach { storage.write("$scope\nfiles\n${it.id}", null) }
     }
 
@@ -817,6 +820,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
             if (receipt.int("status") !in 200..299) return@filter true
             val row = sending.single { it.id == receipt.id }
             validReceipt(row,receipt.obj("body"),profile.obj("user").id) &&
+                confirmsReadingDraft(row,receipt.obj("body")) &&
                 rememberReceipt(row,receipt.obj("body"))
         }
         val remaining = reconcile(queue, confirmed).map { row ->

@@ -389,7 +389,7 @@ final class Workspace {
     func saveDraft(_ name: String, fields: Record?) throws {
         var edits = drafts
         edits[name] = draftForSave(name,fields,drafts)
-        try persist(queue, edits)
+        try persist(latestReadingDrafts(queue,editing:name),edits)
     }
 
     func enqueue(_ changes: [Record], draft: String = "", retaining:Record? = nil) throws {
@@ -402,8 +402,10 @@ final class Workspace {
             return try enqueueWithCapture(changes,row:asset.id,bytes:bytes,kind:"photo",draft:draft,retaining:retaining)
         }
         var edits = drafts
-        edits[draft] = retaining
-        try persist(queue + changes, edits)
+        let source = Route(draft:draft)
+        if source?.page != .reading { edits[draft] = retaining }
+        let pending = try changes.map { try queueReadingDraft($0,source,retaining,&edits) }
+        try persist(latestReadingDrafts(queue + pending),edits)
     }
 
     // Recheck reassignment and document versions before replacing a rejected
@@ -486,7 +488,8 @@ final class Workspace {
     func discard(_ resource: String) throws {
         guard !syncing else { throw ServiceError("Please wait for sync to finish.") }
         let removed = queue.filter { $0.str("resource_id") == resource }
-        try persist(queue.filter { $0.str("resource_id") != resource }, discardingJobSite(removed,drafts))
+        let edits = try restoringReadings(removed,discardingJobSite(removed,drafts))
+        try persist(queue.filter { $0.str("resource_id") != resource },edits)
         for row in removed where row["blob"] != nil { try storage.write(scope + "\nfiles\n" + row.id, nil) }
     }
 
@@ -756,7 +759,8 @@ final class Workspace {
         let confirmed = try results.filter { receipt -> Bool in
             guard (200...299).contains(receipt.int("status")) else { return true }
             guard let row = sending.first(where:{ $0.id == receipt.id }),
-                  validReceipt(row,receipt.obj("body"),user:profile.obj("user").id) else { return false }
+                  validReceipt(row,receipt.obj("body"),user:profile.obj("user").id),
+                  confirmsReadingDraft(row,receipt.obj("body")) else { return false }
             return try rememberReceipt(row,receipt.obj("body"))
         }
         let remaining: [Record] = reconcile(queue, confirmed).map { row in

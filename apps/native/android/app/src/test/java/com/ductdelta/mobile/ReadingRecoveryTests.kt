@@ -1,0 +1,132 @@
+package com.ductdelta.mobile
+
+import java.time.Instant
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.junit.Assert.*
+import org.junit.Test
+
+class ReadingRecoveryTests {
+    private val key = Route(Page.READING,"v","job",2).draft
+    private val visit = Route(Page.VISIT,"v","job")
+    private val digits = obj("reading" to "20.00","unit" to "degC")
+    private val reading = event("v","reading",obj("for_card_seq" to 2,"quantity" to obj("value" to 20,"unit" to "degC"),
+        "confirmed_out_of_range" to false))
+    private val skip = event("v","skip",obj("for_card_seq" to 2,"reason" to "no_access"))
+
+    private fun receipt(row:Record,job:String = "job",payload:Record = obj()):Record {
+        val body = row.obj("body")
+        val saved = body.adding(obj("seq" to 3,"actor" to "tech","actor_user_id" to "tech","payload" to body.obj("payload").adding(payload)))
+        val summary = obj("id" to "v","job_id" to job,"status" to "active")
+        return obj("id" to row.id,"status" to 201,"body" to obj("session" to summary,"event" to saved))
+    }
+
+    @Test fun refusalCountsOnceAcrossRestartAndDiscardRestoresExactEntry() = runBlocking {
+        for (row in listOf(reading,skip)) {
+            val api = ServiceStub()
+            val work = api.restore()
+            work.saveDraft(key,digits)
+            val original = work.drafts.obj(key).toString()
+            work.enqueue(listOf(row),if (row.id == reading.id) key else visit.draft)
+            val pending = api.restore()
+            assertEquals(1,pending.counts.waiting)
+            assertEquals(0,pending.counts.drafts)
+            api.request = { _,body ->
+                val sent = requireNotNull(body).rows("mutations").single()
+                assertEquals(row.keys().asSequence().toSet(),sent.keys().asSequence().toSet())
+                assertFalse(sent.toString().contains("20.00"))
+                assertFalse(sent.toString().contains("_saved_at"))
+                obj("results" to JSONArray().put(obj("id" to row.id,"status" to 409)))
+            }
+            pending.sync()
+            val refused = api.restore()
+            assertEquals(1,refused.counts.attention)
+            assertEquals(0,refused.counts.drafts)
+            assertTrue(api.restore("other").queue.isEmpty())
+            api.restore().discard("v")
+            assertEquals(original,api.restore().drafts.obj(key).toString())
+        }
+    }
+
+    @Test fun savingBeforeAutosaveRecoversTheFinalDigits() {
+        val api = ServiceStub()
+        val work = api.restore()
+        work.enqueue(listOf(reading),key,digits)
+        assertFalse(work.drafts.has(key))
+        work.discard("v")
+        assertEquals("20.00",work.drafts.obj(key).str("reading"))
+        Instant.parse(work.drafts.obj(key).str("_saved_at"))
+    }
+
+    @Test fun receiptRetiresOnlyTheSubmittedCopyLeavingNotesAndNewerEdits() = runBlocking {
+        val later = Route(Page.READING,"v","job",4).draft
+        val other = Route(Page.READING,"other","job",2).draft
+        val otherJob = Route(Page.READING,"v","another",2).draft
+        for (row in listOf(reading,skip)) {
+            for (edit in listOf(false,true)) {
+                val api = ServiceStub()
+                val work = api.restore()
+                for (draft in listOf(key,later,other,otherJob)) work.saveDraft(draft,digits)
+                work.saveDraft(visit.draft,obj("note" to "Keep"))
+                val skipping = row.id == skip.id
+                work.enqueue(listOf(row),if (skipping) visit.draft else key,if (skipping) obj("note" to "Keep") else null)
+                if (edit) work.saveDraft(key,obj("reading" to "25","unit" to "degC"))
+                api.request = { _,_ -> obj("results" to JSONArray().put(receipt(row))) }
+                work.sync()
+                val again = api.restore()
+                assertTrue(again.queue.isEmpty())
+                assertEquals(if (edit) "25" else "",again.drafts.obj(key).str("reading"))
+                assertEquals("Keep",again.drafts.obj(visit.draft).str("note"))
+                for (draft in listOf(later,other,otherJob)) assertEquals("20.00",again.drafts.obj(draft).str("reading"))
+            }
+        }
+    }
+
+    @Test fun unmatchedReceiptsKeepTheOriginalRequestAndRecovery() = runBlocking {
+        for (result in listOf(receipt(reading,job = "wrong"),receipt(reading,payload = obj("for_card_seq" to 4)),
+            receipt(reading,payload = obj("v" to 2)),receipt(reading,payload = obj("quantity" to obj("unit" to "degC","value" to 30))))) {
+            val api = ServiceStub()
+            val work = api.restore()
+            work.saveDraft(key,digits)
+            work.enqueue(listOf(reading),key)
+            api.request = { _,_ -> obj("results" to JSONArray().put(result)) }
+            work.sync()
+            assertEquals(listOf(reading.id),work.queue.map { it.id })
+            work.discard("v")
+            assertEquals("20.00",work.drafts.obj(key).str("reading"))
+        }
+    }
+
+    @Test fun discardCannotRestoreAnOlderEntryOverLaterWorkOnTheSameCheck() = runBlocking {
+        for (mode in listOf("edited","cleared","queued","confirmed")) {
+            val api = ServiceStub()
+            val work = api.restore()
+            work.saveDraft(key,digits)
+            work.enqueue(listOf(reading),key)
+            if (mode == "edited" || mode == "cleared") {
+                work.saveDraft(key,obj("reading" to "21","unit" to "degC"))
+                if (mode == "cleared") work.saveDraft(key,null)
+            } else work.enqueue(listOf(skip),visit.draft)
+            if (mode == "confirmed") {
+                api.request = { _,_ -> obj("results" to JSONArray().put(receipt(skip))) }
+                work.sync()
+                assertEquals(listOf(reading.id),work.queue.map { it.id })
+                api.request = { _,_ -> throw ServiceError(403,"Access revoked") }
+                runCatching { work.get(visit.path) }
+                assertEquals(0,work.cached(visit.path).length())
+            }
+            val again = api.restore()
+            again.discard("v")
+            assertEquals(if (mode == "edited") "21" else "",again.drafts.obj(key).str("reading"))
+        }
+    }
+
+    @Test fun staleMeterRouteCannotTakeAnotherCardsDraft() {
+        val work = ServiceStub().restore()
+        val later = Route(Page.READING,"v","job",4).draft
+        work.saveDraft(later,digits)
+        assertTrue(runCatching { work.enqueue(listOf(reading),later) }.exceptionOrNull() is ServiceError)
+        assertTrue(work.queue.isEmpty())
+        assertEquals("20.00",work.drafts.obj(later).str("reading"))
+    }
+}
