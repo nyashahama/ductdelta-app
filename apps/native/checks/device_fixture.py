@@ -1,4 +1,4 @@
-"""Launch a single isolated device tour with one lost acknowledgement.
+"""Launch a single isolated device tour with lost replies and rate limits.
 
 The public preview fixture has no link controls. Only the device walkthroughs
 use this subclass. Neither app knows about the controls or receives a test flag.
@@ -20,6 +20,7 @@ class DeviceServer(ThreadingHTTPServer):
         self.original = None
         self.receipt = None
         self.replayed = False
+        self.rate_limited = False
 
 
 class DeviceHandler(Handler):
@@ -42,6 +43,19 @@ class DeviceHandler(Handler):
             self.close_connection = True
             return False
         return True
+
+    def remove_device(self, row):
+        with self.server.lock:
+            if not self.server.rate_limited:
+                self.server.rate_limited = True
+                self.send_response(429)
+                self.send_header("Retry-After", "5")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.devices().remove(row)
+            # Lose the acknowledgement after committing the removal.
+            self.close_connection = True
 
     def sync(self, body):
         mutations = body.get("mutations", [])

@@ -36,7 +36,7 @@ final class FieldUITests: XCTestCase {
 
     private func tap(_ label:String) {
         let lazyRow = label.hasPrefix("View issue photo") || label.hasPrefix("reference-") ||
-            ["Edit report","Save edits","Start diagnosis","View latest report","View nameplate","View report"].contains(label)
+            ["Signed-in devices","Edit report","Save edits","Start diagnosis","View latest report","View nameplate","View report"].contains(label)
         let button = lazyRow ? reveal(label) : app.buttons[label].firstMatch
         ready(button,label)
         button.tap()
@@ -296,6 +296,25 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons.containing(.staticText,identifier:"Saved drafts").firstMatch.exists ||
                       app.buttons["Saved drafts"].firstMatch.waitForExistence(timeout:5))
         capture("14-profile")
+        tap("Signed-in devices")
+        let browser = app.buttons["Chrome on Windows"].firstMatch
+        ready(browser,"Chrome on Windows")
+        XCTAssertTrue((browser.value as? String)?.contains("07:01:39") == true)
+        capture("37-devices")
+        browser.tap()
+        let selected = app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "07:01:39")).firstMatch
+        XCTAssertTrue(selected.waitForExistence(timeout:15))
+        tap("Keep signed in")
+        tap("Chrome on Windows")
+        tap("Sign it out")
+        let limited = "Too many requests. Review this device before trying again."
+        XCTAssertTrue(app.staticTexts[limited].firstMatch.waitForExistence(timeout:15))
+        XCTAssertTrue(app.buttons["Keep signed in"].firstMatch.isEnabled)
+        capture("38-confirm-device")
+        tap("Sign it out")
+        XCTAssertTrue(app.staticTexts["Chrome on Windows signed out."].firstMatch.waitForExistence(timeout:30))
+        XCTAssertTrue((browser.value as? String)?.contains("07:01:09") == true)
+        tap("Back")
         tap("Day")
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:30))
         if #available(iOS 26, *) {

@@ -36,6 +36,26 @@ class LostReplyTests(unittest.TestCase):
             response = connection.getresponse()
             return response.status, json.load(response)
 
+    def remove(self, device, token="synthetic"):
+        with closing(HTTPConnection(*self.server.server_address, timeout=3)) as connection:
+            connection.request("DELETE", "/v1/auth/sessions/" + device,
+                               headers={"Authorization": "Bearer " + token})
+            response = connection.getresponse()
+            return response.status, response.getheader("Retry-After")
+
+    def test_only_one_other_session_disappears_after_rate_limit_and_lost_reply(self):
+        path = "/v1/auth/sessions"
+        before = self.call(path)[1]["items"]
+        current, other, twin = [row["id"] for row in before]
+        self.assertEqual(self.remove(other, "other")[0], 401)
+        self.assertEqual(self.remove(current)[0], 403)
+        self.assertEqual(self.remove(other), (429, "5"))
+        self.assertEqual(self.call(path)[1]["items"], before)
+        with self.assertRaises(RemoteDisconnected):
+            self.remove(other)
+        self.assertEqual([row["id"] for row in self.call(path)[1]["items"]], [current,twin])
+        self.assertEqual(self.remove(other)[0], 404)
+
     def test_same_mutation_after_network_recovery_returns_the_original_note(self):
         self.assertEqual(self.call("/v1/sync",self.row,"unrecognized")[0],401)
         self.assertEqual(self.call("/__field/result")[0],409)

@@ -68,7 +68,6 @@ routes = {
     "/library/prefetch": dict(equipment_model_id="model", pages=pages, parts=[], fault_codes=codes),
     "/equipment-models": dict(items=[dict(id="model", manufacturer="Aero", family="AR-48", kind="rooftop")]),
     **{"/library/pages/"+page["id"]: page for page in pages},
-    "/auth/sessions": dict(items=[dict(id="device",current=True,user_agent="Field test")]),
 }
 
 
@@ -167,10 +166,39 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def devices(self):
+        if not hasattr(self.server, "devices"):
+            self.server.devices = [
+                dict(id="0199d809-a273-7d9d-84f7-110e64671983", current=True, kind="bearer",
+                     user_agent=self.headers.get("User-Agent"), created_at="2026-07-01T12:03:32Z",
+                     last_seen_at="2026-07-01T12:12:00Z"),
+                *[dict(id=f"0199d809-a273-7d9d-84f7-110e646719{seconds}", current=False, kind="cookie",
+                       user_agent="Windows Chrome/140.0 Safari/537", created_at=f"2026-07-01T12:01:{seconds}Z",
+                       last_seen_at=f"2026-07-01T12:11:{seconds}Z") for seconds in ("39","09")]
+            ]
+        return self.server.devices
+
+    def do_DELETE(self):
+        if self.headers.get("Authorization") != "Bearer synthetic":
+            return self.respond({}, 401)
+        for row in self.devices():
+            if self.path == "/v1/auth/sessions/" + row["id"]:
+                if row["current"]:
+                    return self.respond({}, 403)
+                return self.remove_device(row)
+        self.respond({}, 404)
+
+    def remove_device(self, row):
+        self.devices().remove(row)
+        self.send_response(204)
+        self.end_headers()
+
     def do_GET(self):
         path = urlsplit(self.path).path.removeprefix("/v1")
         if self.headers.get("Authorization") != "Bearer synthetic":
             return self.respond({}, 401)
+        if path == "/auth/sessions":
+            return self.respond(dict(items=self.devices()))
         if path == "/fix-records/report":
             return self.respond(self.report.current)
         if path == "/assets/unit":
