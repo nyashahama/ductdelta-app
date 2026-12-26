@@ -641,10 +641,20 @@ final class Workspace {
     }
 
     private func syncBatch(_ batch:[Record]) async throws {
-        var wire: [Record] = []
+        var sending: [Record] = []
         var blocked = Set<String>()
         for row in batch where !blocked.contains(row.str("resource_id")) {
             var next = row
+            if row.str("method") == "PATCH",row.str("path").hasPrefix("/v1/fix-records/") {
+                guard let edit = try await preparedEdit(row) else {
+                    blocked.insert(row.str("resource_id"))
+                    let failed = row.adding(["error":"Couldn’t verify the original report. Review the saved report before retrying."])
+                    try persist(queue.map { $0.id == row.id ? failed : $0 },drafts)
+                    continue
+                }
+                if row["edit_source"] == nil { try persist(queue.map { $0.id == row.id ? edit : $0 },drafts) }
+                next = edit
+            }
             if row["blob"] != nil && captureKey(row).isEmpty {
                 guard let bytes = try capture(row), !bytes.isEmpty else {
                     blocked.insert(row.str("resource_id"))
@@ -656,8 +666,9 @@ final class Workspace {
                 next = replacingCaptureKey(row,key)
                 try persist(queue.map { $0.id == row.id ? next : $0 },drafts)
             }
-            wire.append(wireMutation(next))
+            sending.append(next)
         }
+        let wire = sending.map(wireMutation)
         if wire.isEmpty { return }
         let response = try await request("/sync", method: "POST", body: ["mutations": wire])
         let ids = Set(wire.map(\.id))
@@ -666,7 +677,7 @@ final class Workspace {
         let results = incoming.filter { counts[$0.id]?.count == 1 }
         let confirmed = try results.filter { receipt -> Bool in
             guard (200...299).contains(receipt.int("status")) else { return true }
-            guard let row = wire.first(where:{ $0.id == receipt.id }),
+            guard let row = sending.first(where:{ $0.id == receipt.id }),
                   validReceipt(row,receipt.obj("body"),user:profile.obj("user").id) else { return false }
             return try rememberReceipt(row,receipt.obj("body"))
         }

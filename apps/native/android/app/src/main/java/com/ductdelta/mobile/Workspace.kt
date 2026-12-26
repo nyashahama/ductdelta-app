@@ -699,11 +699,22 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     }
 
     private suspend fun syncBatch(batch:List<Record>) {
-        val wire = mutableListOf<Record>()
+        val sending = mutableListOf<Record>()
         val blocked = mutableSetOf<String>()
         for (row in batch) {
             if (row.str("resource_id") in blocked) continue
             var next = row
+            if (row.str("method") == "PATCH" && row.str("path").startsWith("/v1/fix-records/")) {
+                val edit = preparedEdit(row)
+                if (edit == null) {
+                    blocked.add(row.str("resource_id"))
+                    val failed = row.adding(obj("error" to "Couldn’t verify the original report. Review the saved report before retrying."))
+                    persist(queue.map { if (it.id == row.id) failed else it },drafts)
+                    continue
+                }
+                if (!row.has("edit_source")) persist(queue.map { if (it.id == row.id) edit else it },drafts)
+                next = edit
+            }
             if (row.has("blob") && captureKey(row).isEmpty()) {
                 val bytes = capture(row)
                 if (bytes == null || bytes.isEmpty()) {
@@ -716,8 +727,9 @@ class Workspace(val origin: String, private val api: Transport, private val stor
                 next = replacingCaptureKey(row,key)
                 persist(queue.map { if (it.id == row.id) next else it },drafts)
             }
-            wire.add(wireMutation(next))
+            sending.add(next)
         }
+        val wire = sending.map(::wireMutation)
         if (wire.isEmpty()) return
         val incoming = request("/sync", "POST", obj("mutations" to JSONArray(wire))).rows("results")
             .filter { receipt -> wire.any { it.id == receipt.id } }
@@ -725,7 +737,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val results = incoming.filter { counts[it.id] == 1 }
         val confirmed = results.filter { receipt ->
             if (receipt.int("status") !in 200..299) return@filter true
-            val row = wire.single { it.id == receipt.id }
+            val row = sending.single { it.id == receipt.id }
             validReceipt(row,receipt.obj("body"),profile.obj("user").id) &&
                 rememberReceipt(row,receipt.obj("body"))
         }

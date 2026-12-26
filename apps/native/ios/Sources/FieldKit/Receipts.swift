@@ -4,6 +4,60 @@ private func confirmsUpload(_ key:String,_ received:String) -> Bool {
     !key.trimmed.isEmpty && !key.hasPrefix("local://") && key == received
 }
 
+private func matchesEditSource(_ row:Record,_ source:Record) -> Bool {
+    let version = source.int("version")
+    return [source.id,source.str("job_id"),source.str("asset_id")].allSatisfy(validEditID) &&
+        (source["session_id"] is NSNull || validEditID(source.str("session_id"))) &&
+        row.str("method") == "PATCH" && row.str("path") == "/v1/fix-records/" + source.id &&
+        row.str("resource_id") == source.id && (1...Int(Int32.max)).contains(version) && row.str("if_match") == "\"\(version)\""
+}
+
+// Keep the original report identity in the local journal only. A legacy
+// edit can be bound once, from the exact revision its author reviewed.
+func bindEditSource(_ row:Record,_ report:Record) throws -> Record {
+    let source:Record = ["id":report.id,"job_id":report.str("job_id"),"asset_id":report.str("asset_id"),
+                         "session_id":report["session_id"] ?? NSNull(),"version":report.int("version")]
+    guard row["edit_source"] == nil, matchesEditSource(row,source) else {
+        throw ServiceError("Couldn’t verify the original report. Review the saved report before retrying.")
+    }
+    return row.adding(["edit_source":source])
+}
+
+func editChange(_ report:Record,_ patch:Record) throws -> Record {
+    let row = change(report.id,"/fix-records/" + report.id,patch,method:"PATCH",version:report.int("version"))
+    return try bindEditSource(row,report)
+}
+
+extension Workspace {
+    /// Bind earlier unversioned journal metadata to the exact original record.
+    /// Missing connectivity leaves the change queued. A refusal or a different
+    /// revision leaves it for explicit review, without sending anything.
+    func preparedEdit(_ row:Record) async throws -> Record? {
+        let id = row.str("resource_id"),path = "/fix-records/" + id
+        guard validEditID(id),row.str("path") == "/v1" + path else { return nil }
+        if row["edit_source"] != nil {
+            return matchesEditSource(row,row.obj("edit_source")) ? row : nil
+        }
+        var report = try cached(path)
+        if report.isEmpty {
+            do { report = try await get(path,save:false) }
+            catch let failure as ServiceError where [403,404,410].contains(failure.status) { return nil }
+        }
+        guard report["tenant_id"] == nil || report.str("tenant_id") == profile.obj("tenant").id else { return nil }
+        return try? bindEditSource(row,report)
+    }
+}
+
+private func matchesEditReceipt(_ row:Record,_ body:Record) -> Bool {
+    let source = row.obj("edit_source"), version = body.int("version")
+    // PATCH updates one versioned row. A retry returns that original result.
+    guard matchesEditSource(row,source), version > 1, version - 1 == source.int("version"),
+          body.id == source.id, body.str("job_id") == source.str("job_id"),
+          body.str("asset_id") == source.str("asset_id") else { return false }
+    if source["session_id"] is NSNull { return body["session_id"] == nil || body["session_id"] is NSNull }
+    return body.str("session_id") == source.str("session_id")
+}
+
 private func matchesJobReceipt(_ row:Record,_ body:Record) -> Bool {
     let sent = row.obj("body"), status = body.str("status"), path = row.str("path")
     let method = row.str("method"), version = body.int("version")
@@ -61,7 +115,9 @@ func validReceipt(_ row:Record,_ body:Record,user:String? = nil) -> Bool {
         case "jobs":
             guard body["session_id"] == nil || body["session_id"] is NSNull else { return false }
             linked = body.str("job_id")
-        case "fix-records": linked = body.id
+        case "fix-records":
+            guard (action == "review" && row.str("method") == "POST") || matchesEditReceipt(row,body) else { return false }
+            linked = body.id
         default: return false
         }
         return target == linked && !body.id.isEmpty && !body.str("job_id").isEmpty && !body.str("asset_id").isEmpty &&

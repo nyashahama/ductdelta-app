@@ -1,9 +1,62 @@
 package com.ductdelta.mobile
 
 import org.json.JSONArray
+import org.json.JSONObject
 
 private fun confirmsUpload(key:String,received:String) =
     key.isNotBlank() && !key.startsWith("local://") && key == received
+
+private fun matchesEditSource(row:Record,source:Record):Boolean {
+    val version = source.int("version")
+    return listOf(source.id,source.str("job_id"),source.str("asset_id")).all(::validEditID) &&
+        source.has("session_id") && (source.isNull("session_id") || validEditID(source.str("session_id"))) &&
+        row.str("method") == "PATCH" && row.str("path") == "/v1/fix-records/" + source.id &&
+        row.str("resource_id") == source.id && version > 0 && row.str("if_match") == "\"$version\""
+}
+
+// Keep the original report identity in the local journal only. A legacy
+// edit can be bound once, from the exact revision its author reviewed.
+fun bindEditSource(row:Record,report:Record):Record {
+    val source = obj("id" to report.id,"job_id" to report.str("job_id"),"asset_id" to report.str("asset_id"),
+        "session_id" to (report.opt("session_id") ?: JSONObject.NULL),"version" to report.int("version"))
+    if (row.has("edit_source") || !matchesEditSource(row,source))
+        throw ServiceError(0,"Couldn’t verify the original report. Review the saved report before retrying.")
+    return row.adding(obj("edit_source" to source))
+}
+
+fun editChange(report:Record,patch:Record):Record {
+    val row = change(report.id,"/fix-records/" + report.id,patch,"PATCH",report.int("version"))
+    return bindEditSource(row,report)
+}
+
+// Bind older journal entries only when the source revision can be proved.
+// A transport failure leaves the request intact for the next sync attempt.
+suspend fun Workspace.preparedEdit(row:Record):Record? {
+    val id = row.str("resource_id")
+    val path = "/fix-records/" + id
+    if (!validEditID(id) || row.str("path") != "/v1" + path) return null
+    if (row.has("edit_source")) return row.takeIf { matchesEditSource(it,it.obj("edit_source")) }
+    var report = cached(path)
+    if (report.length() == 0) {
+        report = try { get(path,save = false) } catch (failure:ServiceError) {
+            if (failure.status in listOf(403,404,410)) return null
+            throw failure
+        }
+    }
+    if (report.has("tenant_id") && report.str("tenant_id") != profile.obj("tenant").id) return null
+    return try { bindEditSource(row,report) } catch (_:ServiceError) { null }
+}
+
+private fun matchesEditReceipt(row:Record,body:Record):Boolean {
+    val source = row.obj("edit_source")
+    val version = body.int("version")
+    // PATCH updates one versioned row. A retry returns that original result.
+    if (!matchesEditSource(row,source) || version <= 1 || version - 1 != source.int("version") ||
+        body.id != source.id || body.str("job_id") != source.str("job_id") ||
+        body.str("asset_id") != source.str("asset_id")) return false
+    if (source.isNull("session_id")) return body.isNull("session_id")
+    return body.str("session_id") == source.str("session_id")
+}
 
 private fun matchesJobReceipt(row:Record,body:Record):Boolean {
     val sent = row.obj("body")
@@ -66,7 +119,10 @@ fun validReceipt(row: Record, body: Record,user:String? = null): Boolean {
         val linked = when (resource) {
             "sessions" -> body.str("session_id")
             "jobs" -> if (body.isNull("session_id")) body.str("job_id") else return false
-            "fix-records" -> body.id
+            "fix-records" -> {
+                if (!(action == "review" && row.str("method") == "POST") && !matchesEditReceipt(row,body)) return false
+                body.id
+            }
             else -> return false
         }
         return linked == target && body.id.isNotEmpty() && body.str("job_id").isNotEmpty() &&

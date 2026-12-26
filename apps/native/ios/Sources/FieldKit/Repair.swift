@@ -106,7 +106,7 @@ extension FieldModel {
         if !edit { try reconcileRepair() }
         let fix = try reportBody(edit:edit), session = record.obj("session")
         let row:Record
-        if edit { row = change(route.id,"/fix-records/" + route.id,fix,method:"PATCH",version:route.version) }
+        if edit { row = try editChange(record,fix) }
         else if ["active","concluded"].contains(session.str("status")) {
             row = change(session.id,"/sessions/\(session.id)/close",["fix_record":fix])
         } else {

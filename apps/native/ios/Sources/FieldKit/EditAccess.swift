@@ -13,7 +13,7 @@ struct EditAccess:Equatable {
 
 // A permissive parser can normalize invalid dates or ignore a suffix. Verify
 // the calendar fields and preserve the server's fractional seconds separately.
-private func editTime(_ value:String) -> Date? {
+func reportTime(_ value:String) -> Date? {
     let format = #/([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]{1,9}))?(Z|[+-](?:(?:0[0-9]|1[0-7]):[0-5][0-9]|18:00))/#
     guard let match = value.wholeMatch(of:format) else { return nil }
     let clock = String(match.1), formatter = ISO8601DateFormatter()
@@ -22,16 +22,17 @@ private func editTime(_ value:String) -> Date? {
     return base.addingTimeInterval(match.2.flatMap { Double("0." + String($0)) } ?? 0)
 }
 
+func validEditID(_ id:String) -> Bool {
+    validReportSession(id) && id != "00000000-0000-0000-0000-000000000000"
+}
+
 func reportEditAccess(_ report:Record,_ route:Route,_ origin:String,_ profile:Record,
                       offline:Bool = false,updateRequired:Bool = false,now:Date = Date()) -> EditAccess {
     if updateRequired { return EditAccess("Update DuctDelta to continue.") }
     let user = profile.obj("user"), tenant = profile.obj("tenant").id
-    func validID(_ id:String) -> Bool {
-        validReportSession(id) && id != "00000000-0000-0000-0000-000000000000"
-    }
     guard !origin.trimmed.isEmpty,profile.str("origin") == origin,profileScope(origin,profile) != nil,
-          validID(user.id),validID(tenant),!profile.str("token").trimmed.isEmpty,
-          let expiry = editTime(profile.str("expires_at")),expiry > now else {
+          validEditID(user.id),validEditID(tenant),!profile.str("token").trimmed.isEmpty,
+          let expiry = reportTime(profile.str("expires_at")),expiry > now else {
         return EditAccess("Sign in again to edit this report.")
     }
     guard [profile,user,report].allSatisfy({ $0["tenant_id"] == nil || $0.str("tenant_id") == tenant }),
@@ -42,8 +43,8 @@ func reportEditAccess(_ report:Record,_ route:Route,_ origin:String,_ profile:Re
     let reading = route.page == .report && (route.context.isEmpty || route.context == job)
     let editing = route.page == .edit && route.context == unit && route.version == version
     guard reading || editing,route.id == report.id,(1...Int(Int32.max)).contains(version),
-          [report.id,job,unit,report.str("confirmed_by")].allSatisfy(validID),
-          report["session_id"] == nil || report["session_id"] is NSNull || validID(report.str("session_id")) else {
+          [report.id,job,unit,report.str("confirmed_by")].allSatisfy(validEditID),
+          report["session_id"] == nil || report["session_id"] is NSNull || validEditID(report.str("session_id")) else {
         return EditAccess("Open the latest report to check the visit, equipment and version.")
     }
     guard !offline,["saved","pending"].allSatisfy({ report[$0] == nil || report.bool($0) == false }) else {
@@ -54,12 +55,12 @@ func reportEditAccess(_ report:Record,_ route:Route,_ origin:String,_ profile:Re
     // A job link or customer copy has separate access rules.
     if ["lead","admin"].contains(user.str("role")) { return EditAccess() }
     guard report.str("confirmed_by") == user.id else {
-        return EditAccess("Only the technician who confirmed this report or a lead can edit it.")
+        return EditAccess("You can only edit reports you confirmed. Ask a lead to make any changes.")
     }
     guard ["reviewed_at","reviewed_by"].allSatisfy({ report[$0] == nil || report[$0] is NSNull }) else {
         return EditAccess("A lead reviewed this report. Ask a lead to make any changes.")
     }
-    guard let end = editTime(report.str("editable_until")) else {
+    guard let end = reportTime(report.str("editable_until")) else {
         return EditAccess("Refresh the report to check its editing deadline.")
     }
     guard now < end else { return EditAccess("The 24-hour editing window has closed. Ask a lead to make any changes.") }

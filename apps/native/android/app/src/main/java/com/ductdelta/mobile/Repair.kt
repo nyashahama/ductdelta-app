@@ -203,7 +203,7 @@ fun FieldModel.prefill(report: Record) {
             if (!edit) reconcileRepair()
             val fix = reportBody(edit)
             val row = when {
-                edit -> change(id,"/fix-records/$id",fix,"PATCH",route.version)
+                edit -> editChange(record,fix)
                 active -> change(session.id,"/sessions/${session.id}/close",obj("fix_record" to fix))
                 else -> change(id,"/jobs/$id/close",obj("fix_record" to fix,"expected_asset_id" to route.context,
                     "expected_fix_count" to record.strings("fix_record_ids").size))
