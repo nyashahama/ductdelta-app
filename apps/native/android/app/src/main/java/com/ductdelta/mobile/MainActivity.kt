@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (checkingPlan) Copy("Checking the office plan…",size = 15)
         val scroll = rememberScrollState()
-        LaunchedEffect(error,notice) { if (error.isNotEmpty() || notice.isNotEmpty()) scroll.scrollTo(0) }
+        LaunchedEffect(error,notice) { if ((error.isNotEmpty() || notice.isNotEmpty()) && focusRequest.isEmpty()) scroll.scrollTo(0) }
         Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth().verticalScroll(scroll)
             .padding(horizontal = if (compact) 14.dp else 20.dp)
             .padding(top = if (typing || page == Page.READING) 4.dp else 12.dp, bottom = 24.dp),

@@ -5,6 +5,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.text.input.KeyboardType
 import java.time.Instant
 import org.json.JSONArray
 
@@ -43,27 +44,18 @@ private fun FieldModel.reportBody(edit: Boolean): Record {
     if (codes.size > 20 || codes.any { size(it) > 40 }) throw ServiceError(0,"Use up to 20 fault codes of 40 characters each.")
     fun number(name: String) = amount(field(name))?.takeIf { it <= (if (name.startsWith("qty")) 99_999_999.99 else 999_999.99) }
         ?: throw ServiceError(0,"Enter a valid quantity with up to two decimal places.")
-    val partCount = field("parts").ifBlank { "0" }.toIntOrNull()
-    val gasCount = field("gas").ifBlank { "0" }.toIntOrNull()
-    if (partCount == null || gasCount == null || partCount !in 0..maxOf(30,fields.size) || gasCount !in 0..maxOf(5,fields.size))
-        throw ServiceError(0,"Check the number of supplies in this report.")
-    for (i in 0 until partCount) {
-        if (field("removePart$i") == "yes") continue
-        val quantity = number("qty$i")
-        if (quantity == 0.0) throw ServiceError(0,"Part quantity must be positive.")
-        if (size(field("part$i")) > 60 || size(field("desc$i")) > 200) throw ServiceError(0,"Use up to 60 characters for a part number and 200 for its description.")
-        parts.put(obj("part_number" to required("part$i","a part number"),"description" to field("desc$i").ifEmpty { null },"quantity" to quantity))
+    val rows = SupplyRows(fields)
+    supplyWarnings = rows.warnings()
+    supplyWarnings.firstOrNull()?.let { issue ->
+        if (issue.field !in listOf("parts","gas")) focusRequest = issue.field
+        throw ServiceError(0,issue.message)
     }
-    for (i in 0 until gasCount) {
-        if (field("removeGas$i") == "yes") continue
-        val type = required("type$i","the refrigerant").uppercase()
-        val charged = number("charged$i")
-        val recovered = number("recovered$i")
-        if (!type.matches(Regex("^R-?[0-9A-Z]+$")) || type.length > 20 || charged + recovered <= 0)
-            throw ServiceError(0,"Enter the refrigerant type and a charged or recovered amount.")
-        gas.put(obj("refrigerant" to type,"charged_lb" to charged,"recovered_lb" to recovered))
+    for (i in rows.parts) {
+        parts.put(obj("part_number" to field("part$i"),"description" to field("desc$i").ifEmpty { null },"quantity" to number("qty$i")))
     }
-    if (parts.length() > 30 || gas.length() > 5) throw ServiceError(0,"Use up to 30 parts and 5 refrigerant entries.")
+    for (i in rows.gas) {
+        gas.put(obj("refrigerant" to field("type$i").uppercase(),"charged_lb" to number("charged$i"),"recovered_lb" to number("recovered$i")))
+    }
     val body = obj("root_cause" to required("root_cause","the confirmed cause"), "action" to required("action","the completed work"),
         "notes" to notes,"service_result" to result,"parts_used" to parts,"refrigerant" to gas,"fault_codes" to JSONArray(codes))
     if (!edit) {
@@ -169,24 +161,7 @@ fun FieldModel.prefill(report: Record) {
     if (field("result") == "restored") Input("restored","How did you verify service?","Test performed and result",2)
     if (field("result") == "unverified") Input("unverified","Why couldn’t you verify service?",lines = 2)
     Input("codes","Fault codes","Separate codes with commas")
-    val parts = (field("parts").toIntOrNull() ?: 0).coerceIn(0,maxOf(30,fields.size))
-    for (i in 0 until parts) if (field("removePart$i") != "yes") Panel {
-        Input("part$i","Part number")
-        Input("desc$i","Description")
-        Input("qty$i","Quantity")
-        Link("Remove part",danger = true) { set("removePart$i","yes") }
-    }
-    if (parts < 30) Action("Add part",false,Icons.Default.Add) { set("parts",(parts+1).toString()); set("qty$parts","1") }
-    val gas = (field("gas").toIntOrNull() ?: 0).coerceIn(0,maxOf(5,fields.size))
-    for (i in 0 until gas) if (field("removeGas$i") != "yes") Panel {
-        Input("type$i","Refrigerant","R-410A")
-        Input("charged$i","Charged (lb)")
-        Input("recovered$i","Recovered (lb)")
-        Link("Remove refrigerant",danger = true) { set("removeGas$i","yes") }
-    }
-    if (gas < 5) Action("Add refrigerant",false,Icons.Default.Add) {
-        set("gas",(gas+1).toString()); set("charged$gas","0"); set("recovered$gas","0")
-    }
+    Supplies()
     Input("notes","Private service notes",lines = 3)
     Copy("Visible to your team. Excluded from the customer update.",size = 15)
     if (edit && !editChanged) { Action("Done") { leaveEditor() }; return }
@@ -206,5 +181,55 @@ fun FieldModel.prefill(report: Record) {
             val target = Route(Page.REPORT,if (edit) id else fix.id)
             save(listOf(row),if (workspace.offline) Route(Page.SYNC) else target)
         }
+    }
+}
+
+@Composable private fun FieldModel.Supplies() {
+    val rows = SupplyRows(fields)
+    fun addPart(suggestion: Record? = null) {
+        val changes = SupplyRows(fields).addPart(suggestion)
+        val count = changes["parts"]?.toIntOrNull() ?: return
+        changes.forEach { (key,value) -> set(key,value) }
+        focusRequest = (if (suggestion == null) "part" else "qty") + (count-1)
+    }
+    rows.parts.forEachIndexed { offset,i ->
+        val suffix = if (rows.parts.size > 1) " " + (offset + 1) else ""
+        key("part$i") {
+            Panel {
+                Input("part$i","Part number" + suffix)
+                Input("desc$i","Description" + suffix)
+                Input("qty$i","Quantity" + suffix,keyboard = KeyboardType.Decimal)
+                Link("Remove part" + suffix,danger = true) { set("removePart$i","yes") }
+            }
+        }
+    }
+    if (rows.canAddPart) {
+        val suggestions = acceptedProposal(results)?.obj("conclusion")?.rows("parts").orEmpty()
+        if (route.page == Page.REPAIR && !stopped && !missingStep(results) && suggestions.isNotEmpty()) {
+            Panel(Sky) {
+                Kicker("Suggested parts")
+                Copy("Add only parts you used and enter the quantity.")
+                for (item in suggestions) Link("Add " + joined(item.str("part_number"),item.str("description")),Icons.Default.Add) { addPart(item) }
+            }
+        }
+        Action("Add part",false,Icons.Default.Add) { addPart() }
+    }
+    rows.gas.forEachIndexed { offset,i ->
+        val suffix = if (rows.gas.size > 1) " " + (offset + 1) else ""
+        key("gas$i") {
+            Panel {
+                Input("type$i","Refrigerant" + suffix,"R-410A")
+                Input("charged$i","Charged (lb)" + suffix,keyboard = KeyboardType.Decimal)
+                Input("recovered$i","Recovered (lb)" + suffix,keyboard = KeyboardType.Decimal)
+                Link("Remove refrigerant" + suffix,danger = true) { set("removeGas$i","yes") }
+            }
+        }
+    }
+    if (rows.canAddGas) Action("Add refrigerant",false,Icons.Default.Add) {
+        val type = record.obj("asset").str("refrigerant")
+        val changes = SupplyRows(fields).addGas(type)
+        val count = changes["gas"]?.toIntOrNull() ?: return@Action
+        changes.forEach { (key,value) -> set(key,value) }
+        focusRequest = (if (type.isBlank()) "type" else "charged") + (count - 1)
     }
 }

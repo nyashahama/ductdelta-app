@@ -125,6 +125,8 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var refreshNumber by mutableIntStateOf(0)
     var revision by mutableIntStateOf(0)
     var fields by mutableStateOf<Map<String,String>>(emptyMap())
+    var supplyWarnings by mutableStateOf<List<SupplyWarning>>(emptyList())
+    var focusRequest by mutableStateOf("")
     private var searchPath = ""
     private val browsing = mutableMapOf<Route,Triple<Map<String,String>,Record,String>>()
     private var preparing:Job? = null
@@ -210,6 +212,8 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         currentWork = obj()
         results = obj()
         fields = emptyMap()
+        supplyWarnings = emptyList()
+        focusRequest = ""
         searchPath = ""
     }
 
@@ -223,6 +227,8 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         }
         if (name == "modelQuery") modelOptions = emptyList()
         fields = fields + (name to value)
+        if (supplyWarnings.isNotEmpty()) supplyWarnings = SupplyRows(fields).warnings(supplyWarnings)
+        if (name.startsWith("remove")) focusRequest = ""
         if (signedIn && route.draft.isNotEmpty()) {
             dirty = true
             pendingSave?.cancel()
@@ -246,6 +252,8 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         pendingSave?.cancel()
         dirty = false
         fields = emptyMap()
+        supplyWarnings = emptyList()
+        focusRequest = ""
     }
 
     fun login(resend: Boolean = false) = perform {
@@ -390,6 +398,8 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         results = obj()
         searchPath = ""
         val draft = workspace.drafts.obj(next.draft)
+        supplyWarnings = emptyList()
+        focusRequest = ""
         fields = draft.keys().asSequence().associateWith { draft.str(it) }
         if (next.page == Page.IDENTIFY || next.page == Page.NEW) fields = workspace.refreshSiteChoice(fields)
         browsing.keys.retainAll(stack.toSet())

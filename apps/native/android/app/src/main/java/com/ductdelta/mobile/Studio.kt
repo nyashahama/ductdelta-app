@@ -116,6 +116,16 @@ val rounded = RoundedCornerShape(16.dp)
                                  keyboard: KeyboardType = KeyboardType.Text, onDone: (() -> Unit)? = null) {
     val focus = LocalFocusManager.current
     val target = remember { androidx.compose.ui.focus.FocusRequester() }
+    val problem = supplyWarnings.firstOrNull { it.field == name }?.message
+    if (!busy && focusRequest == name) {
+        LaunchedEffect(route,name) {
+            withFrameNanos { }
+            if (focusRequest == name && !busy) {
+                target.requestFocus()
+                focusRequest = ""
+            }
+        }
+    }
     if (name == "symptom" && route.page == Page.START && focusIssue) {
         LaunchedEffect(route,busy) {
             if (!busy) {
@@ -135,7 +145,10 @@ val rounded = RoundedCornerShape(16.dp)
         Copy(label, Ink, 15, true)
         OutlinedTextField(fields[name].orEmpty(), { input ->
             if (name == "code") enterCode(input) else set(name,input)
-        }, Modifier.fillMaxWidth().focusRequester(target).then(semantic).semantics { contentDescription = label },
+        }, Modifier.fillMaxWidth().focusRequester(target).then(semantic).semantics {
+            contentDescription = label
+            if (problem != null) error(problem)
+        }, isError = problem != null,
             enabled = !busy, singleLine = lines == 1, minLines = lines, maxLines = if (lines > 1) 8 else 1,
             textStyle = TextStyle(fontFamily = Face, fontSize = 17.sp, lineHeight = 23.sp, color = Ink),
             shape = RoundedCornerShape(14.dp),
@@ -145,6 +158,7 @@ val rounded = RoundedCornerShape(16.dp)
             keyboardOptions = KeyboardOptions(keyboardType = type,
                 imeAction = if (onDone != null) ImeAction.Done else if (lines == 1) ImeAction.Next else ImeAction.Default),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus(); onDone?.invoke() }))
+        if (problem != null) Alert(problem,true)
     }
 }
 

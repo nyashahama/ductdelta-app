@@ -120,6 +120,27 @@ final class ReportSafetyTests: XCTestCase {
         XCTAssertEqual(manual.bool("accepted_brain_conclusion"),false)
     }
 
+    @MainActor func testSaveHighlightsSubmittedRowsUntilFixed() throws {
+        let model = FieldModel(workspace:try ServiceStub().restore(),specs:[:])
+        model.record = ["id":"job","reported_fault":"Airflow"]
+        model.fields = ["root_cause":"Filter","action":"Installed","result":"restored","restored":"Fan started",
+                        "parts":"1","part0":"A", "qty0":"", "gas":"1", "type0":"R410A","charged0":"0","recovered0":"0"]
+        XCTAssertThrowsError(try model.reportBody(edit:false))
+        XCTAssertEqual(model.supplyWarnings.map(\.field),["qty0","charged0"])
+        model.set("qty0","0,5")
+        XCTAssertEqual(model.supplyWarnings.map(\.field),["charged0"])
+        for (key,value) in SupplyRows(model.fields).addPart() { model.set(key,value) }
+        model.set("recovered0","0.25")
+        XCTAssertTrue(model.supplyWarnings.isEmpty)
+        XCTAssertThrowsError(try model.reportBody(edit:false))
+        XCTAssertEqual(model.supplyWarnings.map(\.field),["part1"])
+        model.set("removePart1","yes")
+        XCTAssertTrue(model.supplyWarnings.isEmpty)
+        let report = try model.reportBody(edit:false)
+        XCTAssertEqual(report.rows("parts_used").count,1)
+        XCTAssertEqual(report.rows("refrigerant").count,1)
+    }
+
     @MainActor func testCloseChecksPartAndRefrigerantCountsAfterRemovals() async throws {
         let model = FieldModel(workspace:try ServiceStub().restore(),specs:[:])
         model.record = ["id":"job","reported_fault":"Fan stalled"]

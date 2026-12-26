@@ -53,35 +53,53 @@ extension FieldScreen {
         }
     }
 
+    func addPart(_ suggestion: Record? = nil) {
+        let changes = SupplyRows(m.fields).addPart(suggestion)
+        guard let count = changes["parts"].flatMap(Int.init) else { return }
+        for (key,value) in changes { set(key,value) }
+        m.focusRequest = (suggestion == nil ? "part" : "qty") + String(count-1)
+    }
+
     @ViewBuilder var supplies: some View {
-        let parts = min(max(0,Int(field("parts")) ?? 0),max(30,m.fields.count))
-        ForEach(0..<parts,id:\.self) { i in
-            if field("removePart\(i)") != "yes" {
-                panel {
-                    input("part\(i)","Part number",next:"desc\(i)")
-                    input("desc\(i)","Description",next:"qty\(i)")
-                    input("qty\(i)","Quantity")
-                    link("Remove part",danger:true) { set("removePart\(i)","yes") }
-                }
+        let rows = SupplyRows(m.fields)
+        ForEach(Array(rows.parts.enumerated()),id:\.element) { offset,i in
+            let suffix = rows.parts.count > 1 ? " \(offset+1)" : ""
+            panel {
+                input("part\(i)","Part number" + suffix,next:"desc\(i)")
+                input("desc\(i)","Description" + suffix,next:"qty\(i)")
+                input("qty\(i)","Quantity" + suffix)
+                link("Remove part" + suffix,danger:true) { set("removePart\(i)","yes") }
             }
         }
-        if parts < 30 {
-            action("Add part",primary:false,symbol:"plus") { set("parts",String(parts+1)); set("qty\(parts)","1") }
-        }
-        let gas = min(max(0,Int(field("gas")) ?? 0),max(5,m.fields.count))
-        ForEach(0..<gas,id:\.self) { i in
-            if field("removeGas\(i)") != "yes" {
-                panel {
-                    input("type\(i)","Refrigerant","R-410A",next:"charged\(i)")
-                    input("charged\(i)","Charged (lb)",next:"recovered\(i)")
-                    input("recovered\(i)","Recovered (lb)")
-                    link("Remove refrigerant",danger:true) { set("removeGas\(i)","yes") }
+        if rows.canAddPart {
+            if route.page == .repair, !m.stopped, !missingStep(m.results),
+               let proposal = acceptedProposal(m.results)?.obj("conclusion"), !proposal.rows("parts").isEmpty {
+                panel(.sky) {
+                    kicker("Suggested parts")
+                    copy("Add only parts you used and enter the quantity.")
+                    ForEach(Array(proposal.rows("parts").enumerated()),id:\.offset) { _,item in
+                        link("Add " + [item.str("part_number"),item.str("description")].joinedNonEmpty(),"plus") { addPart(item) }
+                    }
                 }
             }
+            action("Add part",primary:false,symbol:"plus") { addPart() }
         }
-        if gas < 5 {
+        ForEach(Array(rows.gas.enumerated()),id:\.element) { offset,i in
+            let suffix = rows.gas.count > 1 ? " \(offset+1)" : ""
+            panel {
+                input("type\(i)","Refrigerant" + suffix,"R-410A",next:"charged\(i)")
+                input("charged\(i)","Charged (lb)" + suffix,next:"recovered\(i)")
+                input("recovered\(i)","Recovered (lb)" + suffix)
+                link("Remove refrigerant" + suffix,danger:true) { set("removeGas\(i)","yes") }
+            }
+        }
+        if rows.canAddGas {
             action("Add refrigerant",primary:false,symbol:"plus") {
-                set("gas",String(gas+1)); set("charged\(gas)","0"); set("recovered\(gas)","0")
+                let type = data.obj("asset").str("refrigerant")
+                let changes = SupplyRows(m.fields).addGas(type)
+                guard let count = changes["gas"].flatMap(Int.init) else { return }
+                for (key,value) in changes { set(key,value) }
+                m.focusRequest = (type.isEmpty ? "type" : "charged") + String(count-1)
             }
         }
     }

@@ -75,6 +75,8 @@ final class FieldModel {
     private(set) var currentWork:Record = [:]
     var results: Record = [:]
     var fields: [String:String] = [:]
+    var supplyWarnings: [SupplyWarning] = []
+    var focusRequest = ""
     var transferProgress = ""
     private var operation:Task<Void,Never>?
     private var actionRetryUntil = 0
@@ -230,6 +232,8 @@ final class FieldModel {
         currentWork = [:]
         results = [:]
         fields = [:]
+        supplyWarnings = []
+        focusRequest = ""
         searchPath = ""
     }
 
@@ -247,6 +251,8 @@ final class FieldModel {
         }
         if name == "modelQuery" { modelOptions = [] }
         fields[name] = value
+        if !supplyWarnings.isEmpty { supplyWarnings = SupplyRows(fields).warnings(supplyWarnings) }
+        if name.hasPrefix("remove") { focusRequest = "" }
         if signedIn && !route.draft.isEmpty {
             dirty = true
             pendingSave?.cancel()
@@ -273,6 +279,8 @@ final class FieldModel {
         pendingSave?.cancel()
         dirty = false
         fields = [:]
+        supplyWarnings = []
+        focusRequest = ""
         reviewDraft = false
     }
 
@@ -429,6 +437,8 @@ final class FieldModel {
         searchPath = ""
         browsing = browsing.filter { stack.contains($0.key) }
         modelOptions = []
+        supplyWarnings = []
+        focusRequest = ""
         fields = workspace.drafts[next.draft] as? [String:String] ?? [:]
         if next.page == .identify || next.page == .new { fields = workspace.refreshSiteChoice(fields) }
         if let previous = browsing[next] { (fields,results,searchPath) = previous }

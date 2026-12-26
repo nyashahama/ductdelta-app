@@ -42,29 +42,21 @@ extension FieldModel {
             }
             return value
         }
-        let partCount = Int(field("parts").fallback("0")), gasCount = Int(field("gas").fallback("0"))
-        guard let partCount,let gasCount, (0...max(30,fields.count)).contains(partCount), (0...max(5,fields.count)).contains(gasCount) else {
-            throw ServiceError("Check the number of supplies in this report.")
+        let rows = SupplyRows(fields)
+        supplyWarnings = rows.warnings()
+        if let issue = supplyWarnings.first {
+            if issue.field != "parts" && issue.field != "gas" { focusRequest = issue.field }
+            throw ServiceError(issue.message)
         }
-        for i in 0..<partCount where field("removePart\(i)") != "yes" {
-            let quantity = try number("qty\(i)")
-            guard quantity > 0 else { throw ServiceError("Part quantity must be positive.") }
-            guard field("part\(i)").unicodeScalars.count <= 60, field("desc\(i)").unicodeScalars.count <= 200 else {
-                throw ServiceError("Use up to 60 characters for a part number and 200 for its description.")
-            }
-            var part:Record = ["part_number":try required("part\(i)","a part number"),"quantity":quantity]
+        for i in rows.parts {
+            var part:Record = ["part_number":field("part\(i)"),"quantity":try number("qty\(i)")]
             if !field("desc\(i)").isEmpty { part["description"] = field("desc\(i)") }
             parts.append(part)
         }
-        for i in 0..<gasCount where field("removeGas\(i)") != "yes" {
-            let type = try required("type\(i)","the refrigerant").uppercased()
-            let charged = try number("charged\(i)"), recovered = try number("recovered\(i)")
-            guard type.range(of:#"^R-?[0-9A-Z]+$"#,options:.regularExpression) != nil, type.count <= 20, charged + recovered > 0 else {
-                throw ServiceError("Enter the refrigerant type and a charged or recovered amount.")
-            }
-            gas.append(["refrigerant":type,"charged_lb":charged,"recovered_lb":recovered])
+        for i in rows.gas {
+            gas.append(["refrigerant":field("type\(i)").uppercased(),
+                        "charged_lb":try number("charged\(i)"),"recovered_lb":try number("recovered\(i)")])
         }
-        guard parts.count <= 30, gas.count <= 5 else { throw ServiceError("Use up to 30 parts and 5 refrigerant entries.") }
         var body:Record = ["root_cause":try required("root_cause","the confirmed cause"),"action":try required("action","the completed work"),
             "notes":notes,"service_result":result,"parts_used":parts,"refrigerant":gas,"fault_codes":codes]
         if !edit {

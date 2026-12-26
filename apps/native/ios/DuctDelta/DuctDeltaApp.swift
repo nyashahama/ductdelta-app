@@ -88,7 +88,9 @@ struct FieldScreen: View {
                         }.padding(.horizontal,geometry.size.width < 360 ? 14 : 20)
                             .padding(.bottom,24).frame(maxWidth:680)
                     }.scrollDismissesKeyboard(.interactively)
-                        .onChange(of:m.error) { _,value in if !value.isEmpty { proxy.scrollTo("start",anchor:.top) } }
+                        .onChange(of:m.error) { _,value in
+                            if !value.isEmpty && m.focusRequest.isEmpty { proxy.scrollTo("start",anchor:.top) }
+                        }
                         .onChange(of:m.notice) { _,value in if !value.isEmpty { proxy.scrollTo("start",anchor:.top) } }
                         .onChange(of:route) { _,_ in
                             focus = nil
@@ -100,10 +102,19 @@ struct FieldScreen: View {
                             proxy.scrollTo("start",anchor:.top)
                         }
                         .onChange(of:m.signedIn) { _,_ in proxy.scrollTo("start",anchor:.top) }
-                        .onChange(of:focus) { _,value in
-                            if let value {
-                                Task { try? await Task.sleep(for:.milliseconds(280)); proxy.scrollTo(value,anchor:.center) }
-                            }
+                        .task(id:m.busy ? "" : m.focusRequest) {
+                            let request = m.focusRequest
+                            guard !m.busy, !request.isEmpty else { return }
+                            await Task.yield()
+                            guard !Task.isCancelled, m.focusRequest == request else { return }
+                            focus = request
+                            m.focusRequest = ""
+                            proxy.scrollTo(request,anchor:.center)
+                        }
+                        .task(id:focus) {
+                            guard let value = focus else { return }
+                            try? await Task.sleep(for:.milliseconds(280))
+                            if !Task.isCancelled, focus == value { proxy.scrollTo(value,anchor:.center) }
                         }
                 }
                 if focus != nil {
@@ -213,11 +224,12 @@ struct FieldScreen: View {
         let value = Binding(get: { m.fields[name] ?? "" }, set: { text in
             if name == "code" { m.enterCode(text) } else { set(name,text) }
         })
+        let problem = m.supplyWarnings.first(where:{ $0.field == name })?.message
         return VStack(alignment:.leading,spacing:6) {
             copy(label,.ink,15,true)
             TextField(label,text:value,prompt:Text(hint).foregroundColor(.muted),axis:lines > 1 ? .vertical : .horizontal)
                 .lineLimit(lines...max(lines,lines > 1 ? 8 : 1))
-                .keyboardType(name == "email" ? .emailAddress : name == "code" ? .numberPad : .default)
+                .keyboardType(name == "email" ? .emailAddress : name == "code" ? .numberPad : name.hasPrefix("qty") || name.hasPrefix("charged") || name.hasPrefix("recovered") ? .decimalPad : .default)
                 .textContentType(name == "email" ? .emailAddress : name == "code" ? .oneTimeCode : nil)
                 .textInputAutocapitalization(lines > 1 ? .sentences : .never)
                 .autocorrectionDisabled(lines == 1).focused($focus,equals:name)
@@ -225,8 +237,10 @@ struct FieldScreen: View {
                 .onSubmit { focus = next; done?() }
                 .font(.custom("Geist-Regular",size:17)).foregroundStyle(Color.ink)
                 .padding(14).frame(minHeight:55).background(Color.white,in:RoundedRectangle(cornerRadius:14))
-                .overlay(RoundedRectangle(cornerRadius:14).stroke(focus == name ? Color.cobalt : .strongBorder,lineWidth:focus == name ? 2 : 1))
+                .overlay(RoundedRectangle(cornerRadius:14).stroke(problem != nil ? Color.red : focus == name ? Color.cobalt : .strongBorder,lineWidth:focus == name ? 2 : 1))
                 .accessibilityLabel(label).accessibilityIdentifier(name)
+                .accessibilityHint(problem ?? hint)
+            if let problem { warning(problem,danger:true) }
         }.id(name)
     }
 
