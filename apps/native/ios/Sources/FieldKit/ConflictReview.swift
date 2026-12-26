@@ -50,37 +50,7 @@ func conflictReview(_ row: Record) -> ConflictReview? {
     let fix = edit ? body : body.obj("fix_record")
     let payload = body.obj("payload")
     let visible = body.adding(payload).adding(payload.obj("replacement")).adding(fix)
-    let title: String
-    if new {
-        title = "New job"
-    } else if unit {
-        title = "New unit"
-    } else if edit {
-        title = "Report edits"
-    } else if manual || guided {
-        title = "Unsent repair report"
-    } else if path == "/v1/sites" {
-        title = "New site"
-    } else if path == "/v1/jobs/\(id)/cancel" {
-        title = "Cancel job"
-    } else if path == "/v1/jobs/" + id {
-        title = body["asset_id"] != nil ? "Unit selection" : "Job change"
-    } else if path == "/v1/sessions/\(id)/abandon" {
-        title = "End diagnosis"
-    } else if path == "/v1/sessions/\(id)/conclusion" {
-        title = "Diagnosis decision"
-    } else {
-        let kind = body.str("kind")
-        if kind == "audio" {
-            title = voiceTitle(payload)
-        } else if kind == "photo" {
-            title = payload.int("for_card_seq") > 0 ? "Step photo" : "Visit photo"
-        } else if ["reading", "answer", "skip", "correction", "feedback", "note"].contains(kind) {
-            title = kind.words
-        } else {
-            title = "Unsent change"
-        }
-    }
+    let title = changeTitle(row)
 
     var lines: [String] = []
     func add(_ label: String, _ value: String) {

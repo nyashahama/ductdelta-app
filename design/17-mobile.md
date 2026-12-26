@@ -58,6 +58,11 @@ source paths, schema and web checks describe the earlier client.
   changing the API body. An interrupted send stays unconfirmed after
   restart or upgrade. An explicit dependency hold returns to Waiting to
   send. Only show Sync now while work remains to send or confirm.
+  Match a queued visit to just one current job before showing its site
+  and serial. Use saved company time and the original queue order to
+  distinguish entries. Keep voice answers separate from voice notes.
+  Round clip lengths to seconds and label a shorter clip Under 1 s.
+  Leave out impossible lengths.
 - Label a saved form from the current assignment or a pending new job.
   Use site and work order, then serial and company-local opening time to
   distinguish similar visits. A changed unit or assignment removes these

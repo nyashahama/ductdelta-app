@@ -45,30 +45,7 @@ fun conflictReview(row: Record): ConflictReview? {
     val fix = if (edit) body else body.obj("fix_record")
     val payload = body.obj("payload")
     val visible = body.adding(payload).adding(payload.obj("replacement")).adding(fix)
-    val title =
-        when {
-            new -> "New job"
-            unit -> "New unit"
-            edit -> "Report edits"
-            manual || guided -> "Unsent repair report"
-            path == "/v1/sites" -> "New site"
-            path == "/v1/jobs/$id/cancel" -> "Cancel job"
-            path == "/v1/jobs/$id" -> if (body.has("asset_id")) "Unit selection" else "Job change"
-            path == "/v1/sessions/$id/abandon" -> "End diagnosis"
-            path == "/v1/sessions/$id/conclusion" -> "Diagnosis decision"
-            else ->
-                when (val kind = body.str("kind")) {
-                    "audio" -> voiceTitle(payload)
-                    "photo" -> if (payload.int("for_card_seq") > 0) "Step photo" else "Visit photo"
-                    "reading",
-                    "answer",
-                    "skip",
-                    "correction",
-                    "feedback",
-                    "note" -> kind.words()
-                    else -> "Unsent change"
-                }
-        }
+    val title = changeTitle(row)
 
     val lines = mutableListOf<String>()
     fun add(label: String, value: String) {

@@ -604,6 +604,11 @@ final class Workspace {
     func cached(_ path: String) throws -> Record { try reads?.read(path) ?? [:] }
     func pageRefusal(_ id: String) -> Int { reads?.pageRefusal(id) ?? 0 }
 
+    func queuedAssignments() -> [String: String] {
+        guard signedIn, !updateRequired, !queue.isEmpty, validSession(origin, profile) else { return [:] }
+        return (try? reads?.queueAssignments(Set(queue.map { $0.str("resource_id") }), profile)) ?? [:]
+    }
+
     func reportContext(_ jobID: String) -> (job: Record, blocked: Set<String>)? {
         try? reads?.reportContext(jobID)
     }

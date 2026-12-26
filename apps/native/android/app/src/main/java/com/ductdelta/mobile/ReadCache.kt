@@ -230,6 +230,12 @@ class ReadCache(private val storage: Storage, private val root: String, private 
     }
 
     @Synchronized
+    fun queueAssignments(ids: Set<String>, profile: Record): Map<String, String> {
+        check()
+        return directory.queueAssignments(ids, profile)
+    }
+
+    @Synchronized
     fun reportContext(jobID: String): Pair<Record, Set<String>>? {
         check()
         val job = directory.items["/jobs/" + jobID] ?: obj()

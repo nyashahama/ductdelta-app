@@ -115,7 +115,10 @@ func waitingForSpeech(_ visit: Record, _ card: Int) -> Bool {
 }
 
 func voiceTitle(_ payload: Record) -> String {
-    let seconds = max(0, payload.int("duration_ms") / 1000)
-    return (payload.int("for_card_seq") > 0 ? "Voice answer" : "Voice note")
-        + String(format: " · %d:%02d", seconds / 60, seconds % 60)
+    let ms = payload.int("duration_ms")
+    let label = payload.int("for_card_seq") > 0 ? "Voice answer" : "Voice note"
+    guard (1...120000).contains(ms) else { return label }
+    if ms < 1000 { return label + " · Under 1 s" }
+    let seconds = (ms + 500) / 1000
+    return label + String(format: " · %d:%02d", seconds / 60, seconds % 60)
 }

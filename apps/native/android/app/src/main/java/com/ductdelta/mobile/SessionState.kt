@@ -134,10 +134,10 @@ fun waitingForSpeech(visit: Record, card: Int): Boolean {
 }
 
 fun voiceTitle(payload: Record): String {
-    val seconds = (payload.int("duration_ms") / 1000).coerceAtLeast(0)
-    return (if (payload.int("for_card_seq") > 0) "Voice answer" else "Voice note") +
-        " · " +
-        seconds / 60 +
-        ":" +
-        (seconds % 60).toString().padStart(2, '0')
+    val ms = payload.int("duration_ms")
+    val label = if (payload.int("for_card_seq") > 0) "Voice answer" else "Voice note"
+    if (ms !in 1..120000) return label
+    if (ms < 1000) return label + " · Under 1 s"
+    val seconds = (ms + 500) / 1000
+    return label + " · " + seconds / 60 + ":" + (seconds % 60).toString().padStart(2, '0')
 }

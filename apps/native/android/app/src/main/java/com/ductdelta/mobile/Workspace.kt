@@ -859,6 +859,16 @@ class Workspace(
 
     fun pageRefusal(id: String): Long = reads?.pageRefusal(id) ?: 0L
 
+    fun queuedAssignments(): Map<String, String> {
+        if (!signedIn || updateRequired || queue.isEmpty() || !validSession(origin, profile))
+            return emptyMap()
+        return runCatching {
+                reads?.queueAssignments(queue.map { it.str("resource_id") }.toSet(), profile)
+            }
+            .getOrNull()
+            .orEmpty()
+    }
+
     fun reportContext(jobID: String) = runCatching { reads?.reportContext(jobID) }.getOrNull()
 
     fun restored(path: String, previous: Record): Record = reads?.restored(path, previous) ?: obj()

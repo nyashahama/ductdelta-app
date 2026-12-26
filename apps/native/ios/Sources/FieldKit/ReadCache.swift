@@ -227,6 +227,13 @@ final class ReadCache: @unchecked Sendable {
         return result
     }
 
+    func queueAssignments(_ ids: Set<String>, _ profile: Record) throws -> [String: String] {
+        lock.lock()
+        defer { lock.unlock() }
+        try check()
+        return directory.queueAssignments(ids, profile)
+    }
+
     // Number repairs before filtering denied rows out of a display copy.
     func reportContext(_ jobID: String) throws -> (job: Record, blocked: Set<String>)? {
         lock.lock()
