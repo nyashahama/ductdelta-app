@@ -136,7 +136,7 @@ scheme, fonts and byte-for-byte contents of the reading unit catalog.
 The Android script checks the APK and App Bundle, including
 rejection of missing origin and invalid build numbers. The iPhone script
 checks the device family, orientation, appearance, camera and microphone
-explanations and transport exceptions in the compiled app. These builds are
+explanations, privacy manifest and transport exceptions in the compiled app. These builds are
 for verification only. The checks use no store credentials and upload nothing.
 
 ## Prepare a release

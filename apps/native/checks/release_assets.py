@@ -1,8 +1,20 @@
 """Validate the actual packaged apps, including the catalog used to interpret readings."""
+import plistlib
 from pathlib import Path
 
 
 CATALOG = Path(__file__).resolve().parents[1] / "shared/units.json"
+
+
+def verify_privacy(app):
+    # Xcode may serialize a binary plist. Compare declarations, not encoding.
+    try:
+        data = plistlib.loads((app / "PrivacyInfo.xcprivacy").read_bytes())
+    except (OSError, plistlib.InvalidFileException, ValueError) as exc:
+        raise ValueError("Missing or unreadable iPhone privacy manifest") from exc
+    source = CATALOG.parent.parent / "ios/DuctDelta/PrivacyInfo.xcprivacy"
+    if data != plistlib.loads(source.read_bytes()):
+        raise ValueError("Mismatched iPhone privacy manifest")
 
 
 def verify_ios_assets(app, info):
@@ -20,6 +32,7 @@ def verify_ios_assets(app, info):
     catalog = app / "units.json"
     if not catalog.is_file() or catalog.read_bytes() != CATALOG.read_bytes():
         raise ValueError(f"{app} missing or mismatched units.json")
+    verify_privacy(app)
 
 
 def verify_android_assets(archive, bundle):

@@ -36,6 +36,26 @@ revision, device, OS, network conditions and result of each run.
    the other session and the phone still work. Check a 429 response keeps
    both cancellation and the retry countdown visible.
 
+### Data disclosures
+
+Before store submission, compare the Apple privacy report and Play Data
+safety answers with the deployed API, service providers and published
+privacy notice. Verify the notice is reachable. Use the signed release
+builds to check the merged manifests and network destinations.
+
+- The [iPhone manifest](../apps/native/ios/DuctDelta/PrivacyInfo.xcprivacy)
+  uses Apple’s [C617.1 reason](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitypereasons)
+  for metadata on files in the app container. Earlier-work recovery checks
+  whether the database exists and verifies saved attachments by size.
+- Account identity and the device sign-in proof support access control.
+  Job sites, messages, readings, notes, photos and recordings support the
+  company’s service work. Check the linked account, content and diagnostic
+  categories against the [privacy notice](../apps/site/src/pages/privacy.astro).
+- The API records the account, route, timing, response size and status for
+  service operation. The native clients contain no advertising SDKs,
+  cross-app tracking or third-party analytics. Recheck if the deployment
+  adds other processing, diagnostics, analytics or retained search terms.
+
 ## Build and server for the earlier Expo app
 
 1. Release the matching API first. In particular the phone uses the detailed
