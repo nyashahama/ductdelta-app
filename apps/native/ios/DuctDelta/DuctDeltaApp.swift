@@ -134,7 +134,9 @@ struct FieldScreen: View {
                         }
                 }
                 if m.signedIn && !nested && !workspace.updateRequired { DayDock(model:m,hidden:focus != nil) }
-                if focus != nil {
+                if m.signedIn && !workspace.updateRequired && !m.locked && (route.page == .repair || route.page == .edit) {
+                    reportFooter
+                } else if focus != nil {
                     HStack {
                         Spacer()
                         Button { focus = nil } label: {

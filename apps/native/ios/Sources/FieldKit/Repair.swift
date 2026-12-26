@@ -78,6 +78,9 @@ extension FieldModel {
 
     func closeOut() async throws {
         let edit = route.page == .edit
+        guard edit || (route.page == .repair && repairReady) else {
+            throw ServiceError("Check the visit again before saving.")
+        }
         if edit {
             let reason = editProblem
             guard reason.isEmpty,actionWait == 0 else { throw ServiceError(reason.fallback("Wait before saving again.")) }

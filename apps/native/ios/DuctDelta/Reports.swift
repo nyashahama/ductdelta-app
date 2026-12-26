@@ -68,13 +68,37 @@ extension FieldScreen {
             supplies
             input("notes","Private service notes",lines:3)
             copy("Visible to your team. Excluded from the customer update.",.muted,15)
-            if edit && !m.editChanged { action("Done") { m.leaveEditor() } }
-            else if edit && m.actionWait > 0 { action("Save again in " + String(m.actionWait) + "s",enabled:false) {} }
-            else {
-                Confirm(edit ? "Save edits" : "Confirm and close","Check the equipment, work and service result before submitting.") {
-                    m.perform { try await m.closeOut() }
+        }
+    }
+
+    @ViewBuilder var reportFooter:some View {
+        let shown = route
+        let choice = reportAction(route,data,ready:m.repairReady,issue:m.editProblem,changed:m.editChanged,wait:m.actionWait)
+        if choice != .hidden {
+            let label = choice == .close ? "Confirm and close" : "Save edits"
+            Divider()
+            HStack(spacing:8) {
+                if focus == nil && (choice == .save || choice == .waiting) {
+                    action("Cancel",primary:false) { m.back() }
                 }
-            }
+                if choice == .done && focus == nil {
+                    action("Done") { m.leaveEditor() }
+                } else if choice == .waiting {
+                    action("Save in " + String(m.actionWait) + "s",enabled:false) {}
+                } else if choice == .done {
+                    action(label,enabled:false) {}
+                } else {
+                    Confirm(label,"Check the equipment, work and service result before submitting.") {
+                        guard m.route == shown else { return }
+                        m.perform { try await m.closeOut() }
+                    }
+                }
+                if focus != nil {
+                    Button { focus = nil } label: {
+                        Image(systemName:"keyboard.chevron.compact.down").frame(width:48,height:48)
+                    }.accessibilityLabel("Hide keyboard").accessibilityIdentifier("dismiss-keyboard")
+                }
+            }.padding(.horizontal,12).padding(.vertical,6)
         }
     }
 

@@ -182,6 +182,9 @@ class MainActivity : ComponentActivity() {
                 else -> Content(page, revision)
             }
         }
+        if (signedIn && !workspace.updateRequired && !locked && page in listOf(Page.EDIT,Page.REPAIR)) {
+            ReportFooter(typing)
+        }
         if (tabs) DayDock(typing)
         if (tabs && !typing) {
             HorizontalDivider(color = Border)

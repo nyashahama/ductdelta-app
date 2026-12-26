@@ -70,6 +70,10 @@ source paths, schema and web checks describe the earlier client.
   selected manual when searching and preserve short codes and punctuation.
   Distinguish missing pages from unavailable scans. Local text and diagrams
   remain usable across a restart without a connection.
+- Keep the report action above the keyboard. Show Cancel alongside Save
+  edits after dismissing the keyboard. Cancelling changed work still asks
+  before discarding. A report in conflict or a change of equipment or
+  revision removes the action until the technician reviews it.
 - Keep customer commitments separate from internal service notes. Recheck
   the current job and plan before copying. An authorized technician can
   copy a clearly marked pending office report in Sync. A refused change

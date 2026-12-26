@@ -1,6 +1,10 @@
 package com.ductdelta.mobile
 
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
@@ -206,51 +210,81 @@ fun FieldModel.prefill(report: Record) {
     Supplies()
     Input("notes","Private service notes",lines = 3)
     Copy("Visible to your team. Excluded from the customer update.",size = 15)
-    if (edit && !editChanged) { Action("Done") { leaveEditor() }; return }
-    if (edit && actionWait > 0) {
-        Action("Save again in " + actionWait + "s",enabled = false) {}
-        return
-    }
-    Confirm(if (edit) "Save edits" else "Confirm and close", "Check the equipment, work and service result before submitting.") {
-        perform {
-            if (edit) {
-                val reason = editProblem
-                if (reason.isNotEmpty() || actionWait > 0) throw ServiceError(0,reason.ifEmpty { "Wait before saving again." })
-                if (!editChanged) {
-                    workspace.saveDraft(route.draft,null)
-                    clearForm()
-                    open(reportDestination,replace = true)
-                    return@perform
+}
+
+// Place the confirmation outside the scroll view, including while the IME
+// resizes it. The dialog must survive the keyboard closing on the first tap.
+@Composable fun FieldModel.ReportFooter(typing:Boolean) {
+    val action = reportAction(route,record,repairReady,editProblem,editChanged,actionWait)
+    if (action == ReportAction.HIDDEN) return
+    val shown = route
+    val label = if (action == ReportAction.CLOSE) "Confirm and close" else "Save edits"
+    HorizontalDivider(color = Border)
+    Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 12.dp,vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!typing && action in listOf(ReportAction.SAVE,ReportAction.WAITING)) {
+            Box(Modifier.weight(1f)) {
+                Action("Cancel",primary = false,enabled = !busy) { back() }
+            }
+        }
+        Box(Modifier.weight(1.45f)) {
+            when {
+                action == ReportAction.DONE && !typing -> Action("Done",enabled = !busy) { leaveEditor() }
+                action == ReportAction.WAITING -> Action("Save in " + actionWait + "s",enabled = false) {}
+                busy || action == ReportAction.DONE -> Action(label,enabled = false) {}
+                else -> Confirm(label,"Check the equipment, work and service result before submitting.") {
+                    if (route == shown) closeOut()
                 }
             }
-            if (record.id != route.id || record.str("asset_id") != route.context || record.int("version") != route.version)
-                throw ServiceError(0,"Review the updated work order before saving.")
-            if (!edit) reconcileRepair()
-            val fix = reportBody(edit)
-            if (edit) {
-                if (!flush()) return@perform
-                val attempt = workspace.stageEdit(route,record,fields,fix)
-                fields = attempt.fields
-                val response = workspace.sendEdit(attempt)
-                if (route != attempt.route || attempt.generation != workspace.epoch) return@perform
-                if (!response.accepted) {
-                    competingEdit = response.current
-                    editFailure = response.reason
-                    return@perform
-                }
+        }
+    }
+}
+
+private fun FieldModel.closeOut() {
+    perform {
+        val edit = route.page == Page.EDIT
+        if (!edit && (route.page != Page.REPAIR || !repairReady))
+            throw ServiceError(0,"Check the visit again before saving.")
+        val session = record.obj("session")
+        val active = session.str("status") in listOf("active","concluded")
+        val id = route.id
+        if (edit) {
+            val reason = editProblem
+            if (reason.isNotEmpty() || actionWait > 0) throw ServiceError(0,reason.ifEmpty { "Wait before saving again." })
+            if (!editChanged) {
+                workspace.saveDraft(route.draft,null)
                 clearForm()
                 open(reportDestination,replace = true)
-                notice = "Report updated"
                 return@perform
             }
-            val row = when {
-                active -> change(session.id,"/sessions/${session.id}/close",obj("fix_record" to fix))
-                else -> change(id,"/jobs/$id/close",obj("fix_record" to fix,"expected_asset_id" to route.context,
-                    "expected_fix_count" to record.strings("fix_record_ids").size))
-            }
-            val target = Route(Page.REPORT,fix.id)
-            save(listOf(row),if (workspace.offline) Route(Page.SYNC) else target)
         }
+        if (record.id != route.id || record.str("asset_id") != route.context || record.int("version") != route.version)
+            throw ServiceError(0,"Review the updated work order before saving.")
+        if (!edit) reconcileRepair()
+        val fix = reportBody(edit)
+        if (edit) {
+            if (!flush()) return@perform
+            val attempt = workspace.stageEdit(route,record,fields,fix)
+            fields = attempt.fields
+            val response = workspace.sendEdit(attempt)
+            if (route != attempt.route || attempt.generation != workspace.epoch) return@perform
+            if (!response.accepted) {
+                competingEdit = response.current
+                editFailure = response.reason
+                return@perform
+            }
+            clearForm()
+            open(reportDestination,replace = true)
+            notice = "Report updated"
+            return@perform
+        }
+        val row = when {
+            active -> change(session.id,"/sessions/${session.id}/close",obj("fix_record" to fix))
+            else -> change(id,"/jobs/$id/close",obj("fix_record" to fix,"expected_asset_id" to route.context,
+                "expected_fix_count" to record.strings("fix_record_ids").size))
+        }
+        val target = Route(Page.REPORT,fix.id)
+        save(listOf(row),if (workspace.offline) Route(Page.SYNC) else target)
     }
 }
 
