@@ -103,13 +103,14 @@ fun reconcile(queue: List<Record>, results: List<Record>): List<Record> {
                 else row
             401,
             408,
-            424,
             426,
             429 -> row
+            424 -> json(row.toString()).apply { remove("awaiting_confirmation") }
             in 400..499 -> {
                 val problem = result.obj("problem")
                 val failed =
                     row.adding(obj("error" to refusal(status, problem), "status" to status))
+                failed.remove("awaiting_confirmation")
                 failed.remove("confirmed_repair")
                 if (problem.str("code") == "conflict" && problem.int("status") == 409)
                     repairConflict(failed, problem.obj("current"))?.let {

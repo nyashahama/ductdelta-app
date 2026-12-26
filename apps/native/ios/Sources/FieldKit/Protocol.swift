@@ -84,10 +84,15 @@ func reconcile(_ queue: [Record], _ results: [Record]) -> [Record] {
             && receipt.obj("problem").str("code") == "degraded"
             && receipt.obj("problem").strings("degraded_features").contains("typed_input"):
             return row.adding(["speech_after": Int(Date().timeIntervalSince1970) + 30])
-        case 401, 408, 424, 426, 429: return row
+        case 401, 408, 426, 429: return row
+        case 424:
+            var waiting = row
+            waiting.removeValue(forKey: "awaiting_confirmation")
+            return waiting
         case 400...499:
             let problem = receipt.obj("problem")
             var failed = row.adding(["error": refusal(status, problem), "status": status])
+            failed.removeValue(forKey: "awaiting_confirmation")
             failed.removeValue(forKey: "confirmed_repair")
             if problem.str("code") == "conflict", problem.int("status") == 409,
                 let matched = repairConflict(failed, problem.obj("current"))

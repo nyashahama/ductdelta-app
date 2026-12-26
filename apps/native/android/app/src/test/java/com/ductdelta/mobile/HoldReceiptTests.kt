@@ -165,9 +165,16 @@ class HoldReceiptTests {
                 }
             }
         val work = Workspace(api.origin, api, disk).apply { restore() }
-        api.request = { _, _ -> obj("results" to JSONArray().put(receipt)) }
+        // No network handoff until the attempt is durable.
+        api.request = { _, _ -> error("Unrecorded attempt") }
+        assertTrue(runCatching { work.sync() }.exceptionOrNull() is IOException)
+        assertFalse(work.queue.single().flag("awaiting_confirmation"))
         for (suffix in listOf("\nwork", path)) {
-            disk.failedSuffix = suffix
+            disk.failedSuffix = "unused"
+            api.request = { _, _ ->
+                disk.failedSuffix = suffix
+                obj("results" to JSONArray().put(receipt))
+            }
             assertTrue(runCatching { work.sync() }.exceptionOrNull() is IOException)
             assertNull(currentCard(work.displayVisit(visit())))
             assertEquals(listOf("issue", "step"), work.cached(path).rows("events").map { it.id })

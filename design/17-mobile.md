@@ -53,6 +53,11 @@ source paths, schema and web checks describe the earlier client.
   requires a second choice between Keep draft and Discard draft.
   Show a native alert on iPhone so Keep draft and Keep editing remain
   explicit choices even where the system hides a popover’s cancel button.
+- In Sync distinguish Waiting to send, Awaiting confirmation and Needs
+  attention. Save the attempt on the phone before sending a batch, without
+  changing the API body. An interrupted send stays unconfirmed after
+  restart or upgrade. An explicit dependency hold returns to Waiting to
+  send. Only show Sync now while work remains to send or confirm.
 - Label a saved form from the current assignment or a pending new job.
   Use site and work order, then serial and company-local opening time to
   distinguish similar visits. A changed unit or assignment removes these

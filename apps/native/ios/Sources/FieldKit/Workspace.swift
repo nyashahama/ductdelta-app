@@ -889,8 +889,13 @@ final class Workspace {
         }
         let wire = sending.map(wireMutation)
         if wire.isEmpty { return }
-        let response = try await request("/sync", method: "POST", body: ["mutations": wire])
+        // A lost reply (including process death during the request) is
+        // different from a change that has never left this phone.
         let ids = Set(wire.map(\.id))
+        if sending.contains(where: { !$0.flag("awaiting_confirmation") }) {
+            try persist(queue.map { ids.contains($0.id) ? $0.adding(["awaiting_confirmation": true]) : $0 }, drafts)
+        }
+        let response = try await request("/sync", method: "POST", body: ["mutations": wire])
         let incoming = response.rows("results").filter { ids.contains($0.id) }
         let counts = Dictionary(grouping: incoming, by: \.id)
         let results = incoming.filter { counts[$0.id]?.count == 1 }

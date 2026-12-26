@@ -32,6 +32,34 @@ class EarlierTests {
             )
 
     @Test
+    fun interruptedLegacySendsKeepTheirReceiptStateAndSaveTime() {
+        val saved = "2026-03-04T13:02:51Z"
+        val send =
+            obj(
+                "id" to changeID,
+                "resource_id" to job,
+                "method" to "POST",
+                "path" to "/v1/jobs",
+                "status" to "pending",
+                "body_json" to "{}",
+                "created_at" to saved,
+            )
+        for ((status, retries, expected) in
+            listOf(
+                Triple("pending", "0", false),
+                Triple("syncing", "0", true),
+                Triple("pending", "1", true),
+                Triple("needs_attention", "2", false),
+            )) {
+            val item = send.adding(obj("status" to status, "attempts" to retries))
+            val queued = EarlierWork(listOf(item), emptyList()).changes.single()
+            assertEquals(expected, queued.flag("awaiting_confirmation"))
+            assertEquals(saved, queued.str("queued_at"))
+            assertFalse(wireMutation(queued).has("queued_at"))
+        }
+    }
+
+    @Test
     fun scopedOwnerAndIdentity() {
         assertEquals(owner, earlierOwner("https://field.example.test", "tech"))
         val work = EarlierWork(listOf(row), emptyList())

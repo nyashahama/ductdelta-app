@@ -15,6 +15,24 @@ final class EarlierTests: XCTestCase {
         ]
     }
 
+    func testInterruptedLegacySendsKeepTheirReceiptStateAndSaveTime() throws {
+        let saved = "2026-03-04T13:02:51Z"
+        let send: Record = [
+            "id": changeID, "resource_id": job, "method": "POST", "path": "/v1/jobs",
+            "status": "pending", "body_json": "{}", "created_at": saved,
+        ]
+        for (status, retries, expected) in [
+            ("pending", "0", false), ("syncing", "0", true), ("pending", "1", true),
+            ("needs_attention", "2", false),
+        ] {
+            let item = send.adding(["status": status, "attempts": retries])
+            let queued = try XCTUnwrap(EarlierWork([item], []).changes.first)
+            XCTAssertEqual(queued.flag("awaiting_confirmation"), expected)
+            XCTAssertEqual(queued.str("queued_at"), saved)
+            XCTAssertNil(wireMutation(queued)["queued_at"])
+        }
+    }
+
     func testScopedOwnerAndIdentity() throws {
         XCTAssertEqual(earlierOwner("https://field.example.test", "tech"), owner)
         let work = try EarlierWork([row], [])

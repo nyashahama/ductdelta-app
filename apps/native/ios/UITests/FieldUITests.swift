@@ -191,6 +191,7 @@ final class FieldUITests: XCTestCase {
         tap("Back")
         XCTAssertTrue(app.buttons["Open manual"].firstMatch.waitForExistence(timeout: 30))
         tap(banner)
+        XCTAssertTrue(reveal(app.staticTexts["AWAITING CONFIRMATION"].firstMatch).waitForExistence(timeout: 30))
         XCTAssertTrue(reveal(app.staticTexts["Vent checked"].firstMatch).waitForExistence(timeout: 30))
         capture("35-pending-note")
         let host = URL(string: "http://127.0.0.1:8787/__field/")!

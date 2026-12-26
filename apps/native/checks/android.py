@@ -290,6 +290,7 @@ def lost_note_receipt():
     shell("input keyevent KEYCODE_BACK")
     find("Search manuals")
     tap(banner)
+    find("AWAITING CONFIRMATION",True)
     find("Vent checked",True)
     shot("35-pending-note")
     with urlopen("http://127.0.0.1:8787/__field/reconnect",timeout=5) as response:

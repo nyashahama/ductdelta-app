@@ -85,6 +85,13 @@ struct EarlierWork {
                 if item.str("uploaded_key").isEmpty { row = replacingCaptureKey(row, nil) }
             }
             guard !captureKey(row).hasPrefix("local://") else { throw earlierFailure }
+            if timestamp(item.str("created_at")) != nil { row["queued_at"] = item.str("created_at") }
+            let interrupted =
+                item.str("status") == "syncing"
+                || item.str("status") == "pending" && (Int(item.str("attempts")) ?? 0) > 0
+            if interrupted && (row["blob"] == nil || !captureKey(row).isEmpty) {
+                row["awaiting_confirmation"] = true
+            }
             if item.str("status") == "needs_attention" {
                 let code = Int(item.str("last_status_code")) ?? 0
                 row["status"] = code

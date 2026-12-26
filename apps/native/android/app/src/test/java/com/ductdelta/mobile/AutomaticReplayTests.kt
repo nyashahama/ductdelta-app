@@ -31,6 +31,47 @@ class AutomaticReplayTests {
     }
 
     @Test
+    fun unconfirmedSendSurvivesRestartWithoutChangingTheWireRequest() = runBlocking {
+        val api = ServiceStub()
+        val work = api.restore()
+        val first = event("visit", "note", obj("text" to "Changed filter"))
+        val later = event("visit", "note", obj("text" to "Checked fan"))
+        val ids = listOf(first.id, later.id)
+        work.enqueue(listOf(first, later))
+        assertFalse(work.queue[0].flag("awaiting_confirmation"))
+        api.request = { _, body ->
+            val pending = api.restore()
+            assertTrue(pending.queue.all { it.flag("awaiting_confirmation") })
+            val mutations = requireNotNull(body).rows("mutations")
+            assertEquals(ids, mutations.map { it.id })
+            assertTrue(mutations.none { it.has("awaiting_confirmation") })
+            throw java.io.IOException()
+        }
+        assertTrue(runCatching { work.sync() }.isFailure)
+        val again = api.restore()
+        assertTrue(again.queue.all { it.flag("awaiting_confirmation") })
+        api.request = { _, body ->
+            val mutations = requireNotNull(body).rows("mutations")
+            assertEquals(ids, mutations.map { it.id })
+            assertTrue(mutations.none { it.has("awaiting_confirmation") })
+            obj(
+                "results" to
+                    JSONArray(
+                        listOf(
+                            obj("id" to first.id, "status" to 409),
+                            obj("id" to later.id, "status" to 424),
+                        )
+                    )
+            )
+        }
+        again.sync()
+        val saved = api.restore()
+        assertEquals(ids, saved.queue.map { it.id })
+        assertEquals(409, saved.queue.first().int("status"))
+        assertFalse(saved.queue.any { it.flag("awaiting_confirmation") })
+    }
+
+    @Test
     fun retryAfterDoesNotEndAtTheNextWholeSecond() = runBlocking {
         val api = ServiceStub()
         val work = api.restore()

@@ -395,12 +395,13 @@ fun FieldModel.Profile() {
             if (workspace.lastSync.isNotEmpty())
                 Copy("Last sent " + format(workspace.lastSync), Muted, 15)
             if (retrySeconds > 0) Alert("The server asked us to wait. Retrying in $retrySeconds s.")
-            Action("Sync now", icon = Icons.Default.Refresh, enabled = retrySeconds == 0) {
-                perform {
-                    workspace.retrySpeech()
-                    refresh()
+            if (workspace.counts.waiting > 0)
+                Action("Sync now", icon = Icons.Default.Refresh, enabled = retrySeconds == 0) {
+                    perform {
+                        workspace.retrySpeech()
+                        refresh()
+                    }
                 }
-            }
             for ((resource, group) in changes.groupBy { it.str("resource_id") }) {
                 val discard = group.firstNotNullOfOrNull { workspace.refusedEvent(it) }
                 Panel {
@@ -409,7 +410,11 @@ fun FieldModel.Profile() {
                         val contents =
                             body.adding(body.obj("payload")).adding(body.obj("fix_record"))
                         Kicker(
-                            if (row.has("error")) "Needs attention" else "Waiting to send",
+                            when {
+                                row.has("error") -> "Needs attention"
+                                row.flag("awaiting_confirmation") -> "Awaiting confirmation"
+                                else -> "Waiting to send"
+                            },
                             if (row.has("error")) Red else Blue,
                         )
                         val label =

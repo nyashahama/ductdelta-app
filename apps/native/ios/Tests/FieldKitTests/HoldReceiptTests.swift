@@ -111,9 +111,23 @@ final class HoldReceiptTests: XCTestCase {
         let disk = FailingVisitStore(api.storage)
         let work = Workspace(origin: api.origin, api: api, storage: disk)
         try work.restore()
-        api.request = { _, _ in ["results": [success]] }
+        // Fail the preflight journal write first. No request (and thus
+        // no safety receipt) can occur before its durable attempt marker.
+        api.request = { _, _ in
+            XCTFail("Unrecorded attempt")
+            return [:]
+        }
+        do {
+            try await work.sync()
+            XCTFail()
+        } catch is CocoaError {}
+        XCTAssertFalse(work.queue[0].flag("awaiting_confirmation"))
         for suffix in ["\nwork", path] {
-            disk.failedSuffix = suffix
+            disk.failedSuffix = "unused"
+            api.request = { _, _ in
+                disk.failedSuffix = suffix
+                return ["results": [success]]
+            }
             do {
                 try await work.sync()
                 XCTFail()

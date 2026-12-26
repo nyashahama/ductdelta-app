@@ -38,7 +38,7 @@ final class DuplicateReceiptTests: XCTestCase {
             XCTAssertEqual(attempts, 1)
             let restored = try api.restore()
             for state in [work, restored] {
-                XCTAssertEqual(state.queue as NSArray, [note] as NSArray)
+                XCTAssertEqual(state.queue as NSArray, [note.adding(["awaiting_confirmation": true])] as NSArray)
                 XCTAssertEqual(sendable(state.queue).map(\.id), [note.id])
                 XCTAssertEqual(try state.cached(path) as NSDictionary, before as NSDictionary)
             }

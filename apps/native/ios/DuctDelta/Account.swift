@@ -344,10 +344,12 @@ extension FieldScreen {
                 ? "Offline · Changes are saved on this phone." : "Connected to " + m.company.str("name"))
         if !workspace.lastSync.isEmpty { copy("Last sent " + m.format(workspace.lastSync), .muted, 15) }
         if m.retrySeconds > 0 { warning("The server asked us to wait. Retrying in \(m.retrySeconds) s.") }
-        action("Sync now", symbol: "arrow.clockwise", enabled: m.retrySeconds == 0) {
-            m.perform {
-                try workspace.retrySpeech()
-                try await m.refresh()
+        if workspace.counts.waiting > 0 {
+            action("Sync now", symbol: "arrow.clockwise", enabled: m.retrySeconds == 0) {
+                m.perform {
+                    try workspace.retrySpeech()
+                    try await m.refresh()
+                }
             }
         }
         ForEach(keys, id: \.self) { key in
@@ -376,7 +378,8 @@ extension FieldScreen {
         let contents = body.adding(body.obj("payload")).adding(body.obj("fix_record"))
         let last = change.str("path").components(separatedBy: "/").last ?? ""
         let failed = change["error"] != nil
-        kicker(failed ? "Needs attention" : "Waiting to send", failed ? .danger : .cobalt)
+        let pending = change.flag("awaiting_confirmation") ? "Awaiting confirmation" : "Waiting to send"
+        kicker(failed ? "Needs attention" : pending, failed ? .danger : .cobalt)
         let label =
             body.str("kind") == "audio"
             ? voiceTitle(contents) : body.str("kind").fallback(last == resource ? "Job change" : last).words

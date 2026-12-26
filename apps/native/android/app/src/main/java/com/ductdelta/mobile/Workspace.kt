@@ -1194,6 +1194,17 @@ class Workspace(
         }
         val wire = sending.map(::wireMutation)
         if (wire.isEmpty()) return
+        // Record the attempt before the network handoff so that killing
+        // the app mid-request leaves the same receipt state after launch.
+        if (sending.any { !it.flag("awaiting_confirmation") }) {
+            val ids = wire.map { it.id }.toSet()
+            persist(
+                queue.map {
+                    if (it.id in ids) it.adding(obj("awaiting_confirmation" to true)) else it
+                },
+                drafts,
+            )
+        }
         val incoming =
             request("/sync", "POST", obj("mutations" to JSONArray(wire))).rows("results").filter {
                 receipt ->

@@ -171,20 +171,17 @@ class EarlierDatabase(private val directory: File) : EarlierSource {
 
     private fun SQLiteDatabase.snapshot(owner: String): EarlierWork {
         val schema = supportedSchema()
-        val current =
-            if (
-                rows("PRAGMA table_info(outbox_mutations)").any {
-                    it.str("name") == "server_current"
-                }
-            )
-                "m.server_current"
-            else "NULL AS server_current"
+        val columns = rows("PRAGMA table_info(outbox_mutations)").map { it.str("name") }
+        val optional =
+            listOf("server_current", "created_at", "attempts").joinToString(",") {
+                if (it in columns) "m.$it" else "NULL AS $it"
+            }
         val preview = if (schema >= 4) "m.unit_preview_json" else "NULL AS unit_preview_json"
         val rows =
             rows(
                 """
             SELECT m.seq,m.id,m.resource_id,m.method,m.path,m.if_match,m.idempotency_key,m.body_json,
-                   m.status,m.last_status_code,$current,$preview,a.local_uri,a.local_ref,a.kind,a.content_type,a.bytes,a.uploaded_key
+                   m.status,m.last_status_code,$optional,$preview,a.local_uri,a.local_ref,a.kind,a.content_type,a.bytes,a.uploaded_key
             FROM outbox_mutations m LEFT JOIN local_attachments a ON a.mutation_id=m.id
             WHERE m.user_id=? ORDER BY m.seq
         """,

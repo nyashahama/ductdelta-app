@@ -82,6 +82,15 @@ class EarlierWork(val rows: List<Record>, val notes: List<Record>, val owner: St
                     if (item.str("uploaded_key").isEmpty()) row = replacingCaptureKey(row, null)
                 }
                 require(!captureKey(row).startsWith("local://"))
+                val saved = item.str("created_at")
+                if (saved.isNotBlank() && runCatching { java.time.Instant.parse(saved) }.isSuccess)
+                    row.put("queued_at", saved)
+                val interrupted =
+                    item.str("status") == "syncing" ||
+                        item.str("status") == "pending" &&
+                            (item.str("attempts").toIntOrNull() ?: 0) > 0
+                if (interrupted && (!row.has("blob") || captureKey(row).isNotEmpty()))
+                    row.put("awaiting_confirmation", true)
                 if (item.str("status") == "needs_attention") {
                     val code = item.str("last_status_code").toIntOrNull() ?: 0
                     row.put("status", code).put("error", refusal(code, obj()))

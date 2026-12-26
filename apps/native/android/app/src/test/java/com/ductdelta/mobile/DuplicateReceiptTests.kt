@@ -56,6 +56,7 @@ class DuplicateReceiptTests {
             for (state in listOf(work, restored)) {
                 val pending = state.queue.single()
                 assertEquals(note.id, pending.id)
+                assertTrue(pending.flag("awaiting_confirmation"))
                 assertEquals(note.obj("body").id, pending.obj("body").id)
                 assertEquals(note.str("idempotency_key"), pending.str("idempotency_key"))
                 assertFalse(pending.has("error") || pending.has("status"))
