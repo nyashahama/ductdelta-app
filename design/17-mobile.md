@@ -93,7 +93,8 @@ source paths, schema and web checks describe the earlier client.
   lines as the usable height allows. Respect the text setting. Longer
   entries scroll within the field until the keyboard is closed. Submitting
   a manuals search dismisses the keyboard, including after clearing and
-  retyping a query on Android 8.
+  retyping a query on Android 8. Move focus to the results heading after
+  an explicit search. Leave focus in the field while typing for local matches.
 - When a short Android screen has enlarged text, first reduce the sign-in
   margins, then the padding inside the email field. Preserve the chosen
   type size and the native cursor. Keep a short error and Send code visible

@@ -159,6 +159,9 @@ def reopen_field(partial, *, replacement=None):
             shell("input text",replacement)
             tap("Search")
             wait_keyboard(False)
+            find("SEARCH RESULTS")
+            assert not any(n.get("class") == "android.widget.EditText" and n.get("focused") == "true"
+                           for n in screen().iter("node")), "Submitting search refocused the input"
     finally:
         if previous == "null":
             shell("settings delete secure show_ime_with_hard_keyboard")
