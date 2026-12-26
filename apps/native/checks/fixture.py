@@ -215,6 +215,15 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if path == "/jobs":
+            params = parse_qs(urlsplit(self.path).query)
+            term = params.get("q", [""])[0].casefold()
+            def match(job):
+                unit = job["details"]["asset"]
+                labels = [job["reported_fault"],job["external_ref"],unit["site_name"],unit["site_address"],
+                          unit["serial"],unit["manufacturer_text"] + " " + unit["model_text"]]
+                return any(term in value.casefold() for value in labels)
+            return self.respond(dict(items=[job for job in jobs if match(job)]))
         if path == "/library/search":
             params = parse_qs(urlsplit(self.path).query)
             model = params.get("equipment_model_id", [None])[0]

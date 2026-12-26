@@ -302,6 +302,50 @@ def lost_note_receipt():
     find("Continue diagnosis",True)
 
 
+def find_job():
+    previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
+    compact = int(shell("getprop ro.build.version.sdk").strip()) == 35
+    try:
+        shell("settings put secure show_ime_with_hard_keyboard 1")
+        if compact:
+            shell("wm size 640x1136")
+            shell("wm density 320")
+            shell("settings put system font_scale 1.5")
+            time.sleep(2)
+        tap("Find a job")
+        wait_keyboard(True)
+        shell("input text","A1850")
+        find("1 match")
+        find("Opened 1 Jul 2026, 07:00")
+        shot("57-find-job")
+        tap("Clear search")
+        find("Search by site, address, work order, issue, make, model or serial.")
+        assert not any(node.get("text") == "Grove Bakery" for node in screen().iter("node"))
+        shot("58-clear-search")
+        wait_keyboard(True)
+        shell("input text","A1850")
+        find("1 match")
+        shell("input keyevent KEYCODE_BACK")
+        wait_keyboard(False)
+        tap("Grove Bakery",True)
+        find("Manage job",action=True)
+        tap("Back")
+        find("A1850")
+        find("1 match")
+        tap("Back")
+        find("Your day")
+    finally:
+        if previous == "null":
+            shell("settings delete secure show_ime_with_hard_keyboard")
+        else:
+            shell("settings put secure show_ime_with_hard_keyboard",previous)
+        if compact:
+            shell("wm size reset")
+            shell("wm density reset")
+            shell("settings put system font_scale 1.0")
+            time.sleep(2)
+
+
 def compact_issue_photos():
     import picker
     picker.album(adb,shell)
@@ -429,6 +473,7 @@ find("Your day")
 find("Civic Center")
 find("Open profile")
 shot("02-day")
+find_job()
 tap("Continue visit",True)
 find("Enter reading",True)
 tap("View issue photo 1 of 2",True)

@@ -22,6 +22,16 @@ class SignInFixtureTests(unittest.TestCase):
         self.addCleanup(thread.join)
         self.addCleanup(self.server.shutdown)
 
+    def test_job_lookup_filters_by_label_address_or_combined_model(self):
+        for q, expected in (("a1850", ["work0"]), ("Grove%20Street", ["work0"]),
+                            ("freezer", ["work0"]), ("aero%20ar-48", ["job","work0","work1","work2"]),
+                            ("absent", [])):
+            with closing(HTTPConnection(*self.server.server_address, timeout=3)) as connection:
+                connection.request("GET", "/v1/jobs?assigned=me&q=" + q,headers={"Authorization":"Bearer synthetic"})
+                response = connection.getresponse()
+                self.assertEqual(response.status,200)
+                self.assertEqual([job["id"] for job in json.load(response)["items"]],expected)
+
     def verify(self, **fields):
         body = {"email": "alex@example.test", "client": "mobile", **fields}
         with closing(HTTPConnection(*self.server.server_address, timeout=3)) as connection:

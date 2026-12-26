@@ -89,6 +89,30 @@ final class FieldUITests: XCTestCase {
         tap("dismiss-keyboard")
     }
 
+    private func findJob() {
+        tap("Find a job")
+        let field = app.textFields["q"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout:15))
+        XCTAssertTrue(keyboardDone.waitForExistence(timeout:10))
+        field.typeText("A1850")
+        let match = app.buttons["match-work0"].firstMatch
+        XCTAssertTrue(match.waitForExistence(timeout:30))
+        XCTAssertTrue(match.label.contains("Opened 1 Jul 2026, 07:00"))
+        capture("57-find-job")
+        tap("clear-q")
+        XCTAssertTrue(app.staticTexts["Search by site, address, work order, issue, make, model or serial."].waitForExistence(timeout:10))
+        XCTAssertFalse(match.exists)
+        capture("58-clear-search")
+        field.typeText("A1850")
+        tap("match-work0")
+        XCTAssertTrue(app.buttons["Manage job"].firstMatch.waitForExistence(timeout:30))
+        tap("Back")
+        XCTAssertTrue(match.waitForExistence(timeout:30))
+        XCTAssertEqual(field.value as? String,"A1850")
+        tap("Back")
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:30))
+    }
+
     private func lostNoteReceipt() throws {
         // Simulate a lost acknowledgement and an offline cold start.
         tap("Note")
@@ -192,6 +216,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Continue visit"].waitForExistence(timeout:30))
         XCTAssertTrue(app.buttons["Open profile"].firstMatch.waitForExistence(timeout:10))
         capture("02-day")
+        findJob()
         tap("Continue visit")
         XCTAssertTrue(app.buttons["Enter reading"].waitForExistence(timeout:30))
         tap("View issue photo 1 of 2")
