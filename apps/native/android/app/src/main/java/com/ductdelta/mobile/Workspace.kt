@@ -480,10 +480,10 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         }
         val visit = current("/sessions/",review.session)
         val report = current("/fix-records/",review.report)
-        val jobID = review.job.ifEmpty { visit.str("job_id") }.ifEmpty { report.str("job_id") }
+        val jobID = review.job.ifEmpty { visit.str("job_id") }
         val job = current("/jobs/",jobID)
         checkCurrent()
-        val plan = conflictDraft(row,queue,drafts,profile.obj("user").id,job,visit,report) ?: changed()
+        val plan = conflictDraft(row,queue,drafts,profile.obj("user").id,job,visit,report) { item,target -> editAccess(item,target) } ?: changed()
         val edits = json(drafts.toString())
         if (plan.removeDraft.isNotEmpty()) edits.remove(plan.removeDraft)
         edits.put(plan.route.draft,Record(plan.fields))

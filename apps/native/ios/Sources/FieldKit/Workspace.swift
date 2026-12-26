@@ -396,10 +396,10 @@ final class Workspace {
         }
         let visit = try await current("/sessions/",review.session)
         let report = try await current("/fix-records/",review.report)
-        let jobID = review.job.fallback(visit.str("job_id")).fallback(report.str("job_id"))
+        let jobID = review.job.fallback(visit.str("job_id"))
         let job = try await current("/jobs/",jobID)
         try check()
-        guard let plan = conflictDraft(row,queue,drafts,profile.obj("user").id,job,visit,report) else { throw changed }
+        guard let plan = conflictDraft(row,queue,drafts,profile.obj("user").id,job,visit,report,access:{ self.editAccess($0,$1) }) else { throw changed }
         var edits = drafts
         if !plan.removeDraft.isEmpty { edits.removeValue(forKey:plan.removeDraft) }
         edits[plan.route.draft] = plan.fields

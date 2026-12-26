@@ -89,7 +89,8 @@ func conflictReview(_ row:Record) -> ConflictReview? {
         }
     }
     let target = localID(id) && ![401,403,404,410].contains(status) ? id : ""
-    let candidate = status == 422 && (new || unit || manual || guided || edit) || status == 409 && unit
+    let rejectedEdit = edit && !row.str("error").trimmed.isEmpty && (row["code"] == nil || row.str("code") == "validation")
+    let candidate = status == 422 && (new || unit || manual || guided || rejectedEdit) || status == 409 && unit
     return ConflictReview(title:title,text:lines.joined(separator:"\n").fallback(title),
         job:unit || manual || path == "/v1/jobs/" + id || path == "/v1/jobs/\(id)/cancel" ? target : "",
         session:guided ? target : "",report:edit ? target : "",
@@ -150,15 +151,26 @@ private func identificationFields(_ body:Record,_ link:Record,_ job:Record,_ dup
             "siteId":body.str("site_id"),"address":preview.str("site_address")]
 }
 
+private func sameRecord(_ first:Record,_ second:Record) -> Bool {
+    guard let bytes = try? JSONSerialization.data(withJSONObject:first,options:.sortedKeys) else { return false }
+    return (try? JSONSerialization.data(withJSONObject:second,options:.sortedKeys)) == bytes
+}
+
+// Earlier changes may lack edit_source. Only the exact If-Match revision can
+// supply it. Never replace a recorded visit or unit with a newer assignment.
+private func matchesOriginalEdit(_ row:Record,_ report:Record) -> Bool {
+    guard let bound = try? bindEditSource(wireMutation(row),report) else { return false }
+    return row["edit_source"] == nil || sameRecord(row.obj("edit_source"),bound.obj("edit_source"))
+}
+
 func conflictDraft(_ row:Record,_ queue:[Record],_ drafts:Record,_ user:String,_ job:Record,_ visit:Record,
-                   _ report:Record = [:],now:Date = Date()) -> ConflictDraft? {
+                   _ report:Record,access:(Record,Route) -> EditAccess) -> ConflictDraft? {
     guard !user.trimmed.isEmpty,let review = conflictReview(row),review.canRecover,localID(row.id) else { return nil }
     let id = row.str("resource_id"), path = row.str("path"), body = row.obj("body")
     let group = queue.filter { $0.str("resource_id") == id }
     let remove = Set(group.map(\.id))
     let create = ["/v1/jobs","/v1/assets"].contains(path)
-    guard let first = group.first,let reviewed = try? JSONSerialization.data(withJSONObject:row,options:.sortedKeys),
-          (try? JSONSerialization.data(withJSONObject:first,options:.sortedKeys)) == reviewed,
+    guard let first = group.first,sameRecord(row,first),
           group.count == (path == "/v1/assets" ? 2 : 1),remove.count == group.count,
           queue.filter({ remove.contains($0.id) }).count == group.count,
           row.str("idempotency_key") == row.id || (create && row["idempotency_key"] == nil),
@@ -190,19 +202,22 @@ func conflictDraft(_ row:Record,_ queue:[Record],_ drafts:Record,_ user:String,_
         guard !fields.isEmpty else { return nil }
         return draft(Route(.new),fields,removing:drafts[key] == nil ? "" : key)
     }
-    let version = job.int("version"), unit = job.str("asset_id")
-    guard localID(job.id),job.str("assigned_to") == user,!job.flag("pending"),
-          job.id == (review.job.fallback(review.session.isEmpty ? report.str("job_id") : visit.str("job_id"))),
-          !queue.contains(where:{ $0.str("resource_id") == job.id && !remove.contains($0.id) }) else { return nil }
     if !review.report.isEmpty {
-        let version = report.int("version")
-        guard report.id == id,report.str("confirmed_by") == user,report.str("reviewed_at").isEmpty,
-              (timestamp(report.str("editable_until")) ?? .distantPast) > now,
-              localID(unit),report.str("asset_id") == unit,version > 0,row.str("if_match") == "\"\(version)\"",
+        let route = Route(.edit,id,report.str("asset_id"),report.int("version"))
+        let parent = report.str("job_id"), session = report.str("session_id")
+        guard access(report,route).allowed,matchesOriginalEdit(row,report),
+              !queue.contains(where:{ other in
+                  let target = other.str("resource_id")
+                  return other.id != row.id && (target == parent || (!session.isEmpty && target == session) ||
+                      other.obj("body").obj("fix_record").id == id)
+              }),
               let fields = repairFields(body,edit:true) else { return nil }
-        return draft(Route(.edit,id,unit,version),fields)
+        return draft(route,fields)
     }
-    guard assignedWork(job,user),version > 0 else { return nil }
+    let version = job.int("version"), unit = job.str("asset_id")
+    guard localID(job.id),assignedWork(job,user),version > 0,!job.flag("pending"),
+          job.id == review.job.fallback(visit.str("job_id")),
+          !queue.contains(where:{ $0.str("resource_id") == job.id && !remove.contains($0.id) }) else { return nil }
     if review.session.isEmpty {
         let session = job.obj("session")
         guard session.isEmpty || (session.str("job_id") == job.id && session.str("status") == "abandoned") else { return nil }

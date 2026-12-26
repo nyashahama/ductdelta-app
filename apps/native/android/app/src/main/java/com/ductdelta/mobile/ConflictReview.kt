@@ -1,7 +1,5 @@
 package com.ductdelta.mobile
 
-import java.time.Instant
-
 data class ConflictReview(
     val title:String, val text:String, val job:String, val session:String, val report:String, val canRecover:Boolean
 )
@@ -79,7 +77,8 @@ fun conflictReview(row:Record):ConflictReview? {
         }
     }
     val target = if (id.matches(localID) && status !in listOf(401,403,404,410)) id else ""
-    val candidate = status == 422 && (new || unit || manual || guided || edit) || status == 409 && unit
+    val rejectedEdit = edit && row.str("error").isNotBlank() && (!row.has("code") || row.str("code") == "validation")
+    val candidate = status == 422 && (new || unit || manual || guided || rejectedEdit) || status == 409 && unit
     return ConflictReview(title,lines.joinToString("\n").ifEmpty { title },
         if (unit || manual || path == "/v1/jobs/$id" || path == "/v1/jobs/$id/cancel") target else "",
         if (guided) target else "",if (edit) target else "",
@@ -144,8 +143,19 @@ private fun identificationFields(body:Record,link:Record,job:Record,duplicate:Bo
         "siteId" to body.str("site_id"),"address" to preview.str("site_address"))
 }
 
+// Earlier changes may lack edit_source. Only the exact If-Match revision can
+// supply it. Never replace a recorded visit or unit with a newer assignment.
+private fun matchesOriginalEdit(row:Record,report:Record):Boolean {
+    val bound = try { bindEditSource(wireMutation(row),report) } catch (_:ServiceError) { return false }
+    if (!row.has("edit_source")) return true
+    val source = row.obj("edit_source")
+    val expected = bound.obj("edit_source")
+    val keys = expected.namesSet()
+    return source.namesSet() == keys && keys.all { source.opt(it) == expected.opt(it) }
+}
+
 fun conflictDraft(row:Record,queue:List<Record>,drafts:Record,user:String,job:Record,visit:Record,
-                  report:Record = obj(),now:Instant = Instant.now()):ConflictDraft? {
+                  report:Record,access:(Record,Route) -> EditAccess):ConflictDraft? {
     val review = conflictReview(row) ?: return null
     if (user.isBlank() || !review.canRecover || !row.id.matches(localID)) return null
     val id = row.str("resource_id")
@@ -187,19 +197,23 @@ fun conflictDraft(row:Record,queue:List<Record>,drafts:Record,user:String,job:Re
         if (fields.isEmpty()) return null
         return draft(Route(Page.NEW),fields,if (drafts.has(key)) key else "")
     }
+    if (review.report.isNotEmpty()) {
+        val route = Route(Page.EDIT,id,report.str("asset_id"),report.int("version"))
+        val parent = report.str("job_id")
+        val session = report.str("session_id")
+        if (!access(report,route).allowed || !matchesOriginalEdit(row,report)) return null
+        if (queue.any { other ->
+                val target = other.str("resource_id")
+                other.id != row.id && (target == parent || session.isNotEmpty() && target == session ||
+                    other.obj("body").obj("fix_record").id == id)
+            }) return null
+        return draft(route,repairFields(body,true) ?: return null)
+    }
     val version = job.int("version")
     val unit = job.str("asset_id")
-    val jobID = review.job.ifEmpty { if (review.session.isEmpty()) report.str("job_id") else visit.str("job_id") }
-    if (!job.id.matches(localID) || job.str("assigned_to") != user || job.flag("pending") || job.id != jobID ||
+    val jobID = review.job.ifEmpty { visit.str("job_id") }
+    if (!job.id.matches(localID) || !assignedWork(job,user) || version <= 0 || job.flag("pending") || job.id != jobID ||
         queue.any { it.str("resource_id") == job.id && it.id !in remove }) return null
-    if (review.report.isNotEmpty()) {
-        val revision = report.int("version")
-        if (report.id != id || report.str("confirmed_by") != user || report.str("reviewed_at").isNotEmpty() ||
-            !runCatching { Instant.parse(report.str("editable_until")).isAfter(now) }.getOrDefault(false) ||
-            !unit.matches(localID) || report.str("asset_id") != unit || revision <= 0 || row.str("if_match") != "\"$revision\"") return null
-        return draft(Route(Page.EDIT,id,unit,revision),repairFields(body,true) ?: return null)
-    }
-    if (!assignedWork(job,user) || version <= 0) return null
     if (review.session.isEmpty()) {
         val session = job.obj("session")
         if (session.length() > 0 && (session.str("job_id") != job.id || session.str("status") != "abandoned")) return null
