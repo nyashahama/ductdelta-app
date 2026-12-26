@@ -45,11 +45,9 @@ jobs:
           path: apps/native/android-shots
           retention-days: 7
   ios:
-    # Use a separate runner pool while hosted Apple Silicon jobs are timing
-    # out during allocation. Simulator signing and Keychain remain enabled.
-    runs-on: macos-15-intel
+    runs-on: macos-26
     concurrency:
-      group: native-ios-intel-${{ github.ref }}
+      group: native-ios-26-${{ github.ref }}
       cancel-in-progress: false
     timeout-minutes: 40
     steps:
@@ -64,13 +62,20 @@ jobs:
           unzip -q xcodegen.zip
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Exercise field screens on iPhone
-        run: apps/native/checks/ios.sh
+        shell: bash
+        run: |
+          mkdir -p apps/native/ios/build/screens
+          apps/native/checks/ios.sh 2>&1 | tee "$RUNNER_TEMP/ios.log"
       - name: Collect synthetic simulator screens
         if: always()
         working-directory: apps/native/ios
+        timeout-minutes: 5
         run: |
+          mkdir -p build/screens
+          grep -Ei 'error:|warning:|failure|test case|test suite|driver exited|destination|Xcode [0-9]' "$RUNNER_TEMP/ios.log" \
+            | cut -c 1-500 >build/screens/diagnostics.log || true
           if [ -d build/Field.xcresult ]; then
-            xcrun xcresulttool export attachments --path build/Field.xcresult --output-path build/screens
+            xcrun xcresulttool export attachments --path build/Field.xcresult --output-path build/screens/attachments
           fi
       - if: always()
         uses: actions/upload-artifact@v4
