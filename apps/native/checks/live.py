@@ -31,7 +31,8 @@ def client(origin):
     subprocess.run(command, cwd=native / platform, check=True, env=dict(os.environ, FIELD_FIXTURE=origin))
 
 
-def harness(platform):
+def harness(case):
+    platform, _, scenario = case.partition("-")
     # Substitute only the browser driver using Go's source overlay. The actual
     # HTTP server, scripted provider, database roles and migrations are unchanged.
     source = repo / "cmd/server/mobile_e2e_test.go"
@@ -48,7 +49,7 @@ def harness(platform):
         (directory / "index.html").touch()
         subprocess.run(["go", "test", "-overlay=" + str(overlay), "-tags", "browser", "./cmd/server",
                         "-run", "^TestMobileFieldFlow$", "-count=1", "-v", "-timeout", "15m"],
-                       cwd=repo, check=True, env=dict(os.environ, FIELD_CLIENT=platform,
+                       cwd=repo, check=True, env=dict(os.environ, FIELD_CLIENT=platform, FIELD_SCENARIO=scenario,
                        MOBILE_WEB_DIST=str(directory), DUCTDELTA_REQUIRE_POSTGRES="1"))
 
 
@@ -56,7 +57,7 @@ if __name__ == "__main__":
     if len(sys.argv) == 2 and sys.argv[1].startswith("http://"):
         client(sys.argv[1])
     else:
-        for name in sys.argv[1:] or ["ios", "android"]:
-            if name not in ("ios", "android"):
-                raise SystemExit("Usage: python3 checks/live.py [ios|android]")
+        for name in sys.argv[1:] or ["ios", "android", "ios-help", "android-help"]:
+            if name not in ("ios", "android", "ios-help", "android-help"):
+                raise SystemExit("Usage: python3 checks/live.py [ios|android|ios-help|android-help]")
             harness(name)

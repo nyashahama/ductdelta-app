@@ -8,7 +8,7 @@ enum Page: String {
     case history = "History", job = "Work order", unit = "Equipment", identify = "Identify unit"
     case start = "Start diagnosis", visit = "Diagnosis", repair = "Repair report", plan = "Follow-up"
     case report = "Service report", document = "Manual page", sync = "Sync", devices = "Signed-in devices"
-    case drafts = "Saved drafts", help = "Ask a lead", inbox = "Lead inbox", reply = "Visit question"
+    case drafts = "Saved drafts", help = "Ask a lead", inbox = "Lead inbox", reply = "Visit question", evidence = "Visit evidence"
     case account = "App details", signOut = "Sign out", reading = "Meter reading", edit = "Edit report"
 }
 
@@ -31,7 +31,7 @@ struct Route: Hashable {
         case .history: return historyPath
         case .job, .start, .repair, .identify: return "/jobs/" + id
         case .unit: return "/assets/" + id
-        case .visit, .reading: return "/sessions/" + id
+        case .visit, .reading, .evidence: return "/sessions/" + id
         case .plan: return "/jobs/\(id)/follow-up"
         case .report, .edit: return "/fix-records/" + id
         case .document: return "/library/pages/" + id
@@ -249,6 +249,8 @@ final class FieldModel {
             signedIn = false
             reset()
             error = refusal(401,[:])
+        } else if seconds % 20 == 0 && waitingForReply {
+            perform { try await self.load() }
         } else if seconds % 45 == 0 && (workspace.offline || !sendable(workspace.queue).isEmpty) {
             resume()
         }
@@ -302,7 +304,9 @@ final class FieldModel {
             else if route.page == .find { record = try workspace.cached(dayPath) }
             return
         }
-        let cacheable = ![Page.devices,.reply,.inbox].contains(route.page)
+        if [.reply,.inbox,.evidence].contains(route.page) && !lead { throw ServiceError(refusal(403,[:]),status:403) }
+        let cacheable = ![Page.devices,.reply,.inbox,.evidence].contains(route.page)
+        if !cacheable { record = [:] }
         let isJob = [Page.job,.start,.repair,.identify].contains(route.page)
         let pending = isJob && workspace.queue.contains { $0.str("path") == "/v1/jobs" && $0.obj("body").id == route.id }
         let fromServer:Record
@@ -319,6 +323,11 @@ final class FieldModel {
         }
         let data = isJob ? jobView(fromServer,workspace.queue) : fromServer
         record = data
+        if route.page == .help || route.page == .reply { try reconcileMessages(data) }
+        if route.page == .visit && data.str("job_id") == route.context && !workspace.offline {
+            do { _ = try await workspace.get(path + "/help") }
+            catch { if !workspace.signedIn || workspace.updateRequired { throw error } }
+        }
         if data.flag("pending") && ![Page.job,.identify].contains(route.page) {
             record = [:]
             throw ServiceError("Sync the outstanding changes before continuing this job.")

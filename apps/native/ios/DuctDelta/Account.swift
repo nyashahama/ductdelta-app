@@ -54,7 +54,8 @@ extension FieldScreen {
             ForEach(workspace.drafts.keys.sorted(),id:\.self) { key in
                 if let target = Route(draft:key) {
                     let draft = workspace.drafts.obj(key)
-                    let text = ["fault","symptom","root_cause","question","summary","note","site","reading","reply"]
+                    let text = [Page.help,.reply].contains(target.page) ? "Unsent · " + String(target.id.suffix(8)) :
+                        ["fault","symptom","root_cause","summary","note","site","reading"]
                         .map { draft.str($0) }.first { !$0.isEmpty } ?? ""
                     panel {
                         link(target.page.rawValue,"pencil",String(text.prefix(120))) { m.perform { try await m.open(target) } }

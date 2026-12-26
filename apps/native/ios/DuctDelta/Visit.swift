@@ -7,11 +7,12 @@ extension FieldScreen {
     }
 
     @ViewBuilder var visit: some View {
-        let session = sessionView(data,workspace.queue)
+        let readOnly = route.page == .evidence
+        let session = readOnly ? data : sessionView(data,workspace.queue)
         let card = currentCard(session)
         let events = session.rows("events")
         let status = session.str("status")
-        let active = ["active","concluded"].contains(status) && session.str("job_id") == route.context
+        let active = !readOnly && ["active","concluded"].contains(status) && session.str("job_id") == route.context
         let stopped = events.contains(where:safetyStop)
         if session.id != route.id || session.str("job_id") != route.context {
             warning("This visit doesn’t match the job. Return to the work order.",danger:true)
@@ -21,6 +22,7 @@ extension FieldScreen {
         } else {
             let symptom = events.first { $0.str("kind") == "symptom" }?.obj("payload").str("text") ?? ""
             if !symptom.isEmpty { copy(symptom,.muted,16,true) }
+            if readOnly { kicker("Latest synced evidence · Read only") }
             if stopped { warning("Safety concern reported. Do not perform this check. Consult your lead.",danger:true) }
             else if active, let card { step(card) }
             else if active, let cause = acceptedCause(session) {
@@ -92,7 +94,7 @@ extension FieldScreen {
             if kind == "photo" && !row.flag("pending") {
                 link("View photo","photo") { photoID = row.id }
                 if photoID == row.id {
-                    MediaImage(workspace:workspace,id:row.id,address:"/v1/sessions/\(route.id)/events/\(row.id)/photos/1")
+                    MediaImage(workspace:workspace,id:row.id,address:"/v1/sessions/\(route.id)/events/\(row.id)/photos/1",save:route.page != .evidence)
                 }
             }
         }

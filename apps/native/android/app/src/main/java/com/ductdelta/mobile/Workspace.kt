@@ -138,7 +138,12 @@ class Workspace(val origin: String, private val api: Transport, private val stor
                     storage.save("credentials",profile)
                 }
             }
-            if (error.status in listOf(403,404) && signedIn) storage.write("$cache\n$path", null)
+            if (error.status in listOf(403,404) && signedIn) {
+                storage.write(cacheKey(path),null)
+                if (path.startsWith("/jobs/") || path.startsWith("/sessions/") || path.startsWith("/help")) {
+                    storage.clear("$cache\nreplies")
+                }
+            }
             throw error
         } catch (error: IOException) {
             if (epoch != session) throw CancellationException()
@@ -247,15 +252,19 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         persist(queue.map { if (it.id == id) json(it.toString()).apply { remove("error") } else it }, drafts)
     }
 
-    fun cached(path: String): Record = storage.record("$cache\n$path")
-    fun store(path: String, data: Record) = storage.save("$cache\n$path", data)
+    private fun cacheKey(path: String) = if (helpVisit(path) == null) "$cache\n$path" else "$cache\nreplies\n$path"
+    fun cached(path: String): Record = storage.record(cacheKey(path))
+    fun store(path: String, data: Record) = storage.save(cacheKey(path), data)
 
     suspend fun get(path: String, save: Boolean = true): Record {
+        val keep = save && cacheAllowed(path)
         val result = try { request(path) } catch (error: IOException) {
-            if (offline && save && signedIn) cached(path).takeIf { it.length() > 0 } ?: throw error else throw error
+            if (offline && keep && signedIn) return cached(path).takeIf { it.length() > 0 } ?: throw error
+            throw error
         }
-        if (save) {
-            store(path, result)
+        if (keep) {
+            val visit = helpVisit(path)
+            store(path, if (visit == null) result else helpCopy(result,visit,profile.obj("user").id))
             if (path.startsWith("/jobs?")) {
                 for (row in result.rows("items")) {
                     val detail = row.adding(row.obj("details"))
@@ -267,15 +276,15 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         return result
     }
 
-    suspend fun image(id: String, address: String): ByteArray {
+    suspend fun image(id: String, address: String, save: Boolean = true): ByteArray {
         val name = "$cache\nimages\n$id"
-        storage.read(name)?.let { return it }
         expireIfNeeded()
         if (!signedIn || updateRequired) throw CancellationException()
+        if (save) storage.read(name)?.let { return it }
         val session = epoch
         val bytes = api.download(address, token)
         if (session != epoch) throw CancellationException()
-        if (bytes.size <= 8000000) storage.write(name, bytes)
+        if (save && bytes.size <= 8000000) storage.write(name, bytes)
         return bytes
     }
 

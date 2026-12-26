@@ -34,6 +34,10 @@ final class LiveTests: XCTestCase {
         let job = try await field.get("/jobs/" + unit.id)
         XCTAssertEqual(job.id, unit.id)
         let asset = try await field.get("/assets/" + job.str("asset_id"))
+        if ProcessInfo.processInfo.environment["FIELD_SCENARIO"] == "help" {
+            try await handoff(field,asset.id)
+            return
+        }
         let manuals = try await field.get("/library/prefetch?asset_ids=" + asset.id)
         let page = try XCTUnwrap(manuals.rows("pages").first)
         let image = try await field.image(page.id, address: page.str("image_url"))

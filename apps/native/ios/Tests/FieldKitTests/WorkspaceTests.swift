@@ -29,6 +29,31 @@ final class WorkspaceTests:XCTestCase {
     let symptom: Record = ["kind":"symptom","id":"symptom","seq":1,"payload":["text":"Noise"]]
     var visit:Record { ["id":"v","job_id":"job","status":"active","events":[symptom]] }
 
+    @MainActor func testHelpRetainsOnlyMyConfirmedAnswersUntilRefusal() async throws {
+        let service = ServiceStub()
+        let w = try service.restore()
+        let path = "/sessions/v/help"
+        let answer:Record = ["id":"reply","requested_by":"tech","session_id":"v","status":"answered","reply":"Check the serial"]
+        let items = [answer,answer.adding(["session_id":"other"]),answer.adding(["requested_by":"other"]),
+                     answer.adding(["status":"acknowledged"]),answer.adding(["reply":" "])]
+        service.request = { _,_ in ["recipients":[["id":"lead"]],"active":true,"requests":items] }
+        let online = try await w.get(path)
+        XCTAssertTrue(online.flag("active"))
+        for url in ["/help","/help?offset=20","/help/id","/auth/sessions","/jobs/job/follow-up"] {
+            _ = try await w.get(url)
+            XCTAssertTrue(try w.cached(url).isEmpty,url)
+        }
+        service.request = { _,_ in throw URLError(.notConnectedToInternet) }
+        let saved = try await w.get(path)
+        XCTAssertTrue(saved.flag("saved"))
+        XCTAssertFalse(saved.flag("active"))
+        XCTAssertTrue(saved.rows("recipients").isEmpty)
+        XCTAssertEqual(saved.rows("requests").map(\.id),["reply"])
+        service.request = { _,_ in throw ServiceError("Access removed",status:403) }
+        do { _ = try await w.get("/jobs/job"); XCTFail() } catch {}
+        XCTAssertTrue(try w.cached(path).isEmpty)
+    }
+
     @MainActor func testRecoverLostStartOnlyForReviewedUnit() async throws {
         let service = ServiceStub()
         let w = try service.restore()

@@ -40,6 +40,30 @@ internal class ServiceStub : Transport {
 class WorkspaceTest {
     private val symptom = obj("kind" to "symptom","id" to "symptom","seq" to 1,"payload" to obj("text" to "Noise"))
     private val visit = obj("id" to "v","job_id" to "job","status" to "active","events" to JSONArray().put(symptom))
+    @Test fun helpRetainsOnlyMyConfirmedAnswersUntilRefusal() = runBlocking {
+        val service = ServiceStub()
+        val w = service.restore()
+        val path = "/sessions/v/help"
+        val answer = obj("id" to "reply","requested_by" to "tech","session_id" to "v","status" to "answered","reply" to "Check the serial")
+        val items = listOf(answer,answer.adding(obj("session_id" to "other")),answer.adding(obj("requested_by" to "other")),
+            answer.adding(obj("status" to "acknowledged")),answer.adding(obj("reply" to " ")))
+        service.request = { _,_ -> obj("recipients" to JSONArray().put(obj("id" to "lead")),"active" to true,"requests" to JSONArray(items)) }
+        assertTrue(w.get(path).flag("active"))
+        for (url in listOf("/help","/help?offset=20","/help/id","/auth/sessions","/jobs/job/follow-up")) {
+            w.get(url)
+            assertEquals(url,0,w.cached(url).length())
+        }
+        service.request = { _,_ -> throw IOException() }
+        val saved = w.get(path)
+        assertTrue(saved.flag("saved"))
+        assertFalse(saved.flag("active"))
+        assertTrue(saved.rows("recipients").isEmpty())
+        assertEquals(listOf("reply"),saved.rows("requests").map { it.id })
+        service.request = { _,_ -> throw ServiceError(403,"Access removed") }
+        assertTrue(runCatching { w.get("/jobs/job") }.isFailure)
+        assertEquals(0,w.cached(path).length())
+    }
+
     @Test fun recoverLostStartOnlyForTheReviewedUnit() = runBlocking {
         val service = ServiceStub()
         val w = service.restore()

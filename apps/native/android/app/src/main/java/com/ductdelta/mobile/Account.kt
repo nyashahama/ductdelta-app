@@ -63,7 +63,8 @@ import org.json.JSONArray
                 Panel {
                     val draft = workspace.drafts.obj(key)
                     Link(next.page.title, Icons.Default.Edit,
-                        listOf("fault","symptom","root_cause","question","summary","note","site","reading","reply")
+                        if (next.page in listOf(Page.HELP,Page.REPLY)) "Unsent · " + next.id.takeLast(8)
+                        else listOf("fault","symptom","root_cause","summary","note","site","reading")
                             .map { draft.str(it) }.firstOrNull { it.isNotBlank() }.orEmpty().take(120)) { perform { open(next) } }
                     Confirm("Discard draft","Remove this draft from this phone?",true) { perform { workspace.saveDraft(key,null) } }
                 }

@@ -28,6 +28,10 @@ class LiveTest {
             val job = field.get("/jobs/${unit.id}")
             assertEquals(unit.id,job.id)
             val asset = field.get("/assets/${job.str("asset_id")}")
+            if (System.getenv("FIELD_SCENARIO") == "help") {
+                handoff(field,asset.id)
+                return@runBlocking
+            }
             val manual = field.get("/library/prefetch?asset_ids=${asset.id}")
             val page = manual.rows("pages").first()
             assertTrue(field.image(page.id,page.str("image_url")).isNotEmpty())

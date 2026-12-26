@@ -148,7 +148,7 @@ private fun encode(context: Context, uri: Uri): ByteArray {
     var zoom by remember { mutableStateOf(false) }
     LaunchedEffect(id,address) {
         try {
-            val bytes = workspace.image(id,address)
+            val bytes = workspace.image(id,address,save = route.page != Page.EVIDENCE)
             bitmap = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes,0,bytes.size).asImageBitmap() }
         } catch (_: Exception) { failed = true }
     }

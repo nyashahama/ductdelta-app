@@ -84,6 +84,14 @@ private fun FieldModel.stableId(summary: String): String {
             } }
         }
         Page.HELP -> {
+            if (record.flag("saved")) {
+                Heading("Saved replies")
+                Copy("These replies may be out of date. Reconnect to check requests or send a question.")
+                if (field("question").isNotBlank()) {
+                    Kicker("Unsent draft")
+                    Copy(field("question"),Ink)
+                }
+            } else Copy("This goes to an in-app inbox. For urgent help, use your company’s direct contact procedure.")
             if (record.flag("active")) {
                 Heading("Choose a lead")
                 val recipients = record.rows("recipients").filter { it.id != user.id }
@@ -97,8 +105,7 @@ private fun FieldModel.stableId(summary: String): String {
                     if (recipients.none { it.id == person }) throw ServiceError(0,"Choose an available lead.")
                     val key = stableId(person + text)
                     val receipt = workspace.request(route.path,"POST",obj("id" to key,"recipient_id" to person,"question" to text))
-                    if (receipt.id != key || receipt.str("session_id") != id || receipt.str("requested_by") != user.id ||
-                        receipt.str("recipient_id") != person || receipt.str("question") != text) throw ServiceError(0,"Couldn’t verify the reply.")
+                    if (!sentQuestion(receipt,key,id,user.id,person,text)) throw ServiceError(0,"Couldn’t verify the request.")
                     workspace.saveDraft(route.draft,null)
                     clearForm()
                     load()
@@ -126,7 +133,12 @@ private fun FieldModel.stableId(summary: String): String {
             val row = record
             if (row.str("recipient_id") != user.id) { Alert("This request is unavailable."); return }
             Message(row)
-            Link("Visit evidence",Icons.Default.List) { go(Page.VISIT,row.str("session_id"),row.str("job_id")) }
+            Link("Visit evidence",Icons.Default.List) { go(Page.EVIDENCE,row.str("session_id"),row.str("job_id")) }
+            if (row.str("status") !in listOf("sent","acknowledged") && field("reply").isNotBlank()) {
+                Kicker("Unsent draft")
+                Copy(field("reply"),Ink)
+                ClipboardAction("Copy draft",field("reply"))
+            }
             if (row.str("status") == "sent") Action("Acknowledge",false) { perform {
                 workspace.request("${route.path}/respond","POST",obj("action" to "acknowledge"))
                 load()
@@ -136,7 +148,7 @@ private fun FieldModel.stableId(summary: String): String {
                 Action("Send reply") { perform {
                     val text = required("reply","a reply")
                     val receipt = workspace.request("${route.path}/respond","POST",obj("action" to "reply","reply" to text))
-                    if (receipt.id != id || receipt.str("reply") != text) throw ServiceError(0,"Couldn’t verify this reply.")
+                    if (!sentReply(receipt,id,user.id,text)) throw ServiceError(0,"Couldn’t verify this reply.")
                     workspace.saveDraft(route.draft,null)
                     clearForm()
                     open(Route(Page.INBOX))

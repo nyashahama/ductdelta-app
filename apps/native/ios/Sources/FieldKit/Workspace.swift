@@ -140,7 +140,12 @@ final class Workspace {
                     try storage.save("credentials",profile)
                 }
             }
-            if [403, 404].contains(error.status) && signedIn { try storage.write(cache + "\n" + path, nil) }
+            if [403, 404].contains(error.status) && signedIn {
+                try storage.write(cacheKey(path), nil)
+                if path.hasPrefix("/jobs/") || path.hasPrefix("/sessions/") || path.hasPrefix("/help") {
+                    try storage.clear(cache + "\nreplies")
+                }
+            }
             throw error
         } catch let error as URLError {
             guard epoch == session, error.code != .cancelled else { throw CancellationError() }
@@ -254,10 +259,14 @@ final class Workspace {
         }, drafts)
     }
 
-    func cached(_ path: String) throws -> Record { try storage.record(cache + "\n" + path) }
-    func store(_ path: String, _ data: Record) throws { try storage.save(cache + "\n" + path, data) }
+    private func cacheKey(_ path: String) -> String {
+        cache + (helpVisit(path) == nil ? "\n" : "\nreplies\n") + path
+    }
+    func cached(_ path: String) throws -> Record { try storage.record(cacheKey(path)) }
+    func store(_ path: String, _ data: Record) throws { try storage.save(cacheKey(path), data) }
 
     func get(_ path: String, save: Bool = true) async throws -> Record {
+        let save = save && cacheAllowed(path)
         let result: Record
         do { result = try await request(path) }
         catch {
@@ -268,7 +277,9 @@ final class Workspace {
             throw error
         }
         if save {
-            try store(path, result)
+            if let visit = helpVisit(path) {
+                try store(path,helpCopy(result,visit,profile.obj("user").id))
+            } else { try store(path, result) }
             if path.hasPrefix("/jobs?") {
                 for row in result.rows("items") where !row.id.isEmpty && row["details"] != nil {
                     let target = "/jobs/" + row.id
@@ -281,15 +292,15 @@ final class Workspace {
         return result
     }
 
-    func image(_ id: String, address: String) async throws -> Data {
+    func image(_ id: String, address: String, save: Bool = true) async throws -> Data {
         let name = cache + "\nimages\n" + id
-        if let saved = try storage.read(name) { return saved }
         try expireIfNeeded()
         guard signedIn && !updateRequired else { throw CancellationError() }
+        if save, let saved = try storage.read(name) { return saved }
         let session = epoch
         let bytes = try await api.download(address, token: token)
         guard session == epoch else { throw CancellationError() }
-        if bytes.count <= 8_000_000 { try storage.write(name, bytes) }
+        if save && bytes.count <= 8_000_000 { try storage.write(name, bytes) }
         return bytes
     }
 

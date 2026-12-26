@@ -17,7 +17,7 @@ enum class Page(val title: String) {
     HISTORY("History"), JOB("Work order"), UNIT("Equipment"), IDENTIFY("Identify unit"),
     START("Start diagnosis"), VISIT("Diagnosis"), REPAIR("Repair report"), PLAN("Follow-up"),
     REPORT("Service report"), DOCUMENT("Manual page"), SYNC("Sync"), DEVICES("Signed-in devices"),
-    DRAFTS("Saved drafts"), HELP("Ask a lead"), INBOX("Lead inbox"), REPLY("Visit question"),
+    DRAFTS("Saved drafts"), HELP("Ask a lead"), INBOX("Lead inbox"), REPLY("Visit question"), EVIDENCE("Visit evidence"),
     ACCOUNT("App details"), SIGNOUT("Sign out"), READING("Meter reading"), EDIT("Edit report")
 }
 
@@ -27,7 +27,7 @@ data class Route(val page: Page, val id: String = "", val context: String = "", 
         Page.HISTORY -> historyPath
         Page.JOB, Page.START, Page.REPAIR, Page.IDENTIFY -> "/jobs/$id"
         Page.UNIT -> "/assets/$id"
-        Page.VISIT, Page.READING -> "/sessions/$id"
+        Page.VISIT, Page.READING, Page.EVIDENCE -> "/sessions/$id"
         Page.PLAN -> "/jobs/$id/follow-up"
         Page.REPORT, Page.EDIT -> "/fix-records/$id"
         Page.DOCUMENT -> "/library/pages/$id"
@@ -273,7 +273,9 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             }
             return
         }
-        val cacheable = route.page !in listOf(Page.DEVICES, Page.REPLY, Page.INBOX)
+        if (route.page in listOf(Page.REPLY,Page.INBOX,Page.EVIDENCE) && !lead) throw ServiceError(403,refusal(403,obj()))
+        val cacheable = route.page !in listOf(Page.DEVICES, Page.REPLY, Page.INBOX,Page.EVIDENCE)
+        if (!cacheable) record = obj()
         val isJob = route.page in listOf(Page.JOB,Page.START,Page.REPAIR,Page.IDENTIFY)
         val pendingJob = isJob && workspace.queue.any { it.str("path") == "/v1/jobs" && it.obj("body").id == route.id }
         val fromServer = try {
@@ -289,6 +291,12 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             throw ServiceError(0,"This record does not match the visit.")
         val data = if (isJob) jobView(fromServer,workspace.queue) else fromServer
         record = data
+        if (route.page == Page.HELP || route.page == Page.REPLY) reconcileMessages(data)
+        if (route.page == Page.VISIT && data.str("job_id") == route.context && !workspace.offline) {
+            try { workspace.get("$path/help") } catch (e:IOException) {
+                if (!workspace.signedIn || workspace.updateRequired) throw e
+            }
+        }
         if (data.flag("pending") && route.page !in listOf(Page.JOB,Page.IDENTIFY)) {
             record = obj()
             throw ServiceError(0,"Sync the outstanding changes before continuing this job.")

@@ -141,6 +141,7 @@ struct MediaImage: View {
     let workspace: Workspace
     let id: String
     let address: String
+    var save = true
     @State private var image: UIImage?
     @State private var failure = false
     @State private var open = false
@@ -175,7 +176,7 @@ struct MediaImage: View {
             else { ProgressView() }
         }.task(id:address) {
             do {
-                let bytes = try await workspace.image(id,address:address)
+                let bytes = try await workspace.image(id,address:address,save:save)
                 image = UIImage(data:bytes)
                 failure = image == nil
             } catch { failure = true }

@@ -20,12 +20,13 @@ private fun FieldModel.observation(kind: String, payload: Record) =
     submit(event(route.id,kind,payload),Route(Page.VISIT,route.id,route.context))
 
 @Composable fun FieldModel.Visit() {
-    val view = sessionView(record,workspace.queue)
+    val readOnly = route.page == Page.EVIDENCE
+    val view = if (readOnly) record else sessionView(record,workspace.queue)
     val card = currentCard(view)
     val events = view.rows("events")
     val status = view.str("status")
     val id = route.id
-    val active = status in listOf("active","concluded") && view.str("job_id") == route.context
+    val active = !readOnly && status in listOf("active","concluded") && view.str("job_id") == route.context
     val stopped = events.any(::safetyStop)
     val confirmed = acceptedCause(view)
     if (view.id != id || view.str("job_id") != route.context) {
@@ -39,6 +40,7 @@ private fun FieldModel.observation(kind: String, payload: Record) =
     }
     val symptom = events.firstOrNull { it.str("kind") == "symptom" }?.obj("payload")?.str("text").orEmpty()
     if (symptom.isNotBlank()) Copy(symptom,Muted,16,true)
+    if (readOnly) Kicker("Latest synced evidence · Read only")
     if (stopped) Alert("Safety concern reported. Do not perform this check. Consult your lead.",true)
     else if (active && card != null) Step(card)
     else if (active && confirmed != null) Panel(Sky) {
@@ -71,6 +73,7 @@ private fun FieldModel.observation(kind: String, payload: Record) =
         } }
         if (!stopped) Correction(events)
     }
+    var photoID by remember { mutableStateOf("") }
     Heading("Visit log",21)
     events.asReversed().forEach { row ->
         val p = row.obj("payload")
@@ -86,8 +89,8 @@ private fun FieldModel.observation(kind: String, payload: Record) =
                 Copy(if (stopped || trusted == null) "Guidance withheld" else trusted.str("title"),Ink,16,true)
             } else Copy(text,Ink)
             if (kind == "photo" && !row.flag("pending")) {
-                Link("View photo", Icons.Default.Search) { set("_photo",row.id) }
-                if (field("_photo") == row.id) MediaImage(row.id,"/v1/sessions/$id/events/${row.id}/photos/1")
+                Link("View photo", Icons.Default.Search) { photoID = row.id }
+                if (photoID == row.id) MediaImage(row.id,"/v1/sessions/$id/events/${row.id}/photos/1")
             }
         }
     }

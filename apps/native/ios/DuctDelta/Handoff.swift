@@ -113,6 +113,14 @@ extension FieldScreen {
     }
 
     @ViewBuilder var askLead: some View {
+        if data.flag("saved") {
+            heading("Saved replies")
+            copy("These replies may be out of date. Reconnect to check requests or send a question.")
+            if !field("question").isEmpty {
+                kicker("Unsent draft")
+                copy(field("question"),.ink)
+            }
+        } else { copy("This goes to an in-app inbox. For urgent help, use your company’s direct contact procedure.") }
         if data.flag("active") {
             let recipients = data.rows("recipients").filter { $0.id != m.user.id }
             heading("Choose a lead")
@@ -128,8 +136,7 @@ extension FieldScreen {
                     let key = try stableId(person + text)
                     let receipt = try await workspace.request(route.path,method:"POST",
                         body:["id":key,"recipient_id":person,"question":text])
-                    guard receipt.id == key, receipt.str("session_id") == route.id, receipt.str("requested_by") == m.user.id,
-                          receipt.str("recipient_id") == person, receipt.str("question") == text else {
+                    guard sentQuestion(receipt,key,route.id,m.user.id,person,text) else {
                         throw ServiceError("Couldn’t verify the request.")
                     }
                     try workspace.saveDraft(route.draft,fields:nil)
@@ -156,7 +163,12 @@ extension FieldScreen {
         if data.str("recipient_id") != m.user.id { warning("This request is unavailable.") }
         else {
             message(data)
-            link("Visit evidence","list.bullet") { m.go(.visit,data.str("session_id"),data.str("job_id")) }
+            link("Visit evidence","list.bullet") { m.go(.evidence,data.str("session_id"),data.str("job_id")) }
+            if !["sent","acknowledged"].contains(data.str("status")) && !field("reply").isEmpty {
+                kicker("Unsent draft")
+                copy(field("reply"),.ink)
+                CopyButton("Copy draft",field("reply"))
+            }
             if data.str("status") == "sent" {
                 action("Acknowledge",primary:false) { m.perform {
                     try await workspace.request(route.path + "/respond",method:"POST",body:["action":"acknowledge"])
@@ -168,7 +180,7 @@ extension FieldScreen {
                 action("Send reply") { m.perform {
                     let text = try m.required("reply","a reply")
                     let receipt = try await workspace.request(route.path + "/respond",method:"POST",body:["action":"reply","reply":text])
-                    guard receipt.id == route.id, receipt.str("reply") == text else { throw ServiceError("Couldn’t verify this reply.") }
+                    guard sentReply(receipt,route.id,m.user.id,text) else { throw ServiceError("Couldn’t verify this reply.") }
                     try workspace.saveDraft(route.draft,fields:nil)
                     m.clearForm()
                     try await m.open(Route(.inbox))

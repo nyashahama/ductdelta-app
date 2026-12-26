@@ -44,7 +44,8 @@ class MainActivity : ComponentActivity() {
                 model.tick()
                 tick++
                 if (!model.busy && model.signedIn) {
-                    if (tick % 45 == 0 && (model.workspace.offline || sendable(model.workspace.queue).isNotEmpty()))
+                    if (tick % 20 == 0 && model.waitingForReply) model.perform { load() }
+                    else if (tick % 45 == 0 && (model.workspace.offline || sendable(model.workspace.queue).isNotEmpty()))
                         model.resume()
                 }
             }
@@ -190,7 +191,7 @@ class MainActivity : ComponentActivity() {
         Page.PROFILE, Page.SYNC, Page.ACCOUNT, Page.DRAFTS, Page.DEVICES, Page.SIGNOUT -> Profile()
         Page.LIBRARY, Page.DOCUMENT -> Library()
         Page.HELP, Page.INBOX, Page.REPLY, Page.PLAN -> Handoff()
-        Page.VISIT, Page.READING -> Visit()
+        Page.VISIT, Page.READING, Page.EVIDENCE -> Visit()
         Page.REPORT, Page.REPAIR, Page.EDIT -> Repair()
     }
 }
