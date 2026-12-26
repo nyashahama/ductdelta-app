@@ -218,7 +218,7 @@ final class FieldModel {
                     actionWait = issue.retryAfter
                     actionRetryUntil = Int(Date().timeIntervalSince1970) + actionWait
                 }
-                error = issue.status == 401 && codeSent ? "Use the most recent code sent to your email." : issue.message
+                error = issue.message
             } catch is URLError { error = "No connection. Check your network and try again." }
             catch { self.error = "Couldn’t complete this action. Check your entries and try again." }
         }
@@ -276,6 +276,7 @@ final class FieldModel {
         return field(key)
     }
     func set(_ name: String, _ value: String) {
+        if !signedIn && (name == "email" || name == "code") && fields[name] != value { error = "" }
         if route.page == .repair && fields["_evidence"] == nil { fields["_evidence"] = evidenceKey }
         if route.page == .library && ["q","filter","kind"].contains(name) || route.page == .find && name == "q" {
             results = [:]
@@ -334,10 +335,14 @@ final class FieldModel {
             if (code.isEmpty ? resendSeconds : verifySeconds) > 0 { return }
             do { try await workspace.authenticate(email,code: code) }
             catch let issue as ServiceError {
-                if issue.status == 429 {
-                    cooldown(email,max(code.isEmpty ? 30 : 1,issue.retryAfter),verifying:!code.isEmpty)
+                let failure = LoginFailure(issue,verifying:!code.isEmpty)
+                if failure.seconds > 0 { cooldown(email,failure.seconds,verifying:!code.isEmpty) }
+                if failure.rejected {
+                    fields["code"] = nil
+                    focusRequest = "code"
                 }
-                throw issue
+                self.error = failure.message
+                return
             }
             codeSent = code.isEmpty
             if codeSent {
@@ -379,7 +384,7 @@ final class FieldModel {
     func resume() {
         foreground = true
         defer { followLink() }
-        loginTime = Int(Date().timeIntervalSince1970)
+        if !signedIn { refreshLoginTime() }
         if signedIn {
             if busy { resuming = true }
             else { perform { try await self.refresh() } }
@@ -391,17 +396,23 @@ final class FieldModel {
         loginLimits.pause(email,verifying:verifying,seconds:seconds,now:loginTime)
     }
 
+    private func refreshLoginTime() {
+        loginTime = Int(Date().timeIntervalSince1970)
+        if LoginFailure.expired(error,resend:resendSeconds,verify:verifySeconds) { error = "" }
+    }
+
     func enterCode(_ text:String) {
         let code = loginCode(text)
         let changed = code != field("code")
         set("code",code)
+        refreshLoginTime()
         if codeSent && changed && code.count == 6 && verifySeconds == 0 { login() }
     }
 
     func tick(_ seconds: Int) {
         if workspace.cleanupRequired { locked = true }
         guard workspace.signedIn else {
-            loginTime = Int(Date().timeIntervalSince1970)
+            refreshLoginTime()
             return
         }
         if let deadline = editDeadline,deadline <= Date() { editDeadline = nil; revision += 1 }
@@ -554,6 +565,7 @@ final class FieldModel {
         if codeSent {
             codeSent = false
             fields = ["email":field("email")]
+            focusRequest = ""
             error = ""
         } else if signedIn {
             perform { try await self.open(self.stack.dropLast().last ?? Route(.day)) }

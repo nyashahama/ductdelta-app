@@ -210,7 +210,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                     actionWait = e.retryAfter
                     actionRetryUntil = Instant.now().epochSecond + actionWait
                 }
-                error = if (e.status == 401 && codeSent) "Use the most recent code sent to your work email." else e.message.orEmpty()
+                error = e.message.orEmpty()
             } catch (_: IOException) {
                 error = if (workspace.offline) "No connection. Check your network and try again." else "Couldn't open this data. Try again."
             } catch (_: Exception) {
@@ -267,6 +267,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
 
     fun field(key: String) = fields[key].orEmpty().trim()
     fun set(name: String, value: String) {
+        if (!signedIn && (name == "email" || name == "code") && fields[name] != value) error = ""
         if (route.page == Page.REPAIR && fields["_evidence"] == null) fields = fields + ("_evidence" to evidenceKey)
         if (route.page == Page.LIBRARY && name in listOf("q","filter","kind") || route.page == Page.FIND && name == "q") {
             results = obj()
@@ -317,8 +318,14 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         try {
             workspace.authenticate(email, code)
         } catch (e:ServiceError) {
-            if (e.status == 429) cooldown(email,e.retryAfter.coerceAtLeast(if (code.isEmpty()) 30 else 1),code.isNotEmpty())
-            throw e
+            val failure = LoginFailure(e,code.isNotEmpty())
+            if (failure.seconds > 0) cooldown(email,failure.seconds,code.isNotEmpty())
+            if (failure.rejected) {
+                fields = fields - "code"
+                focusRequest = "code"
+            }
+            error = failure.message
+            return@perform
         }
         codeSent = code.isEmpty()
         if (codeSent) {
@@ -360,7 +367,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
 
     fun resume() {
         foreground = true
-        loginTime = Instant.now().epochSecond
+        if (!signedIn) refreshLoginTime()
         if (signedIn) {
             if (busy) resuming = true
             else perform { refresh() }
@@ -373,17 +380,23 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         loginLimits.pause(email,verifying,seconds,loginTime)
     }
 
+    private fun refreshLoginTime() {
+        loginTime = Instant.now().epochSecond
+        if (LoginFailure.expired(error,resendSeconds,verifySeconds)) error = ""
+    }
+
     fun enterCode(text:String) {
         val code = loginCode(text)
         val changed = code != field("code")
         set("code",code)
+        refreshLoginTime()
         if (codeSent && changed && code.length == 6 && verifySeconds == 0) login()
     }
 
     fun tick() {
         if (workspace.cleanupRequired) locked = true
         if (!workspace.signedIn) {
-            loginTime = Instant.now().epochSecond
+            refreshLoginTime()
             return
         }
         editDeadline?.let { if (it <= Instant.now()) { editDeadline = null; revision++ } }
@@ -534,6 +547,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (!signedIn && codeSent) {
             codeSent = false
             fields = mapOf("email" to field("email"))
+            focusRequest = ""
             error = ""
         } else if (signedIn) perform { open(stack.dropLast(1).lastOrNull() ?: Route(Page.DAY)) }
     }

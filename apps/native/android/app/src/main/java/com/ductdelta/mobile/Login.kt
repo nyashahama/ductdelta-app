@@ -2,6 +2,30 @@ package com.ductdelta.mobile
 
 fun loginCode(input:String) = input.filter { it in '0'..'9' }.take(6)
 
+// A resend can fail while the previous code is still usable. Only a failed
+// verification can reject those digits. The buttons show the live deadlines.
+class LoginFailure(issue: ServiceError, verifying: Boolean) {
+    val rejected = verifying && issue.status == 401
+    val seconds = when {
+        issue.status != 429 -> 0
+        issue.retryAfter > 0 -> issue.retryAfter
+        verifying -> 1
+        else -> 30
+    }
+    val message = when {
+        rejected -> "Enter the newest code sent to the address above."
+        issue.status == 429 -> if (verifying) attemptLimit else requestLimit
+        else -> issue.message.orEmpty()
+    }
+
+    companion object {
+        private const val requestLimit = "Too many code requests."
+        private const val attemptLimit = "Too many attempts."
+        fun expired(message: String, resend: Int, verify: Int) =
+            (message == requestLimit && resend == 0) || (message == attemptLimit && verify == 0)
+    }
+}
+
 // Distinct server deadlines survive switching to mail, but never go to disk.
 class LoginLimits {
     private val until = mutableMapOf<Pair<String,Boolean>,Long>()
