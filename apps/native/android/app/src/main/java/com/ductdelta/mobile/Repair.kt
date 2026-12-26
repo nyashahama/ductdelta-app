@@ -172,7 +172,7 @@ fun FieldModel.prefill(report: Record) {
         if (stopped) Alert("Safety concern reported. Do not perform the disputed check. Record only your own findings.",true)
         if (field("_original").isNotEmpty()) Alert("The evidence changed. Review your own work and choose the service result again.")
         if (results.flag("missing")) Alert("Visit evidence is unavailable. Only your own findings can be used.")
-        Link("Plan a follow-up",Icons.Default.DateRange) { go(Page.PLAN,route.id,route.context,route.version) }
+        if (field("result") != "unverified") RepairPlan()
         val accepted = acceptedCause(results)
         if (accepted != null && !stopped && !missingStep(results) &&
             (field("root_cause") != accepted || field("accepted") != "yes")) {
@@ -195,7 +195,13 @@ fun FieldModel.prefill(report: Record) {
     }
     Options(serviceResults,field("result")) { set("result",it) }
     if (field("result") == "restored") Input("restored","How did you verify service?","Test performed and result",2)
-    if (field("result") == "unverified") Input("unverified","Why couldn’t you verify service?",lines = 2)
+    if (field("result") == "unverified") {
+        Input("unverified","Why couldn’t you verify service?",lines = 2)
+        if (!edit) {
+            Alert("Closing this job ends any active follow-up. Keep it open if another visit is needed.")
+            RepairPlan()
+        }
+    }
     FaultCodes()
     Supplies()
     Input("notes","Private service notes",lines = 3)
@@ -340,4 +346,10 @@ fun FieldModel.prefill(report: Record) {
         }
     }
     if (links.needsConnection) Copy("Reconnect to open other reports and visit logs.")
+}
+
+@Composable private fun FieldModel.RepairPlan() {
+    if (!record.flag("pending") && assignedWork(record,user.id)) {
+        Link("Plan a follow-up",Icons.Default.DateRange) { go(Page.PLAN,route.id,route.context,route.version) }
+    }
 }

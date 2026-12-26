@@ -319,9 +319,7 @@ private fun FieldModel.showReceipt(receipt:Record,message:String) {
             throw ServiceError(0,"Use up to 1,000 characters for the summary and 500 for the next step.")
         if (field("owner_id").isEmpty()) set("owner_id",owner)
         val body = obj("result" to selected,"owner_id" to owner,"summary" to summary,"next_action" to next,"update_by" to date)
-        val receipt = workspace.request(route.path,"POST",body,stableId(body.toString()),route.version)
-        if (!planReceipt(receipt,route.id,route.context,route.version)) throw ServiceError(0,"Couldn’t verify the follow-up.")
-        workspace.saveDraft(route.draft,null)
+        workspace.submitPlan(route,body,stableId(body.toString()))
         clearForm()
         open(Route(Page.JOB,route.id))
     } }

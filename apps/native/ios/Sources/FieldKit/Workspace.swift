@@ -386,6 +386,14 @@ final class Workspace {
         return view
     }
 
+    func movePlanRepair(_ source:String,_ target:String,_ fields:Record) throws {
+        guard drafts[source] != nil,drafts[target] == nil else { throw CancellationError() }
+        var edits = drafts
+        edits.removeValue(forKey:source)
+        edits[target] = fields
+        try persist(queue,edits)
+    }
+
     func saveDraft(_ name: String, fields: Record?) throws {
         var edits = drafts
         edits[name] = draftForSave(name,fields,drafts)

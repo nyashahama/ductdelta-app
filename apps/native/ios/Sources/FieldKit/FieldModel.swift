@@ -533,6 +533,7 @@ final class FieldModel {
         modelOptions = []
         supplyWarnings = []
         focusRequest = ""
+        if let review { _ = try await workspace.resumePlanRepair(next,review.job) }
         fields = workspace.drafts[next.draft] as? [String:String] ?? [:]
         if next.page == .identify || next.page == .new { fields = workspace.refreshSiteChoice(fields) }
         if let previous = browsing[next] {
@@ -702,6 +703,10 @@ final class FieldModel {
                 throw ServiceError("The job or original equipment changed. Return to the work order.")
             }
             if let source = reportLinks?.source,let verified = source.verified(data,workspace.profile) { data = verified }
+        }
+        if route.page == .repair,flush(),let resumed = try await workspace.resumePlanRepair(route,data) {
+            try await open(resumed,replace:true)
+            return
         }
         if [.start,.identify,.repair].contains(route.page) && !(pending && route.page == .identify && data.flag("can_identify")) {
             let comparing = route.page == .start && ["active","concluded"].contains(data.obj("session").str("status"))

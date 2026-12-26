@@ -60,6 +60,7 @@ extension Workspace {
         let blocked = !assignedWork(job,user) || job.str("asset_id").isEmpty ||
             (saved.id == jobID && saved.int("version") > job.int("version")) ||
             jobView(linked ? saved : job,queue).flag("pending")
+        if !blocked,let local { try recoverPlanRepair(local,state) }
         return blocked ? state.adding(["blocked":true]) : state
     }
 }

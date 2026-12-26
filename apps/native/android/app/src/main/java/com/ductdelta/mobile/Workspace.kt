@@ -471,6 +471,14 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         return view
     }
 
+    internal fun movePlanRepair(source:String,target:String,fields:Record) {
+        check(drafts.has(source) && !drafts.has(target))
+        val edits = json(drafts.toString())
+        edits.remove(source)
+        edits.put(target,fields)
+        persist(queue,edits)
+    }
+
     fun saveDraft(name: String, fields: Record?) {
         val edits = json(drafts.toString())
         val saved = draftForSave(name,fields,drafts)

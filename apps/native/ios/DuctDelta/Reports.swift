@@ -35,7 +35,7 @@ extension FieldScreen {
                 if m.stopped { warning("Safety concern reported. Do not perform the disputed check. Record only your own findings.",danger:true) }
                 if !field("_original").isEmpty { warning("The evidence changed. Review your own work and choose the service result again.") }
                 if m.results.flag("missing") { warning("Visit evidence is unavailable. Only your own findings can be used.") }
-                link("Plan a follow-up","calendar") { m.go(.plan,route.id,route.context,route.version) }
+                if field("result") != "unverified" { repairPlan }
                 if let accepted = acceptedCause(m.results), !m.stopped, !missingStep(m.results),
                    field("root_cause") != accepted || field("accepted") != "yes" {
                     Confirm("Use accepted cause","Replace the current cause with the one you accepted in this visit?") {
@@ -57,7 +57,13 @@ extension FieldScreen {
             }
             options(serviceResults,field("result")) { set("result",$0) }
             if field("result") == "restored" { input("restored","How did you verify service?","Test performed and result",lines:2) }
-            if field("result") == "unverified" { input("unverified","Why couldn’t you verify service?",lines:2) }
+            if field("result") == "unverified" {
+                input("unverified","Why couldn’t you verify service?",lines:2)
+                if !edit {
+                    warning("Closing this job ends any active follow-up. Keep it open if another visit is needed.")
+                    repairPlan
+                }
+            }
             faultCodes
             supplies
             input("notes","Private service notes",lines:3)
@@ -69,6 +75,12 @@ extension FieldScreen {
                     m.perform { try await m.closeOut() }
                 }
             }
+        }
+    }
+
+    @ViewBuilder private var repairPlan:some View {
+        if !data.flag("pending") && assignedWork(data,m.user.id) {
+            link("Plan a follow-up","calendar") { m.go(.plan,route.id,route.context,route.version) }
         }
     }
 

@@ -505,6 +505,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         currentWork = obj()
         results = obj()
         searchPath = ""
+        if (review != null) workspace.resumePlanRepair(next,review.job)
         val draft = workspace.drafts.obj(next.draft)
         supplyWarnings = emptyList()
         focusRequest = ""
@@ -669,6 +670,10 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 throw ServiceError(0,"The job or original equipment changed. Return to the work order.")
             }
             reportLinks?.source?.verified(data,workspace.profile)?.let { data = it }
+        }
+        if (route.page == Page.REPAIR && flush()) {
+            val resumed = workspace.resumePlanRepair(route,data)
+            if (resumed != null) { open(resumed,replace = true); return }
         }
         val comparing = route.page == Page.START && data.obj("session").str("status") in listOf("active","concluded")
         if (route.page in listOf(Page.START,Page.IDENTIFY,Page.REPAIR) &&

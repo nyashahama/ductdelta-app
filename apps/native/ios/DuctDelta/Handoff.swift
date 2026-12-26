@@ -214,9 +214,7 @@ extension FieldScreen {
         if field("owner_id").isEmpty { set("owner_id",owner) }
         let body: Record = ["result":selected,"owner_id":owner,"summary":summary,"next_action":next,"update_by":date]
         let key = try stableId(JSONSerialization.data(withJSONObject:body,options:.sortedKeys).base64EncodedString())
-        let receipt = try await workspace.request(route.path,method:"POST",body:body,key:key,version:route.version)
-        guard planReceipt(receipt,route.id,route.context,route.version) else { throw ServiceError("Couldn’t verify the follow-up.") }
-        try workspace.saveDraft(route.draft,fields:nil)
+        try await workspace.submitPlan(route,body,key)
         m.clearForm()
         try await m.open(Route(.job,route.id))
     }

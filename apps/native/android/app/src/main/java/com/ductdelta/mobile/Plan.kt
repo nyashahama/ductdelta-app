@@ -59,6 +59,7 @@ suspend fun Workspace.followUp(jobID:String,local:Record? = null):Record {
     val blocked = !assignedWork(job,user) || job.str("asset_id").isEmpty() ||
         (saved.id == jobID && saved.int("version") > job.int("version")) ||
         jobView(if (linked) saved else job,queue).flag("pending")
+    if (!blocked && local != null) recoverPlanRepair(local,state)
     return if (blocked) state.adding(obj("blocked" to true)) else state
 }
 
