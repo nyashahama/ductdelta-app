@@ -18,6 +18,7 @@ internal class MemoryStore : Storage {
 internal class ServiceStub : Transport {
     val origin = "https://field.example.test"
     val storage = MemoryStore()
+    var inspect:(String,String,Int)->Unit = { _,_,_ -> }
     var request: suspend (String, Record?) -> Record = { _, _ -> throw IOException() }
     var stream: suspend (String, Int, suspend (String) -> Unit) -> Unit = { _,_,_ -> error("Unexpected stream") }
     override suspend fun follow(id: String, after: Int, token:String, progress: suspend (String)->Unit) {
@@ -26,6 +27,7 @@ internal class ServiceStub : Transport {
     }
     override suspend fun send(path: String, method:String, token:String, body:Record?, key:String,version:Int):Record {
         assertEquals("test",token)
+        inspect(method,key,version)
         return request(path,body)
     }
     var fetch:suspend (String,String)->ByteArray = { _,_ -> error("Unexpected download") }

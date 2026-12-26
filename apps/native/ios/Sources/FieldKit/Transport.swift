@@ -11,7 +11,14 @@ struct ServiceError: LocalizedError {
     var errorDescription: String? { message }
     let retryAfter:Int
     let code:String
-    init(_ message: String, status: Int = 0, retryAfter:Int = 0,code:String = "") {
+    private let conflict:Data?
+    var current:Record {
+        guard let conflict else { return [:] }
+        return (try? JSONSerialization.jsonObject(with:conflict)) as? Record ?? [:]
+    }
+    init(_ message: String, status: Int = 0, retryAfter:Int = 0,code:String = "",current:Record = [:]) {
+        self.conflict = status == 412 && JSONSerialization.isValidJSONObject(current)
+            ? try? JSONSerialization.data(withJSONObject:current) : nil
         self.message = retryAfter > 0 ? "Try again in \(retryAfter) seconds." : message
         self.status = status
         self.code = code
@@ -85,7 +92,7 @@ final class API: NSObject, Transport, URLSessionTaskDelegate, @unchecked Sendabl
         guard (200..<300).contains(status) else {
             let problem = (try? JSONSerialization.jsonObject(with: data)) as? Record ?? [:]
             let wait = serverDelay(response.value(forHTTPHeaderField:"Retry-After"))
-            throw ServiceError(refusal(status, problem), status: status,retryAfter:wait,code:problem.str("code"))
+            throw ServiceError(refusal(status, problem), status: status,retryAfter:wait,code:problem.str("code"),current:problem.obj("current"))
         }
         return data
     }

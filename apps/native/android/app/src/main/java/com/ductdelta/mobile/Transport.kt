@@ -22,7 +22,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class ServiceError(val status: Int, message: String, val retryAfter:Int = 0,val code:String = "") : IOException(
+class ServiceError(val status: Int, message: String, val retryAfter:Int = 0,val code:String = "",val current:Record = obj()) : IOException(
     if (retryAfter > 0) "Try again in $retryAfter seconds." else message
 )
 
@@ -119,7 +119,7 @@ class API(private val origin: String, private val debug: Boolean) : Transport {
             val status = responseCode
             if (status !in 200..299) {
                 val problem = runCatching { json(errorStream.use { it.readBounded(128 * 1024,contentLengthLong).decodeToString() }) }.getOrDefault(obj())
-                throw ServiceError(status, refusal(status, problem),serverDelay(getHeaderField("Retry-After")),problem.str("code"))
+                throw ServiceError(status, refusal(status, problem),serverDelay(getHeaderField("Retry-After")),problem.str("code"),if (status == 412) problem.obj("current") else obj())
             }
             inputStream.use { it.readBounded(limit,contentLengthLong) }
         }

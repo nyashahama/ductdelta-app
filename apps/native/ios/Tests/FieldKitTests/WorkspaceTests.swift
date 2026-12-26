@@ -4,6 +4,7 @@ import XCTest
 final class ServiceStub:Transport {
     let origin = "https://field.example.test"
     let storage = TestStorage()
+    var inspect:(String,String,Int)->Void = { _,_,_ in }
     var request:(String,Record?) async throws -> Record = { _,_ in throw URLError(.notConnectedToInternet) }
     var stream:(String,Int,@MainActor (String)->Void) async throws -> Void = { _,_,_ in XCTFail("Unexpected stream") }
     func follow(_ id:String,after:Int,token:String,progress:@escaping @MainActor (String)->Void) async throws {
@@ -12,6 +13,7 @@ final class ServiceStub:Transport {
     }
     func send(_ path:String,method:String,token:String,body:Record?,key:String,version:Int) async throws -> Record {
         XCTAssertEqual(token,"test")
+        inspect(method,key,version)
         return try await request(path,body)
     }
     var fetch:(String,String) async throws -> Data = { _,_ in throw URLError(.unsupportedURL) }
