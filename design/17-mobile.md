@@ -71,6 +71,11 @@ source paths, schema and web checks describe the earlier client.
   margins, then the padding inside the email field. Preserve the chosen
   type size and the native cursor. Keep a short error and Send code visible
   while typing. On dismissal restore the full error above the action.
+- In Find a job, hide stale matches immediately. After 250 ms without
+  typing, request the current assignment scope. Show matches from the
+  saved directory while offline or after 400 ms without a reply. Replace
+  them with the live result, including an empty page. Keep local site
+  matches on unsent jobs. Refused queries never reveal a saved preview.
 - Day highlights one active visit and gives the technician a job picker.
   Distinguish similar calls with equipment, serial, site and precise opening
   time. Keep the continuation action available from the top-level screens.

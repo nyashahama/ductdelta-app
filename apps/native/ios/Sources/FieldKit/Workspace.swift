@@ -521,6 +521,18 @@ final class Workspace {
         }, drafts)
     }
 
+    func savedDirectoryPage(_ path:String) async throws -> Record {
+        let generation = epoch
+        guard let cache = reads,signedIn,!updateRequired,ReadFilter(path).directory else { throw CancellationError() }
+        let ticket = cache.begin()
+        let page = try await Task.detached { try cache.read(path) }.value
+        try Task.checkCancellation()
+        try expireIfNeeded()
+        guard generation == epoch,signedIn,!updateRequired else { throw CancellationError() }
+        try cache.withCurrentAccess(ticket) {}
+        return page
+    }
+
     func cached(_ path:String) throws -> Record { try reads?.read(path) ?? [:] }
     func pageRefusal(_ id:String) -> Int { reads?.pageRefusal(id) ?? 0 }
 

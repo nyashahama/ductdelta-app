@@ -615,6 +615,18 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         persist(queue.map { if (it.id == id) json(it.toString()).apply { remove("error"); remove("status"); remove("speech_after") } else it }, drafts)
     }
 
+    suspend fun savedDirectoryPage(path:String):Record {
+        val generation = epoch
+        val cache = reads ?: throw CancellationException()
+        if (!signedIn || updateRequired || !ReadFilter(path).directory) throw CancellationException()
+        val ticket = cache.begin()
+        val page = withContext(Dispatchers.IO) { cache.read(path) }
+        expireIfNeeded()
+        if (generation != epoch || !signedIn || updateRequired) throw CancellationException()
+        cache.withCurrentAccess(ticket) {}
+        return page
+    }
+
     fun cached(path:String):Record = reads?.read(path) ?: obj()
     fun pageRefusal(id:String):Long = reads?.pageRefusal(id) ?: 0L
 
