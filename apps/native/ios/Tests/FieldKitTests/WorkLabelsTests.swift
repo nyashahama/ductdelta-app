@@ -10,6 +10,17 @@ final class WorkLabelsTests:XCTestCase {
         ["id":id,"opened_at":opened,"external_ref":"WO-1050","asset":unit]
     }
 
+    func testSearchSeparatesOpeningTimesFromCompletionTimes() {
+        let first = job("one").adding(["status":"closed","closed_at":"2026-11-04T20:31:58Z"])
+        let second = job("two").adding(["status":"cancelled","closed_at":"2026-11-04T20:31:59Z"])
+        let current = job("today").adding(["status":"in_progress"])
+        let labels = visitDates([first,second,current],zone)
+        XCTAssertEqual(labels["one"],"Closed 4 Nov 2026, 15:31:58")
+        XCTAssertEqual(labels["two"],"Cancelled 4 Nov 2026, 15:31:59")
+        XCTAssertEqual(labels["today"],"Opened 1 Nov 2026, 01:35")
+        XCTAssertEqual(visitDates([["id":"j","status":"open"]],zone)["j"],"")
+    }
+
     func testOnlyExpandMatchingPickerTitlesAndOnlyTimeMatchingUnits() {
         let first = job("a")
         XCTAssertEqual(workLabels([first],zone)["a"],WorkLabel(detail:"",picker:"WO-1050 · Grove Bakery"))

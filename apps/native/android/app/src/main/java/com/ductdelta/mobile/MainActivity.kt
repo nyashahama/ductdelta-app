@@ -135,7 +135,9 @@ class MainActivity : ComponentActivity() {
                             // Four 48 dp controls plus the row padding.
                             window.width.toDp() - 4 * 48.dp - 20.dp < 18.sp.toDp() * 5.1f
                         }
-                        if (shortTitle) Copy("Visit",Ink,18,true,
+                        if (page == Page.FIND) Box(Modifier.weight(1f).padding(vertical=4.dp)) {
+                            Input("q","Find a job","Find a job",onSearch = ::retryLookup)
+                        } else if (shortTitle) Copy("Visit",Ink,18,true,
                             Modifier.weight(1f).clearAndSetSemantics { contentDescription = page.title })
                         else Copy(page.title, Ink, 18, true, Modifier.weight(1f))
                         if (page == Page.JOB && record.id.isNotEmpty() && record.id == route.id) JobMenu()
@@ -143,10 +145,12 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.width(8.dp))
                         Logo()
                         Spacer(Modifier.weight(1f))
-                        IconButton({ go(Page.FIND) }) { Icon(Icons.Default.Search,"Find a job", tint = Ink) }
+                    }
+                    if (!nested || page == Page.HISTORY) {
+                        IconButton({ go(Page.FIND,context=field("assigned")) }) { Icon(Icons.Default.Search,"Find a job", tint = Ink) }
                     }
                     if (target != null) VisitMenu(target)
-                    else if (page != Page.READING) IconButton({ perform { refresh() } }) { Icon(Icons.Default.Refresh,"Refresh", tint = Blue) }
+                    else if (page != Page.READING && page != Page.FIND) IconButton({ perform { refresh() } }) { Icon(Icons.Default.Refresh,"Refresh", tint = Blue) }
                 }
             }
             if (page != Page.SYNC && (workspace.offline || workspace.queue.isNotEmpty())) {
@@ -174,7 +178,9 @@ class MainActivity : ComponentActivity() {
             if (editFailure.isNotEmpty() || (error.isNotEmpty() || notice.isNotEmpty()) && focusRequest.isEmpty()) scroll.scrollTo(0)
         }
         var viewport by remember { mutableIntStateOf(0) }
-        Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth()
+        if (page == Page.FIND && signedIn && !locked && !workspace.updateRequired) {
+            JobMatches(Modifier.weight(1f).widthIn(max=680.dp).fillMaxWidth(),compact)
+        } else Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth()
             .onSizeChanged { viewport = it.height }.verticalScroll(scroll)
             .padding(horizontal = if (!signedIn) signIn.page.dp else if (compact) 14.dp else 20.dp)
             .padding(top = if (typing || page == Page.READING) 4.dp else 12.dp, bottom = meter?.bottom?.dp ?: 24.dp),
@@ -311,7 +317,8 @@ class MainActivity : ComponentActivity() {
         return
     }
     when (page) {
-        Page.DAY, Page.FIND, Page.HISTORY -> Jobs()
+        Page.DAY, Page.HISTORY -> Jobs()
+        Page.FIND -> Unit // The search header owns its own lazy list.
         Page.NEW, Page.JOB, Page.START, Page.UNIT, Page.IDENTIFY -> WorkOrder()
         Page.PROFILE, Page.SYNC, Page.CORRECT, Page.ACCOUNT, Page.DRAFTS, Page.DEVICES, Page.SIGNOUT -> Profile()
         Page.LIBRARY, Page.DOCUMENT -> Library()

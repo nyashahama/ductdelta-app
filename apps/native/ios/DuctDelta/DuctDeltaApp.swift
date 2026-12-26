@@ -124,6 +124,12 @@ struct FieldScreen: View {
                             proxy.scrollTo("start",anchor:.top)
                         }
                         .onChange(of:m.signedIn) { _,_ in proxy.scrollTo("start",anchor:.top) }
+                        .task(id:route.page == .find ? m.lookup : nil) {
+                            guard route.page == .find else { return }
+                            let query = m.lookup
+                            proxy.scrollTo("start",anchor:.top)
+                            await m.findJobs(query)
+                        }
                         .task(id:m.busy ? "" : m.focusRequest) {
                             let request = m.focusRequest
                             guard !m.busy, !request.isEmpty else { return }
@@ -233,7 +239,9 @@ struct FieldScreen: View {
         HStack(spacing:5) {
             if nested {
                 Button { m.back() } label: { Image(systemName:"chevron.left").frame(width:48,height:48) }.accessibilityLabel("Back")
-                if m.visitTarget != nil {
+                if route.page == .find {
+                    input("q","Find a job","Find a job",done:m.retryLookup).padding(.vertical,4)
+                } else if m.visitTarget != nil {
                     ViewThatFits(in:.horizontal) {
                         copy("Diagnosis",.ink,18,true).fixedSize(horizontal:true,vertical:true)
                         copy("Visit",.ink,18,true)
@@ -245,11 +253,15 @@ struct FieldScreen: View {
             } else {
                 logo.padding(.leading,10)
                 Spacer()
-                Button { m.go(.find) } label: { Image(systemName:"magnifyingglass").frame(width:48,height:48) }.accessibilityLabel("Find a job")
+            }
+            if !nested || route.page == .history {
+                Button { m.go(.find,"",field("assigned")) } label: {
+                    Image(systemName:"magnifyingglass").frame(width:48,height:48)
+                }.accessibilityLabel("Find a job")
             }
             if let target = m.visitTarget {
                 VisitMenu(m:m,target:target)
-            } else if route.page != .reading {
+            } else if route.page != .reading && route.page != .find {
                 Button { m.perform { try await m.refresh() } } label: {
                     Image(systemName:"arrow.clockwise").frame(width:48,height:48)
                 }.accessibilityLabel("Refresh")
@@ -288,7 +300,7 @@ struct FieldScreen: View {
         })
         let problem = m.supplyWarnings.first(where:{ $0.field == name })?.message
         return VStack(alignment:.leading,spacing:6) {
-            copy(label,.ink,15,true)
+            if route.page != .find { copy(label,.ink,15,true) }
             HStack(spacing:0) {
                 TextField(label,text:value,prompt:Text(hint).foregroundColor(.muted),axis:lines > 1 ? .vertical : .horizontal)
                     .lineLimit(lines...max(lines,lines > 1 ? 8 : 1))
@@ -382,7 +394,8 @@ struct FieldScreen: View {
             if !m.busy { action("Try again") { m.perform { try await m.load() } } }
         } else {
             switch route.page {
-            case .day,.find,.history: jobs
+            case .day,.history: jobs
+            case .find: jobMatches
             case .new,.job,.start,.unit,.identify: workOrder
             case .profile,.sync,.correct,.account,.drafts,.devices,.signOut: profile
             case .library,.document: library

@@ -183,7 +183,7 @@ internal val LocalTypingHeight = compositionLocalOf { 0 }
         }
     }
     Column(Modifier.fillMaxWidth().bringIntoViewRequester(requester),verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Copy(label,Ink,15,true,Modifier.onSizeChanged { labelHeight = it.height })
+        if (route.page != Page.FIND) Copy(label,Ink,15,true,Modifier.onSizeChanged { labelHeight = it.height })
         OutlinedTextField(value, { input ->
             if (name == "code") enterCode(input) else set(name,input)
         }, Modifier.fillMaxWidth().focusRequester(target).onFocusChanged { focused = it.isFocused }.then(semantic).semantics {

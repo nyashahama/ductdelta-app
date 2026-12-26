@@ -9,12 +9,16 @@ private struct WorkRow {
     let id:String
     let short:String
     let full:String
-    let opened:String
+    let date:String
+    let action:String
 
-    init(_ job:Record) {
+    init(_ job:Record,_ search:Bool) {
         let asset = job.obj("asset"), unit = visitUnit(asset)
         id = job.id
-        opened = job.str("opened_at")
+        let status = job.str("status")
+        let completed = search && ["closed","cancelled"].contains(status) && !job.str("closed_at").isEmpty
+        date = job.str(completed ? "closed_at" : "opened_at")
+        action = completed ? (status == "closed" ? "Closed" : "Cancelled") : "Opened"
         short = [singleLine(job.str("external_ref")),singleLine(unit.title)].joinedNonEmpty()
         full = [short,singleLine(asset.str("site_address")),unit.title == unit.equipment ? "" : singleLine(unit.equipment),
                 unit.serial.isEmpty ? "" : "S/N " + singleLine(unit.serial)].joinedNonEmpty()
@@ -23,23 +27,23 @@ private struct WorkRow {
 
 /// Pass one visible group (one local completion date in History) after withJobSite.
 /// Compare wall times for display, then actual instants to order a repeated hour.
-func workLabels(_ jobs:[Record],_ zone:TimeZone) -> [String:WorkLabel] {
+func workLabels(_ jobs:[Record],_ zone:TimeZone,search:Bool = false) -> [String:WorkLabel] {
     var labels = [String:WorkLabel]()
     let clock = DateFormatter()
     clock.locale = Locale(identifier:"en_US_POSIX")
     clock.timeZone = zone
     clock.dateFormat = "d MMM yyyy, HH:mm:ss"
     let precise = Date.ISO8601FormatStyle(includingFractionalSeconds:true)
-    let rows = jobs.map(WorkRow.init)
+    let rows = jobs.map { WorkRow($0,search) }
     let titles = Dictionary(grouping:rows) { $0.short.lowercased() }
     for group in Dictionary(grouping:rows,by:{ $0.full.lowercased() }).values {
-        if group.count == 1,let row = group.first {
+        if !search,group.count == 1,let row = group.first {
             let unique = titles[row.short.lowercased()]?.count == 1
             labels[row.id] = WorkLabel(detail:"",picker:unique ? row.short : row.full)
             continue
         }
         let times = group.map { row in
-            let instant = (try? precise.parse(row.opened)) ?? timestamp(row.opened)
+            let instant = (try? precise.parse(row.date)) ?? timestamp(row.date)
             let stamp = instant.map(clock.string(from:)) ?? ""
             return (row:row,instant:instant,stamp:stamp)
         }
@@ -53,10 +57,14 @@ func workLabels(_ jobs:[Record],_ zone:TimeZone) -> [String:WorkLabel] {
             for (index,item) in sorted.enumerated() {
                 let number = sorted.count > 1 ? "\(index + 1) of \(sorted.count)" : ""
                 let detail = stamp.isEmpty ? (number.isEmpty ? "" : "Visit " + number)
-                    : ["Opened " + stamp,number].joinedNonEmpty()
+                    : [item.row.action + " " + stamp,number].joinedNonEmpty()
                 labels[item.row.id] = WorkLabel(detail:detail,picker:[item.row.full,detail].joinedNonEmpty())
             }
         }
     }
     return labels
+}
+
+func visitDates(_ jobs:[Record],_ zone:TimeZone) -> [String:String] {
+    workLabels(jobs,zone,search:true).mapValues(\.detail)
 }

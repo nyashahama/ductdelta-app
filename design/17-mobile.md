@@ -77,7 +77,10 @@ source paths, schema and web checks describe the earlier client.
   them with the live result, including an empty page. Keep local site
   matches on unsent jobs. Refused queries never reveal a saved preview.
   Each edit or retry supersedes earlier replies, including a repeat of
-  the same query. Keep the field editable during the network check.
+  the same query. Keep the field editable in the header during the
+  network check. Open it from Day or History with the current scope.
+  Use company time for the opening, closing or cancellation date.
+  Show the timestamp at the top of each match, before the fault text.
 - Day highlights one active visit and gives the technician a job picker.
   Distinguish similar calls with equipment, serial, site and precise opening
   time. Keep the continuation action available from the top-level screens.

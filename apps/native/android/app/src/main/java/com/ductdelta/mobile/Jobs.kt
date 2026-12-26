@@ -67,11 +67,10 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
 
 @Composable fun FieldModel.Jobs() {
     val today = route.page == Page.DAY
-    val find = route.page == Page.FIND
     val filter = field("q")
     val scope = field("assigned").ifBlank { "me" }
     val search = { search(query("/jobs", "assigned" to field("assigned").ifBlank { "me" }, "q" to field("q"), "include" to "details", "limit" to "50",
-        "view" to if (today) "day" else if (find) "" else "history")) }
+        "view" to if (today) "day" else "history")) }
     val source = if (results.has("items")) results else record
     val jobs = listJobs(source.rows("items"),workspace.queue,route.page,filter,results.has("items"))
     val labels = if (route.page == Page.HISTORY) emptyMap() else workLabels(jobs.map { workspace.withJobSite(it) },zone)
@@ -89,10 +88,6 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         set("assigned",it)
         results = obj()
         search()
-    }
-    if (find) {
-        Input("q","Site, unit, reference or issue","Search work orders",onSearch = search)
-        Action("Search", icon = Icons.Default.Search, onClick = search)
     }
     if (source.flag("saved") && jobs.isNotEmpty())
         Copy(if (route.page == Page.HISTORY) "Showing completed jobs saved on this phone." else "Showing saved jobs.",Blue,15,true)

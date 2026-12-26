@@ -13,6 +13,17 @@ class WorkLabelsTests {
     private fun job(id:String,opened:String = "2026-11-01T05:35:12Z") =
         obj("id" to id,"opened_at" to opened,"external_ref" to "WO-1050","asset" to unit)
 
+    @Test fun searchSeparatesOpeningTimesFromCompletionTimes() {
+        val first = job("one").put("status","closed").put("closed_at","2026-11-04T20:31:58Z")
+        val second = job("two").put("status","cancelled").put("closed_at","2026-11-04T20:31:59Z")
+        val current = job("today").put("status","in_progress")
+        val labels = visitDates(listOf(first,second,current),zone)
+        assertEquals("Closed 4 Nov 2026, 15:31:58",labels["one"])
+        assertEquals("Cancelled 4 Nov 2026, 15:31:59",labels["two"])
+        assertEquals("Opened 1 Nov 2026, 01:35",labels["today"])
+        assertEquals("",visitDates(listOf(obj("id" to "j","status" to "open")),zone)["j"])
+    }
+
     @Test fun onlyExpandMatchingPickerTitlesAndOnlyTimeMatchingUnits() {
         val first = job("a")
         assertEquals(WorkLabel("","WO-1050 · Grove Bakery"),workLabels(listOf(first),zone)["a"])

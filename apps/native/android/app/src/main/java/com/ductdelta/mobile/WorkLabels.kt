@@ -7,11 +7,14 @@ import java.util.Locale
 
 data class WorkLabel(val detail:String,val picker:String)
 
-private class WorkRow(job:Record) {
+private class WorkRow(job:Record,search:Boolean) {
     private val asset = job.obj("asset")
     private val unit = visitUnit(asset)
     val id = job.id
-    val opened = job.str("opened_at")
+    private val status = job.str("status")
+    private val completed = search && status in listOf("closed","cancelled") && job.str("closed_at").isNotEmpty()
+    val date = job.str(if (completed) "closed_at" else "opened_at")
+    val action = if (!completed) "Opened" else if (status == "closed") "Closed" else "Cancelled"
     val short = joined(singleLine(job.str("external_ref")),singleLine(unit.title))
     val full = joined(short,singleLine(asset.str("site_address")),
         if (unit.title == unit.equipment) "" else singleLine(unit.equipment),
@@ -20,20 +23,20 @@ private class WorkRow(job:Record) {
 
 // Pass one visible group (one local completion date in History) after withJobSite.
 // Compare wall times for display, then actual instants to order a repeated hour.
-fun workLabels(jobs:List<Record>,zone:ZoneId):Map<String,WorkLabel> {
+fun workLabels(jobs:List<Record>,zone:ZoneId,search:Boolean = false):Map<String,WorkLabel> {
     data class Time(val row:WorkRow,val instant:Instant?,val stamp:String)
     val labels = mutableMapOf<String,WorkLabel>()
     val clock = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm:ss",Locale.ENGLISH).withZone(zone)
-    val rows = jobs.map(::WorkRow)
+    val rows = jobs.map { WorkRow(it,search) }
     val titles = rows.groupingBy { it.short.lowercase() }.eachCount()
     for (group in rows.groupBy { it.full.lowercase() }.values) {
-        if (group.size == 1) {
+        if (!search && group.size == 1) {
             val row = group.single()
             labels[row.id] = WorkLabel("",if (titles[row.short.lowercase()] == 1) row.short else row.full)
             continue
         }
         val times = group.map { row ->
-            val instant = runCatching { Instant.parse(row.opened) }.getOrNull()
+            val instant = runCatching { Instant.parse(row.date) }.getOrNull()
             Time(row,instant,instant?.let(clock::format).orEmpty())
         }
         val minutes = times.groupingBy { it.stamp.dropLast(3) }.eachCount()
@@ -45,10 +48,13 @@ fun workLabels(jobs:List<Record>,zone:ZoneId):Map<String,WorkLabel> {
                 val number = if (sorted.size > 1) "${index + 1} of ${sorted.size}" else ""
                 val detail = if (stamp.isEmpty()) {
                     if (number.isEmpty()) "" else "Visit $number"
-                } else joined("Opened $stamp",number)
+                } else joined(item.row.action + " " + stamp,number)
                 labels[item.row.id] = WorkLabel(detail,joined(item.row.full,detail))
             }
         }
     }
     return labels
 }
+
+fun visitDates(jobs:List<Record>,zone:ZoneId):Map<String,String> =
+    workLabels(jobs,zone,search=true).mapValues { it.value.detail }

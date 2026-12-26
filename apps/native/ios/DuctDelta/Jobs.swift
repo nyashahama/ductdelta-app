@@ -75,10 +75,6 @@ extension FieldScreen {
                 jobSearch()
             }
         }
-        if route.page == .find {
-            input("q","Site, unit, reference or issue","Search work orders",done:jobSearch)
-            action("Search",symbol:"magnifyingglass",jobSearch)
-        }
         if source.flag("saved") && !orders.isEmpty {
             copy(route.page == .history ? "Showing completed jobs saved on this phone." : "Showing saved jobs.",.cobalt,15,true)
         }
