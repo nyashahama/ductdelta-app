@@ -3,6 +3,27 @@ import XCTest
 @testable import FieldKit
 
 final class VisitLogTests: XCTestCase {
+    func testAnActiveLogMayNameTheLinkedUnitButNeverFillAnEndedSnapshot() {
+        let visit: Record = ["id": "v", "job_id": "j", "status": "active"]
+        let job: Record = [
+            "id": "j", "status": "in_progress", "session": visit, "asset_id": "now", "assigned_to": "tech",
+            "asset": ["id": "now", "model_text": "AR-48", "serial": "A1452"],
+        ]
+        let missing = "Original equipment details unavailable."
+        XCTAssertEqual(LogEquipment(visit, job, "tech").label, "Current unit · AR-48 · A1452")
+        XCTAssertEqual(LogEquipment(visit, job, "other").label, missing)
+        XCTAssertEqual(LogEquipment(visit.adding(["status": "abandoned"]), job, "tech").label, missing)
+        XCTAssertEqual(LogEquipment(visit.adding(["status": "closed"]), job, "tech").label, missing)
+        XCTAssertEqual(LogEquipment(visit.adding(["id": "old"]), job, "tech").label, missing)
+        XCTAssertEqual(LogEquipment(visit, job.adding(["asset_id": "new"]), "tech").label, missing)
+        let original: Record = ["id": "older", "model_text": "B7", "serial": "XY-4"]
+        let ended = visit.adding(["equipment_at_start": original, "status": "abandoned"])
+        let past = LogEquipment(ended, job, "tech")
+        XCTAssertEqual(past.label, "At diagnosis · B7 · XY-4")
+        XCTAssertTrue(past.changed)
+        XCTAssertFalse(LogEquipment(ended, job.adding(["id": "elsewhere"]), "tech").changed)
+    }
+
     func testOlderEntriesAppendWithoutCountingTranscriptsOrRenumberingPhotos() {
         var events: [Record] = [
             ["id": "a", "seq": 1, "kind": "photo"],

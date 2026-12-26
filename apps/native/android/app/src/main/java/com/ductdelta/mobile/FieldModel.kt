@@ -1009,6 +1009,9 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             results = obj()
             throw ServiceError(0, "This record does not match the visit.")
         }
+        if (route.page == Page.LOG)
+            currentWork =
+                runCatching { workspace.cached("/jobs/" + route.context) }.getOrDefault(obj())
         var data = if (isJob) jobView(fromServer, workspace.queue) else fromServer
         if (route.page == Page.JOB)
             reportLinks =

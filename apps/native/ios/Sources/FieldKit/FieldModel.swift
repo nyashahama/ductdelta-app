@@ -855,6 +855,9 @@ final class FieldModel {
             results = [:]
             throw ServiceError("This record does not match the visit.")
         }
+        if route.page == .log {
+            currentWork = (try? workspace.cached("/jobs/" + route.context)) ?? [:]
+        }
         var data = isJob ? jobView(fromServer, workspace.queue) : fromServer
         if route.page == .job {
             reportLinks = workspace.reportOptions(route.id, offline: workspace.offline || data.flag("saved"))

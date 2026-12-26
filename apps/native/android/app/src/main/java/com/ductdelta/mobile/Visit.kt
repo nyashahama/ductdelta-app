@@ -146,16 +146,9 @@ fun FieldModel.Visit() {
             if (route.page == Page.EVIDENCE) "Latest synced evidence · Read only"
             else "Visit log · Read only"
         )
-        val original = view.obj("equipment_at_start")
-        Copy(
-            if (original.equipment.isEmpty()) "Original equipment details unavailable."
-            else "At diagnosis · " + original.equipment
-        )
-        if (
-            original.id.isNotEmpty() &&
-                currentWork.length() > 0 &&
-                currentWork.str("asset_id") != original.id
-        ) {
+        val identity = LogEquipment(view, currentWork, user.id)
+        Copy(identity.label)
+        if (identity.changed) {
             Alert("The equipment on this job has changed since diagnosis.")
         }
     }

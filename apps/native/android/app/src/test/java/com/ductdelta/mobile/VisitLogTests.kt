@@ -6,6 +6,42 @@ import org.junit.Test
 
 class VisitLogTests {
     @Test
+    fun anActiveLogMayNameTheLinkedUnitButNeverFillAnEndedSnapshot() {
+        val visit = obj("id" to "v", "job_id" to "j", "status" to "active")
+        val job =
+            obj(
+                "id" to "j",
+                "status" to "in_progress",
+                "session" to visit,
+                "asset_id" to "now",
+                "assigned_to" to "tech",
+                "asset" to obj("id" to "now", "model_text" to "AR-48", "serial" to "A1452"),
+            )
+        val missing = "Original equipment details unavailable."
+        assertEquals("Current unit · AR-48 · A1452", LogEquipment(visit, job, "tech").label)
+        assertEquals(missing, LogEquipment(visit, job, "other").label)
+        assertEquals(
+            missing,
+            LogEquipment(visit.adding(obj("status" to "abandoned")), job, "tech").label,
+        )
+        assertEquals(
+            missing,
+            LogEquipment(visit.adding(obj("status" to "closed")), job, "tech").label,
+        )
+        assertEquals(missing, LogEquipment(visit.adding(obj("id" to "old")), job, "tech").label)
+        assertEquals(
+            missing,
+            LogEquipment(visit, job.adding(obj("asset_id" to "new")), "tech").label,
+        )
+        val original = obj("id" to "older", "model_text" to "B7", "serial" to "XY-4")
+        val ended = visit.adding(obj("equipment_at_start" to original, "status" to "abandoned"))
+        val past = LogEquipment(ended, job, "tech")
+        assertEquals("At diagnosis · B7 · XY-4", past.label)
+        assertTrue(past.changed)
+        assertFalse(LogEquipment(ended, job.adding(obj("id" to "elsewhere")), "tech").changed)
+    }
+
+    @Test
     fun olderEntriesAppendWithoutCountingTranscriptsOrRenumberingPhotos() {
         val events =
             mutableListOf(

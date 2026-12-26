@@ -51,3 +51,30 @@ fun visitSymptomPreview(text: String): String {
     if (compact.codePointCount(0, compact.length) <= 96) return compact
     return compact.substring(0, compact.offsetByCodePoints(0, 95)).trimEnd() + "…"
 }
+
+// Historical logs keep the original snapshot even if the job has since moved.
+class LogEquipment(visit: Record, job: Record, user: String) {
+    val label: String
+    val changed: Boolean
+
+    init {
+        val original = visit.obj("equipment_at_start")
+        val asset = job.obj("asset")
+        changed =
+            original.id.isNotEmpty() &&
+                job.id.isNotEmpty() &&
+                job.id == visit.str("job_id") &&
+                job.str("asset_id") != original.id
+        label =
+            when {
+                original.equipment.isNotEmpty() -> "At diagnosis · " + original.equipment
+                visit.str("status") == "active" &&
+                    job.obj("session").str("status") == "active" &&
+                    visitWritable(job, visit, user, emptyList()) &&
+                    asset.id.isNotEmpty() &&
+                    asset.id == job.str("asset_id") &&
+                    asset.equipment.isNotEmpty() -> "Current unit · " + asset.equipment
+                else -> "Original equipment details unavailable."
+            }
+    }
+}

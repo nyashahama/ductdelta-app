@@ -87,13 +87,9 @@ extension FieldScreen {
             } else {
                 if !symptom.isEmpty { VisitSymptom(text: symptom, inLog: false) }
                 kicker(route.page == .evidence ? "Latest synced evidence · Read only" : "Visit log · Read only")
-                let original = session.obj("equipment_at_start")
-                copy(
-                    original.equipment.isEmpty
-                        ? "Original equipment details unavailable." : "At diagnosis · " + original.equipment)
-                if !original.id.isEmpty && !route.context.isEmpty && !m.currentWork.isEmpty
-                    && m.currentWork.str("asset_id") != original.id
-                {
+                let identity = LogEquipment(session, m.currentWork, m.user.id)
+                copy(identity.label)
+                if identity.changed {
                     warning("The equipment on this job has changed since diagnosis.")
                 }
             }

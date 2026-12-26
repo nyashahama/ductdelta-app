@@ -42,3 +42,27 @@ func visitSymptomPreview(_ text: String) -> String {
     guard compact.unicodeScalars.count > 96 else { return compact }
     return String(compact.unicodeScalars.prefix(95)).trimmingCharacters(in: .whitespaces) + "…"
 }
+
+/// Historical logs keep the original snapshot even if the job has since moved.
+struct LogEquipment {
+    let label: String
+    let changed: Bool
+
+    init(_ visit: Record, _ job: Record, _ user: String) {
+        let original = visit.obj("equipment_at_start")
+        let asset = job.obj("asset")
+        changed =
+            !original.id.isEmpty && !job.id.isEmpty && job.id == visit.str("job_id")
+            && job.str("asset_id") != original.id
+        if !original.equipment.isEmpty {
+            label = "At diagnosis · " + original.equipment
+        } else if visit.str("status") == "active", job.obj("session").str("status") == "active",
+            visitWritable(job, visit, user, []), !asset.id.isEmpty, asset.id == job.str("asset_id"),
+            !asset.equipment.isEmpty
+        {
+            label = "Current unit · " + asset.equipment
+        } else {
+            label = "Original equipment details unavailable."
+        }
+    }
+}

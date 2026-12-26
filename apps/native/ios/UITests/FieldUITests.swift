@@ -255,6 +255,8 @@ final class FieldUITests: XCTestCase {
         capture("04-visit")
         tap("Visit log")
         XCTAssertTrue(app.staticTexts["VISIT LOG · READ ONLY"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(
+            app.staticTexts["Current unit · Aero · AR-48 · A1452"].firstMatch.waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["Note"].exists)
         XCTAssertFalse(app.buttons["More actions"].exists)
         capture("47-visit-log")

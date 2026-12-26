@@ -88,6 +88,9 @@ source paths, schema and web checks describe the earlier client.
 - In an active visit, give the read-only log, note entry and More actions
   separate toolbar buttons. Use the shorter Visit title when text grows.
   The site heading and unit stay together above the check.
+  In the read-only log, distinguish **At diagnosis** from **Current unit**.
+  With no snapshot, show the linked unit only for the assigned, matching active
+  visit. An ended visit never inherits today's unit.
 - For a reading, show the expected range, unit and exact entered digits.
   On a compact screen use the linear scale and keep the sign, decimal,
   correction and save controls in reach. A changed unusual reading requires
