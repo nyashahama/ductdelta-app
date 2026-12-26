@@ -146,8 +146,12 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
 
 @Composable private fun FieldModel.UnitManualLink(id:String,unit:Record) {
     val target = unitManualRoute(id,unit)
-    if (target != null) Link("Unit manuals",Icons.AutoMirrored.Filled.List) { go(Page.LIBRARY,target.id,target.context) }
-    else Copy("No matching manuals for this unit.",Muted,15)
+    if (target != null) Link("Unit manuals",Icons.AutoMirrored.Filled.List,workspace.manuals.state.summary(unit).orEmpty()) {
+        go(Page.LIBRARY,target.id,target.context)
+    } else {
+        Copy("No matching manuals for this unit.",Muted,15)
+        ManualHelp()
+    }
 }
 
 @Composable fun FieldModel.WorkOrder() {
@@ -267,7 +271,7 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     EarlierSafety()
     Heading(asset.title())
     Copy(asset.equipment)
-    if (!asset.flag("has_manuals")) Alert("No matching manual is available. Check the model and use verified references only.")
+    if (!asset.flag("has_manuals")) Alert("There’s no matching manual. Suggested checks are unverified. Check the model and use verified references only.")
     val existing = record.obj("session")
     val comparing = existing.str("status") in listOf("active","concluded")
     if (comparing) {

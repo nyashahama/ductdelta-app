@@ -163,8 +163,11 @@ extension FieldScreen {
 
     @ViewBuilder private func unitManualLink(_ id:String,_ unit:Record) -> some View {
         if let target = unitManualRoute(id,unit) {
-            link("Unit manuals","book") { m.go(.library,target.id,target.context) }
-        } else { copy("No matching manuals for this unit.",.muted,15) }
+            link("Unit manuals","book",workspace.manuals.state.summary(unit) ?? "") { m.go(.library,target.id,target.context) }
+        } else {
+            copy("No matching manuals for this unit.",.muted,15)
+            manualHelp
+        }
     }
 
     @ViewBuilder var jobDetail: some View {
@@ -274,7 +277,7 @@ extension FieldScreen {
         } else {
             heading(unit.site)
             copy(unit.equipment)
-            if !unit.flag("has_manuals") { warning("No matching manual is available. Check the model and use verified references only.") }
+            if !unit.flag("has_manuals") { warning("There’s no matching manual. Suggested checks are unverified. Check the model and use verified references only.") }
             if comparing && m.results.id != existing.id {
                 warning("Review the current visit before continuing.")
                 requestAction("Reload visit") { m.perform { try await m.load() } }

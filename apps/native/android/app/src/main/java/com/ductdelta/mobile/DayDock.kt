@@ -111,5 +111,6 @@ import kotlinx.coroutines.CancellationException
         }
         Copy(job.str("reported_fault").take(140),White,16)
         Copy(unit.str("site_address"),Sky,15)
+        workspace.manuals.state.summary(unit)?.let { Copy("Manual · $it",Sky,14) }
     }
 }

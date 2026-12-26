@@ -37,6 +37,23 @@ extension FieldScreen {
         return field("filterName").fallback(assigned ?? catalog.model(modelID).str("title"))
     }
 
+    @ViewBuilder var manualHelp:some View {
+        if workspace.offline {
+            copy("Ask your lead to add the manual or check the model match.")
+        } else if let upload = workspace.manualUpload, let url = URL(string:upload) {
+            link("Upload a manual","arrow.up.right.square","Sign in separately in your browser") {
+                guard workspace.manualUpload == upload, !workspace.offline else { return }
+                openURL(url) { accepted in
+                    if !accepted { m.error = "Couldn’t open the upload page." }
+                }
+            }
+        } else {
+            action("Find the manual contact",primary:false) {
+                m.perform { m.notice = try await workspace.manualAdvice() }
+            }
+        }
+    }
+
     @ViewBuilder var library:some View {
         if let source = m.unitLibrary,!m.manualAccess {
             if shelf.state.revision == 0 && m.busy { copy("Checking unit references…") }
@@ -61,8 +78,12 @@ extension FieldScreen {
             }
             input("q","Search manuals","Fault code, part or keyword",done:searchLibrary)
             libraryMenu("Page type",pageTypes,field("kind")) { set("kind",$0) }
-            if !field("q").isEmpty && document.isEmpty { action("Search",symbol:"magnifyingglass",searchLibrary) }
-            if m.deniedSearch.contains(m.libraryRequest) {
+            let term = field("q")
+            if validManualQuery(term) && document.isEmpty { action("Search",symbol:"magnifyingglass",searchLibrary) }
+            if !term.isEmpty && !validManualQuery(term) {
+                warning("Use up to 300 characters for a manual search.")
+                action("Clear search",primary:false) { set("q",""); m.focusRequest = "q" }
+            } else if m.deniedSearch.contains(m.libraryRequest) {
                 warning("Reconnect and retry to check access to these references.")
             } else if field("q").isEmpty && field("kind").isEmpty { savedManuals }
             else {
@@ -73,12 +94,7 @@ extension FieldScreen {
                     kicker("Search results")
                     if list.isEmpty {
                         copy("No matching references. Try another code or keyword.")
-                        action("Find the manual contact",primary:false) {
-                            m.perform {
-                                let contact = try await workspace.get("/library/contact",save:false)
-                                m.notice = "Ask " + contact.str("name").fallback("your administrator") + " to add the manual."
-                            }
-                        }
+                        manualHelp
                     } else { referenceRows(list) }
                 }
                 action("Clear search",primary:false) { set("q",""); set("kind",""); m.focusRequest = "q" }
@@ -103,7 +119,7 @@ extension FieldScreen {
     }
 
     private func searchLibrary() {
-        if field("q").isEmpty || !field("document").isEmpty { m.results = [:] }
+        if !validManualQuery(field("q")) || !field("document").isEmpty { m.results = [:] }
         else { m.search(m.libraryRequest) }
     }
 
@@ -181,6 +197,11 @@ extension FieldScreen {
         let pages = catalog.pages(model)
         let documents = books(pages)
         let selected = field("document")
+        if !model.isEmpty && pages.count < catalog.byID.count {
+            action("View saved pages",primary:false) {
+                if route.id.isEmpty { selectModel("","") } else { m.go(.library) }
+            }
+        }
         if let book = documents.first(where:{ selected.isEmpty || $0.str("document_id") == selected }) {
             let document = book.str("document_id")
             let rows = pages.filter { $0.str("document_id") == document }
@@ -214,7 +235,22 @@ extension FieldScreen {
             referenceRows(rows)
         } else if selected.isEmpty {
             kicker("Saved on this phone")
-            copy(shelf.downloads.isEmpty ? "No saved manual yet. Open a unit with a linked model to download its references." : "Downloading unit references…")
+            if !model.isEmpty {
+                if !shelf.isDownloading(model) {
+                    copy("No pages saved for this model. Connect to update its references.")
+                    manualHelp
+                }
+            } else if !shelf.downloads.isEmpty {
+                copy("Downloading unit references…")
+            } else if workspace.offline {
+                copy("No pages saved on this phone. Connect to download references from a linked unit.")
+            } else if m.companyManuals == .processing {
+                copy("A manual is processing. Check again when it’s ready.")
+            } else if !m.busy {
+                copy(m.companyManuals == .empty ? "Your company hasn’t added manuals yet." :
+                    "No pages saved on this phone. Search online or open a unit to save its manual.")
+                manualHelp
+            }
         }
     }
 

@@ -82,6 +82,7 @@ extension FieldScreen {
             }
             copy(String(job.str("reported_fault").prefix(140)),.white,16)
             if !unit.str("site_address").isEmpty { copy(unit.str("site_address"),.sky,15) }
+            if let status = workspace.manuals.state.summary(unit) { copy("Manual · " + status,.sky,14) }
         }
     }
 }

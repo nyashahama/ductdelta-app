@@ -34,8 +34,13 @@ final class UnitManualTests:XCTestCase {
         try await model.open(Route(.document,"p","m"))
         XCTAssertFalse(model.manualAccess)
         XCTAssertTrue(model.record.isEmpty)
+        api.request = { path,_ in
+            XCTAssertEqual(path,"/documents?limit=1")
+            return ["items":[Record]()]
+        }
         try await model.open(Route(.library))
         XCTAssertTrue(model.manualAccess)
+        XCTAssertEqual(model.companyManuals,.empty)
     }
 
     @MainActor func testOnlyAFreshMatchRestoresTheUnitAfterRestart() async throws {

@@ -176,6 +176,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     private var foreground = true
     var modelOptions by mutableStateOf(emptyList<Record>())
     val deniedSearch = mutableStateListOf<String>()
+    var companyManuals by mutableStateOf(ManualPresence.UNKNOWN)
     val unitLibrary:Route? get() {
         val source = if (route.page == Page.DOCUMENT) stack.dropLast(1).lastOrNull() else route
         return source?.takeIf { it.page == Page.LIBRARY && it.id.isNotEmpty() }
@@ -588,7 +589,9 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             record = when (route.page) {
                 Page.LIBRARY -> {
                     val shelf = workspace.manuals
+                    companyManuals = ManualPresence.UNKNOWN
                     shelf.load()
+                    if (route.id.isEmpty() && shelf.state.index.byID.isEmpty()) companyManuals = workspace.checkManualPresence()
                     if (shelf.assigned.isEmpty()) prepare(workspace.cached(dayPath))
                     if (!workspace.offline) workspace.linkedManual(route)?.let { saveManuals(it) }
                     obj()
@@ -726,7 +729,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             loadDay(append,::prepare,path)
             return@perform
         }
-        if (route.page == Page.LIBRARY && (!manualAccess || field("document").isNotEmpty())) { results = obj(); return@perform }
+        if (route.page == Page.LIBRARY && (!manualAccess || field("document").isNotEmpty() || !validManualQuery(field("q")))) { results = obj(); return@perform }
         val base = if (append) searchPath else path
         val request = if (append) searchPath + "&cursor=" + java.net.URLEncoder.encode(results.str("next_cursor"), "UTF-8") else path
         val data = try {
@@ -792,7 +795,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (shelf.assigned == units && preparing?.isActive == true) return
         preparing?.cancel()
         shelf.assigned = units
-        if (!foreground || workspace.offline || units.isEmpty()) return
+        if (!foreground || units.isEmpty()) return
         preparing = viewModelScope.launch {
             try { shelf.load() } catch (_:Exception) { return@launch }
             var started = false

@@ -58,6 +58,21 @@ private fun ManualState.pageStatus(id:String):String {
     }
 }
 
+@Composable fun FieldModel.ManualHelp() {
+    val upload = workspace.manualUpload
+    val opener = androidx.compose.ui.platform.LocalUriHandler.current
+    if (workspace.offline) Copy("Ask your lead to add the manual or check the model match.")
+    else if (upload != null) {
+        Link("Upload a manual",Icons.Default.Add,"Sign in separately in your browser") {
+            if (workspace.manualUpload == upload && !workspace.offline) {
+                runCatching { opener.openUri(upload) }.onFailure { error = "Couldn’t open the upload page." }
+            }
+        }
+    } else Action("Find the manual contact",false) {
+        perform { notice = workspace.manualAdvice() }
+    }
+}
+
 @Composable fun FieldModel.Library() {
     val shelf = workspace.manuals
     val state = shelf.state
@@ -116,14 +131,18 @@ private fun ManualState.pageStatus(id:String):String {
         Action("Search all manuals",false) {
             set("document","")
             set("jump","")
-            if (term.isNotEmpty()) search(libraryRequest)
+            if (validManualQuery(term)) search(libraryRequest)
         }
     }
-    val find = { if (term.isNotEmpty() && document.isEmpty()) search(libraryRequest) else results = obj() }
+    val valid = validManualQuery(term)
+    val find = { if (valid && document.isEmpty()) search(libraryRequest) else results = obj() }
     Input("q","Search manuals","Fault code, part or keyword",onSearch = find)
     LibraryMenu("Page type",pageTypes,field("kind")) { set("kind",it) }
-    if (term.isNotEmpty() && document.isEmpty()) Action("Search",icon = Icons.Default.Search,onClick = find)
-    if (libraryRequest in deniedSearch) {
+    if (valid && document.isEmpty()) Action("Search",icon = Icons.Default.Search,onClick = find)
+    if (term.isNotEmpty() && !valid) {
+        Alert("Use up to 300 characters for a manual search.")
+        Action("Clear search",false) { set("q",""); focusRequest = "q" }
+    } else if (libraryRequest in deniedSearch) {
         Alert("Reconnect and retry to check access to these references.")
     } else if (term.isEmpty() && field("kind").isEmpty()) {
         Manuals(state,model)
@@ -144,10 +163,7 @@ private fun ManualState.pageStatus(id:String):String {
                 local -> "No saved matches. Search online or try another keyword."
                 else -> "No matching references. Try another code or keyword."
             })
-            if (!local) Action("Find the manual contact",false) { perform {
-                val person = workspace.get("/library/contact",false)
-                notice = person.str("name").let { if (it.isEmpty()) "Ask your administrator to add the manual." else "Ask $it to add the manual." }
-            } }
+            if (!local) ManualHelp()
         } else ReferenceRows(rows,model)
         Action("Clear search",false) { set("q",""); set("kind",""); focusRequest = "q" }
     }
@@ -202,11 +218,31 @@ private fun ManualState.pageStatus(id:String):String {
     val pages = remember(state.index,model) { state.index.pages(model) }
     val books = pages.distinctBy { it.str("document_id") }
     val selected = field("document")
+    if (model.isNotEmpty() && pages.size < state.index.byID.size) {
+        Action("View saved pages",false) {
+            if (route.id.isEmpty()) {
+                listOf("filter","filterName","document","jump","selectModel","modelQuery").forEach { set(it,"") }
+            } else go(Page.LIBRARY)
+        }
+    }
     val book = books.firstOrNull { selected.isEmpty() || it.str("document_id") == selected }
     if (book == null) {
         if (selected.isNotEmpty()) return
         Kicker("Saved on this phone")
-        Copy(if (workspace.manuals.downloads.isEmpty()) "No saved manual yet. Open a unit with a linked model to download its references." else "Downloading unit references…")
+        when {
+            model.isNotEmpty() -> if (!workspace.manuals.isDownloading(model)) {
+                Copy("No pages saved for this model. Connect to update its references.")
+                ManualHelp()
+            }
+            workspace.manuals.downloads.isNotEmpty() -> Copy("Downloading unit references…")
+            workspace.offline -> Copy("No pages saved on this phone. Connect to download references from a linked unit.")
+            companyManuals == ManualPresence.PROCESSING -> Copy("A manual is processing. Check again when it’s ready.")
+            !busy -> {
+                Copy(if (companyManuals == ManualPresence.EMPTY) "Your company hasn’t added manuals yet."
+                    else "No pages saved on this phone. Search online or open a unit to save its manual.")
+                ManualHelp()
+            }
+        }
         return
     }
     val doc = book.str("document_id")

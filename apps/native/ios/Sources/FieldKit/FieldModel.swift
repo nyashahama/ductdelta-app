@@ -175,6 +175,7 @@ final class FieldModel {
     private var foreground = true
     var modelOptions:[Record] = []
     var deniedSearch = Set<String>()
+    var companyManuals = ManualPresence.unknown
     var unitLibrary:Route? {
         let source = route.page == .document ? stack.dropLast().last : route
         guard let source,source.page == .library,!source.id.isEmpty else { return nil }
@@ -611,7 +612,11 @@ final class FieldModel {
             }
             if route.page == .library {
                 let shelf = workspace.manuals
+                companyManuals = .unknown
                 try await shelf.load()
+                if route.id.isEmpty && shelf.state.index.byID.isEmpty {
+                    companyManuals = try await workspace.checkManualPresence()
+                }
                 if shelf.assigned.isEmpty { prepare(try workspace.cached(dayPath)) }
                 if !workspace.offline,let unit = workspace.linkedManual(route) { saveManuals(unit) }
             }
@@ -765,7 +770,7 @@ final class FieldModel {
                 try await loadDay(append:append,prepare:prepare,request:path)
                 return
             }
-            if route.page == .library && (!manualAccess || !field("document").isEmpty) { results = [:]; return }
+            if route.page == .library && (!manualAccess || !field("document").isEmpty || !validManualQuery(field("q"))) { results = [:]; return }
             let base = append ? searchPath : path
             let request = append ? searchPath + "&" + query("",[("cursor",results.str("next_cursor"))]).dropFirst() : path
             let data:Record
@@ -833,7 +838,7 @@ final class FieldModel {
         if units == shelf.assigned && preparing != nil { return }
         preparing?.cancel()
         shelf.assigned = units
-        guard foreground,!workspace.offline,!units.isEmpty else { preparing = nil; return }
+        guard foreground,!units.isEmpty else { preparing = nil; return }
         preparing = Task { [self] in
             defer { if !Task.isCancelled { preparing = nil } }
             do { try await shelf.load() } catch { return }

@@ -63,6 +63,8 @@ routes = {
         service_result="restored", parts_used=[dict(part_number="FL-12", quantity=1)],
         notes="Repair check (step 1, ref 2): 72 °F before, 54 °F after.\nVerification: Airflow and cooling restored",
         fsm_summary="Unit: Aero AR-48 (S/N A1452)\nSymptom: Poor cooling in the lobby\nAction taken: Replaced filter"),
+    "/documents": dict(items=[dict(id="guide",status="ready")]),
+    "/library/contact": dict(name="Sam",role="lead"),
     "/library/prefetch": dict(equipment_model_id="model", pages=pages, parts=[], fault_codes=codes),
     "/equipment-models": dict(items=[dict(id="model", manufacturer="Aero", family="AR-48", kind="rooftop")]),
     **{"/library/pages/"+page["id"]: page for page in pages},

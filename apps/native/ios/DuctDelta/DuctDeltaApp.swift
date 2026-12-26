@@ -39,7 +39,7 @@ struct FieldScreen: View {
     let m: FieldModel
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var textSize
-    @Environment(\.openURL) private var openURL
+    @Environment(\.openURL) var openURL
     @FocusState var focus: String?
     @State private var signInHelp = false
     @State var showSkip = false
