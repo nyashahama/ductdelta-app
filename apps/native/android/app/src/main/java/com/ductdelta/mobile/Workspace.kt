@@ -74,9 +74,11 @@ class Workspace(val origin: String, private val api: Transport, private val stor
 
     private fun otherServerWork():Boolean {
         val index = storage.record("pendingServers")
-        if (index.length() == 0) return false
-        val here = storage.record("serverLabel\n$origin").id
-        return index.keys().asSequence().any { index.str(it) != here }
+        if (index.length() > 0) {
+            val here = storage.record("serverLabel\n$origin").id
+            if (index.keys().asSequence().any { index.str(it) != here }) return true
+        }
+        return runCatching { earlier?.hasOtherServerWork(origin) }.getOrNull() == true
     }
 
     // The cleanup marker already names the original scope. Rebuild its
@@ -119,7 +121,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         storage.write("credentials",null)
         storage.write("removal",null)
         pendingCleanup = ""
-        serverChanged = changed
+        serverChanged = changed || runCatching { earlier?.hasOtherServerWork(origin) }.getOrNull() == true
     }
 
     fun restore() {

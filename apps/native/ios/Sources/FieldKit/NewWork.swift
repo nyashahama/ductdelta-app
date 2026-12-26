@@ -81,7 +81,11 @@ extension Workspace {
         var edits = proposed
         if let raw = proposed[jobForm] as? [String:String] {
             var fields = newWorkFields(raw)
-            if !fields.isEmpty { fields["_newID"] = newWorkID.fallback(uuid7()) }
+            if !fields.isEmpty {
+                let reserved = raw["_newID"] ?? ""
+                let valid = UUID(uuidString:reserved).map { $0.uuid.6 >> 4 == 7 && $0.uuid.8 >> 6 == 2 } ?? false
+                fields["_newID"] = newWorkID.fallback(valid ? reserved : uuid7())
+            }
             edits[jobForm] = fields.isEmpty ? nil : fields
         }
         let before = Set(old.map(\.id)), after = Set(next.map(\.id))

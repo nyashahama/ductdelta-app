@@ -4,10 +4,12 @@ private fun compatibleDraft(name:String,value:Record):Pair<Route,Record>? {
     val site = value.obj("site")
     if (name == "new-job" && (value.str("fault").isNotEmpty() || site.length() > 0)) {
         val draft = obj("fault" to value.str("fault"))
+        if (identifier.matches(value.id)) draft.put("_newID",value.id)
         if (site.str("name").isNotEmpty()) {
             draft.put("site",site.str("name")).put("address",site.str("address"))
             if (site.str("kind") == "existing" && identifier.matches(site.id)) {
                 draft.put("siteId",site.id).put("selectedSite",site.str("name"))
+                if (site.int("version") > 0) draft.put("siteVersion",site.int("version").toString())
             }
         }
         return Route(Page.NEW) to draft
@@ -78,7 +80,11 @@ class EarlierNote(item:Record) {
     val canCopy = !item.str("name").startsWith("repair:session:") ||
         (data?.has("proposal") == true && data.isNull("proposal") && !data.flag("technicianStopped"))
     val text = if (canCopy) values(data).joinToString("\n").ifEmpty { raw }
-        else "Check the original visit before using this repair draft."
+        else {
+            val note = data?.obj("form")?.str("notes").orEmpty().trim()
+            "Check the original visit before using this repair draft." +
+                if (note.isEmpty()) "" else "\n\nPrivate service notes\n" + note
+        }
 }
 
 fun draftPreview(target:Route,draft:Record):String {

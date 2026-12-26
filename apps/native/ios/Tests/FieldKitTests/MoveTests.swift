@@ -9,6 +9,8 @@ private final class OldPhone:EarlierSource {
     var fail = true
     var removed = false
     var unscoped = false
+    var otherServer = false
+    func hasOtherServerWork(_ origin:String) throws -> Bool { otherServer }
     var events = [Record]()
     var failProbe = false
     var probes = 0
@@ -36,6 +38,31 @@ private final class OldPhone:EarlierSource {
 }
 
 final class MoveTests:XCTestCase {
+    @MainActor func testEarlierServerReminderUsesNoAccountData() async throws {
+        let api = ServiceStub(), source = OldPhone()
+        let work = Workspace(origin:api.origin,api:api,storage:api.storage,earlier:source)
+        source.otherServer = true
+        try work.restore()
+        XCTAssertTrue(work.serverChanged)
+        XCTAssertEqual(source.reads,0)
+        XCTAssertEqual(source.probes,0)
+    }
+
+    @MainActor func testMoveReservesOriginalJobAndChosenSiteRevision() async throws {
+        let api = ServiceStub(), work = try api.restore(), id = uuid7(), site = uuid7()
+        let value:Record = ["id":id,"fault":"Fan","site":["kind":"existing","id":site,"version":7,"name":"Clinic","address":"Main"] as Record]
+        let note:Record = ["key":"new-job","value":String(decoding:try JSONSerialization.data(withJSONObject:value),as:UTF8.self)]
+        let form = try EarlierWork([],[note]).mergeDrafts([:]).obj(Route(.new).draft)
+        try work.saveDraft(Route(.new).draft,fields:form)
+        let restored = try api.restore()
+        XCTAssertEqual(restored.newWorkID,id)
+        let fields = restored.drafts.obj(Route(.new).draft)
+        XCTAssertEqual(fields.str("siteId"),site)
+        XCTAssertEqual(fields.str("siteVersion"),"7")
+        try restored.saveDraft(Route(.new).draft,fields:fields.adding(["fault":"Fan stopped","_newID":uuid7()]))
+        XCTAssertEqual(restored.newWorkID,id)
+    }
+
     @MainActor func testEarlierSafetyStopsApplyBeforeMoveAndSurviveOfflineStartup() async throws {
         for failProbe in [false,true] {
             let source = OldPhone(), service = ServiceStub(), account = try service.restore().profile

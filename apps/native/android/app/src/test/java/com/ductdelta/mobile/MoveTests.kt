@@ -13,6 +13,8 @@ private class OldPhone:EarlierSource {
     var fail = true
     var removed = false
     var unscoped = false
+    var otherServer = false
+    override fun hasOtherServerWork(origin:String) = otherServer
     var events = emptyList<Record>()
     var failProbe = false
     var probes = 0
@@ -40,6 +42,36 @@ private class OldPhone:EarlierSource {
 }
 
 class MoveTests {
+    @Test fun earlierServerReminderUsesNoAccountData() {
+        val api = ServiceStub()
+        val source = OldPhone()
+        val work = Workspace(api.origin,api,api.storage,source)
+        source.otherServer = true
+        work.restore()
+        assertTrue(work.serverChanged)
+        assertEquals(0,source.reads)
+        assertEquals(0,source.probes)
+    }
+
+    @Test fun moveReservesOriginalJobAndChosenSiteRevision() {
+        val api = ServiceStub()
+        val work = api.restore()
+        val id = uuid7()
+        val site = uuid7()
+        val value = obj("id" to id,"fault" to "Fan","site" to obj("kind" to "existing","id" to site,"version" to 7,
+            "name" to "Clinic","address" to "Main"))
+        val note = obj("key" to "new-job","value" to value.toString())
+        val form = EarlierWork(emptyList(),listOf(note)).mergeDrafts(obj()).obj(Route(Page.NEW).draft)
+        work.saveDraft(Route(Page.NEW).draft,form)
+        val restored = api.restore()
+        assertEquals(id,restored.newWorkID)
+        val fields = restored.drafts.obj(Route(Page.NEW).draft)
+        assertEquals(site,fields.str("siteId"))
+        assertEquals("7",fields.str("siteVersion"))
+        restored.saveDraft(Route(Page.NEW).draft,fields.adding(obj("fault" to "Fan stopped","_newID" to uuid7())))
+        assertEquals(id,restored.newWorkID)
+    }
+
     @Test fun earlierSafetyStopsApplyBeforeMoveAndSurviveOfflineStartup() = runBlocking {
         for (failProbe in listOf(false,true)) {
             val source = OldPhone()

@@ -3,6 +3,7 @@ import Foundation
 private func compatibleDraft(_ name:String,_ value:Record) -> (Route,[String:String])? {
     if name == "new-job", !value.str("fault").isEmpty || !value.obj("site").isEmpty {
         var draft = ["fault":value.str("fault")]
+        if UUID(uuidString:value.id) != nil { draft["_newID"] = value.id }
         let site = value.obj("site")
         if !site.str("name").isEmpty {
             draft["site"] = site.str("name")
@@ -10,6 +11,7 @@ private func compatibleDraft(_ name:String,_ value:Record) -> (Route,[String:Str
             if site.str("kind") == "existing", UUID(uuidString:site.id) != nil {
                 draft["siteId"] = site.id
                 draft["selectedSite"] = site.str("name")
+                if site.int("version") > 0 { draft["siteVersion"] = String(site.int("version")) }
             }
         }
         return (Route(.new),draft)
@@ -68,7 +70,9 @@ struct EarlierNote {
         let guided = name.hasPrefix("repair:session:") && (!(decoded?["proposal"] is NSNull) || decoded?.flag("technicianStopped") == true)
         canCopy = !guided
         if guided {
-            text = "Check the original visit before using this repair draft."
+            let note = decoded?.obj("form").str("notes").trimmed ?? ""
+            text = ["Check the original visit before using this repair draft.",
+                    note.isEmpty ? "" : "Private service notes\n" + note].joinedNonEmpty("\n\n")
             return
         }
         guard let data = decoded else { text = raw; return }

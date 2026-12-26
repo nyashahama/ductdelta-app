@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteDatabase
 import java.io.File
 
 interface EarlierSource {
+    fun hasOtherServerWork(origin:String):Boolean = false
     fun hasUnscopedWork(userID:String):Boolean = false
     fun read(owner:String):EarlierWork
     fun bytes(file:EarlierFile):ByteArray?
@@ -40,6 +41,22 @@ class EarlierDatabase(private val directory:File) : EarlierSource {
     }
 
     private fun SQLiteDatabase.supportedSchema() = version.also { check(it in 3..5) }
+
+    // The signed-out prompt needs a yes/no answer only. No user identity,
+    // server name or earlier work is read into memory.
+    override fun hasOtherServerWork(origin:String):Boolean {
+        if (origin.isEmpty()) return false
+        val prefix = earlierOwner(origin,"")
+        return connection()?.use { db ->
+            db.supportedSchema()
+            db.rows("""
+                SELECT EXISTS(SELECT 1 FROM outbox_mutations WHERE user_id GLOB '#*#?*'
+                    AND substr(user_id,1,length(?)) != ? COLLATE BINARY)
+                OR EXISTS(SELECT 1 FROM sync_meta WHERE key GLOB 'draft:#*#?*'
+                    AND substr(key,1,length(?)) != ? COLLATE BINARY) AS found
+            """,prefix,prefix,"draft:$prefix","draft:$prefix").single().str("found") == "1"
+        } ?: false
+    }
 
     // A bare user ID has no verified server. Only signal its presence.
     override fun hasUnscopedWork(userID:String):Boolean {

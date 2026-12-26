@@ -83,7 +83,11 @@ fun Workspace.newWorkDrafts(old:List<Record>,next:List<Record>,proposed:Record):
     if (proposed.has(jobForm)) {
         val fields = newWorkFields(proposed.obj(jobForm).formFields())
         if (fields.isEmpty()) edits.remove(jobForm)
-        else edits.put(jobForm,Record(fields).put("_newID",newWorkID.ifEmpty { uuid7() }))
+        else {
+            val reserved = proposed.obj(jobForm).str("_newID")
+            val valid = identifier.matches(reserved) && reserved[14] == '7' && reserved[19] in "89aAbB"
+            edits.put(jobForm,Record(fields).put("_newID",newWorkID.ifEmpty { if (valid) reserved else uuid7() }))
+        }
     }
     for (row in next) {
         val id = row.str("resource_id")

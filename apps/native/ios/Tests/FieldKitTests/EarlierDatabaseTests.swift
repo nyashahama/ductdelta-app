@@ -46,6 +46,21 @@ final class EarlierDatabaseTests:XCTestCase {
         """)
     }
 
+    func testAnonymousServerReminderInspectsOnlyWorkPresence() throws {
+        let db = EarlierDatabase(root), origin = "https://field.example.test"
+        XCTAssertFalse(try db.hasOtherServerWork(origin))
+        XCTAssertFalse(FileManager.default.fileExists(atPath:root.appendingPathComponent("SQLite/ductdelta.db").path))
+        try seed()
+        XCTAssertTrue(try db.hasOtherServerWork(origin))
+        try sql("DELETE FROM outbox_mutations WHERE user_id='\(elsewhere)'")
+        XCTAssertTrue(try db.hasOtherServerWork(origin))
+        try sql("DELETE FROM sync_meta WHERE key='draft:\(elsewhere):new-job'")
+        XCTAssertFalse(try db.hasOtherServerWork(origin))
+        XCTAssertTrue(try db.hasOtherServerWork("https://different.example.test"))
+        XCTAssertEqual(try db.read(owner).changes.count,1)
+        XCTAssertEqual(try db.read(other).notes.count,1)
+    }
+
     func testNoCreateAndScopedMove() throws {
         let db = EarlierDatabase(root)
         XCTAssertTrue(try db.read(owner).isEmpty)

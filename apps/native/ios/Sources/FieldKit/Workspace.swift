@@ -70,9 +70,11 @@ final class Workspace {
 
     private func otherServerWork() throws -> Bool {
         let index = try storage.record("pendingServers")
-        guard !index.isEmpty else { return false }
-        let here = try storage.record("serverLabel\n" + origin).id
-        return index.values.contains { ($0 as? String) != here }
+        if !index.isEmpty {
+            let here = try storage.record("serverLabel\n" + origin).id
+            if index.values.contains(where:{ ($0 as? String) != here }) { return true }
+        }
+        return (try? earlier?.hasOtherServerWork(origin)) == true
     }
 
     // The cleanup marker already names the original scope. Rebuild its
@@ -115,7 +117,7 @@ final class Workspace {
         try storage.write("credentials",nil)
         try storage.write("removal",nil)
         pendingCleanup = ""
-        serverChanged = changed
+        serverChanged = changed || (try? earlier?.hasOtherServerWork(origin)) == true
     }
 
     func restore() throws {

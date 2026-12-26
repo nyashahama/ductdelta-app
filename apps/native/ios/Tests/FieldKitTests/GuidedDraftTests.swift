@@ -37,6 +37,10 @@ final class GuidedDraftTests:XCTestCase {
             XCTAssertFalse(note.text.contains("Disputed"))
             XCTAssertFalse(note.canCopy)
         }
+        let stopped = EarlierNote(["name":name,"original":#"{"proposal":3,"technicianStopped":true,"form":{"root_cause":"Disputed","notes":"My own note","action":"Disputed"}}"#])
+        XCTAssertTrue(stopped.text.contains("My own note"))
+        XCTAssertFalse(stopped.text.contains("Disputed"))
+        XCTAssertFalse(stopped.canCopy)
         let manual = EarlierNote(["name":name,"original":#"{"proposal":null,"input":{"notes":"Personal"}}"#])
         XCTAssertTrue(manual.text.contains("Personal"))
         XCTAssertTrue(manual.canCopy)

@@ -6,6 +6,7 @@ import CSQLite
 #endif
 
 protocol EarlierSource {
+    func hasOtherServerWork(_ origin:String) throws -> Bool
     func hasUnscopedWork(_ userID:String) throws -> Bool
     func read(_ owner:String) throws -> EarlierWork
     func bytes(_ file:EarlierFile) throws -> Data?
@@ -13,6 +14,7 @@ protocol EarlierSource {
 }
 
 extension EarlierSource {
+    func hasOtherServerWork(_ origin:String) throws -> Bool { false }
     func hasUnscopedWork(_ userID:String) throws -> Bool { false }
 }
 
@@ -42,6 +44,22 @@ struct EarlierDatabase:EarlierSource {
         let file = try checked("SQLite/ductdelta.db")
         guard FileManager.default.fileExists(atPath:file.path) else { return nil }
         return try EarlierConnection(file.path,write:write)
+    }
+
+    // The signed-out prompt needs a yes/no answer only. Do not load earlier
+    // user IDs, server names or work contents to determine this.
+    func hasOtherServerWork(_ origin:String) throws -> Bool {
+        guard !origin.isEmpty,let db = try connection() else { return false }
+        try db.run("BEGIN")
+        _ = try db.supportedSchema()
+        let prefix = earlierOwner(origin,"")
+        let rows = try db.run("""
+            SELECT EXISTS(SELECT 1 FROM outbox_mutations WHERE user_id GLOB '#*#?*'
+                AND substr(user_id,1,length(?)) != ? COLLATE BINARY)
+            OR EXISTS(SELECT 1 FROM sync_meta WHERE key GLOB 'draft:#*#?*'
+                AND substr(key,1,length(?)) != ? COLLATE BINARY) AS found
+            """,[prefix,prefix,"draft:"+prefix,"draft:"+prefix])
+        return rows.first?.str("found") == "1"
     }
 
     // A bare user ID has no verified server. Only signal its presence.

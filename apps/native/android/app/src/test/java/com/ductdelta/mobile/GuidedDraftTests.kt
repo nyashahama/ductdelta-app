@@ -37,6 +37,11 @@ class GuidedDraftTests {
             assertFalse(note.text.contains("Disputed"))
             assertFalse(note.canCopy)
         }
+        val stopped = EarlierNote(obj("name" to name,"original" to
+            """{"proposal":3,"technicianStopped":true,"form":{"root_cause":"Disputed","notes":"My own note","action":"Disputed"}}"""))
+        assertTrue(stopped.text.contains("My own note"))
+        assertFalse(stopped.text.contains("Disputed"))
+        assertFalse(stopped.canCopy)
         val manual = EarlierNote(obj("name" to name,"original" to """{"proposal":null,"input":{"notes":"Personal"}}"""))
         assertTrue(manual.text.contains("Personal"))
         assertTrue(manual.canCopy)
