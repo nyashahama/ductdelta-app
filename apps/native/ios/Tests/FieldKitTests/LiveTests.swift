@@ -94,6 +94,7 @@ final class LiveTests: XCTestCase {
         XCTAssertTrue(restored.queue.isEmpty)
         let updated = try await restored.get(visitPath)
         XCTAssertNil(currentCard(updated))
+        XCTAssertEqual(acceptedCause(updated), proposal.obj("conclusion").str("cause"))
         let fixID = uuid7()
         let fix: Record = ["id":fixID,"root_cause":proposal.obj("conclusion").str("cause"),
             "accepted_brain_conclusion":true,"action":"Replaced capacitor","notes":"Verification: Fan restarted and cooling restored",

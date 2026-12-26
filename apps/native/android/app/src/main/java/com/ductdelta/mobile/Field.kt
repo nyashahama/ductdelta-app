@@ -10,7 +10,10 @@ fun obj(vararg fields: Pair<String, Any?>) = JSONObject().also { result ->
     for ((name, value) in fields) if (value != null) result.put(name, value)
 }
 fun Record.str(key: String): String = opt(key) as? String ?: ""
-fun Record.int(key: String) = optInt(key, 0)
+fun Record.int(key: String): Int {
+    val number = opt(key) as? Number ?: return 0
+    return number.toInt().takeIf { it.toDouble() == number.toDouble() } ?: 0
+}
 fun Record.flag(key: String) = opt(key) == true
 fun Record.obj(key: String) = optJSONObject(key) ?: JSONObject()
 fun Record.rows(key: String): List<Record> {
@@ -40,28 +43,80 @@ fun safetyStop(event: Record): Boolean {
         p.obj("validation").flag("technician_stopped")
 }
 
-// Never expose old instructions while waiting for a replacement or a safety review.
+// Re-check the server verdict and the fields used by the UI, including when offline.
+private val units = setOf("VAC","VDC","A","ohm","uF","psig","kPa","inWC","Pa","degF","degC","RPM","percent","Hz")
+private fun Record.validText(key: String, limit:Int) = str(key).isNotBlank() && str(key).length <= limit
+private fun Record.validList(key:String, count:Int) = !has(key) || optJSONArray(key)?.length() == count
+
+fun reviewedCard(event:Record): Record? {
+    val p = event.obj("payload")
+    val seq = event.int("seq")
+    val step = p.int("step_number")
+    val card = p.obj("card")
+    val v = p.obj("validation")
+    if (event.str("kind") != "step_card" || p.int("for_seq") !in 1 until seq || step !in 1..40 ||
+        !v.flag("evidence_reviewed") || v.opt("unverified_claims") != false || v.opt("escalation") != false ||
+        (v.has("technician_stopped") && v.opt("technician_stopped") != false)) return null
+    val refs = card.rows("citations")
+    val kind = card.str("kind")
+    if (!card.validText("title",120) || !card.validText("instruction",1500) ||
+        card.optJSONArray("citations")?.length() != refs.size || refs.size > 8 ||
+        (kind != "ask" && refs.isEmpty()) || refs.any {
+            !it.flag("verified") || it.str("source") !in listOf("page","fix_record") ||
+            !it.id.matches(Regex("[A-Za-z0-9_-]{1,100}")) || !it.validText("claim",300)
+        }) return null
+    val notes = card.strings("safety")
+    val choices = card.strings("choices")
+    val hypotheses = card.rows("hypotheses")
+    if (!card.validList("safety",notes.size) || notes.size > 5 || notes.any { it.isBlank() || it.length > 400 } ||
+        !card.validList("choices", choices.size) || choices.size > 6 || choices.distinct().size != choices.size ||
+        choices.any { it.isBlank() || it.length > 200 } || (kind == "ask" && choices.size == 1) ||
+        !card.validList("hypotheses", hypotheses.size) || hypotheses.size > 5 ||
+        hypotheses.any { !it.validText("cause",200) || it.optDouble("likelihood") !in 0.0..1.0 }) return null
+    if ((kind == "test") != card.has("expected") || (kind == "conclude") != card.has("conclusion")) return null
+    when (kind) {
+        "test" -> {
+            val expected = card.obj("expected")
+            val value = expected.opt("value") as? Number ?: return null
+            if (choices.isNotEmpty() || expected.str("unit") !in units || !value.toDouble().isFinite() ||
+                (expected.has("tolerance") && (expected.opt("tolerance") as? Number)?.toDouble()?.let { it.isFinite() && it >= 0 } != true)) return null
+        }
+        "conclude" -> {
+            val result = card.obj("conclusion")
+            if (choices.isNotEmpty() || !result.validText("cause",500) || !result.validText("action",2000) ||
+                result.optDouble("confidence") !in 0.0..1.0 || result.rows("parts").size > 10) return null
+        }
+        "inspect","ask" -> Unit
+        else -> return null
+    }
+    return card.adding(obj("seq" to seq, "step" to step))
+}
+
+// An earlier check cannot reappear while later evidence is waiting for review.
 fun currentCard(session: Record): Record? {
-    val events = session.rows("events").sortedBy { it.int("seq") }
-    if (session.str("status") !in listOf("active","concluded") || events.any(::safetyStop)) return null
+    val events = session.rows("events")
+    if (session.str("status") !in listOf("active","concluded") || events.any(::safetyStop) ||
+        events.size != session.optJSONArray("events")?.length()) return null
     var current: Record? = null
+    var previous = 0
+    var trigger = 0
     for (event in events) {
+        val seq = event.int("seq")
+        if (seq <= previous) return null
+        previous = seq
         val p = event.obj("payload")
         when (event.str("kind")) {
-            "step_card" -> {
-                val card = p.obj("card")
-                val validation = p.obj("validation")
-                val references = card.rows("citations")
-                val trusted = event.int("seq") > 0 && card.str("kind") in listOf("ask","test","inspect","conclude") &&
-                    validation.flag("evidence_reviewed") && !validation.flag("unverified_claims") &&
-                    !validation.flag("escalation") && card.optJSONArray("citations")?.length() == references.size &&
-                    (card.str("kind") == "ask" || references.isNotEmpty()) && references.all { it.flag("verified") }
-                current = if (trusted) card.adding(obj("seq" to event.int("seq"), "step" to p.int("step_number"))) else null
-            }
+            "step_card" -> current = reviewedCard(event)?.takeIf { p.int("for_seq") == trigger }
             "note" -> Unit
-            "audio", "photo", "transcript" -> if (p.int("for_card_seq") != 0) current = null
-            "feedback" -> if (p.flag("request_alternative")) current = null
-            else -> current = null
+            "audio" -> if (p.int("for_card_seq") > 0) current = null
+            "photo","transcript","feedback" -> if (triggersCheck(event,events)) {
+                current = null
+                trigger = seq
+            }
+            else -> {
+                current = null
+                trigger = if (triggersCheck(event,events)) seq else 0
+            }
         }
     }
     return current

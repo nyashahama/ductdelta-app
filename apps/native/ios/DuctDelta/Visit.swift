@@ -77,7 +77,7 @@ extension FieldScreen {
         return panel {
             kicker([kind.words,row.flag("pending") ? "Waiting to sync" : m.format(row.str("created_at"))].joinedNonEmpty())
             if kind == "step_card" {
-                let trusted = currentCard(["status":"active","events":[row]])
+                let trusted = reviewedCard(row)
                 copy(stopped ? "Guidance withheld" : trusted?.str("title") ?? "Guidance withheld",.ink,16,true)
             } else if !text.isEmpty { copy(text,.ink) }
             if kind == "photo" && !row.flag("pending") {

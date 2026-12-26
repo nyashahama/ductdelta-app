@@ -8,13 +8,38 @@ class FieldTest {
         assertTrue(uuid7().matches(Regex("[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")))
     }
 
-    @Test fun unsafeOrUnsupportedAdviceIsNeverShown() {
-        val session = json("""{"status":"active","events":[{"seq":2,"kind":"step_card","payload":{"card":{"kind":"test","title":"Do this","citations":[{"verified":false}]},"validation":{"evidence_reviewed":true}}}]}""")
-        assertNull(currentCard(session))
-        session.rows("events").first().obj("payload").obj("card").rows("citations").first().put("verified", true)
+    @Test fun onlyReviewedCurrentAdviceIsUsable() {
+        fun example() = json("""{"id":"visit","status":"active","events":[
+          {"seq":1,"kind":"symptom","payload":{"text":"No cooling"}},
+          {"seq":2,"kind":"step_card","payload":{"step_number":1,"for_seq":1,
+            "card":{"kind":"inspect","title":"Check","instruction":"Read the display","safety":[],
+              "citations":[{"source":"page","id":"page","claim":"Example","verified":true}]},
+            "validation":{"evidence_reviewed":true,"unverified_claims":false,"escalation":false}}}]}""")
+        val session = example()
         assertNotNull(currentCard(session))
-        session.getJSONArray("events").put(obj("seq" to 3, "kind" to "skip", "payload" to obj("reason" to "unsafe")))
-        assertNull(currentCard(session))
+        fun invalid(edit: (Record) -> Unit) {
+            val changed = example()
+            edit(changed.rows("events").last().obj("payload"))
+            assertNull(currentCard(changed))
+        }
+        invalid { it.obj("card").rows("citations").first().put("verified",false) }
+        invalid { it.obj("card").rows("citations").first().put("source","unknown") }
+        invalid { it.obj("card").rows("citations").first().put("id","../other") }
+        invalid { it.obj("card").put("kind","test") }
+        invalid { it.obj("validation").put("unverified_claims","false") }
+        invalid { it.obj("validation").put("evidence_reviewed",1) }
+        invalid { it.obj("validation").put("escalation",true) }
+        invalid { it.obj("validation").put("technician_stopped",true) }
+        invalid { it.put("for_seq",4) }
+        val outbox = listOf(event("visit", "skip", obj("reason" to "unsafe", "for_card_seq" to 2)))
+        val unsafe = sessionView(session,outbox)
+        assertNull(currentCard(unsafe))
+        assertFalse(awaitingCheck(unsafe))
+        val answered = sessionView(session,listOf(event("visit","answer",obj("for_card_seq" to 2,"text" to "Blank"))))
+        assertNull(currentCard(answered))
+        assertFalse(awaitingCheck(answered))
+        answered.rows("events").last().remove("pending")
+        assertTrue(awaitingCheck(answered))
     }
 
     @Test fun scopeAndExpiry() {

@@ -6,14 +6,34 @@ final class FieldTests: XCTestCase {
         XCTAssertNotNil(uuid7().range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", options: .regularExpression))
     }
 
-    func testStopOverridesLaterAdvice() {
-        let step: Record = ["seq": 2, "kind": "step_card", "payload": [
-            "card": ["kind": "test", "title": "Check", "citations": [["verified": true]]],
-            "validation": ["evidence_reviewed": true]
-        ]]
-        let stop: Record = ["seq": 1, "kind": "skip", "payload": ["reason": "unsafe"]]
-        XCTAssertNotNil(currentCard(["status": "active", "events": [step]]))
-        XCTAssertNil(currentCard(["status": "active", "events": [stop, step]]))
+    func testOnlyReviewedCurrentAdviceIsUsable() {
+        let ref: Record = ["source":"page","id":"page","claim":"Example","verified":true]
+        let card: Record = ["kind":"inspect","title":"Check","instruction":"Read the display","safety":[String](),"citations":[ref]]
+        let validation: Record = ["evidence_reviewed":true,"unverified_claims":false,"escalation":false]
+        func example(_ change:Record = [:]) -> Record {
+            let payload:Record = ["step_number":1,"for_seq":1,"card":card,"validation":validation]
+            let step:Record = ["seq":2,"kind":"step_card","payload":payload.adding(change)]
+            let symptom:Record = ["seq":1,"kind":"symptom","payload":["text":"No cooling"]]
+            return ["id":"visit","status":"active","events":[symptom,step]]
+        }
+        XCTAssertNotNil(currentCard(example()))
+        for edit:Record in [["verified":false],["source":"unknown"],["id":"../other"]] {
+            XCTAssertNil(currentCard(example(["card":card.adding(["citations":[ref.adding(edit)]])])))
+        }
+        XCTAssertNil(currentCard(example(["card":card.adding(["kind":"test"])])))
+        for edit:Record in [["unverified_claims":"false"],["evidence_reviewed":NSNumber(value:1)],["escalation":true],["technician_stopped":true]] {
+            XCTAssertNil(currentCard(example(["validation":validation.adding(edit)])))
+        }
+        XCTAssertNil(currentCard(example(["for_seq":4])))
+        let unsafe = sessionView(example(),[event("visit","skip",["reason":"unsafe","for_card_seq":2])])
+        XCTAssertNil(currentCard(unsafe))
+        XCTAssertFalse(awaitingCheck(unsafe))
+        let answered = sessionView(example(),[event("visit","answer",["for_card_seq":2,"text":"Blank"])])
+        XCTAssertNil(currentCard(answered))
+        XCTAssertFalse(awaitingCheck(answered))
+        var events = answered.rows("events")
+        events[2].removeValue(forKey:"pending")
+        XCTAssertTrue(awaitingCheck(answered.adding(["events":events])))
     }
 }
 

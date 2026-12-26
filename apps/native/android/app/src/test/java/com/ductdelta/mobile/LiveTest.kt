@@ -86,7 +86,9 @@ class LiveTest {
             submit(event(visit,"answer",obj("for_card_seq" to ask.int("seq"),"choice" to "Spins freely")))
             val proposal = card("conclude")
             submit(change(visit,"$path/conclusion",obj("event_id" to uuid7(),"card_seq" to proposal.int("seq"),"decision" to "accept")))
-            assertNull(currentCard(restored.get(path)))
+            val decision = restored.get(path)
+            assertNull(currentCard(decision))
+            assertEquals(proposal.obj("conclusion").str("cause"), acceptedCause(decision))
             val fixID = uuid7()
             val fix = obj("id" to fixID,"root_cause" to proposal.obj("conclusion").str("cause"),
                 "accepted_brain_conclusion" to true,"action" to "Replaced capacitor","notes" to "Verification: Fan restarted and cooling restored",

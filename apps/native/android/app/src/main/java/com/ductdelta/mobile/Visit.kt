@@ -71,7 +71,7 @@ private fun FieldModel.observation(kind: String, payload: Record) =
         Panel {
             Kicker(joined(kind.words(),if (row.flag("pending")) "Waiting to sync" else format(row.str("created_at"))))
             if (kind == "step_card") {
-                val trusted = currentCard(obj("status" to "active","events" to org.json.JSONArray().put(row)))
+                val trusted = reviewedCard(row)
                 Copy(if (stopped || trusted == null) "Guidance withheld" else trusted.str("title"),Ink,16,true)
             } else Copy(text,Ink)
             if (kind == "photo" && !row.flag("pending")) {
