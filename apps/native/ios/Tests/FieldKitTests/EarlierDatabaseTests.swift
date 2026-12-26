@@ -20,6 +20,22 @@ final class EarlierDatabaseTests:XCTestCase {
     }
     override func tearDownWithError() throws { try FileManager.default.removeItem(at:root) }
 
+    @MainActor func testOfflineLaunchSkipsOnlyAConfirmedMissingEarlierDatabase() async throws {
+        let api = ServiceStub()
+        _ = try api.restore()
+        let source = EarlierDatabase(root)
+        let clean = Workspace(origin:api.origin,api:api,storage:api.storage,earlier:source)
+        try clean.restore()
+        XCTAssertTrue(clean.earlierClear)
+        let file = root.appendingPathComponent("SQLite/ductdelta.db")
+        XCTAssertFalse(FileManager.default.fileExists(atPath:file.path))
+        try Data("unreadable".utf8).write(to:file)
+        let upgrade = Workspace(origin:api.origin,api:api,storage:api.storage,earlier:source)
+        try upgrade.restore()
+        XCTAssertFalse(upgrade.earlierClear)
+        XCTAssertEqual(try Data(contentsOf:file),Data("unreadable".utf8))
+    }
+
     private func sql(_ source:String) throws {
         var db:OpaquePointer?
         let opened = sqlite3_open(root.appendingPathComponent("SQLite/ductdelta.db").path,&db)

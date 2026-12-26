@@ -167,7 +167,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         retiring = state.obj("retiring")
         previous = null
         moveProblem = ""
-        checkedEarlier = false
+        checkedEarlier = retiring.length() == 0 && earlier?.confirmedAbsent == true
         unscopedEarlier = false
         manuals.close()
         profile = account

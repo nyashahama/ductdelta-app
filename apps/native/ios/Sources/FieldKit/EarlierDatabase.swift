@@ -6,6 +6,7 @@ import CSQLite
 #endif
 
 protocol EarlierSource {
+    var confirmedAbsent:Bool { get }
     func hasOtherServerWork(_ origin:String) throws -> Bool
     func hasUnscopedWork(_ userID:String) throws -> Bool
     func read(_ owner:String) throws -> EarlierWork
@@ -14,6 +15,7 @@ protocol EarlierSource {
 }
 
 extension EarlierSource {
+    var confirmedAbsent:Bool { false }
     func hasOtherServerWork(_ origin:String) throws -> Bool { false }
     func hasUnscopedWork(_ userID:String) throws -> Bool { false }
 }
@@ -28,6 +30,18 @@ struct EarlierDatabase:EarlierSource {
         let path = root.appendingPathComponent(relative)
         guard path.resolvingSymlinksInPath().standardizedFileURL.path == path.path else { throw earlierFailure }
         return path
+    }
+
+    // An offline cold start can rule out a move without opening another
+    // user's records. Unknown or inaccessible storage still needs review.
+    var confirmedAbsent:Bool {
+        do {
+            let file = try checked("SQLite/ductdelta.db")
+            _ = try FileManager.default.attributesOfItem(atPath:file.path)
+            return false
+        } catch let error as CocoaError {
+            return error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile
+        } catch { return false }
     }
 
     func bytes(_ file:EarlierFile) throws -> Data? {

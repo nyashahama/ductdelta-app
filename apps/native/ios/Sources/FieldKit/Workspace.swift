@@ -163,7 +163,7 @@ final class Workspace {
         retiring = state.obj("retiring")
         previous = nil
         moveProblem = ""
-        checkedEarlier = false
+        checkedEarlier = retiring.isEmpty && earlier?.confirmedAbsent == true
         unscopedEarlier = false
         manuals.close()
         reads?.close()

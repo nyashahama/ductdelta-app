@@ -16,6 +16,20 @@ class LegacyOwnerTests {
         }
     }
 
+    @Test fun offlineLaunchSkipsOnlyAConfirmedMissingEarlierDatabase() {
+        val api = ServiceStub()
+        api.restore()
+        val source = EarlierDatabase(folder.root)
+        val clean = Workspace(api.origin,api,api.storage,source).apply { restore() }
+        assertTrue(clean.earlierClear)
+        val file = folder.newFolder("SQLite").resolve("ductdelta.db")
+        assertFalse(file.exists())
+        file.writeText("unreadable")
+        val upgrade = Workspace(api.origin,api,api.storage,source).apply { restore() }
+        assertFalse(upgrade.earlierClear)
+        assertEquals("unreadable",file.readText())
+    }
+
     @Test fun missingDatabaseIsNotCreatedAndInvalidOwnersNeverOpenIt() {
         val source:EarlierSource = EarlierDatabase(folder.root)
         val file = folder.newFolder("SQLite").resolve("ductdelta.db")

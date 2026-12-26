@@ -2,8 +2,11 @@ package com.ductdelta.mobile
 
 import android.database.sqlite.SQLiteDatabase
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
 
 interface EarlierSource {
+    val confirmedAbsent:Boolean get() = false
     fun hasOtherServerWork(origin:String):Boolean = false
     fun hasUnscopedWork(userID:String):Boolean = false
     fun read(owner:String):EarlierWork
@@ -25,6 +28,12 @@ class EarlierDatabase(private val directory:File) : EarlierSource {
         check(file.canonicalFile == file)
         return file
     }
+
+    // An offline cold start can rule out a move without opening another
+    // user's records. Unknown or inaccessible storage still needs review.
+    override val confirmedAbsent:Boolean get() = runCatching {
+        Files.notExists(checked("SQLite/ductdelta.db").toPath(), LinkOption.NOFOLLOW_LINKS)
+    }.getOrDefault(false)
 
     override fun bytes(file:EarlierFile):ByteArray? {
         val path = checked("pending/" + file.name)
