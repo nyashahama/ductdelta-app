@@ -20,6 +20,8 @@ class LinksTests {
             "profile/about" to Route(Page.ACCOUNT),"profile/devices" to Route(Page.DEVICES),"profile/drafts" to Route(Page.DRAFTS),
             "history" to Route(Page.HISTORY),"find-job" to Route(Page.FIND),"sync" to Route(Page.SYNC),"sync/attention" to Route(Page.SYNC),
             "asset/$id" to Route(Page.UNIT,id),"fix/$id" to Route(Page.REPORT,id),"page/$id" to Route(Page.DOCUMENT,id),
+            "asset/$id?view=history" to Route(Page.UNIT,id,"history"),
+            "/fix/${id.uppercase()}?view=transcript" to Route(Page.REPORT,id,"transcript"),
             "/job/${id.uppercase()}" to Route(Page.JOB,id))
         for ((path,expected) in routes) assertEquals(path,expected,work.resolveLink("ductdelta://$path"))
         assertEquals(Route(Page.JOB,id),work.resolveLink("ductdelta-preview://job/$id","ductdelta-preview"))
@@ -40,6 +42,13 @@ class LinksTests {
             "ductdelta://job/1-2-3-4-5","ductdelta://job/00000000-0000-0000-0000-000000000000",
             "ductdelta://job/$id\n","ductdelta://job/$id?action=cancel","ductdelta://history#x",
             "ductdelta://job/new","ductdelta://profile/sign-out","ductdelta://job/$id/start",
+            "ductdelta://job/$id/follow-up?save=true","ductdelta://job/$id/follow-up/close",
+            "ductdelta://job/$id/identify","ductdelta://job/$id/close",
+            "ductdelta://fix/$id?view=edit","ductdelta://fix/$id?view=history",
+            "ductdelta://fix/$id?view=transcript&view=edit","ductdelta://fix/$id?view=%74ranscript",
+            "ductdelta://asset/$id?view=transcript","ductdelta://asset/$id?view=history#x",
+            "ductdelta://asset/$id?view=history&action=save","ductdelta://manual/$id?view=history",
+            "ductdelta-preview://job/$job/follow-up","ductdelta-preview://fix/$id?view=transcript",
             "ductdelta://session/$id/close","ductdelta://session/$id%2Fhelp",
             "ductdelta://session/$id/../help","ductdelta://session/$id?job=$job")) {
             assertNull(link,work.resolveLink(link))
@@ -49,6 +58,51 @@ class LinksTests {
         service.storage.save("credentials",work.profile.adding(obj("retired_version" to BuildConfig.VERSION_NAME)))
         work.restore()
         assertNull(work.resolveLink("ductdelta://me"))
+    }
+
+    @Test fun followUpUsesAssignedJobAndCurrentQueue() = runBlocking {
+        val service = ServiceStub()
+        val work = service.restore()
+        val link = "ductdelta:///job/$job/follow-up"
+        service.request = { path,body ->
+            assertEquals("/jobs/$job",path)
+            assertNull(body)
+            order
+        }
+        val plan = work.resolveLink(link)
+        assertEquals(Route(Page.PLAN,job,order.str("asset_id"),1),plan)
+        service.request = { _,_ -> throw IOException() }
+        assertEquals(plan,work.resolveLink(link))
+        for (item in listOf(change(job,"/jobs/$job",obj("asset_id" to uuid7()),"PATCH",1),
+            change(id,"/sessions/$id/close",obj()))) {
+            work.enqueue(listOf(item))
+            assertEquals(Route(Page.JOB,job),work.resolveLink(link))
+            assertEquals(listOf(item.id),work.queue.map { it.id })
+            work.discard(item.str("resource_id"))
+        }
+        for (update in listOf(obj("assigned_to" to "other"),obj("status" to "closed"),obj("asset_id" to "../me"))) {
+            val other = ServiceStub()
+            val lead = other.restore(role = "lead")
+            other.request = { _,_ -> order.adding(update) }
+            assertEquals(Route(Page.JOB,job),lead.resolveLink(link))
+        }
+        service.request = { _,_ -> throw ServiceError(403,"Removed") }
+        val failure = runCatching { work.resolveLink(link) }.exceptionOrNull()
+        assertEquals(403,(failure as? ServiceError)?.status)
+    }
+
+    @Test fun detailsRequireAuthorizedMatchingRecords() {
+        val report = uuid7()
+        val destination = Route(Page.REPORT,report,"transcript")
+        val fix = obj("id" to report,"session_id" to id,"job_id" to job)
+        assertEquals(Route(Page.LOG,id,job),destination.linkDetail(fix,visit))
+        assertNull(destination.linkDetail(fix,obj()))
+        assertNull(destination.linkDetail(fix,visit.adding(obj("job_id" to uuid7()))))
+        assertNull(destination.linkDetail(fix,visit.adding(obj("id" to uuid7()))))
+        assertNull(destination.linkDetail(fix.adding(obj("id" to uuid7())),visit))
+        val history = Route(Page.UNIT,id,"history")
+        assertEquals(history,history.linkDetail(obj("id" to id),obj()))
+        assertNull(history.linkDetail(obj("id" to job),obj()))
     }
 
     @Test fun visitResolvesThroughCurrentJobAndOfflineQueue() = runBlocking {

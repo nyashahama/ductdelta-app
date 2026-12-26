@@ -32,11 +32,28 @@ suspend fun Workspace.resolveLink(address:String,scheme:String = "ductdelta"):Ro
     }
 
     val parts = path.split('/')
+    if (parts.size == 2 && '?' in parts[1]) {
+        val id = linkID(parts[1].substringBefore('?')) ?: return null
+        return when (parts[0] to parts[1].substringAfter('?')) {
+            "asset" to "view=history" -> Route(Page.UNIT,id,"history")
+            "fix" to "view=transcript" -> Route(Page.REPORT,id,"transcript")
+            else -> null
+        }
+    }
     val help = parts.size == 3 && parts[0] == "session" && parts[2] == "help"
-    if (parts.size != 2 && !help) return null
+    val plan = parts.size == 3 && parts[0] == "job" && parts[2] == "follow-up"
+    if (parts.size != 2 && !help && !plan) return null
     val id = linkID(parts[1]) ?: return null
     return when (parts[0]) {
-        "job" -> Route(Page.JOB,id)
+        "job" -> {
+            if (!plan || queue.any { it.str("resource_id") == id }) return Route(Page.JOB,id)
+            val job = get("/jobs/$id")
+            if (job.id != id) return null
+            val unit = linkID(job.str("asset_id"))
+            if (!assignedWork(job,user.id) || jobView(job,queue).flag("pending") ||
+                unit == null || job.int("version") <= 0) return Route(Page.JOB,id)
+            Route(Page.PLAN,id,unit,job.int("version"))
+        }
         "asset" -> Route(Page.UNIT,id)
         "fix" -> Route(Page.REPORT,id)
         "page" -> Route(Page.DOCUMENT,id)
@@ -58,4 +75,32 @@ suspend fun Workspace.resolveLink(address:String,scheme:String = "ductdelta"):Ro
         }
         else -> null
     }
+}
+
+// Only the authorized parent can supply a detail's identity.
+fun Route.linkDetail(record:Record,visit:Record):Route? {
+    if (record.id != id) return null
+    if (page == Page.UNIT && context == "history") return this
+    if (page != Page.REPORT || context != "transcript") return null
+    val session = linkID(record.str("session_id")) ?: return null
+    val job = linkID(record.str("job_id")) ?: return null
+    if (visit.id != session || visit.str("job_id") != job) return null
+    return Route(Page.LOG,session,job)
+}
+
+suspend fun FieldModel.openLink(next:Route) {
+    if (!(next.page == Page.REPORT && next.context == "transcript" || next.page == Page.UNIT && next.context == "history")) {
+        open(next)
+        return
+    }
+    val parent = Route(next.page,next.id)
+    val epoch = workspace.epoch
+    open(parent)
+    if (route != parent || workspace.epoch != epoch || !workspace.signedIn || workspace.updateRequired) return
+    val detail = next.linkDetail(record,results)
+    if (detail == null) {
+        notice = "This visit log is unavailable. Refresh the report to check again."
+        return
+    }
+    open(detail,keepParent = true)
 }

@@ -184,12 +184,14 @@ extension FieldScreen {
     @ViewBuilder var equipment: some View {
         kicker(data.site)
         heading(data.equipment,27)
-        copy(data.str("site_address"))
-        copy([data.str("refrigerant"),data.str("voltage"),data.str("installed_on")].joinedNonEmpty())
-        if !data.str("nameplate_photo_key").isEmpty {
-            link("View nameplate","photo") { gallery = .nameplate(route.id) }
+        if route.context != "history" {
+            copy(data.str("site_address"))
+            copy([data.str("refrigerant"),data.str("voltage"),data.str("installed_on")].joinedNonEmpty())
+            if !data.str("nameplate_photo_key").isEmpty {
+                link("View nameplate","photo") { gallery = .nameplate(route.id) }
+            }
+            link("Unit manuals","book") { m.go(.library,route.id,data.str("equipment_model_id")) }
         }
-        link("Unit manuals","book") { m.go(.library,route.id,data.str("equipment_model_id")) }
         heading("Service history")
         if data.rows("history").isEmpty { copy("No previous visits.") }
         ForEach(data.rows("history"),id:\.historyID) { item in

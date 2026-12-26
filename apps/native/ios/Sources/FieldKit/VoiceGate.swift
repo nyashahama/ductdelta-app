@@ -41,7 +41,7 @@ func remainingVisitFields(_ fields:[String:String],_ row:Record) -> [String:Stri
     case "answer": next["answer-\(payload.int("for_card_seq"))"] = nil
     case "feedback": next["feedback"] = nil; next["why"] = nil
     case "skip": next["skip"] = nil; next["why"] = nil
-    case "correction": next["correct"] = nil
+    case "correction": next["correct-" + payload.str("expected_result_id")] = nil
     default:
         if row.str("path").hasSuffix("/conclusion") { next["reason"] = nil }
         if row.str("path").hasSuffix("/abandon") { return [:] }

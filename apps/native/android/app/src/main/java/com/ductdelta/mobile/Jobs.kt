@@ -165,14 +165,16 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         Page.UNIT -> {
             Kicker(job.title())
             Heading(job.equipment,27)
-            Copy(job.str("site_address"))
-            Copy(joined(job.str("refrigerant"),job.str("voltage"),job.str("installed_on")))
-            if (job.str("nameplate_photo_key").isNotEmpty()) {
-                var gallery by remember(id) { mutableStateOf<PhotoGallery?>(null) }
-                Link("View nameplate",Icons.Default.Search) { gallery = PhotoGallery.nameplate(id) }
-                gallery?.let { EvidenceViewer(it) { gallery = null } }
+            if (route.context != "history") {
+                Copy(job.str("site_address"))
+                Copy(joined(job.str("refrigerant"),job.str("voltage"),job.str("installed_on")))
+                if (job.str("nameplate_photo_key").isNotEmpty()) {
+                    var gallery by remember(id) { mutableStateOf<PhotoGallery?>(null) }
+                    Link("View nameplate",Icons.Default.Search) { gallery = PhotoGallery.nameplate(id) }
+                    gallery?.let { EvidenceViewer(it) { gallery = null } }
+                }
+                Link("Unit manuals",Icons.AutoMirrored.Filled.List) { go(Page.LIBRARY,id,job.str("equipment_model_id")) }
             }
-            Link("Unit manuals",Icons.AutoMirrored.Filled.List) { go(Page.LIBRARY,id,job.str("equipment_model_id")) }
             Heading("Service history")
             if (job.rows("history").isEmpty()) Copy("No previous visits.")
             job.rows("history").forEach { item ->

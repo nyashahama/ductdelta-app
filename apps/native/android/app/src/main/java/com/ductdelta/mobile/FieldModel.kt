@@ -83,6 +83,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         private set
     val resendSeconds get() = loginLimits.remaining(field("email"),false,loginTime)
     val verifySeconds get() = loginLimits.remaining(field("email"),true,loginTime)
+    var editingResult by mutableStateOf<VisitCorrection?>(null)
     var originalEdit by mutableStateOf<Map<String,String>>(emptyMap())
     var showDiscard by mutableStateOf(false)
     var reviewDraft by mutableStateOf(false)
@@ -119,7 +120,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             if (epoch != workspace.epoch || !flush()) return@perform
             val next = workspace.resolveLink(link.address,link.scheme)
             if (next == null) notice = "This link is unavailable for this account."
-            else if (epoch == workspace.epoch) open(next)
+            else if (epoch == workspace.epoch) openLink(next)
         }
     }
     var refreshNumber by mutableIntStateOf(0)
@@ -198,6 +199,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
 
     private fun reset() {
         correction = null
+        editingResult = null
         pendingLink = null
         showLeaveIssue = false
         focusIssue = false
@@ -381,7 +383,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         open(Route(page,id,context,version))
     }
 
-    suspend fun open(next: Route, replace: Boolean = false,review:RepairStart? = null) {
+    suspend fun open(next: Route, replace: Boolean = false,review:RepairStart? = null,keepParent:Boolean = false) {
         if (next.page == Page.REPAIR) {
             val item = workspace.corrections(next.id).firstOrNull()
             if (item != null) {
@@ -399,10 +401,11 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (route.page in listOf(Page.LIBRARY,Page.FIND,Page.HISTORY)) browsing[route] = Triple(fields,results,searchPath)
         stack = when {
             next.page in listOf(Page.DAY,Page.PROFILE,Page.LIBRARY) && next.id.isEmpty() -> listOf(next)
-            next in stack -> stack.take(stack.indexOf(next) + 1)
+            !keepParent && next in stack -> stack.take(stack.indexOf(next) + 1)
             replace -> stack.dropLast(1) + next
             else -> stack + next
         }
+        if (next != route) editingResult = null
         route = next
         correction = if (next.page == Page.CORRECT) workspace.correction(next.id,next.context) else null
         correctionEpoch = workspace.epoch
@@ -439,6 +442,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         val result = field("result")
         val row = workspace.correct(item,correctionEpoch,result,field(result))
         correction = null
+        editingResult = null
         clearForm()
         if (workspace.offline) {
             notice = "Saved on this phone. Waiting to sync."
@@ -461,6 +465,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
 
     fun back() {
         if (busy) { stopTransfer(); return }
+        if (closeCorrection()) return
         if (route.page == Page.START && issueChanged) { showLeaveIssue = true; return }
         if (editChanged) { showDiscard = true; return }
         if (!signedIn && codeSent) {
@@ -529,8 +534,14 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 obj("items" to JSONArray())
             else throw e
         }
-        if (fromServer.id.isNotBlank() && route.id.isNotBlank() && fromServer.id != route.id)
+        val detail = route.page in listOf(Page.REPORT,Page.EDIT,Page.LOG,Page.UNIT,Page.JOB,Page.VISIT,Page.READING,Page.EVIDENCE)
+        if (detail && (route.id.isEmpty() || fromServer.id != route.id) ||
+            fromServer.id.isNotBlank() && route.id.isNotBlank() && fromServer.id != route.id ||
+            route.page == Page.LOG && (route.context.isEmpty() || fromServer.str("job_id") != route.context)) {
+            record = obj()
+            results = obj()
             throw ServiceError(0,"This record does not match the visit.")
+        }
         val data = if (isJob) jobView(fromServer,workspace.queue) else fromServer
         val comparing = route.page == Page.START && data.obj("session").str("status") in listOf("active","concluded")
         if (route.page in listOf(Page.START,Page.IDENTIFY,Page.REPAIR) &&

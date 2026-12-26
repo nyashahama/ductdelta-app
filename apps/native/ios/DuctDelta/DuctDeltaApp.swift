@@ -44,7 +44,6 @@ struct FieldScreen: View {
     @State private var signInHelp = false
     @State var showSkip = false
     @State var showCauses = false
-    @State var showCorrection = false
     @State var gallery: PhotoGallery?
     @State var issueImage = 0
     var route: Route { m.route }
@@ -96,7 +95,6 @@ struct FieldScreen: View {
                             focus = nil
                             showSkip = false
                             showCauses = false
-                            showCorrection = false
                             gallery = nil
                             issueImage = 0
                             proxy.scrollTo("start",anchor:.top)

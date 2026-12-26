@@ -76,7 +76,9 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
             Alert("The equipment on this job has changed since diagnosis.")
         }
     }
+    val correcting = active && editingResult != null
     if (stopped) Alert("Safety concern reported. Do not perform this check. Consult your lead.",true)
+    else if (correcting) Correction(events)
     else if (active && missing) {
         Alert("A newer check is missing. Update this visit before following instructions.")
         Action("Update visit") { perform { load() } }
@@ -93,8 +95,8 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
         Alert("Guidance paused. There’s no verified next check. Consult your lead or record your own findings.")
         if (events.lastOrNull()?.str("kind") == "error") Action("Try guidance again",false) { observation("resumed",obj()) }
     } else Kicker(status.words())
-    if (!readOnly) UnsentAnswers(card?.int("seq"),active)
-    if (active) {
+    if (!readOnly && !correcting) UnsentAnswers(card?.int("seq"),active)
+    if (active && !correcting) {
         Link("Ask a lead",Icons.Default.Email) { go(Page.HELP,id) }
         Link("Plan a follow-up",Icons.Default.DateRange) { perform {
             val job = workspace.get("/jobs/" + route.context)
@@ -111,8 +113,8 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
         if (card?.str("kind") !in listOf("ask","inspect")) key(card?.int("seq")) {
             Voice("voice note") { bytes,duration -> addMedia(bytes,"audio",obj("duration_ms" to duration)) }
         }
-        Correction(events)
     }
+    if (active && (!correcting || stopped)) Correction(events)
     var gallery by remember { mutableStateOf<PhotoGallery?>(null) }
     gallery?.let { EvidenceViewer(it) { gallery = null } }
     Heading("Visit log",21)
@@ -144,7 +146,7 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
         }
     }
     if (log.remaining > 0) Action("Show earlier entries (${log.remaining} remaining)",false) { limit += VisitLog.BATCH_SIZE }
-    if (active) {
+    if (active && !correcting) {
         Heading("End diagnosis",20)
         Options(listOf("fixed_without_app","wrong_asset","escalated","other").map { it to it.words() },field("end")) { set("end",it) }
         if (field("end").isNotEmpty()) Confirm("End diagnosis","The job stays open. This ends guided checks for this visit.",true) {
@@ -227,24 +229,40 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
 }
 
 @Composable private fun FieldModel.Correction(events: List<Record>) {
-    val last = events.lastOrNull { it.str("kind") in listOf("answer","reading","correction","skip") } ?: return
-    if (last.flag("pending") || last.str("kind") == "skip") return
-    val p = last.obj("payload")
-    val prior = if (last.str("kind") == "correction") p.obj("replacement") else p
-    val unit = prior.obj("quantity").str("unit")
-    var show by remember(last.id) { mutableStateOf(false) }
-    Link("Correct last result",Icons.Default.Edit) { show = !show }
-    if (show) {
-        Input("correct",if (unit.isEmpty()) "Correct answer" else "Correct reading (${displayUnit(unit)})")
-        val number = specs[unit]?.parse(field("correct"))
-        val unusual = number != null && number !in specs.getValue(unit).normal
-        Action(if (unusual) "Confirm unusual correction" else "Save correction",false,
-            enabled = if (unit.isEmpty()) field("correct").isNotEmpty() else number != null) {
-            val replacement = obj("v" to 1,"for_card_seq" to prior.int("for_card_seq"))
-            if (unit.isEmpty()) replacement.put("text",field("correct"))
-            else replacement.put("quantity",obj("unit" to unit,"value" to number)).put("confirmed_out_of_range",unusual)
-            observation("correction",obj("expected_result_id" to last.id,"corrects_seq" to (p.int("corrects_seq").takeIf { it > 0 } ?: last.int("seq")),
-                "replacement" to replacement))
+    val latest = latestResult(events)
+    val edit = editingResult
+    if (edit != null) {
+        Heading("Correct last result",21)
+        if (latest != null) {
+            Kicker("Saved result")
+            SelectionContainer { Copy(listOf(latest.text,displayUnit(latest.unit)).filter { it.isNotBlank() }.joinToString(" "),Ink) }
+        }
+        if (latest?.matches(edit) != true) {
+            Alert("The result changed. Your correction has not been sent.")
+            Kicker("Your unsent edit")
+            SelectionContainer { Copy(field(edit.field).ifBlank { "No changes entered." },Ink) }
+        } else {
+            Input(edit.field,if (edit.unit.isEmpty()) "Correct answer" else "Correct reading (${displayUnit(edit.unit)})",
+                lines = if (edit.unit.isEmpty()) 3 else 1)
+            val payload = edit.payload(fields,specs)
+            val unusual = payload?.obj("replacement")?.flag("confirmed_out_of_range") == true
+            Action(if (unusual) "Confirm unusual correction" else "Save correction",false,enabled = payload != null) {
+                saveCorrection(edit)
+            }
+        }
+        Link("Back to check") { closeCorrection() }
+    } else {
+        if (latest != null) Link("Correct last result",Icons.Default.Edit) {
+            editingResult = latest
+            focusRequest = latest.field
+        }
+        val earlier = fields.keys.filter {
+            (it == "correct" || it.startsWith("correct-")) && it != latest?.field && field(it).isNotBlank()
+        }
+        for (name in earlier.sorted()) Panel(Sky) {
+            Kicker("Unsent correction · Earlier result")
+            SelectionContainer { Copy(field(name),Ink) }
+            Link("Dismiss unsent correction",danger = true) { set(name,"") }
         }
     }
 }

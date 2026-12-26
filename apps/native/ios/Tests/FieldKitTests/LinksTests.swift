@@ -15,6 +15,8 @@ final class LinksTests:XCTestCase {
             "profile/about":Route(.account),"profile/devices":Route(.devices),"profile/drafts":Route(.drafts),
             "history":Route(.history),"find-job":Route(.find),"sync":Route(.sync),"sync/attention":Route(.sync),
             "asset/"+id:Route(.unit,id),"fix/"+id:Route(.report,id),"page/"+id:Route(.document,id),
+            "asset/"+id+"?view=history":Route(.unit,id,"history"),
+            "/fix/"+id.uppercased()+"?view=transcript":Route(.report,id,"transcript"),
             "/job/"+id.uppercased():Route(.job,id)]
         for (path,expected) in routes {
             let destination = try await work.resolveLink("ductdelta://"+path)
@@ -41,6 +43,13 @@ final class LinksTests:XCTestCase {
                      "ductdelta://job/1-2-3-4-5","ductdelta://job/00000000-0000-0000-0000-000000000000",
                      "ductdelta://job/"+id+"\n","ductdelta://job/"+id+"?action=cancel","ductdelta://history#x",
                      "ductdelta://job/new","ductdelta://profile/sign-out","ductdelta://job/"+id+"/start",
+                     "ductdelta://job/"+id+"/follow-up?save=true","ductdelta://job/"+id+"/follow-up/close",
+                     "ductdelta://job/"+id+"/identify","ductdelta://job/"+id+"/close",
+                     "ductdelta://fix/"+id+"?view=edit","ductdelta://fix/"+id+"?view=history",
+                     "ductdelta://fix/"+id+"?view=transcript&view=edit","ductdelta://fix/"+id+"?view=%74ranscript",
+                     "ductdelta://asset/"+id+"?view=transcript","ductdelta://asset/"+id+"?view=history#x",
+                     "ductdelta://asset/"+id+"?view=history&action=save","ductdelta://manual/"+id+"?view=history",
+                     "ductdelta-preview://job/"+job+"/follow-up","ductdelta-preview://fix/"+id+"?view=transcript",
                      "ductdelta://session/"+id+"/close","ductdelta://session/"+id+"%2Fhelp",
                      "ductdelta://session/"+id+"/../help","ductdelta://session/"+id+"?job="+job] {
             let destination = try await work.resolveLink(link)
@@ -53,6 +62,93 @@ final class LinksTests:XCTestCase {
         try work.restore()
         let blocked = try await work.resolveLink("ductdelta://me")
         XCTAssertNil(blocked)
+    }
+
+    @MainActor func testFollowUpUsesAssignedJobAndCurrentQueue() async throws {
+        let service = ServiceStub(), work = try service.restore(), current = order
+        let link = "ductdelta:///job/"+job+"/follow-up"
+        service.request = { [self] path,body in
+            XCTAssertEqual(path,"/jobs/"+job)
+            XCTAssertNil(body)
+            return current
+        }
+        let plan = try await work.resolveLink(link)
+        XCTAssertEqual(plan,Route(.plan,job,current.str("asset_id"),1))
+        service.request = { _,_ in throw URLError(.notConnectedToInternet) }
+        let saved = try await work.resolveLink(link)
+        XCTAssertEqual(saved,plan)
+        for item in [change(job,"/jobs/"+job,["asset_id":uuid7()],method:"PATCH",version:1),
+                     change(id,"/sessions/"+id+"/close",[:])] {
+            try work.enqueue([item])
+            let destination = try await work.resolveLink(link)
+            XCTAssertEqual(destination,Route(.job,job))
+            XCTAssertEqual(work.queue.map(\.id),[item.id])
+            try work.discard(item.str("resource_id"))
+        }
+        for update:Record in [["assigned_to":"other"],["status":"closed"],["asset_id":"../me"]] {
+            let service = ServiceStub(), work = try service.restore(role:"lead")
+            service.request = { _,_ in current.adding(update) }
+            let destination = try await work.resolveLink(link)
+            XCTAssertEqual(destination,Route(.job,job))
+        }
+        service.request = { _,_ in throw ServiceError("Removed",status:403) }
+        do { _ = try await work.resolveLink(link); XCTFail() }
+        catch let issue as ServiceError { XCTAssertEqual(issue.status,403) }
+    }
+
+    func testDetailsRequireAuthorizedMatchingRecords() {
+        let report = uuid7(), destination = Route(.report,report,"transcript")
+        let fix:Record = ["id":report,"session_id":id,"job_id":job]
+        XCTAssertEqual(destination.linkDetail(fix,visit),Route(.log,id,job))
+        XCTAssertNil(destination.linkDetail(fix,[:]))
+        XCTAssertNil(destination.linkDetail(fix,visit.adding(["job_id":uuid7()])))
+        XCTAssertNil(destination.linkDetail(fix,visit.adding(["id":uuid7()])))
+        XCTAssertNil(destination.linkDetail(fix.adding(["id":uuid7()]),visit))
+        let history = Route(.unit,id,"history")
+        XCTAssertEqual(history.linkDetail(["id":id],[:]),history)
+        XCTAssertNil(history.linkDetail(["id":job],[:]))
+    }
+
+    @MainActor func testDirectDetailsReturnToTheirParentsEvenIfTheLogWasOpen() async throws {
+        let service = ServiceStub(), model = FieldModel(workspace:try service.restore(),specs:[:])
+        let report = uuid7(), log = Route(.log,id,job)
+        model.signedIn = true
+        service.request = { [self] path,body in
+            XCTAssertNil(body)
+            if path == "/fix-records/"+report { return ["id":report,"job_id":job,"session_id":id] }
+            if path == "/assets/"+id { return ["id":id] }
+            XCTAssertEqual(path,"/sessions/"+id)
+            return visit
+        }
+        try await model.open(log)
+        try await model.openLink(Route(.report,report,"transcript"))
+        XCTAssertEqual(model.route,log)
+        model.back()
+        while model.busy { await Task.yield() }
+        XCTAssertEqual(model.route,Route(.report,report))
+        let history = Route(.unit,id,"history")
+        try await model.openLink(history)
+        XCTAssertEqual(model.route,history)
+        model.back()
+        while model.busy { await Task.yield() }
+        XCTAssertEqual(model.route,Route(.unit,id))
+    }
+
+    @MainActor func testRefusedTranscriptLeavesTheReportWithoutTheOldLog() async throws {
+        let service = ServiceStub(), model = FieldModel(workspace:try service.restore(),specs:[:])
+        let report = uuid7()
+        try model.workspace.store("/sessions/"+id,visit)
+        service.request = { [self] path,body in
+            XCTAssertNil(body)
+            if path == "/fix-records/"+report { return ["id":report,"job_id":job,"session_id":id] }
+            XCTAssertEqual(path,"/sessions/"+id)
+            throw ServiceError("Removed",status:403)
+        }
+        try await model.openLink(Route(.report,report,"transcript"))
+        XCTAssertEqual(model.route,Route(.report,report))
+        XCTAssertEqual(model.record.id,report)
+        XCTAssertTrue(model.results.isEmpty)
+        XCTAssertFalse(model.notice.isEmpty)
     }
 
     @MainActor func testVisitResolvesThroughCurrentJobAndOfflineQueue() async throws {

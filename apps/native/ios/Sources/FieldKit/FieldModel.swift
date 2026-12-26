@@ -98,6 +98,7 @@ final class FieldModel {
     private(set) var retrySeconds = 0
     var resendSeconds:Int { loginLimits.remaining(field("email"),verifying:false,now:loginTime) }
     var verifySeconds:Int { loginLimits.remaining(field("email"),verifying:true,now:loginTime) }
+    var editingResult: VisitCorrection?
     var originalEdit:[String:String] = [:]
     var showDiscard = false
     var reviewDraft = false
@@ -135,7 +136,7 @@ final class FieldModel {
                 return
             }
             guard epoch == workspace.epoch else { return }
-            try await open(next)
+            try await openLink(next)
         }
     }
     var refreshNumber = 0
@@ -228,6 +229,7 @@ final class FieldModel {
         modelOptions = []
         stack = [Route(.day)]
         correction = nil
+        editingResult = nil
         route = Route(.day)
         pendingSave?.cancel()
         dirty = false
@@ -416,7 +418,7 @@ final class FieldModel {
         perform { try await self.open(Route(page,id,context,version)) }
     }
 
-    func open(_ next: Route, replace: Bool = false,review:RepairStart? = nil) async throws {
+    func open(_ next: Route, replace: Bool = false,review:RepairStart? = nil,keepParent:Bool = false) async throws {
         if next.page == .repair, let item = workspace.corrections(for:next.id).first,
            let job = try? workspace.cached("/jobs/" + next.id),
            job.str("asset_id") == next.context, job.int("version") == next.version {
@@ -431,11 +433,12 @@ final class FieldModel {
         guard flush() else { return }
         if [.library,.find,.history].contains(route.page) { browsing[route] = (fields,results,searchPath) }
         if [.day,.profile,.library].contains(next.page) && next.id.isEmpty { stack = [next] }
-        else if let index = stack.firstIndex(of: next) { stack = Array(stack.prefix(index + 1)) }
+        else if !keepParent, let index = stack.firstIndex(of: next) { stack = Array(stack.prefix(index + 1)) }
         else {
             if replace && !stack.isEmpty { stack.removeLast() }
             stack.append(next)
         }
+        if next != route { editingResult = nil }
         route = next
         correction = next.page == .correct ? workspace.correction(next.id,job:next.context) : nil
         correctionEpoch = workspace.epoch
@@ -493,6 +496,7 @@ final class FieldModel {
 
     func back() {
         if busy { stopTransfer(); return }
+        if closeCorrection() { return }
         if route.page == .start, issueChanged { showLeaveIssue = true; return }
         if editChanged { showDiscard = true; return }
         if codeSent {
@@ -558,7 +562,11 @@ final class FieldModel {
             guard workspace.offline, route.page == .day, workspace.queue.contains(where:{ $0.str("path") == "/v1/jobs" }) else { throw error }
             fromServer = ["items":[Record]()]
         }
-        guard fromServer.id.isEmpty || route.id.isEmpty || route.id == fromServer.id else {
+        let detail = [Page.report,.edit,.log,.unit,.job,.visit,.reading,.evidence].contains(route.page)
+        guard (!detail && (fromServer.id.isEmpty || route.id.isEmpty)) || (!route.id.isEmpty && route.id == fromServer.id),
+              route.page != .log || (!route.context.isEmpty && fromServer.str("job_id") == route.context) else {
+            record = [:]
+            results = [:]
             throw ServiceError("This record does not match the visit.")
         }
         let data = isJob ? jobView(fromServer,workspace.queue) : fromServer

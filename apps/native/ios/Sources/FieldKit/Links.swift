@@ -36,10 +36,25 @@ extension Workspace {
         }
 
         let parts = path.components(separatedBy:"/")
+        if parts.count == 2, let query = parts[1].firstIndex(of:"?") {
+            guard let id = linkID(String(parts[1][..<query])) else { return nil }
+            switch (parts[0],String(parts[1][query...])) {
+            case ("asset","?view=history"): return Route(.unit,id,"history")
+            case ("fix","?view=transcript"): return Route(.report,id,"transcript")
+            default: return nil
+            }
+        }
         let help = parts.count == 3 && parts[0] == "session" && parts[2] == "help"
-        guard parts.count == 2 || help, let id = linkID(parts[1]) else { return nil }
+        let plan = parts.count == 3 && parts[0] == "job" && parts[2] == "follow-up"
+        guard parts.count == 2 || help || plan, let id = linkID(parts[1]) else { return nil }
         switch parts[0] {
-        case "job": return Route(.job,id)
+        case "job":
+            guard plan, !queue.contains(where:{ $0.str("resource_id") == id }) else { return Route(.job,id) }
+            let job = try await get("/jobs/"+id)
+            guard job.id == id else { return nil }
+            guard assignedWork(job,user.id), !jobView(job,queue).flag("pending"),
+                  let unit = linkID(job.str("asset_id")), job.int("version") > 0 else { return Route(.job,id) }
+            return Route(.plan,id,unit,job.int("version"))
         case "asset": return Route(.unit,id)
         case "fix": return Route(.report,id)
         case "page": return Route(.document,id)
@@ -58,5 +73,34 @@ extension Workspace {
             return help ? Route(.help,id) : Route(.visit,id,parent)
         default: return nil
         }
+    }
+}
+
+extension Route {
+    // Only the authorized parent can supply a detail's identity.
+    func linkDetail(_ record:Record,_ visit:Record) -> Route? {
+        guard record.id == id else { return nil }
+        if page == .unit && context == "history" { return self }
+        guard page == .report, context == "transcript",
+              let session = linkID(record.str("session_id")), let job = linkID(record.str("job_id")),
+              visit.id == session, visit.str("job_id") == job else { return nil }
+        return Route(.log,session,job)
+    }
+}
+
+extension FieldModel {
+    func openLink(_ next:Route) async throws {
+        guard next.page == .report && next.context == "transcript" || next.page == .unit && next.context == "history" else {
+            try await open(next)
+            return
+        }
+        let parent = Route(next.page,next.id), epoch = workspace.epoch
+        try await open(parent)
+        guard route == parent, workspace.epoch == epoch, workspace.signedIn, !workspace.updateRequired else { return }
+        guard let detail = next.linkDetail(record,results) else {
+            notice = "This visit log is unavailable. Refresh the report to check again."
+            return
+        }
+        try await open(detail,keepParent:true)
     }
 }
