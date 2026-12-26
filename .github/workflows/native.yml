@@ -45,11 +45,15 @@ jobs:
           path: apps/native/android-shots
           retention-days: 7
   ios:
-    runs-on: macos-15
+    # Use a separate runner pool while hosted Apple Silicon jobs are timing
+    # out during allocation. Simulator signing and Keychain remain enabled.
+    runs-on: macos-15-intel
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
     concurrency:
-      group: native-ios-${{ github.ref }}
+      group: native-ios-intel-${{ github.ref }}
       cancel-in-progress: false
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - working-directory: apps/native/ios
