@@ -112,20 +112,21 @@ class MainActivity : ComponentActivity() {
     Column(Modifier.fillMaxSize().background(White).safeDrawingPadding().imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally) {
         if (signedIn && !workspace.updateRequired) {
-            if (meter?.inlineBack != true || record.length() == 0)
-            Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                if (nested) {
-                    IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack,"Back") }
-                    Copy(page.title, Ink, 18, true, Modifier.weight(1f))
-                    if (page == Page.JOB && record.id.isNotEmpty() && record.id == route.id) JobMenu()
-                } else {
-                    Spacer(Modifier.width(8.dp))
-                    Logo()
-                    Spacer(Modifier.weight(1f))
-                    IconButton({ go(Page.FIND) }) { Icon(Icons.Default.Search,"Find a job", tint = Ink) }
+            if (meter?.inlineBack != true || record.length() == 0) {
+                Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (nested) {
+                        IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack,"Back") }
+                        Copy(page.title, Ink, 18, true, Modifier.weight(1f))
+                        if (page == Page.JOB && record.id.isNotEmpty() && record.id == route.id) JobMenu()
+                    } else {
+                        Spacer(Modifier.width(8.dp))
+                        Logo()
+                        Spacer(Modifier.weight(1f))
+                        IconButton({ go(Page.FIND) }) { Icon(Icons.Default.Search,"Find a job", tint = Ink) }
+                    }
+                    if (page != Page.READING) IconButton({ perform { refresh() } }) { Icon(Icons.Default.Refresh,"Refresh", tint = Blue) }
                 }
-                if (page != Page.READING) IconButton({ perform { refresh() } }) { Icon(Icons.Default.Refresh,"Refresh", tint = Blue) }
             }
             if (page != Page.SYNC && (workspace.offline || workspace.queue.isNotEmpty())) {
                 Box(Modifier.fillMaxWidth().background(Navy).clickable { go(Page.SYNC) }.heightIn(min = 48.dp),
