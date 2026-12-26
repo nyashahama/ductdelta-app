@@ -92,7 +92,7 @@ func conflictReview(_ row: Record) -> ConflictReview? {
         ("choice", "Answer"), ("decision", "Decision"), ("reason", "Reason"), ("note", "Note"),
         ("symptom", "Symptom"), ("root_cause", "Confirmed cause"), ("action", "Work completed"),
     ] {
-        add(label, visible.str(key))
+        add(label, key == "reason" ? EndRequest(row)?.reason ?? visible.str(key) : visible.str(key))
     }
     if new && body.id == id { add("Site", row.obj("site_preview").str("name")) }
     if unit { add("Refrigerant", body.str("refrigerant")) }

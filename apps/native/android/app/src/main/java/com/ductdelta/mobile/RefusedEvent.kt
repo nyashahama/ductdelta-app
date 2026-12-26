@@ -52,7 +52,7 @@ fun Workspace.refusedEvent(row: Record): RefusedEvent? {
     if (
         row.str("error").isBlank() ||
             !validReportSession(visit) ||
-            !visitEvent(row, visit) ||
+            (!visitEvent(row, visit) && endRequest(row) == null) ||
             !refused && (row.has("status") || !row.has("blob")) ||
             !signedIn ||
             updateRequired ||

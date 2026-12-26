@@ -46,6 +46,30 @@ final class EndVisitTests: XCTestCase {
         XCTAssertTrue(conflictReview(sent)?.text.contains("Call Pat at the desk.") == true)
     }
 
+    @MainActor func testOnlyDiscardTheReviewedEndRequestAndKeepUnsentWork() async throws {
+        let api = ServiceStub()
+        let work = try api.restore()
+        let note = "Checked 2 labels.\nNeed the roof unit."
+        let row = change(
+            "visit", route.path + "/abandon", ["event_id": uuid7(), "reason": "wrong_asset", "note": note]
+        )
+        .adding(["status": 409, "error": "Another end"])
+        let second = event("visit", "note", ["text": "Later observation"]).adding(["status": 409, "error": "Ended"])
+        try work.enqueue([row, second])
+        try work.saveDraft(reading, fields: ["reading": "4.1"])
+        let first = try XCTUnwrap(work.queue.first)
+        XCTAssertEqual(conflictReview(first)?.text, "Reason\nWrong unit\nNote\n" + note)
+        let removal = try XCTUnwrap(work.refusedEvent(first))
+        XCTAssertNil(work.refusedEvent(second))
+        XCTAssertNil(work.refusedEvent(first.adding(["body": first.obj("body").adding(["reason": "other"])])))
+        try work.discardRefusedEvent(removal)
+        XCTAssertThrowsError(try work.discardRefusedEvent(removal))
+        let again = try api.restore()
+        XCTAssertEqual(again.queue.map(\.id), [second.id])
+        XCTAssertEqual(again.drafts.obj(reading).str("reading"), "4.1")
+        XCTAssertTrue(sendable(again.queue).isEmpty)
+    }
+
     func testEndNoteAndOtherEvidence() {
         let target = VisitTools(id: "visit", job: "job", unit: "unit", epoch: 1)
         let limit = String(repeating: "🧰", count: 2000)

@@ -9,6 +9,21 @@ func endReason(_ value: String) -> String {
     endReasons.first { $0.0 == value }?.1 ?? ""
 }
 
+// Keep the original wording available, even for a retired reason.
+struct EndRequest {
+    let reason, note: String
+    init?(_ row: Record) {
+        let visit = row.str("resource_id")
+        let body = row.obj("body")
+        guard validReportSession(visit), validReportSession(row.id), validReportSession(body.str("event_id")),
+            row.str("method") == "POST", row.str("path") == "/v1/sessions/" + visit + "/abandon",
+            row["blob"] == nil, !body.str("reason").trimmed.isEmpty
+        else { return nil }
+        reason = endReason(body.str("reason")).fallback(body.str("reason"))
+        note = body.str("note")
+    }
+}
+
 // Freeze everything the technician is about to give up. Autosaving these
 // same fields while the prompt is open doesn't change the decision.
 struct VisitEnding: Hashable {

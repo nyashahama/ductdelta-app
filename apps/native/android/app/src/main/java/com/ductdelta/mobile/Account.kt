@@ -430,6 +430,7 @@ fun FieldModel.Profile() {
                                 "/v1/assets" to "New unit",
                             )
                         val review = conflictReview(row)
+                        val ending = endRequest(row)
                         val closing =
                             row.str("path").endsWith("/close") &&
                                 row.str("method") == "POST" &&
@@ -439,6 +440,7 @@ fun FieldModel.Profile() {
                             else null
                         Copy(
                             review?.title
+                                ?: ending?.let { "End diagnosis" }
                                 ?: names[row.str("path")]
                                 ?: if (closing) "Repair report" else label,
                             Ink,
@@ -495,10 +497,14 @@ fun FieldModel.Profile() {
                                 }
                                 if (review.text != review.title) {
                                     SelectionContainer { Copy(review.text, Ink) }
-                                    ClipboardAction(
-                                        if (refusedClose) "Copy unsent report" else "Copy details",
-                                        review.text,
-                                    )
+                                    if (ending != null && ending.note.isNotBlank())
+                                        ClipboardAction("Copy end note", ending.note)
+                                    else
+                                        ClipboardAction(
+                                            if (refusedClose) "Copy unsent report"
+                                            else "Copy details",
+                                            review.text,
+                                        )
                                 }
                                 if (!refused && review.canRecover)
                                     Confirm(
@@ -564,13 +570,16 @@ fun FieldModel.Profile() {
                                         val detail =
                                             listOfNotNull(
                                                     saved,
+                                                    ending?.reason,
                                                     file,
                                                     stop,
                                                     "Your other changes and drafts stay saved. This cannot be undone.",
                                                 )
                                                 .joinToString("\n")
                                         Confirm(
-                                            "Discard this " + review.title.lowercase(),
+                                            if (ending == null)
+                                                "Discard this " + review.title.lowercase()
+                                            else "Discard end request",
                                             detail,
                                             true,
                                         ) {
@@ -585,7 +594,13 @@ fun FieldModel.Profile() {
                                         }
                                     }
                             }
-                        else if (report != null) {
+                        else if (ending != null) {
+                            Copy(ending.reason, Ink)
+                            if (ending.note.isNotBlank()) {
+                                SelectionContainer { Copy(ending.note) }
+                                ClipboardAction("Copy end note", ending.note)
+                            }
+                        } else if (report != null) {
                             QueuedReportPreview(report)
                         } else {
                             if (closing)

@@ -91,7 +91,10 @@ fun conflictReview(row: Record): ConflictReview? {
             "root_cause" to "Confirmed cause",
             "action" to "Work completed",
         )) {
-        add(label, visible.str(key))
+        add(
+            label,
+            if (key == "reason") endRequest(row)?.reason ?: visible.str(key) else visible.str(key),
+        )
     }
     if (new && body.id == id) add("Site", row.obj("site_preview").str("name"))
     if (unit) add("Refrigerant", body.str("refrigerant"))

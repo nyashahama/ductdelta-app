@@ -31,7 +31,8 @@ extension Workspace {
     func refusedEvent(_ row: Record) -> RefusedEvent? {
         let visit = row.str("resource_id")
         let status = row.int("status")
-        guard !row.str("error").trimmed.isEmpty, validReportSession(visit), visitEvent(row, visit),
+        guard !row.str("error").trimmed.isEmpty, validReportSession(visit),
+            visitEvent(row, visit) || EndRequest(row) != nil,
             ((400...499).contains(status) && ![401, 408, 424, 426, 429].contains(status))
                 || (row["status"] == nil && row["blob"] != nil),
             signedIn, !updateRequired, validSession(origin, profile), let owner = profileScope(origin, profile),

@@ -8,6 +8,26 @@ val endReasons =
         "other" to "Other",
     )
 
+data class EndRequest(val reason: String, val note: String)
+
+// Keep the original wording available, even for a retired reason.
+fun endRequest(row: Record): EndRequest? {
+    val visit = row.str("resource_id")
+    val body = row.obj("body")
+    val reason = body.str("reason")
+    if (
+        !validReportSession(visit) ||
+            !validReportSession(row.id) ||
+            !validReportSession(body.str("event_id")) ||
+            row.str("method") != "POST" ||
+            row.str("path") != "/v1/sessions/$visit/abandon" ||
+            row.has("blob") ||
+            reason.isBlank()
+    )
+        return null
+    return EndRequest(endReason(reason).ifEmpty { reason }, body.str("note"))
+}
+
 fun endReason(value: String) = endReasons.firstOrNull { it.first == value }?.second.orEmpty()
 
 // Freeze everything the technician is about to give up. Autosaving these

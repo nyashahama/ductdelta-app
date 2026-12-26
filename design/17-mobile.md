@@ -167,7 +167,10 @@ source paths, schema and web checks describe the earlier client.
   and saved edits on this phone. Keep the binding out of API requests.
   Remove only the matching copies after a verified reply, in the same
   write that removes the queued change. Retain newer edits, other visits
-  and the manual report when only the diagnosis ends.
+  and the manual report when only the diagnosis ends. Show the same
+  reason and note in Sync. If a second phone ends the visit first, let the
+  technician copy just the note and discard just the refused end request.
+  A refusal never retires the observation, reading or repair drafts.
 - Say when a repair draft is saving and when it is saved locally. Clear
   the draft if its only remaining values are internal visit and history
   markers. Keep job open saves the last manual edit using the same path

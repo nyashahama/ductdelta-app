@@ -382,8 +382,12 @@ extension FieldScreen {
             ? voiceTitle(contents) : body.str("kind").fallback(last == resource ? "Job change" : last).words
         let names = ["/v1/jobs": "New job", "/v1/sites": "New site", "/v1/assets": "New unit"]
         let review = conflictReview(change)
+        let ending = EndRequest(change)
         let closing = last == "close" && change.str("method") == "POST" && body["fix_record"] != nil
-        copy(review?.title ?? names[change.str("path")] ?? (closing ? "Repair report" : label), .ink, 18, true)
+        copy(
+            review?.title ?? (ending == nil ? nil : "End diagnosis") ?? names[change.str("path")]
+                ?? (closing ? "Repair report" : label),
+            .ink, 18, true)
         if refusedCancellation(change, resource) {
             Confirm(
                 "Dismiss cancellation", "Remove this refused cancellation? The job and all other changes stay.",
@@ -426,7 +430,11 @@ extension FieldScreen {
             }
             if review.text != review.title {
                 copy(review.text, .ink).textSelection(.enabled)
-                CopyButton(refusedClose ? "Copy unsent report" : "Copy details", review.text)
+                if let ending, !ending.note.trimmed.isEmpty {
+                    CopyButton("Copy end note", ending.note)
+                } else {
+                    CopyButton(refusedClose ? "Copy unsent report" : "Copy details", review.text)
+                }
             }
             if !refused && review.canRecover {
                 Confirm(
@@ -469,14 +477,22 @@ extension FieldScreen {
                 let file = change["blob"] == nil ? "" : "This also removes its file from this phone."
                 let stop = safetyStop(body) ? "Guidance stays paused for safety." : ""
                 let detail = [
-                    saved, file, stop, "Your other changes and drafts stay saved. This cannot be undone.",
+                    saved, ending?.reason ?? "", file, stop,
+                    "Your other changes and drafts stay saved. This cannot be undone.",
                 ].joinedNonEmpty("\n")
-                Confirm("Discard this " + review.title.lowercased(), detail, danger: true) {
+                let title = ending == nil ? "Discard this " + review.title.lowercased() : "Discard end request"
+                Confirm(title, detail, danger: true) {
                     m.perform {
                         try workspace.discardRefusedEvent(discard)
                         if !workspace.offline && !sendable(workspace.queue).isEmpty { try await m.refresh() }
                     }
                 }.id(discard)
+            }
+        } else if let ending {
+            copy(ending.reason, .ink)
+            if !ending.note.trimmed.isEmpty {
+                copy(ending.note).textSelection(.enabled)
+                CopyButton("Copy end note", ending.note)
             }
         } else if closing, let report = workspace.queuedReport(change.id, m.specs) {
             QueuedReportPreview(m: m, report: report).id(report)

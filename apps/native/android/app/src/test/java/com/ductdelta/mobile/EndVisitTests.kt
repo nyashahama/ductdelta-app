@@ -59,6 +59,40 @@ class EndVisitTests {
     }
 
     @Test
+    fun onlyDiscardTheReviewedEndRequestAndKeepUnsentWork() = runBlocking {
+        val api = ServiceStub()
+        val work = api.restore()
+        val note = "Checked 2 labels.\nNeed the roof unit."
+        val row =
+            change(
+                    "visit",
+                    route.path + "/abandon",
+                    obj("event_id" to uuid7(), "reason" to "wrong_asset", "note" to note),
+                )
+                .adding(obj("status" to 409, "error" to "Another end"))
+        val second =
+            event("visit", "note", obj("text" to "Later observation"))
+                .adding(obj("status" to 409, "error" to "Ended"))
+        work.enqueue(listOf(row, second))
+        work.saveDraft(reading, obj("reading" to "4.1"))
+        val first = work.queue.first()
+        assertEquals("Reason\nWrong unit\nNote\n" + note, conflictReview(first)?.text)
+        val removal = requireNotNull(work.refusedEvent(first))
+        assertNull(work.refusedEvent(second))
+        assertNull(
+            work.refusedEvent(
+                first.adding(obj("body" to first.obj("body").adding(obj("reason" to "other"))))
+            )
+        )
+        work.discardRefusedEvent(removal)
+        assertThrows(ServiceError::class.java) { work.discardRefusedEvent(removal) }
+        val again = api.restore()
+        assertEquals(listOf(second.id), again.queue.map { it.id })
+        assertEquals("4.1", again.drafts.obj(reading).str("reading"))
+        assertTrue(sendable(again.queue).isEmpty())
+    }
+
+    @Test
     fun endNoteAndOtherEvidence() {
         val target = VisitTools("visit", "job", "unit", 1)
         val limit = "🧰".repeat(2000)

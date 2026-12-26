@@ -106,6 +106,18 @@ extension LiveTests {
 
         // A lost reply must leave the reviewable evidence on this phone.
         let route = Route(.visit, visit, job)
+        let peer = Workspace(origin: origin, api: API(origin: origin, debug: true), storage: TestStorage())
+        try await peer.authenticate("alex@example.test")
+        let peerInbox = try XCTUnwrap(URL(string: origin + "/__e2e/code?email=alex%40example.test"))
+        let (peerCode, _) = try await URLSession.shared.data(from: peerInbox)
+        try await peer.authenticate("alex@example.test", code: String(decoding: peerCode, as: UTF8.self))
+        let other = ["end": "wrong_asset", "endNote": "This label says roof unit."]
+        let otherJob = try await peer.get(moved.path)
+        let otherLog = try await peer.get(route.path)
+        let otherTarget = try XCTUnwrap(visitTools(route, otherJob, otherLog, owner, peer.queue, peer.epoch))
+        try peer.saveDraft(route.draft, fields: other)
+        try peer.queueEnd(VisitEnding(otherTarget, other, peer.drafts))
+
         let contact = ["end": "escalated", "endNote": "Lead confirmed the equipment number."]
         let target = try XCTUnwrap(visitTools(route, current, visitLog, owner, tech.queue, tech.epoch))
         try tech.saveDraft(route.draft, fields: contact)
@@ -124,6 +136,14 @@ extension LiveTests {
         let logged = try tech.cached(moved.path)
         XCTAssertEqual(logged.rows("ended_diagnoses").map(\.id), [visit])
         XCTAssertEqual(logged.rows("ended_diagnoses").first?.str("reason"), "escalated")
+        try await peer.sync()
+        let rejected = try XCTUnwrap(peer.queue.first)
+        XCTAssertEqual(rejected.int("status"), 409)
+        XCTAssertEqual(conflictReview(rejected)?.text, "Reason\nWrong unit\nNote\nThis label says roof unit.")
+        XCTAssertTrue(sendable(peer.queue).isEmpty)
+        let removal = try XCTUnwrap(peer.refusedEvent(rejected))
+        try peer.discardRefusedEvent(removal)
+        XCTAssertTrue(peer.queue.isEmpty)
         let online = try await tech.get(route.path, save: false)
         for copy in [ended, online] {
             let entries = copy.rows("events").filter { $0.str("kind") == "abandoned" }

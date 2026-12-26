@@ -115,6 +115,20 @@ internal suspend fun handoff(tech: Workspace, asset: String) {
 
     // A lost reply must leave the reviewable evidence on this phone.
     val route = Route(Page.VISIT, visit, job)
+    val peer = Workspace(origin, API(origin, true), MemoryStore())
+    peer.authenticate("alex@example.test")
+    peer.authenticate(
+        "alex@example.test",
+        URL("$origin/__e2e/code?email=alex%40example.test").readText(),
+    )
+    val other = mapOf("end" to "wrong_asset", "endNote" to "This label says roof unit.")
+    val otherJob = peer.get(moved.path)
+    val otherLog = peer.get(route.path)
+    val otherTarget =
+        requireNotNull(visitTools(route, otherJob, otherLog, owner, peer.queue, peer.epoch))
+    peer.saveDraft(route.draft, Record(other))
+    peer.queueEnd(visitEnding(otherTarget, other, peer.drafts))
+
     val contact = mapOf("end" to "escalated", "endNote" to "Lead confirmed the equipment number.")
     val target = requireNotNull(visitTools(route, current, log, owner, tech.queue, tech.epoch))
     tech.saveDraft(route.draft, Record(contact))
@@ -137,6 +151,16 @@ internal suspend fun handoff(tech: Workspace, asset: String) {
     val logged = tech.cached(moved.path)
     assertEquals(visit, logged.rows("ended_diagnoses").single().id)
     assertEquals("escalated", logged.rows("ended_diagnoses").single().str("reason"))
+    peer.sync()
+    val rejected = peer.queue.single()
+    assertEquals(409, rejected.int("status"))
+    assertEquals(
+        "Reason\nWrong unit\nNote\nThis label says roof unit.",
+        conflictReview(rejected)?.text,
+    )
+    assertTrue(sendable(peer.queue).isEmpty())
+    peer.discardRefusedEvent(requireNotNull(peer.refusedEvent(rejected)))
+    assertTrue(peer.queue.isEmpty())
     val online = tech.get(route.path, save = false)
     for (copy in listOf(ended, online)) {
         val entry = copy.rows("events").single { it.str("kind") == "abandoned" }
