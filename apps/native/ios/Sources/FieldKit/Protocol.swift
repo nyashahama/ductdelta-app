@@ -12,9 +12,11 @@ func query(_ path: String, _ params: [(String, String)]) -> String {
 }
 
 func profileScope(_ origin: String, _ profile: Record) -> String? {
-    let user = profile.obj("user"), tenant = profile.obj("tenant")
+    let user = profile.obj("user")
+    let tenant = profile.obj("tenant")
     guard !user.id.isEmpty, !tenant.id.isEmpty, user.flag("active"),
-          ["lead", "admin", "tech"].contains(user.str("role")) else { return nil }
+        ["lead", "admin", "tech"].contains(user.str("role"))
+    else { return nil }
     return [origin, tenant.id, user.id].joined(separator: "|")
 }
 
@@ -27,23 +29,29 @@ func timestamp(_ text: String) -> Date? {
 
 func validSession(_ origin: String, _ profile: Record, now: Date = Date()) -> Bool {
     guard profileScope(origin, profile) != nil, profile.str("origin") == origin,
-          !profile.str("token").isEmpty, let end = timestamp(profile.str("expires_at")) else { return false }
+        !profile.str("token").isEmpty, let end = timestamp(profile.str("expires_at"))
+    else { return false }
     return end > now
 }
 
-func change(_ resource: String, _ path: String, _ body: Record, method: String = "POST", version: Int = 0) -> Record {
+func change(_ resource: String, _ path: String, _ body: Record, method: String = "POST", version: Int = 0) -> Record
+{
     let key = uuid7()
-    var row: Record = ["id": key, "resource_id": resource, "path": "/v1" + path,
-                       "method": method, "body": body, "idempotency_key": key]
+    var row: Record = [
+        "id": key, "resource_id": resource, "path": "/v1" + path,
+        "method": method, "body": body, "idempotency_key": key,
+    ]
     if version > 0 { row["if_match"] = "\"\(version)\"" }
     return row
 }
 
 func event(_ session: String, _ kind: String, _ payload: Record) -> Record {
-    change(session, "/sessions/\(session)/events", [
-        "id": uuid7(), "kind": kind, "client_created_at": ISO8601DateFormatter().string(from: Date()),
-        "payload": payload.adding(["v": 1])
-    ])
+    change(
+        session, "/sessions/\(session)/events",
+        [
+            "id": uuid7(), "kind": kind, "client_created_at": ISO8601DateFormatter().string(from: Date()),
+            "payload": payload.adding(["v": 1]),
+        ])
 }
 
 func refusal(_ status: Int, _ problem: Record) -> String {
@@ -69,24 +77,27 @@ func reconcile(_ queue: [Record], _ results: [Record]) -> [Record] {
         guard let matches = receipts[row.id], matches.count == 1, let receipt = matches.first else { return row }
         let status = receipt.int("status")
         switch status {
-        case 200...299: return validReceipt(row,receipt.obj("body")) ? nil : row
-        case 503 where row.obj("body").str("kind") == "audio" && row.str("method") == "POST" &&
-            row.str("path") == "/v1/sessions/" + row.str("resource_id") + "/events" &&
-            receipt.obj("problem").str("code") == "degraded" && receipt.obj("problem").strings("degraded_features").contains("typed_input"):
-            return row.adding(["speech_after":Int(Date().timeIntervalSince1970) + 30])
+        case 200...299: return validReceipt(row, receipt.obj("body")) ? nil : row
+        case 503
+        where row.obj("body").str("kind") == "audio" && row.str("method") == "POST"
+            && row.str("path") == "/v1/sessions/" + row.str("resource_id") + "/events"
+            && receipt.obj("problem").str("code") == "degraded"
+            && receipt.obj("problem").strings("degraded_features").contains("typed_input"):
+            return row.adding(["speech_after": Int(Date().timeIntervalSince1970) + 30])
         case 401, 408, 424, 426, 429: return row
-        case 400...499: return row.adding(["error": refusal(status, receipt.obj("problem")),"status":status])
+        case 400...499: return row.adding(["error": refusal(status, receipt.obj("problem")), "status": status])
         default: return row
         }
     }
 }
 
 func sendable(_ queue: [Record]) -> [Record] {
-    var blocked = Set<String>(),cancelRefusals = Set<String>()
+    var blocked = Set<String>()
+    var cancelRefusals = Set<String>()
     let now = Int(Date().timeIntervalSince1970)
     let ready = queue.filter { row in
         let key = row.str("resource_id")
-        if separateCancellation(row,key) {
+        if separateCancellation(row, key) {
             cancelRefusals.insert(key)
             return false
         }
@@ -99,44 +110,57 @@ func sendable(_ queue: [Record]) -> [Record] {
     // Scan groups in reverse start order because moving a cut can split another group.
     let limit = 25
     guard ready.count > limit else { return ready }
-    var spans:[String:(first:Int,last:Int)] = [:]
-    for (index,row) in ready.enumerated() {
-        let resource = row.str("resource_id"), path = row.str("path")
+    var spans: [String: (first: Int, last: Int)] = [:]
+    for (index, row) in ready.enumerated() {
+        let resource = row.str("resource_id")
+        let path = row.str("path")
         let card = row.obj("body").obj("payload").int("for_card_seq")
-        let group:String
+        let group: String
         if card > 0, row.str("method") == "POST", path == "/v1/sessions/" + resource + "/events" {
             group = "card:\(resource):\(card)"
-        } else if ["/v1/sites","/v1/assets","/v1/jobs"].contains(where:{ path == $0 || path.hasPrefix($0 + "/") }) {
+        } else if ["/v1/sites", "/v1/assets", "/v1/jobs"].contains(where: { path == $0 || path.hasPrefix($0 + "/") }
+        ) {
             group = "job:" + resource
-        } else { continue }
-        spans[group] = (spans[group]?.first ?? index,index)
+        } else {
+            continue
+        }
+        spans[group] = (spans[group]?.first ?? index, index)
     }
     var cut = limit
-    for span in spans.values.sorted(by: { $0.first > $1.first }) where
-        span.first < cut && span.last >= cut && span.last - span.first < limit {
+    for span in spans.values.sorted(by: { $0.first > $1.first })
+    where
+        span.first < cut && span.last >= cut && span.last - span.first < limit
+    {
         cut = span.first
     }
     return Array(ready.prefix(cut > 0 ? cut : limit))
 }
 
 // The same canonical origin scopes both bearer credentials and pending work.
-func canonicalOrigin(_ raw:String,debug:Bool) -> String? {
+func canonicalOrigin(_ raw: String, debug: Bool) -> String? {
     let input = raw.lowercased()
-    guard input.range(of:"^https?://[a-z0-9.-]+(:[0-9]{1,5})?/?$",options:.regularExpression) != nil,
-          !input.contains(where:{ $0.isWhitespace }),
-          let url = URLComponents(string:input),let host = url.host,let scheme = url.scheme,
-          (1...65535).contains(url.port ?? 443) else { return nil }
+    guard input.range(of: "^https?://[a-z0-9.-]+(:[0-9]{1,5})?/?$", options: .regularExpression) != nil,
+        !input.contains(where: { $0.isWhitespace }),
+        let url = URLComponents(string: input), let host = url.host, let scheme = url.scheme,
+        (1...65535).contains(url.port ?? 443)
+    else { return nil }
     let local = debug && host == "127.0.0.1"
-    if !local && (scheme != "https" || host == "localhost" || host.hasSuffix(".localhost") ||
-                   host.hasPrefix("127.") || host == "0.0.0.0" || host.allSatisfy(\.isNumber)) { return nil }
-    let labels = host.components(separatedBy:".")
-    guard host.count <= 253, labels.allSatisfy({ (1...63).contains($0.count) && !$0.hasPrefix("-") && !$0.hasSuffix("-") }) else { return nil }
+    if !local
+        && (scheme != "https" || host == "localhost" || host.hasSuffix(".localhost") || host.hasPrefix("127.")
+            || host == "0.0.0.0" || host.allSatisfy(\.isNumber))
+    {
+        return nil
+    }
+    let labels = host.components(separatedBy: ".")
+    guard host.count <= 253,
+        labels.allSatisfy({ (1...63).contains($0.count) && !$0.hasPrefix("-") && !$0.hasSuffix("-") })
+    else { return nil }
     let base = scheme + "://" + host
-    guard let port = url.port,port != (scheme == "https" ? 443 : 80) else { return base }
+    guard let port = url.port, port != (scheme == "https" ? 443 : 80) else { return base }
     return base + ":" + String(port)
 }
 
-func allowedOrigin(_ origin:String,debug:Bool) -> Bool { canonicalOrigin(origin,debug:debug) == origin }
+func allowedOrigin(_ origin: String, debug: Bool) -> Bool { canonicalOrigin(origin, debug: debug) == origin }
 
 func sessionView(_ session: Record, _ queue: [Record]) -> Record {
     var events = session.rows("events")
@@ -151,11 +175,16 @@ func sessionView(_ session: Record, _ queue: [Record]) -> Record {
         } else if ["/conclusion", "/abandon"].contains(where: { row.str("path").hasSuffix($0) }) {
             let decision = body.str("event_id")
             if !decision.isEmpty, events.contains(where: { $0.id == decision }) { continue }
-            if row.str("path") == "/v1/sessions/" + session.id + "/conclusion",row.str("method") == "POST",
-               row["error"] == nil,body.str("decision") == "accept",!decision.isEmpty,body.int("card_seq") > 0 {
-                events.append(["id":decision,"seq":seq,"kind":"conclusion_accepted","pending":true,
-                               "payload":["card_seq":body.int("card_seq"),"v":1]])
-            } else { events.append(["seq": seq, "kind": "pending"]) }
+            if row.str("path") == "/v1/sessions/" + session.id + "/conclusion", row.str("method") == "POST",
+                row["error"] == nil, body.str("decision") == "accept", !decision.isEmpty, body.int("card_seq") > 0
+            {
+                events.append([
+                    "id": decision, "seq": seq, "kind": "conclusion_accepted", "pending": true,
+                    "payload": ["card_seq": body.int("card_seq"), "v": 1],
+                ])
+            } else {
+                events.append(["seq": seq, "kind": "pending"])
+            }
         }
     }
     return session.adding(["events": events])

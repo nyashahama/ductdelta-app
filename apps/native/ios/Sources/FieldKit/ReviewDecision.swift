@@ -1,10 +1,10 @@
 // A lead can review a report without deciding its outcome, and vice versa.
 struct ReviewDecision {
-    let label:String
-    let reviewedAt:String?
-    let teamNote:String?
+    let label: String
+    let reviewedAt: String?
+    let teamNote: String?
 
-    init(_ report:Record) {
+    init(_ report: Record) {
         let lead = report.str("outcome_source") == "lead"
         switch report.str("outcome") {
         case "held" where lead: label = "Lead confirmed fix held"

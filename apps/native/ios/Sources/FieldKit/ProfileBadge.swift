@@ -1,7 +1,7 @@
 import Foundation
 
 /// An empty result lets Day and Profile show the account icon.
-func technicianInitials(_ name:String) -> String {
+func technicianInitials(_ name: String) -> String {
     // A letter can expand when uppercased (ß → SS). Take one grapheme afterwards.
     let upper = name.uppercased().precomposedStringWithCanonicalMapping
     let words = upper.split(whereSeparator: \.isWhitespace)

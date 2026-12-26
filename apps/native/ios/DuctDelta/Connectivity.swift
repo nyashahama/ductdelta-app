@@ -10,7 +10,8 @@ struct Connectivity: ViewModifier {
 
     private var activeEpoch: Int? {
         guard phase == .active, model.signedIn, model.workspace.signedIn,
-              !model.locked, !model.workspace.updateRequired else { return nil }
+            !model.locked, !model.workspace.updateRequired
+        else { return nil }
         return model.workspace.epoch
     }
 
@@ -46,7 +47,8 @@ struct Connectivity: ViewModifier {
     private func recover() {
         let epoch = activeEpoch
         guard recovery?.take(epoch: epoch, busy: model.busy, retryIn: model.workspace.retryIn()) == true,
-              let monitor, model.flush() else { return }
+            let monitor, model.flush()
+        else { return }
         model.perform {
             guard self.monitor === monitor, self.activeEpoch == epoch else { return }
             try await model.refresh()

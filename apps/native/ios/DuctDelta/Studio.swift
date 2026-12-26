@@ -2,7 +2,9 @@ import SwiftUI
 
 extension Color {
     init(rgb: Int) {
-        self.init(red: Double((rgb >> 16) & 255)/255, green: Double((rgb >> 8) & 255)/255, blue: Double(rgb & 255)/255)
+        self.init(
+            red: Double((rgb >> 16) & 255) / 255, green: Double((rgb >> 8) & 255) / 255,
+            blue: Double(rgb & 255) / 255)
     }
     static let cobalt = Color(rgb: 0x193FCD)
     static let ink = Color(rgb: 0x101318)
@@ -21,26 +23,26 @@ extension Color {
 }
 
 func copy(_ value: String, _ color: Color = .muted, _ size: CGFloat = 16, _ bold: Bool = false) -> some View {
-    Text(value).font(.custom(bold ? "Geist-SemiBold" : "Geist-Regular", size: size,relativeTo:.body))
-        .tracking(-0.25).foregroundStyle(color).fixedSize(horizontal:false,vertical:true)
-        .frame(maxWidth:.infinity, alignment:.leading)
+    Text(value).font(.custom(bold ? "Geist-SemiBold" : "Geist-Regular", size: size, relativeTo: .body))
+        .tracking(-0.25).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .opacity(value.isEmpty ? 0 : 1).frame(height: value.isEmpty ? 0 : nil)
 }
 
 func heading(_ text: String, _ size: CGFloat = 23, _ color: Color = .ink) -> some View {
-    Text(text).font(.custom("Geist-SemiBold",size:size,relativeTo:.title2))
-        .tracking(-size*0.04).foregroundStyle(color).fixedSize(horizontal:false,vertical:true)
-        .frame(maxWidth:.infinity,alignment:.leading).accessibilityAddTraits(.isHeader)
+    Text(text).font(.custom("Geist-SemiBold", size: size, relativeTo: .title2))
+        .tracking(-size * 0.04).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
 }
 
 func kicker(_ text: String, _ color: Color = .onSecondary) -> some View {
-    Text(text.uppercased()).font(.custom("GeistMono-Medium",size:12,relativeTo:.footnote))
-        .tracking(0.6).foregroundStyle(color).frame(maxWidth:.infinity,alignment:.leading)
+    Text(text.uppercased()).font(.custom("GeistMono-Medium", size: 12, relativeTo: .footnote))
+        .tracking(0.6).foregroundStyle(color).frame(maxWidth: .infinity, alignment: .leading)
 }
 
 func panel<Content: View>(_ color: Color = .mist, @ViewBuilder content: () -> Content) -> some View {
-    VStack(alignment:.leading,spacing:9,content:content).frame(maxWidth:.infinity,alignment:.leading)
-        .padding(18).background(color,in: RoundedRectangle(cornerRadius:20))
+    VStack(alignment: .leading, spacing: 9, content: content).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18).background(color, in: RoundedRectangle(cornerRadius: 20))
 }
 
 private struct ActionButtonStyle: ButtonStyle {
@@ -52,73 +54,81 @@ private struct ActionButtonStyle: ButtonStyle {
         let foreground: Color = primary || danger ? .white : .onSecondary
         let fill: Color = danger ? .danger : primary ? .cobalt : .sky
         return configuration.label
-            .frame(maxWidth:.infinity,minHeight:primary || danger ? 60 : 50)
+            .frame(maxWidth: .infinity, minHeight: primary || danger ? 60 : 50)
             .foregroundStyle(enabled ? foreground : .muted)
-            .background(enabled ? fill : .sunken,in:RoundedRectangle(cornerRadius:16))
+            .background(enabled ? fill : .sunken, in: RoundedRectangle(cornerRadius: 16))
             .overlay {
                 if enabled && configuration.isPressed {
-                    RoundedRectangle(cornerRadius:13).strokeBorder(foreground,lineWidth:2).padding(3)
+                    RoundedRectangle(cornerRadius: 13).strokeBorder(foreground, lineWidth: 2).padding(3)
                 }
             }
     }
 }
 
-func action(_ label: String, primary: Bool = true, symbol: String? = nil, danger: Bool = false,
-            enabled: Bool = true, _ callback: @escaping () -> Void) -> some View {
+func action(
+    _ label: String, primary: Bool = true, symbol: String? = nil, danger: Bool = false,
+    enabled: Bool = true, _ callback: @escaping () -> Void
+) -> some View {
     Button {
         dismissKeyboard()
         callback()
     } label: {
-        HStack(spacing:9) {
-            if let symbol { Image(systemName:symbol).accessibilityHidden(true) }
-            Text(label).font(.custom("Geist-SemiBold",size:17)).fixedSize(horizontal:false,vertical:true)
-        }.padding(.horizontal,12).padding(.vertical,10)
-    }.buttonStyle(ActionButtonStyle(primary:primary,danger:danger)).disabled(!enabled)
+        HStack(spacing: 9) {
+            if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
+            Text(label).font(.custom("Geist-SemiBold", size: 17)).fixedSize(horizontal: false, vertical: true)
+        }.padding(.horizontal, 12).padding(.vertical, 10)
+    }.buttonStyle(ActionButtonStyle(primary: primary, danger: danger)).disabled(!enabled)
 }
 
-func link(_ title: String, _ icon: String? = nil, _ detail: String = "", danger: Bool = false,
-          _ callback: @escaping () -> Void) -> some View {
-    Button(action:callback) {
-        HStack(spacing:12) {
+func link(
+    _ title: String, _ icon: String? = nil, _ detail: String = "", danger: Bool = false,
+    _ callback: @escaping () -> Void
+) -> some View {
+    Button(action: callback) {
+        HStack(spacing: 12) {
             if let icon {
-                Image(systemName:icon).foregroundStyle(danger ? Color.danger : .onSecondary).frame(width:42,height:42)
-                    .background(danger ? Color.dangerSurface : .sky,in: Circle()).accessibilityHidden(true)
+                Image(systemName: icon).foregroundStyle(danger ? Color.danger : .onSecondary).frame(
+                    width: 42, height: 42
+                )
+                .background(danger ? Color.dangerSurface : .sky, in: Circle()).accessibilityHidden(true)
             }
-            VStack(alignment:.leading, spacing:3) {
-                copy(title, danger ? .danger : .ink,17,true)
-                if !detail.isEmpty { copy(detail,.muted,14) }
+            VStack(alignment: .leading, spacing: 3) {
+                copy(title, danger ? .danger : .ink, 17, true)
+                if !detail.isEmpty { copy(detail, .muted, 14) }
             }
-            Image(systemName:"chevron.right").foregroundStyle(Color.muted).accessibilityHidden(true)
-        }.frame(maxWidth:.infinity,minHeight:52).contentShape(Rectangle())
+            Image(systemName: "chevron.right").foregroundStyle(Color.muted).accessibilityHidden(true)
+        }.frame(maxWidth: .infinity, minHeight: 52).contentShape(Rectangle())
     }.buttonStyle(.plain).accessibilityLabel(title).accessibilityValue(detail)
 }
 
 func warning(_ message: String, danger: Bool = false) -> some View {
-    HStack(alignment:.top,spacing:10) {
-        Image(systemName:"exclamationmark.triangle.fill").accessibilityHidden(true)
-        copy(message,danger ? .danger : .safetyText,16,true)
+    HStack(alignment: .top, spacing: 10) {
+        Image(systemName: "exclamationmark.triangle.fill").accessibilityHidden(true)
+        copy(message, danger ? .danger : .safetyText, 16, true)
     }.padding(14).foregroundStyle(danger ? Color.danger : .safetyText)
-        .background(danger ? Color.dangerSurface : .safetySurface,in:RoundedRectangle(cornerRadius:16))
+        .background(danger ? Color.dangerSurface : .safetySurface, in: RoundedRectangle(cornerRadius: 16))
 }
 
-func options(_ choices: [(String,String)], _ selection: String, _ set: @escaping (String) -> Void) -> some View {
-    LazyVGrid(columns:[GridItem(.adaptive(minimum:125),spacing:7)],spacing:8) {
-        ForEach(choices.indices,id:\.self) { index in
-            let (value,label) = choices[index]
+func options(_ choices: [(String, String)], _ selection: String, _ set: @escaping (String) -> Void) -> some View {
+    LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), spacing: 7)], spacing: 8) {
+        ForEach(choices.indices, id: \.self) { index in
+            let (value, label) = choices[index]
             let active = selection == value
-            Button { set(value) } label: {
-                Text(label).font(.custom("Geist-SemiBold",size:15))
-                    .fixedSize(horizontal:false,vertical:true).padding(.horizontal,10).padding(.vertical,8)
-                    .frame(maxWidth:.infinity,minHeight:48)
+            Button {
+                set(value)
+            } label: {
+                Text(label).font(.custom("Geist-SemiBold", size: 15))
+                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, minHeight: 48)
                     .foregroundStyle(active ? Color.white : .ink)
-                    .background(active ? Color.cobalt : .mist,in:RoundedRectangle(cornerRadius:20))
+                    .background(active ? Color.cobalt : .mist, in: RoundedRectangle(cornerRadius: 20))
             }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
         }
     }
 }
 
 func dismissKeyboard() {
-    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to:nil,from:nil,for:nil)
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 }
 
 struct Confirm: View {
@@ -128,14 +138,19 @@ struct Confirm: View {
     let confirm: () -> Void
     @State private var showing = false
     init(_ text: String, _ detail: String, danger: Bool = false, _ confirm: @escaping () -> Void) {
-        self.text = text; self.detail = detail; self.danger = danger; self.confirm = confirm
+        self.text = text
+        self.detail = detail
+        self.danger = danger
+        self.confirm = confirm
     }
     var body: some View {
-        action(text,danger:danger) { showing = true }
-            .alert(text + "?",isPresented:$showing) {
-                Button(text,role:danger ? .destructive : nil,action:confirm)
-                Button("Go back",role:.cancel) {}
-            } message: { Text(detail) }
+        action(text, danger: danger) { showing = true }
+            .alert(text + "?", isPresented: $showing) {
+                Button(text, role: danger ? .destructive : nil, action: confirm)
+                Button("Go back", role: .cancel) {}
+            } message: {
+                Text(detail)
+            }
     }
 }
 
@@ -144,23 +159,28 @@ struct StudioPhoto: View {
     let row: Int
     let height: CGFloat
     init(_ column: Int = 0, _ row: Int = 0, height: CGFloat = 190) {
-        self.column = column; self.row = row; self.height = height
+        self.column = column
+        self.row = row
+        self.height = height
     }
     var body: some View {
-        if let image = UIImage(named:"studio")?.cgImage,
-           let crop = image.cropping(to:CGRect(x:column*768+3,y:row*512+3,width:762,height:506)) {
+        if let image = UIImage(named: "studio")?.cgImage,
+            let crop = image.cropping(to: CGRect(x: column * 768 + 3, y: row * 512 + 3, width: 762, height: 506))
+        {
             GeometryReader { proxy in
-                Image(uiImage:UIImage(cgImage:crop)).resizable().scaledToFill()
-                    .frame(width:proxy.size.width,height:height).clipShape(RoundedRectangle(cornerRadius:22))
-            }.frame(height:height).accessibilityHidden(true)
+                Image(uiImage: UIImage(cgImage: crop)).resizable().scaledToFill()
+                    .frame(width: proxy.size.width, height: height).clipShape(RoundedRectangle(cornerRadius: 22))
+            }.frame(height: height).accessibilityHidden(true)
         }
     }
 }
 
-@MainActor func copyLocally(_ text:String) -> Bool {
+@MainActor func copyLocally(_ text: String) -> Bool {
     let board = UIPasteboard.general
     let before = board.changeCount
-    board.setItems([["public.utf8-plain-text":text]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(300)])
+    board.setItems(
+        [["public.utf8-plain-text": text]],
+        options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
     return board.changeCount != before
 }
 
@@ -168,9 +188,12 @@ struct CopyButton: View {
     let title: String
     let text: String
     @State private var copied = false
-    init(_ title: String, _ text: String) { self.title = title; self.text = text }
+    init(_ title: String, _ text: String) {
+        self.title = title
+        self.text = text
+    }
     var body: some View {
-        action(copied ? "Copied" : title, primary:false, symbol:"doc.on.doc") {
+        action(copied ? "Copied" : title, primary: false, symbol: "doc.on.doc") {
             copied = copyLocally(text)
         }
     }

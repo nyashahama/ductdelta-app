@@ -8,9 +8,9 @@ struct ReportCodes {
     let warning: String?
     let canAdd: Bool
 
-    init(_ fields: [String:String]) {
+    init(_ fields: [String: String]) {
         func parse(_ key: String) -> [String] {
-            fields[key, default:""].components(separatedBy:",")
+            fields[key, default: ""].components(separatedBy: ",")
                 .map { $0.trimmed.uppercased() }.filter { !$0.isEmpty }
         }
         codes = parse("codes")
@@ -30,15 +30,15 @@ struct ReportCodes {
         canAdd = warning == nil && !pending.isEmpty
     }
 
-    func add() -> [String:String] {
+    func add() -> [String: String] {
         guard canAdd else { return [:] }
-        return ["codes":values.joined(separator:", "), "pendingCode":""]
+        return ["codes": values.joined(separator: ", "), "pendingCode": ""]
     }
 
-    func remove(_ index: Int) -> [String:String] {
+    func remove(_ index: Int) -> [String: String] {
         guard codes.indices.contains(index) else { return [:] }
         var remaining = codes
-        remaining.remove(at:index)
-        return ["codes":remaining.joined(separator:", ")]
+        remaining.remove(at: index)
+        return ["codes": remaining.joined(separator: ", ")]
     }
 }

@@ -3,8 +3,9 @@ import XCTest
 final class FieldUITests: XCTestCase {
     let app = XCUIApplication()
 
-    private func capture(_ name:String) {
-        let image = XCTAttachment(data:XCUIScreen.main.screenshot().pngRepresentation,uniformTypeIdentifier:"public.png")
+    private func capture(_ name: String) {
+        let image = XCTAttachment(
+            data: XCUIScreen.main.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
         image.name = name
         image.lifetime = .keepAlways
         add(image)
@@ -20,71 +21,79 @@ final class FieldUITests: XCTestCase {
 
     // A LazyVStack only publishes nearby rows to the accessibility tree.
     // Start from the visible screen and reveal them like a technician would.
-    private func reveal(_ label:String) -> XCUIElement {
+    private func reveal(_ label: String) -> XCUIElement {
         reveal(app.buttons[label].firstMatch)
     }
 
-    private func reveal(_ element:XCUIElement) -> XCUIElement {
-        if !element.waitForExistence(timeout:3) {
+    private func reveal(_ element: XCUIElement) -> XCUIElement {
+        if !element.waitForExistence(timeout: 3) {
             for _ in 0..<6 {
-                app.swipeUp(velocity:.slow)
-                if element.waitForExistence(timeout:1) { break }
+                app.swipeUp(velocity: .slow)
+                if element.waitForExistence(timeout: 1) { break }
             }
         }
         return element
     }
 
-    private func tap(_ label:String) {
-        let lazyRow = label.hasPrefix("View issue photo") || label.hasPrefix("reference-") ||
-            ["Sign out","Start over","Saved drafts","Signed-in devices","Edit report","Save edits","Start diagnosis","View latest report","View nameplate","View report"].contains(label)
+    private func tap(_ label: String) {
+        let lazyRow =
+            label.hasPrefix("View issue photo") || label.hasPrefix("reference-")
+            || [
+                "Sign out", "Start over", "Saved drafts", "Signed-in devices", "Edit report", "Save edits",
+                "Start diagnosis", "View latest report", "View nameplate", "View report",
+            ].contains(label)
         let button = lazyRow ? reveal(label) : app.buttons[label].firstMatch
         // iOS 18 can expose a menu and its UIKit button at the same
         // bounds. Require the named menu and an enabled, tappable button.
-        if ["More actions","Choose job"].contains(label),
-           button.waitForExistence(timeout:10), !button.isHittable {
-            let actions = button.descendants(matching:.button)
+        if ["More actions", "Choose job"].contains(label),
+            button.waitForExistence(timeout: 10), !button.isHittable
+        {
+            let actions = button.descendants(matching: .button)
             if actions.count == 1, actions.firstMatch.frame == button.frame {
-                ready(actions.firstMatch,label)
+                ready(actions.firstMatch, label)
                 actions.firstMatch.tap()
                 return
             }
         }
-        ready(button,label)
+        ready(button, label)
         button.tap()
     }
 
-    private func ready(_ element:XCUIElement, _ label:String) {
-        XCTAssertTrue(element.waitForExistence(timeout:30), "Missing " + label)
+    private func ready(_ element: XCUIElement, _ label: String) {
+        XCTAssertTrue(element.waitForExistence(timeout: 30), "Missing " + label)
         for _ in 0..<6 {
             if element.isHittable { break }
-            if element.frame.midY < app.frame.midY { app.swipeDown(velocity:.slow) }
-            else { app.swipeUp(velocity:.slow) }
+            if element.frame.midY < app.frame.midY {
+                app.swipeDown(velocity: .slow)
+            } else {
+                app.swipeUp(velocity: .slow)
+            }
         }
         if element.isHittable && element.isEnabled { return }
-        let usable = XCTNSPredicateExpectation(predicate:NSPredicate { object,_ in
-            guard let element = object as? XCUIElement else { return false }
-            return element.exists && element.isEnabled && element.isHittable
-        }, object: element)
-        XCTAssertEqual(XCTWaiter.wait(for:[usable], timeout:30), .completed, "Unavailable " + label)
+        let usable = XCTNSPredicateExpectation(
+            predicate: NSPredicate { object, _ in
+                guard let element = object as? XCUIElement else { return false }
+                return element.exists && element.isEnabled && element.isHittable
+            }, object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [usable], timeout: 30), .completed, "Unavailable " + label)
     }
 
     // Older simulators can ignore a tap while the app finishes launching.
     // This control is present for a focused field even with a hardware keyboard.
-    private var keyboardDone:XCUIElement { app.buttons["dismiss-keyboard"].firstMatch }
+    private var keyboardDone: XCUIElement { app.buttons["dismiss-keyboard"].firstMatch }
 
-    private func focus(_ input:XCUIElement,_ label:String,at end:Bool = false) {
-        ready(input,label)
+    private func focus(_ input: XCUIElement, _ label: String, at end: Bool = false) {
+        ready(input, label)
         for _ in 0..<2 {
-            if end { input.coordinate(withNormalizedOffset:.init(dx:0.95,dy:0.75)).tap() }
-            else { input.tap() }
-            if keyboardDone.waitForExistence(timeout:5) { return }
+            if end { input.coordinate(withNormalizedOffset: .init(dx: 0.95, dy: 0.75)).tap() } else { input.tap() }
+            if keyboardDone.waitForExistence(timeout: 5) { return }
         }
         XCTFail("Could not focus " + label)
     }
 
-    private func type(_ field:String, _ text:String) {
-        let input = app.descendants(matching:.any).matching(identifier:field).firstMatch
-        focus(input,field)
+    private func type(_ field: String, _ text: String) {
+        let input = app.descendants(matching: .any).matching(identifier: field).firstMatch
+        focus(input, field)
         input.typeText(text)
         tap("dismiss-keyboard")
     }
@@ -92,92 +101,94 @@ final class FieldUITests: XCTestCase {
     private func findJob() {
         tap("Find a job")
         let field = app.textFields["q"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout:15))
-        XCTAssertTrue(keyboardDone.waitForExistence(timeout:10))
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        XCTAssertTrue(keyboardDone.waitForExistence(timeout: 10))
         field.typeText("A1850")
         let match = app.buttons["match-work0"].firstMatch
-        XCTAssertTrue(match.waitForExistence(timeout:30))
+        XCTAssertTrue(match.waitForExistence(timeout: 30))
         XCTAssertTrue(match.label.contains("Opened 1 Jul 2026, 07:00"))
         capture("57-find-job")
         tap("clear-q")
-        XCTAssertTrue(app.staticTexts["Search by site, address, work order, issue, make, model or serial."].waitForExistence(timeout:10))
+        XCTAssertTrue(
+            app.staticTexts["Search by site, address, work order, issue, make, model or serial."].waitForExistence(
+                timeout: 10))
         XCTAssertFalse(match.exists)
         capture("58-clear-search")
         field.typeText("A1850")
         tap("match-work0")
-        XCTAssertTrue(app.buttons["Manage job"].firstMatch.waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons["Manage job"].firstMatch.waitForExistence(timeout: 30))
         tap("Back")
-        XCTAssertTrue(match.waitForExistence(timeout:30))
-        XCTAssertEqual(field.value as? String,"A1850")
+        XCTAssertTrue(match.waitForExistence(timeout: 30))
+        XCTAssertEqual(field.value as? String, "A1850")
         tap("Back")
-        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
     }
 
     private func lostNoteReceipt() throws {
         // Simulate a lost acknowledgement and an offline cold start.
         tap("Note")
-        XCTAssertTrue(app.buttons["Close note"].waitForExistence(timeout:15))
+        XCTAssertTrue(app.buttons["Close note"].waitForExistence(timeout: 15))
         tap("Close note")
         tap("More actions")
         tap("Add note")
-        let observation = app.descendants(matching:.any).matching(identifier:"visit-note-input").firstMatch
-        ready(observation,"Observation")
-        XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout:10))
+        let observation = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
+        ready(observation, "Observation")
+        XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 10))
         observation.typeText("Vent checked")
         tap("Hide keyboard")
         capture("39-visit-note")
         let directSave = app.buttons["visit-note-save"]
-        ready(directSave,"Save note")
-        XCTAssertEqual(directSave.label,"Save note")
+        ready(directSave, "Save note")
+        XCTAssertEqual(directSave.label, "Save note")
         directSave.tap()
         let banner = "Offline · 1 waiting"
-        XCTAssertTrue(app.buttons[banner].firstMatch.waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons[banner].firstMatch.waitForExistence(timeout: 30))
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.buttons[banner].firstMatch.waitForExistence(timeout:30))
-        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons[banner].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["Review earlier work"].firstMatch.exists)
         capture("33-offline-day")
         tap("Library")
         tap("Open manual")
         let saved = "Showing the last saved copy. Reconnect to check for updates."
-        XCTAssertTrue(app.staticTexts[saved].firstMatch.waitForExistence(timeout:30))
-        XCTAssertTrue(app.staticTexts["AR-48 operating limits"].firstMatch.waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts[saved].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["AR-48 operating limits"].firstMatch.waitForExistence(timeout: 30))
         capture("34-saved-page")
         tap("Back")
-        XCTAssertTrue(app.buttons["Open manual"].firstMatch.waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons["Open manual"].firstMatch.waitForExistence(timeout: 30))
         tap(banner)
-        XCTAssertTrue(reveal(app.staticTexts["Vent checked"].firstMatch).waitForExistence(timeout:30))
+        XCTAssertTrue(reveal(app.staticTexts["Vent checked"].firstMatch).waitForExistence(timeout: 30))
         capture("35-pending-note")
-        let host = URL(string:"http://127.0.0.1:8787/__field/")!
-        _ = try Data(contentsOf:host.appendingPathComponent("reconnect"))
+        let host = URL(string: "http://127.0.0.1:8787/__field/")!
+        _ = try Data(contentsOf: host.appendingPathComponent("reconnect"))
         tap("Sync now")
-        XCTAssertTrue(app.staticTexts["All changes sent"].firstMatch.waitForExistence(timeout:30))
-        let data = try Data(contentsOf:host.appendingPathComponent("result"))
-        let result = try JSONDecoder().decode([String:Bool].self,from:data)
-        XCTAssertEqual(result["replayed"],true)
+        XCTAssertTrue(app.staticTexts["All changes sent"].firstMatch.waitForExistence(timeout: 30))
+        let data = try Data(contentsOf: host.appendingPathComponent("result"))
+        let result = try JSONDecoder().decode([String: Bool].self, from: data)
+        XCTAssertEqual(result["replayed"], true)
         capture("36-replayed")
         tap("Back")
         tap("Day")
         tap("job-job")
-        XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 30))
     }
 
-    private func saveReportEdit(_ suffix:String) {
+    private func saveReportEdit(_ suffix: String) {
         tap("Edit report")
-        let cause = app.descendants(matching:.any).matching(identifier:"root_cause").firstMatch
+        let cause = app.descendants(matching: .any).matching(identifier: "root_cause").firstMatch
         // The middle of the prefilled field can put the caret inside a word.
-        focus(cause,"Confirmed cause",at:true)
+        focus(cause, "Confirmed cause", at: true)
         cause.typeText(" " + suffix)
         let save = app.buttons["Save edits"].firstMatch
-        XCTAssertTrue(save.waitForExistence(timeout:10))
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
         XCTAssertTrue(save.isHittable)
         if suffix == "at filter" {
             capture("45-typing-report")
             tap("dismiss-keyboard")
             tap("Cancel")
             let discard = app.alerts["Discard report edits?"]
-            XCTAssertTrue(discard.waitForExistence(timeout:10))
+            XCTAssertTrue(discard.waitForExistence(timeout: 10))
             discard.buttons["Keep editing"].tap()
             XCTAssertTrue(save.isHittable)
             capture("46-report-actions")
@@ -185,61 +196,65 @@ final class FieldUITests: XCTestCase {
         // The second edit opens the confirmation while the field is focused.
         tap("Save edits")
         let alert = app.alerts["Save edits?"]
-        XCTAssertTrue(alert.waitForExistence(timeout:30))
+        XCTAssertTrue(alert.waitForExistence(timeout: 30))
         alert.buttons["Save edits"].tap()
     }
 
     func testFieldScreens() throws {
         continueAfterFailure = false
         app.launch()
-        let login = app.buttons["Send code"].firstMatch.waitForExistence(timeout:20)
+        let login = app.buttons["Send code"].firstMatch.waitForExistence(timeout: 20)
         capture("01-login")
-        if !login { print("Initial screen",app.debugDescription) }
-        XCTAssertTrue(login,"A fresh simulator must show the sign-in form")
-        type("email","alex@example.test")
+        if !login { print("Initial screen", app.debugDescription) }
+        XCTAssertTrue(login, "A fresh simulator must show the sign-in form")
+        type("email", "alex@example.test")
         tap("Send code")
         let code = app.textFields["code"].firstMatch
-        focus(code,"Email code")
+        focus(code, "Email code")
         code.typeText("654321")
-        let warning = app.staticTexts.matching(NSPredicate(format:"label IN %@",[
-            "Enter the newest code sent to the address above.", "Try the latest code."
-        ])).firstMatch
-        XCTAssertTrue(warning.waitForExistence(timeout:30))
+        let warning = app.staticTexts.matching(
+            NSPredicate(
+                format: "label IN %@",
+                [
+                    "Enter the newest code sent to the address above.", "Try the latest code.",
+                ])
+        ).firstMatch
+        XCTAssertTrue(warning.waitForExistence(timeout: 30))
         XCTAssertTrue(app.staticTexts["alex@example.test"].exists)
         // The app shows Done while a field has focus, even with a hardware keyboard.
-        XCTAssertTrue(keyboardDone.waitForExistence(timeout:10))
+        XCTAssertTrue(keyboardDone.waitForExistence(timeout: 10))
         let digits = code.value as? String ?? ""
         XCTAssertTrue(digits.isEmpty || digits == code.placeholderValue)
         capture("31-code-rejected")
         code.typeText("123456")
-        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:30))
-        XCTAssertTrue(app.buttons["Continue visit"].waitForExistence(timeout:30))
-        XCTAssertTrue(app.buttons["Open profile"].firstMatch.waitForExistence(timeout:10))
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["Continue visit"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["Open profile"].firstMatch.waitForExistence(timeout: 10))
         capture("02-day")
         findJob()
         tap("Continue visit")
-        XCTAssertTrue(app.buttons["Enter reading"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons["Enter reading"].waitForExistence(timeout: 30))
         tap("View issue photo 1 of 2")
-        XCTAssertTrue(app.buttons["Zoom in"].firstMatch.waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons["Zoom in"].firstMatch.waitForExistence(timeout: 30))
         tap("Next photo")
-        XCTAssertTrue(app.staticTexts["Issue photo 2 of 2"].waitForExistence(timeout:30))
-        XCTAssertTrue(app.buttons["Zoom in"].firstMatch.waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Issue photo 2 of 2"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["Zoom in"].firstMatch.waitForExistence(timeout: 30))
         capture("24-evidence")
         tap("Previous photo")
-        XCTAssertTrue(app.staticTexts["Issue photo 1 of 2"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Issue photo 1 of 2"].waitForExistence(timeout: 30))
         tap("Done")
         tap("Back")
         tap("job-job")
-        XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Open in Maps"].firstMatch.exists)
         capture("03-job")
         tap("Copy address")
-        XCTAssertTrue(app.staticTexts["Address copied"].waitForExistence(timeout:10))
+        XCTAssertTrue(app.staticTexts["Address copied"].waitForExistence(timeout: 10))
         tap("Continue diagnosis")
-        XCTAssertTrue(app.buttons["Enter reading"].firstMatch.waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons["Enter reading"].firstMatch.waitForExistence(timeout: 30))
         capture("04-visit")
         tap("Visit log")
-        XCTAssertTrue(app.staticTexts["VISIT LOG · READ ONLY"].firstMatch.waitForExistence(timeout:15))
+        XCTAssertTrue(app.staticTexts["VISIT LOG · READ ONLY"].firstMatch.waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["Note"].exists)
         XCTAssertFalse(app.buttons["More actions"].exists)
         capture("47-visit-log")
@@ -252,19 +267,19 @@ final class FieldUITests: XCTestCase {
         tap("Back")
         tap("Enter reading")
         tap("Save reading")
-        XCTAssertTrue(app.staticTexts["Is the fan running?"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Is the fan running?"].waitForExistence(timeout: 30))
         capture("06-next-step")
         tap("Ask a lead")
-        XCTAssertTrue(app.staticTexts["Choose a lead"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Choose a lead"].waitForExistence(timeout: 30))
         capture("07-help")
         tap("Back")
         try lostNoteReceipt()
         tap("Leave a follow-up")
-        XCTAssertTrue(app.staticTexts["Why is this open?"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Why is this open?"].waitForExistence(timeout: 30))
         capture("08-follow-up")
         tap("Back")
         tap("Aero · AR-48 · A1452")
-        XCTAssertTrue(app.buttons["View report"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons["View report"].waitForExistence(timeout: 30))
         capture("09-equipment")
         tap("View nameplate")
         tap("Zoom in")
@@ -272,189 +287,195 @@ final class FieldUITests: XCTestCase {
         tap("Reset")
         tap("Done")
         tap("Unit manuals")
-        XCTAssertTrue(app.staticTexts["Aero AR-48"].firstMatch.waitForExistence(timeout:30))
-        XCTAssertTrue(app.buttons["Open manual"].firstMatch.waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Aero AR-48"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["Open manual"].firstMatch.waitForExistence(timeout: 30))
         capture("32-unit-manual")
         tap("Open manual")
-        XCTAssertTrue(app.staticTexts["Manual page"].waitForExistence(timeout:30))
-        XCTAssertTrue(app.staticTexts["AR-48 operating limits"].firstMatch.waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Manual page"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["AR-48 operating limits"].firstMatch.waitForExistence(timeout: 30))
         tap("Back")
-        XCTAssertTrue(app.staticTexts["Aero AR-48"].firstMatch.waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Aero AR-48"].firstMatch.waitForExistence(timeout: 30))
         tap("Back")
         tap("View report")
-        XCTAssertTrue(reveal(app.staticTexts["After · 54 °F"].firstMatch).waitForExistence(timeout:30))
+        XCTAssertTrue(reveal(app.staticTexts["After · 54 °F"].firstMatch).waitForExistence(timeout: 30))
         capture("10-report")
         tap("Edit report")
-        XCTAssertEqual(app.state, .runningForeground, "The editor must keep the report screen alive during navigation.")
-        XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"root_cause").firstMatch.waitForExistence(timeout:30))
+        XCTAssertEqual(
+            app.state, .runningForeground, "The editor must keep the report screen alive during navigation.")
+        XCTAssertTrue(
+            app.descendants(matching: .any).matching(identifier: "root_cause").firstMatch.waitForExistence(
+                timeout: 30))
         capture("11-edit")
         tap("Back")
-        XCTAssertTrue(app.staticTexts["Restricted airflow"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Restricted airflow"].waitForExistence(timeout: 30))
         saveReportEdit("at filter")
-        XCTAssertTrue(app.staticTexts["Service report"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Service report"].waitForExistence(timeout: 30))
         let savedCause = "Restricted airflow at filter"
-        XCTAssertTrue(app.staticTexts[savedCause].waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts[savedCause].waitForExistence(timeout: 30))
         capture("29-report-saved")
         saveReportEdit("Conflict")
-        XCTAssertTrue(app.staticTexts["Report changed"].waitForExistence(timeout:30))
-        ready(reveal("Copy edits"),"Copy edits")
+        XCTAssertTrue(app.staticTexts["Report changed"].waitForExistence(timeout: 30))
+        ready(reveal("Copy edits"), "Copy edits")
         capture("30-report-conflict")
         let latestAction = "Office checked the replacement filter."
-        let comparison = app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@",latestAction)).firstMatch
-        XCTAssertTrue(reveal(comparison).waitForExistence(timeout:30))
+        let comparison = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", latestAction)).firstMatch
+        XCTAssertTrue(reveal(comparison).waitForExistence(timeout: 30))
         tap("View latest report")
-        XCTAssertTrue(app.staticTexts["Service report"].waitForExistence(timeout:30))
-        XCTAssertTrue(app.staticTexts[savedCause].waitForExistence(timeout:30))
-        XCTAssertTrue(reveal(app.staticTexts[latestAction].firstMatch).waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Service report"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts[savedCause].waitForExistence(timeout: 30))
+        XCTAssertTrue(reveal(app.staticTexts[latestAction].firstMatch).waitForExistence(timeout: 30))
         tap("Back")
-        XCTAssertTrue(reveal("View report").waitForExistence(timeout:30))
+        XCTAssertTrue(reveal("View report").waitForExistence(timeout: 30))
         tap("Back")
-        XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 30))
         tap("Back")
         tap("New job")
-        XCTAssertTrue(app.buttons["Create job"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons["Create job"].waitForExistence(timeout: 30))
         capture("12-new")
-        let fault = app.descendants(matching:.any).matching(identifier:"fault").firstMatch
-        focus(fault,"Reported issue")
+        let fault = app.descendants(matching: .any).matching(identifier: "fault").firstMatch
+        focus(fault, "Reported issue")
         fault.typeText("Check fan coil")
         XCTAssertTrue(app.buttons["Create job"].isHittable)
         capture("48-job-keyboard")
         tap("dismiss-keyboard")
-        XCTAssertTrue(app.staticTexts["Draft saved on this phone"].waitForExistence(timeout:15))
+        XCTAssertTrue(app.staticTexts["Draft saved on this phone"].waitForExistence(timeout: 15))
         tap("Back")
         tap("Profile")
         tap("Sign out")
-        XCTAssertTrue(app.staticTexts["Sign out of DuctDelta?"].waitForExistence(timeout:15))
-        ready(reveal("Saved drafts"),"Saved drafts")
+        XCTAssertTrue(app.staticTexts["Sign out of DuctDelta?"].waitForExistence(timeout: 15))
+        ready(reveal("Saved drafts"), "Saved drafts")
         capture("50-draft-warning")
         tap("Saved drafts")
         let saved = reveal("New job")
-        ready(saved,"New job")
-        XCTAssertEqual(saved.value as? String,"Check fan coil")
+        ready(saved, "New job")
+        XCTAssertEqual(saved.value as? String, "Check fan coil")
         saved.tap()
-        XCTAssertTrue(fault.waitForExistence(timeout:15))
-        XCTAssertEqual(fault.value as? String,"Check fan coil")
+        XCTAssertTrue(fault.waitForExistence(timeout: 15))
+        XCTAssertEqual(fault.value as? String, "Check fan coil")
         tap("Start over")
-        XCTAssertTrue(app.buttons["Keep draft"].firstMatch.waitForExistence(timeout:10))
+        XCTAssertTrue(app.buttons["Keep draft"].firstMatch.waitForExistence(timeout: 10))
         capture("51-keep-draft")
         tap("Keep draft")
         tap("Start over")
         tap("Discard draft")
-        XCTAssertTrue(app.staticTexts["Drafts stay on this phone"].waitForExistence(timeout:15))
+        XCTAssertTrue(app.staticTexts["Drafts stay on this phone"].waitForExistence(timeout: 15))
         tap("Back")
         tap("Back")
         tap("Day")
         tap("Choose job")
-        XCTAssertTrue(app.buttons["WO-1050 · Grove Bakery"].firstMatch.waitForExistence(timeout:10))
+        XCTAssertTrue(app.buttons["WO-1050 · Grove Bakery"].firstMatch.waitForExistence(timeout: 10))
         capture("27-job-picker")
         tap("WO-1050 · Grove Bakery")
         tap("Manage job")
-        XCTAssertTrue(app.buttons["Cancel job"].firstMatch.waitForExistence(timeout:10))
+        XCTAssertTrue(app.buttons["Cancel job"].firstMatch.waitForExistence(timeout: 10))
         capture("28-job-actions")
         tap("Keep working")
         tap("Start diagnosis")
-        XCTAssertTrue(app.staticTexts["Confirm the symptom"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Confirm the symptom"].waitForExistence(timeout: 30))
         capture("21-issue")
         tap("Use reported issue")
-        let symptom = app.descendants(matching:.any).matching(identifier:"symptom").firstMatch
-        focus(symptom,"Confirm the symptom")
+        let symptom = app.descendants(matching: .any).matching(identifier: "symptom").firstMatch
+        focus(symptom, "Confirm the symptom")
         XCTAssertTrue(app.buttons["Start diagnosis"].firstMatch.isHittable)
         capture("49-issue-keyboard")
         tap("Start diagnosis")
-        XCTAssertTrue(app.staticTexts["Is the freezer display lit?"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Is the freezer display lit?"].waitForExistence(timeout: 30))
         capture("22-started")
         tap("Back")
-        XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 30))
         tap("Back")
         tap("Library")
-        let search = app.descendants(matching:.any).matching(identifier:"q").firstMatch
+        let search = app.descendants(matching: .any).matching(identifier: "q").firstMatch
         let cover = app.buttons["Open manual"].firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout:30))
-        XCTAssertTrue(cover.waitForExistence(timeout:30))
+        XCTAssertTrue(search.waitForExistence(timeout: 30))
+        XCTAssertTrue(cover.waitForExistence(timeout: 30))
         capture("13-library")
         tap("Open manual")
         // The Library preview contains the same page text. Wait for the reader first.
-        XCTAssertTrue(app.staticTexts["Manual page"].waitForExistence(timeout:30))
-        XCTAssertTrue(app.staticTexts["AR-48 operating limits"].waitForExistence(timeout:30))
-        let page = app.staticTexts.matching(NSPredicate(format:"label BEGINSWITH[c] %@", "Page 2 ·")).firstMatch
-        XCTAssertTrue(page.waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Manual page"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["AR-48 operating limits"].waitForExistence(timeout: 30))
+        let page = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "Page 2 ·")).firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 30))
         XCTAssertFalse(search.exists)
         capture("26-open-manual")
         tap("Back")
-        XCTAssertTrue(cover.waitForExistence(timeout:30))
-        type("q","E")
+        XCTAssertTrue(cover.waitForExistence(timeout: 30))
+        type("q", "E")
         tap("clear-q")
-        XCTAssertTrue(keyboardDone.waitForExistence(timeout:10))
-        type("q","E7")
+        XCTAssertTrue(keyboardDone.waitForExistence(timeout: 10))
+        type("q", "E7")
         tap("Search")
         tap("reference-fault")
-        XCTAssertTrue(app.staticTexts["Check the unit model before using this table."].waitForExistence(timeout:30))
+        XCTAssertTrue(
+            app.staticTexts["Check the unit model before using this table."].waitForExistence(timeout: 30))
         capture("16-manual")
         tap("Previous page")
-        XCTAssertTrue(app.staticTexts["Supply air specifications"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Supply air specifications"].waitForExistence(timeout: 30))
         tap("Back")
-        XCTAssertTrue(reveal("reference-fault").waitForExistence(timeout:30))
+        XCTAssertTrue(reveal("reference-fault").waitForExistence(timeout: 30))
         tap("Profile")
-        XCTAssertTrue(app.buttons.containing(.staticText,identifier:"Saved drafts").firstMatch.exists ||
-                      app.buttons["Saved drafts"].firstMatch.waitForExistence(timeout:5))
+        XCTAssertTrue(
+            app.buttons.containing(.staticText, identifier: "Saved drafts").firstMatch.exists
+                || app.buttons["Saved drafts"].firstMatch.waitForExistence(timeout: 5))
         capture("14-profile")
         tap("Signed-in devices")
         let browser = app.buttons["Chrome on Windows"].firstMatch
-        ready(browser,"Chrome on Windows")
+        ready(browser, "Chrome on Windows")
         XCTAssertTrue((browser.value as? String)?.contains("07:01:39") == true)
         capture("37-devices")
         browser.tap()
-        let selected = app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "07:01:39")).firstMatch
-        XCTAssertTrue(selected.waitForExistence(timeout:15))
+        let selected = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "07:01:39")).firstMatch
+        XCTAssertTrue(selected.waitForExistence(timeout: 15))
         tap("Keep signed in")
         tap("Chrome on Windows")
         tap("Sign it out")
         let limited = "Too many requests. Review this device before trying again."
-        XCTAssertTrue(app.staticTexts[limited].firstMatch.waitForExistence(timeout:15))
+        XCTAssertTrue(app.staticTexts[limited].firstMatch.waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["Keep signed in"].firstMatch.isEnabled)
         capture("38-confirm-device")
         tap("Sign it out")
-        XCTAssertTrue(app.staticTexts["Chrome on Windows signed out."].firstMatch.waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Chrome on Windows signed out."].firstMatch.waitForExistence(timeout: 30))
         XCTAssertTrue((browser.value as? String)?.contains("07:01:09") == true)
         tap("Back")
         tap("Day")
-        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
         if #available(iOS 26, *) {
-            app.open(URL(string:"ductdelta-preview://profile/about")!)
+            app.open(URL(string: "ductdelta-preview://profile/about")!)
         } else {
             // Older XCUITest runners can relaunch the app without the URL.
             // Ask the harness to deliver it via the simulator's Launch Services.
             XCUIDevice.shared.press(.home)
-            let system = XCUIApplication(bundleIdentifier:"com.apple.springboard")
-            let endpoint = URL(string:"http://127.0.0.1:8787/__simulator/open-about")!
-            XCTAssertNoThrow(try Data(contentsOf:endpoint))
+            let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            let endpoint = URL(string: "http://127.0.0.1:8787/__simulator/open-about")!
+            XCTAssertNoThrow(try Data(contentsOf: endpoint))
             let prompt = system.alerts.firstMatch
-            if prompt.waitForExistence(timeout:4) {
-                let named = prompt.staticTexts.matching(NSPredicate(format:"label CONTAINS[c] %@", "DuctDelta"))
+            if prompt.waitForExistence(timeout: 4) {
+                let named = prompt.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "DuctDelta"))
                 if prompt.label.contains("DuctDelta") || named.firstMatch.exists {
                     let open = prompt.buttons["Open"]
-                    XCTAssertTrue(open.waitForExistence(timeout:5))
+                    XCTAssertTrue(open.waitForExistence(timeout: 5))
                     open.tap()
                 }
             }
-            XCTAssertTrue(app.wait(for:.runningForeground,timeout:20),"The system did not open DuctDelta")
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "The system did not open DuctDelta")
         }
-        XCTAssertTrue(app.staticTexts["App details"].waitForExistence(timeout:30))
-        XCTAssertTrue(app.staticTexts["DuctDelta"].waitForExistence(timeout:30))
-        let version = app.staticTexts.matching(NSPredicate(format:"label BEGINSWITH %@", "iOS · ")).firstMatch
-        XCTAssertTrue(version.waitForExistence(timeout:30))
-        let build = app.staticTexts.matching(NSPredicate(format:"label MATCHES %@", "Build [0-9]+")).firstMatch
-        XCTAssertTrue(build.waitForExistence(timeout:10))
+        XCTAssertTrue(app.staticTexts["App details"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["DuctDelta"].waitForExistence(timeout: 30))
+        let version = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "iOS · ")).firstMatch
+        XCTAssertTrue(version.waitForExistence(timeout: 30))
+        let build = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Build [0-9]+")).firstMatch
+        XCTAssertTrue(build.waitForExistence(timeout: 10))
         capture("25-link")
         tap("Geist font license")
-        let license = app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "SIL Open Font License")).firstMatch
-        XCTAssertTrue(license.waitForExistence(timeout:10))
+        let license = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "SIL Open Font License"))
+            .firstMatch
+        XCTAssertTrue(license.waitForExistence(timeout: 10))
         tap("Back")
-        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
         app.terminate()
-        app.launchArguments = ["-UIPreferredContentSizeCategoryName","UICTContentSizeCategoryXXXL"]
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
         capture("15-large-type")
     }
 }

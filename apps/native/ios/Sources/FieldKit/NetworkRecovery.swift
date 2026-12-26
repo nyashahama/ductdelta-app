@@ -7,8 +7,7 @@ struct NetworkRecovery {
     init(epoch: Int) { self.epoch = epoch }
 
     mutating func observe(online: Bool) {
-        if !online { state = .offline }
-        else if state == .offline { state = .recovered }
+        if !online { state = .offline } else if state == .offline { state = .recovered }
     }
 
     mutating func take(epoch: Int?, busy: Bool, retryIn: Int) -> Bool {

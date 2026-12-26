@@ -2,25 +2,31 @@ import Foundation
 
 // The editor and the saved comparison read the same fields. Rendering a
 // conflict must never replace the live draft or reuse its verification.
-func reportEditFields(_ report:Record,_ evidence:RepairEvidence? = nil) -> [String:String] {
-    let check = serviceCheck(report.str("notes"),evidence)
+func reportEditFields(_ report: Record, _ evidence: RepairEvidence? = nil) -> [String: String] {
+    let check = serviceCheck(report.str("notes"), evidence)
     let result = report.str("service_result")
-    let parts = report.rows("parts_used"), gas = report.rows("refrigerant")
-    var form = ["result":result,"notes":check.notes,"codes":report.strings("fault_codes").joined(separator:", "),
-                "root_cause":report.str("root_cause"),"action":report.str("action"),
-                "parts":String(parts.count),"gas":String(gas.count)]
-    if ["restored","unverified"].contains(result) { form[result] = check.verification }
-    else if !check.verification.isEmpty { form["_previousVerification"] = check.verification }
+    let parts = report.rows("parts_used")
+    let gas = report.rows("refrigerant")
+    var form = [
+        "result": result, "notes": check.notes, "codes": report.strings("fault_codes").joined(separator: ", "),
+        "root_cause": report.str("root_cause"), "action": report.str("action"),
+        "parts": String(parts.count), "gas": String(gas.count),
+    ]
+    if ["restored", "unverified"].contains(result) {
+        form[result] = check.verification
+    } else if !check.verification.isEmpty {
+        form["_previousVerification"] = check.verification
+    }
     if let after = check.after {
         form["after"] = plainNumber(after)
         form["confirmAfter"] = plainNumber(after)
     }
-    for (i,part) in parts.enumerated() {
+    for (i, part) in parts.enumerated() {
         form["part\(i)"] = part.str("part_number")
         form["desc\(i)"] = part.str("description")
         form["qty\(i)"] = part.number("quantity").map { plainNumber($0.doubleValue) }
     }
-    for (i,item) in gas.enumerated() {
+    for (i, item) in gas.enumerated() {
         form["type\(i)"] = item.str("refrigerant")
         form["charged\(i)"] = item.number("charged_lb").map { plainNumber($0.doubleValue) }
         form["recovered\(i)"] = item.number("recovered_lb").map { plainNumber($0.doubleValue) }
@@ -28,51 +34,60 @@ func reportEditFields(_ report:Record,_ evidence:RepairEvidence? = nil) -> [Stri
     return form
 }
 
-func editSummary(_ fields:[String:String],_ evidence:RepairEvidence? = nil) -> String {
-    repairSummary(fields,evidence,confirmed:nil)
+func editSummary(_ fields: [String: String], _ evidence: RepairEvidence? = nil) -> String {
+    repairSummary(fields, evidence, confirmed: nil)
 }
 
-func savedReportSummary(_ report:Record,_ evidence:RepairEvidence? = nil) -> String {
-    repairSummary(reportEditFields(report,evidence),evidence,confirmed:confirmedResult(report,evidence))
+func savedReportSummary(_ report: Record, _ evidence: RepairEvidence? = nil) -> String {
+    repairSummary(reportEditFields(report, evidence), evidence, confirmed: confirmedResult(report, evidence))
 }
 
 // These are private comparison notes. Copy visible text before validation,
 // including an unfinished code or decimal that Save would change or reject.
-private func repairSummary(_ fields:[String:String],_ evidence:RepairEvidence?,confirmed:String?) -> String {
+private func repairSummary(_ fields: [String: String], _ evidence: RepairEvidence?, confirmed: String?) -> String {
     var sections = [confirmed == nil ? "Unsaved report edits" : "Saved report"]
-    func value(_ key:String) -> String { fields[key] ?? "" }
-    func add(_ label:String,_ text:String) {
+    func value(_ key: String) -> String { fields[key] ?? "" }
+    func add(_ label: String, _ text: String) {
         if !text.isEmpty { sections.append(label + "\n" + text) }
     }
-    add("Confirmed cause",value("root_cause"))
-    add("Work performed",value("action"))
+    add("Confirmed cause", value("root_cause"))
+    add("Work performed", value("action"))
     let after = value("after")
     if !after.isEmpty, let evidence {
         let unit = " " + evidence.spec.label
-        add("Before repair",plainNumber(evidence.before) + unit)
-        add("After repair",after + unit)
-    } else { add("After repair",after) }
+        add("Before repair", plainNumber(evidence.before) + unit)
+        add("After repair", after + unit)
+    } else {
+        add("After repair", after)
+    }
     let result = value("result")
-    if let label = serviceResults.first(where:{ $0.0 == (confirmed ?? result) })?.1 {
-        add("Service at visit",label)
+    if let label = serviceResults.first(where: { $0.0 == (confirmed ?? result) })?.1 {
+        add("Service at visit", label)
     }
     switch result {
-    case "restored": add("Verification",value("restored"))
-    case "unverified": add("Reason",value("unverified"))
-    default: if confirmed != nil { add("Previous check",value("_previousVerification")) }
+    case "restored": add("Verification", value("restored"))
+    case "unverified": add("Reason", value("unverified"))
+    default: if confirmed != nil { add("Previous check", value("_previousVerification")) }
     }
-    add("Fault codes",value("codes"))
-    add("Pending fault codes",value("pendingCode"))
+    add("Fault codes", value("codes"))
+    add("Pending fault codes", value("pendingCode"))
     let rows = SupplyRows(fields)
-    for (offset,i) in rows.parts.enumerated() {
+    for (offset, i) in rows.parts.enumerated() {
         let qty = value("qty\(i)")
-        add("Part \(offset + 1)",[value("part\(i)"),value("desc\(i)"),qty.isEmpty ? "" : "Quantity " + qty].joinedNonEmpty())
+        add(
+            "Part \(offset + 1)",
+            [value("part\(i)"), value("desc\(i)"), qty.isEmpty ? "" : "Quantity " + qty].joinedNonEmpty())
     }
-    for (offset,i) in rows.gas.enumerated() {
-        let charged = value("charged\(i)"), recovered = value("recovered\(i)")
-        add("Refrigerant \(offset + 1)",[value("type\(i)"),charged.isEmpty ? "" : "Charged \(charged) lb",
-                                        recovered.isEmpty ? "" : "Recovered \(recovered) lb"].joinedNonEmpty())
+    for (offset, i) in rows.gas.enumerated() {
+        let charged = value("charged\(i)")
+        let recovered = value("recovered\(i)")
+        add(
+            "Refrigerant \(offset + 1)",
+            [
+                value("type\(i)"), charged.isEmpty ? "" : "Charged \(charged) lb",
+                recovered.isEmpty ? "" : "Recovered \(recovered) lb",
+            ].joinedNonEmpty())
     }
-    add("Private service notes",value("notes"))
-    return sections.joined(separator:"\n\n")
+    add("Private service notes", value("notes"))
+    return sections.joined(separator: "\n\n")
 }

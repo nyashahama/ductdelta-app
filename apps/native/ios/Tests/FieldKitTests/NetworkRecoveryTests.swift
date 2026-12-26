@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import FieldKit
 
 final class NetworkRecoveryTests: XCTestCase {

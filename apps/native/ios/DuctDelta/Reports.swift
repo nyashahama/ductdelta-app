@@ -6,59 +6,87 @@ extension FieldScreen {
         let asset = closing ? data.obj("asset") : m.reportEquipment
         if !asset.id.isEmpty && asset.id == data.str("asset_id") {
             let unit = visitUnit(asset)
-            VStack(alignment:.leading,spacing:4) {
-                let address = [closing ? data.str("external_ref") : "",asset.str("site_name")].joinedNonEmpty()
+            VStack(alignment: .leading, spacing: 4) {
+                let address = [closing ? data.str("external_ref") : "", asset.str("site_name")].joinedNonEmpty()
                 if !address.isEmpty { kicker(address) }
-                if !unit.equipment.isEmpty { copy(unit.equipment,.ink,19,true) }
-                if !unit.serial.isEmpty { copy("S/N " + unit.serial,.ink,16).accessibilityLabel("Serial number " + unit.serial) }
+                if !unit.equipment.isEmpty { copy(unit.equipment, .ink, 19, true) }
+                if !unit.serial.isEmpty {
+                    copy("S/N " + unit.serial, .ink, 16).accessibilityLabel("Serial number " + unit.serial)
+                }
             }.textSelection(.enabled)
-        } else if !closing { copy("Original unit details unavailable.",.muted,15) }
+        } else if !closing {
+            copy("Original unit details unavailable.", .muted, 15)
+        }
     }
 
     @ViewBuilder var repair: some View {
         let edit = route.page == .edit
         let session = data.obj("session")
         if route.page == .repair && !m.repairReady {
-            if m.busy { copy("Checking visit history…") }
-            else { action("Check visit again") { m.perform { try await m.load() } } }
-        } else if route.page == .report { report }
-        else if edit && !m.editProblem.isEmpty { reviewEdits }
-        else if data.int("version") != route.version || route.context != data.str("asset_id") || route.context.isEmpty {
+            if m.busy {
+                copy("Checking visit history…")
+            } else {
+                action("Check visit again") { m.perform { try await m.load() } }
+            }
+        } else if route.page == .report {
+            report
+        } else if edit && !m.editProblem.isEmpty {
+            reviewEdits
+        } else if data.int("version") != route.version || route.context != data.str("asset_id")
+            || route.context.isEmpty
+        {
             warning("The record changed. Review the new version before saving.")
-            copy([field("root_cause"),field("action"),field("notes")].joinedNonEmpty())
+            copy([field("root_cause"), field("action"), field("notes")].joinedNonEmpty())
         } else {
             if !edit { earlierSafety }
             reportUnitLabel
             if !edit {
                 copy(data.str("reported_fault"))
-                if !["active","concluded"].contains(session.str("status")) || m.fields["symptom"] != nil { input("symptom","Symptom",data.str("reported_fault")) }
-                if m.stopped { warning("Safety concern reported. Do not perform the disputed check. Record only your own findings.",danger:true) }
-                if !field("_original").isEmpty { warning("The evidence changed. Review your own work and choose the service result again.") }
-                if m.results.flag("missing") { warning("Visit evidence is unavailable. Only your own findings can be used.") }
+                if !["active", "concluded"].contains(session.str("status")) || m.fields["symptom"] != nil {
+                    input("symptom", "Symptom", data.str("reported_fault"))
+                }
+                if m.stopped {
+                    warning(
+                        "Safety concern reported. Do not perform the disputed check. Record only your own findings.",
+                        danger: true)
+                }
+                if !field("_original").isEmpty {
+                    warning("The evidence changed. Review your own work and choose the service result again.")
+                }
+                if m.results.flag("missing") {
+                    warning("Visit evidence is unavailable. Only your own findings can be used.")
+                }
                 if field("result") != "unverified" { repairPlan }
                 if let accepted = acceptedCause(m.results), !m.stopped, !missingStep(m.results),
-                   field("root_cause") != accepted || field("accepted") != "yes" {
-                    Confirm("Use accepted cause","Replace the current cause with the one you accepted in this visit?") {
-                        set("root_cause",accepted)
-                        set("proposal",accepted)
-                        set("accepted","yes")
+                    field("root_cause") != accepted || field("accepted") != "yes"
+                {
+                    Confirm(
+                        "Use accepted cause", "Replace the current cause with the one you accepted in this visit?"
+                    ) {
+                        set("root_cause", accepted)
+                        set("proposal", accepted)
+                        set("accepted", "yes")
                     }
                 }
             }
-            input("root_cause","Confirmed cause","What did you find?",lines:2)
-            input("action","Work performed","What did you do?",lines:3)
-            copy("This can appear in the customer update. Put technical details in private service notes.",.muted,15)
+            input("root_cause", "Confirmed cause", "What did you find?", lines: 2)
+            input("action", "Work performed", "What did you do?", lines: 3)
+            copy(
+                "This can appear in the customer update. Put technical details in private service notes.", .muted,
+                15)
             if let evidence = m.evidence { readingCheck(evidence) }
-            heading("Service at visit",21)
+            heading("Service at visit", 21)
             if !field("_previousVerification").isEmpty {
-                copy("Previous check for reference",.ink,16,true)
+                copy("Previous check for reference", .ink, 16, true)
                 copy(field("_previousVerification")).textSelection(.enabled)
                 copy("Confirm the service result again before saving.")
             }
-            options(serviceResults,field("result")) { set("result",$0) }
-            if field("result") == "restored" { input("restored","How did you verify service?","Test performed and result",lines:2) }
+            options(serviceResults, field("result")) { set("result", $0) }
+            if field("result") == "restored" {
+                input("restored", "How did you verify service?", "Test performed and result", lines: 2)
+            }
             if field("result") == "unverified" {
-                input("unverified","Why couldn’t you verify service?",lines:2)
+                input("unverified", "Why couldn’t you verify service?", lines: 2)
                 if !edit {
                     warning("Closing this job ends any active follow-up. Keep it open if another visit is needed.")
                     repairPlan
@@ -66,41 +94,42 @@ extension FieldScreen {
             }
             faultCodes
             supplies
-            input("notes","Private service notes",lines:3)
-            copy("Visible to your team. Excluded from the customer update.",.muted,15)
+            input("notes", "Private service notes", lines: 3)
+            copy("Visible to your team. Excluded from the customer update.", .muted, 15)
         }
     }
 
-    @ViewBuilder var reportFooter:some View {
+    @ViewBuilder var reportFooter: some View {
         let shown = route
-        let choice = reportAction(route,data,ready:m.repairReady,issue:m.editProblem,changed:m.editChanged,wait:m.actionWait)
+        let choice = reportAction(
+            route, data, ready: m.repairReady, issue: m.editProblem, changed: m.editChanged, wait: m.actionWait)
         if choice != .hidden {
             let label = choice == .close ? "Confirm and close" : "Save edits"
             Divider()
-            HStack(spacing:8) {
+            HStack(spacing: 8) {
                 if focus == nil && (choice == .save || choice == .waiting) {
-                    action("Cancel",primary:false) { m.back() }
+                    action("Cancel", primary: false) { m.back() }
                 }
                 if choice == .done && focus == nil {
                     action("Done") { m.leaveEditor() }
                 } else if choice == .waiting {
-                    action("Save in " + String(m.actionWait) + "s",enabled:false) {}
+                    action("Save in " + String(m.actionWait) + "s", enabled: false) {}
                 } else if choice == .done {
-                    action(label,enabled:false) {}
+                    action(label, enabled: false) {}
                 } else {
-                    Confirm(label,"Check the equipment, work and service result before submitting.") {
+                    Confirm(label, "Check the equipment, work and service result before submitting.") {
                         guard m.route == shown else { return }
                         m.perform { try await m.closeOut() }
                     }
                 }
                 formKeyboardButton
-            }.padding(.horizontal,12).padding(.vertical,6)
+            }.padding(.horizontal, 12).padding(.vertical, 6)
         }
     }
 
-    @ViewBuilder private var repairPlan:some View {
-        if !data.flag("pending") && assignedWork(data,m.user.id) {
-            link("Plan a follow-up","calendar") { m.go(.plan,route.id,route.context,route.version) }
+    @ViewBuilder private var repairPlan: some View {
+        if !data.flag("pending") && assignedWork(data, m.user.id) {
+            link("Plan a follow-up", "calendar") { m.go(.plan, route.id, route.context, route.version) }
         }
     }
 
@@ -109,34 +138,34 @@ extension FieldScreen {
         heading(changed ? "Report changed" : "Review your edits")
         warning(m.editProblem)
         if !m.fields.isEmpty {
-            let unsaved = editSummary(m.fields,m.evidence)
-            copy(unsaved,.ink).textSelection(.enabled)
-            CopyButton("Copy edits",unsaved)
+            let unsaved = editSummary(m.fields, m.evidence)
+            copy(unsaved, .ink).textSelection(.enabled)
+            CopyButton("Copy edits", unsaved)
         }
         if !m.competingEdit.id.isEmpty {
-            panel(.mist) { copy(savedReportSummary(m.competingEdit,m.evidence),.ink).textSelection(.enabled) }
+            panel(.mist) { copy(savedReportSummary(m.competingEdit, m.evidence), .ink).textSelection(.enabled) }
         }
-        action("View latest report") { m.perform { try await m.open(m.reportDestination,replace:true) } }
+        action("View latest report") { m.perform { try await m.open(m.reportDestination, replace: true) } }
         if !m.fields.isEmpty {
-            action("Discard edits",primary:false,danger:true) { m.showDiscard = true }
+            action("Discard edits", primary: false, danger: true) { m.showDiscard = true }
         }
     }
 
     @ViewBuilder var faultCodes: some View {
         let codes = ReportCodes(m.fields)
-        ForEach(Array(codes.codes.enumerated()),id:\.offset) { index,code in
+        ForEach(Array(codes.codes.enumerated()), id: \.offset) { index, code in
             panel {
-                copy(code,.ink,17,true)
-                link("Remove code \(index+1)","minus.circle",danger:true) {
-                    for (name,value) in ReportCodes(m.fields).remove(index) { set(name,value) }
+                copy(code, .ink, 17, true)
+                link("Remove code \(index+1)", "minus.circle", danger: true) {
+                    for (name, value) in ReportCodes(m.fields).remove(index) { set(name, value) }
                 }
             }
         }
-        input("pendingCode","Fault codes","Separate codes with commas")
-        if let warningText = codes.warning { warning(warningText,danger:true) }
+        input("pendingCode", "Fault codes", "Separate codes with commas")
+        if let warningText = codes.warning { warning(warningText, danger: true) }
         if !field("pendingCode").isEmpty {
-            action("Add code",primary:false,symbol:"plus",enabled:codes.canAdd) {
-                for (name,value) in ReportCodes(m.fields).add() { set(name,value) }
+            action("Add code", primary: false, symbol: "plus", enabled: codes.canAdd) {
+                for (name, value) in ReportCodes(m.fields).add() { set(name, value) }
                 m.focusRequest = "pendingCode"
             }
         }
@@ -145,102 +174,111 @@ extension FieldScreen {
     func addPart(_ suggestion: Record? = nil) {
         let changes = SupplyRows(m.fields).addPart(suggestion)
         guard let count = changes["parts"].flatMap(Int.init) else { return }
-        for (key,value) in changes { set(key,value) }
-        m.focusRequest = (suggestion == nil ? "part" : "qty") + String(count-1)
+        for (key, value) in changes { set(key, value) }
+        m.focusRequest = (suggestion == nil ? "part" : "qty") + String(count - 1)
     }
 
     @ViewBuilder var supplies: some View {
         let rows = SupplyRows(m.fields)
-        ForEach(Array(rows.parts.enumerated()),id:\.element) { offset,i in
+        ForEach(Array(rows.parts.enumerated()), id: \.element) { offset, i in
             let suffix = rows.parts.count > 1 ? " \(offset+1)" : ""
             panel {
-                input("part\(i)","Part number" + suffix,next:"desc\(i)")
-                input("desc\(i)","Description" + suffix,next:"qty\(i)")
-                input("qty\(i)","Quantity" + suffix)
-                link("Remove part" + suffix,danger:true) { set("removePart\(i)","yes") }
+                input("part\(i)", "Part number" + suffix, next: "desc\(i)")
+                input("desc\(i)", "Description" + suffix, next: "qty\(i)")
+                input("qty\(i)", "Quantity" + suffix)
+                link("Remove part" + suffix, danger: true) { set("removePart\(i)", "yes") }
             }
         }
         if rows.canAddPart {
             if route.page == .repair, !m.stopped, !missingStep(m.results),
-               let proposal = acceptedProposal(m.results)?.obj("conclusion"), !proposal.rows("parts").isEmpty {
+                let proposal = acceptedProposal(m.results)?.obj("conclusion"), !proposal.rows("parts").isEmpty
+            {
                 panel(.sky) {
                     kicker("Suggested parts")
                     copy("Add only parts you used and enter the quantity.")
-                    ForEach(Array(proposal.rows("parts").enumerated()),id:\.offset) { _,item in
-                        link("Add " + [item.str("part_number"),item.str("description")].joinedNonEmpty(),"plus") { addPart(item) }
+                    ForEach(Array(proposal.rows("parts").enumerated()), id: \.offset) { _, item in
+                        link("Add " + [item.str("part_number"), item.str("description")].joinedNonEmpty(), "plus") {
+                            addPart(item)
+                        }
                     }
                 }
             }
-            action("Add part",primary:false,symbol:"plus") { addPart() }
+            action("Add part", primary: false, symbol: "plus") { addPart() }
         }
-        ForEach(Array(rows.gas.enumerated()),id:\.element) { offset,i in
+        ForEach(Array(rows.gas.enumerated()), id: \.element) { offset, i in
             let suffix = rows.gas.count > 1 ? " \(offset+1)" : ""
             panel {
-                input("type\(i)","Refrigerant" + suffix,"R-410A",next:"charged\(i)")
-                input("charged\(i)","Charged (lb)" + suffix,next:"recovered\(i)")
-                input("recovered\(i)","Recovered (lb)" + suffix)
-                link("Remove refrigerant" + suffix,danger:true) { set("removeGas\(i)","yes") }
+                input("type\(i)", "Refrigerant" + suffix, "R-410A", next: "charged\(i)")
+                input("charged\(i)", "Charged (lb)" + suffix, next: "recovered\(i)")
+                input("recovered\(i)", "Recovered (lb)" + suffix)
+                link("Remove refrigerant" + suffix, danger: true) { set("removeGas\(i)", "yes") }
             }
         }
         if rows.canAddGas {
-            action("Add refrigerant",primary:false,symbol:"plus") {
+            action("Add refrigerant", primary: false, symbol: "plus") {
                 let type = data.obj("asset").str("refrigerant")
                 let changes = SupplyRows(m.fields).addGas(type)
                 guard let count = changes["gas"].flatMap(Int.init) else { return }
-                for (key,value) in changes { set(key,value) }
-                m.focusRequest = (type.isEmpty ? "type" : "charged") + String(count-1)
+                for (key, value) in changes { set(key, value) }
+                m.focusRequest = (type.isEmpty ? "type" : "charged") + String(count - 1)
             }
         }
     }
 
     @ViewBuilder var report: some View {
         let evidence = m.evidence
-        let check = serviceCheck(data.str("notes"),evidence)
+        let check = serviceCheck(data.str("notes"), evidence)
         let earlier = data.bool("current_for_job") == false
-        kicker([earlier ? "Earlier visit" : "Confirmed",m.reportLinks?.source?.label ?? "",m.format(data.str("confirmed_at"))].joinedNonEmpty())
-        heading(data.str("root_cause"),27)
+        kicker(
+            [
+                earlier ? "Earlier visit" : "Confirmed", m.reportLinks?.source?.label ?? "",
+                m.format(data.str("confirmed_at")),
+            ].joinedNonEmpty())
+        heading(data.str("root_cause"), 27)
         reportUnitLabel
         copy(data.str("symptom"))
-        if let evidence { RepairChart(source:evidence,after:check.after) }
+        if let evidence { RepairChart(source: evidence, after: check.after) }
         panel {
             kicker("Work performed")
-            copy(data.str("action"),.ink,18,true)
-            if let label = serviceResults.first(where:{ $0.0 == confirmedResult(data,evidence) })?.1 { copy(label,.cobalt,16,true) }
-            if !check.verification.isEmpty { copy("Verification: " + check.verification,.ink) }
-            if !check.notes.isEmpty { copy(check.notes) }
-            if !data.strings("fault_codes").isEmpty { copy(data.strings("fault_codes").joined(separator:", ")) }
-            ForEach(Array(data.rows("parts_used").enumerated()),id:\.offset) { _,part in
-                let quantity = (part["quantity"] as? NSNumber)?.stringValue ?? ""
-                copy([part.str("part_number"),part.str("description"),"× " + quantity].joinedNonEmpty())
+            copy(data.str("action"), .ink, 18, true)
+            if let label = serviceResults.first(where: { $0.0 == confirmedResult(data, evidence) })?.1 {
+                copy(label, .cobalt, 16, true)
             }
-            ForEach(Array(data.rows("refrigerant").enumerated()),id:\.offset) { _,gas in
+            if !check.verification.isEmpty { copy("Verification: " + check.verification, .ink) }
+            if !check.notes.isEmpty { copy(check.notes) }
+            if !data.strings("fault_codes").isEmpty { copy(data.strings("fault_codes").joined(separator: ", ")) }
+            ForEach(Array(data.rows("parts_used").enumerated()), id: \.offset) { _, part in
+                let quantity = (part["quantity"] as? NSNumber)?.stringValue ?? ""
+                copy([part.str("part_number"), part.str("description"), "× " + quantity].joinedNonEmpty())
+            }
+            ForEach(Array(data.rows("refrigerant").enumerated()), id: \.offset) { _, gas in
                 let charged = (gas["charged_lb"] as? NSNumber)?.stringValue ?? ""
                 let recovered = (gas["recovered_lb"] as? NSNumber)?.stringValue ?? ""
                 copy("\(gas.str("refrigerant")) · recovered \(recovered) lb · charged \(charged) lb")
             }
         }
         let review = ReviewDecision(data)
-        VStack(alignment:.leading,spacing:6) {
+        VStack(alignment: .leading, spacing: 6) {
             kicker("Review outcome")
-            copy(review.label,.ink,17,true)
-            if let date = review.reviewedAt { copy("Reviewed · " + m.format(date,"d MMM yyyy")) }
+            copy(review.label, .ink, 17, true)
+            if let date = review.reviewedAt { copy("Reviewed · " + m.format(date, "d MMM yyyy")) }
             if let note = review.teamNote {
                 kicker("Note for technicians")
-                copy(note,.ink).textSelection(.enabled)
+                copy(note, .ink).textSelection(.enabled)
             }
         }
-        if workspace.editLinkIssue(data,route) == nil {
-            link("Edit report","pencil") { m.go(.edit,route.id,data.str("asset_id"),data.int("version")) }
+        if workspace.editLinkIssue(data, route) == nil {
+            link("Edit report", "pencil") { m.go(.edit, route.id, data.str("asset_id"), data.int("version")) }
         }
         reportActions
         if !data.str("session_id").isEmpty {
             if m.results.id == data.str("session_id") && m.results.str("job_id") == data.str("job_id") {
-                link("Visit log","list.bullet") { m.go(.log,data.str("session_id"),data.str("job_id")) }
+                link("Visit log", "list.bullet") { m.go(.log, data.str("session_id"), data.str("job_id")) }
             } else if workspace.offline {
                 copy("Reconnect to check the visit log.")
             } else {
                 copy("The visit log is unavailable.")
-                action("Check visit log",primary:false) { m.perform { try await m.prepareReport() } }
+                action("Check visit log", primary: false) { m.perform { try await m.prepareReport() } }
             }
         }
         historyLinks
@@ -248,21 +286,26 @@ extension FieldScreen {
 
     @ViewBuilder var historyLinks: some View {
         if let links = m.reportLinks {
-            if route.page == .job,let current = links.current {
-                link("Service report","checkmark.circle",current.label) { m.go(.report,current.id,current.job) }
+            if route.page == .job, let current = links.current {
+                link("Service report", "checkmark.circle", current.label) { m.go(.report, current.id, current.job) }
             }
-            if links.earlier.count == 1,let earlier = links.earlier.first {
-                link("Earlier report","clock.arrow.circlepath",earlier.label) { m.go(.report,earlier.id,earlier.job) }
+            if links.earlier.count == 1, let earlier = links.earlier.first {
+                link("Earlier report", "clock.arrow.circlepath", earlier.label) {
+                    m.go(.report, earlier.id, earlier.job)
+                }
             } else if links.earlier.count > 1 {
                 DisclosureGroup("Earlier reports (\(links.earlier.count))") {
-                    ForEach(links.earlier,id:\.id) { earlier in
-                        link(earlier.label,"doc.text") { m.go(.report,earlier.id,earlier.job) }
+                    ForEach(links.earlier, id: \.id) { earlier in
+                        link(earlier.label, "doc.text") { m.go(.report, earlier.id, earlier.job) }
                     }
-                }.id(route).padding(.vertical,8)
+                }.id(route).padding(.vertical, 8)
             }
-            ForEach(links.logs,id:\.id) { ended in
-                link("Earlier diagnosis","list.bullet",[ended.str("reason").words,m.format(ended.str("ended_at"))].joinedNonEmpty()) {
-                    m.go(.log,ended.id,ended.str("job_id"))
+            ForEach(links.logs, id: \.id) { ended in
+                link(
+                    "Earlier diagnosis", "list.bullet",
+                    [ended.str("reason").words, m.format(ended.str("ended_at"))].joinedNonEmpty()
+                ) {
+                    m.go(.log, ended.id, ended.str("job_id"))
                 }
             }
             if links.needsConnection { copy("Reconnect to open other reports and visit logs.") }

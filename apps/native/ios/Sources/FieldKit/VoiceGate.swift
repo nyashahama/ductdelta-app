@@ -5,17 +5,20 @@ enum TakeResult { case review, submit, discard }
 
 /// A permission dialog can outlive the touch, screen or microphone request.
 final class VoiceGate {
-    private var current:UUID?
+    private var current: UUID?
     private(set) var held = false
-    func begin(held:Bool) -> UUID {
+    func begin(held: Bool) -> UUID {
         let id = UUID()
         current = id
         self.held = held
         return id
     }
-    func canStart(_ id:UUID, active:Bool) -> Bool { current == id && active }
-    func cancel() { current = nil; held = false }
-    func finish(_ id:UUID,reason:TakeEnd,recording:Bool = true) -> TakeResult {
+    func canStart(_ id: UUID, active: Bool) -> Bool { current == id && active }
+    func cancel() {
+        current = nil
+        held = false
+    }
+    func finish(_ id: UUID, reason: TakeEnd, recording: Bool = true) -> TakeResult {
         guard current == id else { return .discard }
         defer { cancel() }
         // Release or the time limit can beat the system's interruption callback.
@@ -29,17 +32,17 @@ final class VoiceGate {
     }
 }
 
-func remainingVisitFields(_ fields:[String:String],_ row:Record) -> [String:String] {
-    let body = row.obj("body"), payload = body.obj("payload")
+func remainingVisitFields(_ fields: [String: String], _ row: Record) -> [String: String] {
+    let body = row.obj("body")
+    let payload = body.obj("payload")
     var next = fields
     switch body.str("kind") {
     case "audio": break
     case "photo": if !payload.str("caption").isEmpty { next["note"] = nil }
     case "note":
-        if let saved = row["input"] as? String { next[saved] = nil }
-        else { next["note"] = nil }
+        if let saved = row["input"] as? String { next[saved] = nil } else { next["note"] = nil }
     case "answer": next["answer-\(payload.int("for_card_seq"))"] = nil
-    case "feedback","skip":
+    case "feedback", "skip":
         let draft = StepDraft(payload.int("for_card_seq"))
         next[body.str("kind") == "skip" ? draft.skip : draft.feedback] = nil
         next[draft.details] = nil

@@ -1,16 +1,16 @@
-import Foundation
 import CoreFoundation
+import Foundation
 
 typealias Record = [String: Any]
 
 extension Dictionary where Key == String, Value == Any {
     func str(_ key: String) -> String { self[key] as? String ?? "" }
-    func number(_ key:String) -> NSNumber? {
+    func number(_ key: String) -> NSNumber? {
         guard let value = self[key] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID() else { return nil }
         return value
     }
     func int(_ key: String) -> Int { number(key) as? Int ?? 0 }
-    func bool(_ key:String) -> Bool? {
+    func bool(_ key: String) -> Bool? {
         guard let value = self[key] as? NSNumber, CFGetTypeID(value) == CFBooleanGetTypeID() else { return nil }
         return value.boolValue
     }
@@ -47,53 +47,78 @@ func safetyStop(_ event: Record) -> Bool {
 }
 
 // Re-check the server verdict and the fields used by the UI, including when offline.
-private let units: Set<String> = ["VAC","VDC","A","ohm","uF","psig","kPa","inWC","Pa","degF","degC","RPM","percent","Hz"]
-private extension Dictionary where Key == String, Value == Any {
-    func validText(_ key:String, _ limit:Int) -> Bool { !str(key).trimmed.isEmpty && str(key).count <= limit }
+private let units: Set<String> = [
+    "VAC", "VDC", "A", "ohm", "uF", "psig", "kPa", "inWC", "Pa", "degF", "degC", "RPM", "percent", "Hz",
+]
+extension Dictionary where Key == String, Value == Any {
+    fileprivate func validText(_ key: String, _ limit: Int) -> Bool {
+        !str(key).trimmed.isEmpty && str(key).count <= limit
+    }
 }
 
-func reviewedCard(_ event:Record) -> Record? {
-    let p = event.obj("payload"), seq = event.int("seq")
-    let step = p.int("step_number"), card = p.obj("card"), v = p.obj("validation")
+func reviewedCard(_ event: Record) -> Record? {
+    let p = event.obj("payload")
+    let seq = event.int("seq")
+    let step = p.int("step_number")
+    let card = p.obj("card")
+    let v = p.obj("validation")
     guard event.str("kind") == "step_card", p.int("for_seq") > 0, p.int("for_seq") < seq,
-          (1...40).contains(step), v.flag("evidence_reviewed"), v.bool("unverified_claims") == false,
-          v.bool("escalation") == false, v["technician_stopped"] == nil || v.bool("technician_stopped") == false else { return nil }
+        (1...40).contains(step), v.flag("evidence_reviewed"), v.bool("unverified_claims") == false,
+        v.bool("escalation") == false, v["technician_stopped"] == nil || v.bool("technician_stopped") == false
+    else { return nil }
     let kind = card.str("kind")
-    guard card.validText("title",120),card.validText("instruction",1500),
-        let refs = card["citations"] as? [Record],refs.count <= 8, kind == "ask" || !refs.isEmpty,
-        refs.allSatisfy({ $0.flag("verified") && ["page","fix_record"].contains($0.str("source")) &&
-            $0.id.range(of:"^[A-Za-z0-9_-]{1,100}$",options:.regularExpression) != nil && $0.validText("claim",300) }) else { return nil }
-    let notes = card.strings("safety"), choices = card.strings("choices"), hypotheses = card.rows("hypotheses")
+    guard card.validText("title", 120), card.validText("instruction", 1500),
+        let refs = card["citations"] as? [Record], refs.count <= 8, kind == "ask" || !refs.isEmpty,
+        refs.allSatisfy({
+            $0.flag("verified") && ["page", "fix_record"].contains($0.str("source"))
+                && $0.id.range(of: "^[A-Za-z0-9_-]{1,100}$", options: .regularExpression) != nil
+                && $0.validText("claim", 300)
+        })
+    else { return nil }
+    let notes = card.strings("safety")
+    let choices = card.strings("choices")
+    let hypotheses = card.rows("hypotheses")
     guard card["safety"] == nil || card["safety"] is [String], notes.count <= 5,
-          notes.allSatisfy({ !$0.trimmed.isEmpty && $0.count <= 400 }),
-          card["choices"] == nil || card["choices"] is [String], choices.count <= 6, Set(choices).count == choices.count,
-          choices.allSatisfy({ !$0.trimmed.isEmpty && $0.count <= 200 }), kind != "ask" || choices.count != 1,
-          card["hypotheses"] == nil || card["hypotheses"] is [Record], hypotheses.count <= 5,
-          hypotheses.allSatisfy({ $0.validText("cause",200) && (0...1).contains($0.number("likelihood")?.doubleValue ?? -1) }),
-          (kind == "test") == (card["expected"] != nil), (kind == "conclude") == (card["conclusion"] != nil) else { return nil }
+        notes.allSatisfy({ !$0.trimmed.isEmpty && $0.count <= 400 }),
+        card["choices"] == nil || card["choices"] is [String], choices.count <= 6,
+        Set(choices).count == choices.count,
+        choices.allSatisfy({ !$0.trimmed.isEmpty && $0.count <= 200 }), kind != "ask" || choices.count != 1,
+        card["hypotheses"] == nil || card["hypotheses"] is [Record], hypotheses.count <= 5,
+        hypotheses.allSatisfy({
+            $0.validText("cause", 200) && (0...1).contains($0.number("likelihood")?.doubleValue ?? -1)
+        }),
+        (kind == "test") == (card["expected"] != nil), (kind == "conclude") == (card["conclusion"] != nil)
+    else { return nil }
     switch kind {
     case "test":
         let expected = card.obj("expected")
-        guard choices.isEmpty, units.contains(expected.str("unit")), expected.number("value")?.doubleValue.isFinite == true else { return nil }
+        guard choices.isEmpty, units.contains(expected.str("unit")),
+            expected.number("value")?.doubleValue.isFinite == true
+        else { return nil }
         if expected["tolerance"] != nil {
-            guard let tolerance = expected.number("tolerance")?.doubleValue, tolerance.isFinite, tolerance >= 0 else { return nil }
+            guard let tolerance = expected.number("tolerance")?.doubleValue, tolerance.isFinite, tolerance >= 0
+            else { return nil }
         }
     case "conclude":
         let result = card.obj("conclusion")
-        guard choices.isEmpty, result.validText("cause",500), result.validText("action",2000),
-            (0...1).contains(result.number("confidence")?.doubleValue ?? -1), result.rows("parts").count <= 10 else { return nil }
-    case "ask","inspect": break
+        guard choices.isEmpty, result.validText("cause", 500), result.validText("action", 2000),
+            (0...1).contains(result.number("confidence")?.doubleValue ?? -1), result.rows("parts").count <= 10
+        else { return nil }
+    case "ask", "inspect": break
     default: return nil
     }
-    return card.adding(["seq":seq,"step":step])
+    return card.adding(["seq": seq, "step": step])
 }
 
 // An earlier check cannot reappear while later evidence is waiting for review.
 func currentCard(_ session: Record) -> Record? {
     let events = session.rows("events")
-    guard ["active","concluded"].contains(session.str("status")), !events.contains(where: safetyStop) else { return nil }
+    guard ["active", "concluded"].contains(session.str("status")), !events.contains(where: safetyStop) else {
+        return nil
+    }
     var current: Record?
-    var previous = 0, trigger = 0
+    var previous = 0
+    var trigger = 0
     for event in events {
         let seq = event.int("seq")
         guard seq > previous else { return nil }
@@ -103,11 +128,14 @@ func currentCard(_ session: Record) -> Record? {
         case "step_card": current = payload.int("for_seq") == trigger ? reviewedCard(event) : nil
         case "note": continue
         case "audio": continue
-        case "photo","transcript","feedback":
-            if triggersCheck(event,events) { current = nil; trigger = seq }
+        case "photo", "transcript", "feedback":
+            if triggersCheck(event, events) {
+                current = nil
+                trigger = seq
+            }
         default:
             current = nil
-            trigger = triggersCheck(event,events) ? seq : 0
+            trigger = triggersCheck(event, events) ? seq : 0
         }
     }
     guard let current, current.int("step") >= session.int("step_count") else { return nil }
@@ -123,8 +151,9 @@ struct UnitSpec: Decodable {
     func parse(_ text: String) -> Double? {
         let input = text.replacingOccurrences(of: ",", with: ".")
         guard input.filter(\.isNumber).count <= 15,
-              input.range(of: #"^-?([0-9]+\.?[0-9]*|\.[0-9]+)$"#, options: .regularExpression) != nil,
-              let value = Double(input), value >= hard[0], value <= hard[1] else { return nil }
+            input.range(of: #"^-?([0-9]+\.?[0-9]*|\.[0-9]+)$"#, options: .regularExpression) != nil,
+            let value = Double(input), value >= hard[0], value <= hard[1]
+        else { return nil }
         return value
     }
     func unusual(_ value: Double) -> Bool { value < normal[0] || value > normal[1] }

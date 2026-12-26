@@ -1,39 +1,42 @@
 import XCTest
+
 @testable import FieldKit
 
 final class ReportCodesTests: XCTestCase {
     func testSaveIncludesLastInputAndMatchesAddEvenWithPastedCodes() {
-        let draft = ["codes":" e1, , E2, ", "pendingCode":" e2, e3, E3, e4 ", "notes":"Keep"]
+        let draft = ["codes": " e1, , E2, ", "pendingCode": " e2, e3, E3, e4 ", "notes": "Keep"]
         let entry = ReportCodes(draft)
-        XCTAssertEqual(entry.codes, ["E1","E2"])
-        XCTAssertEqual(entry.values, ["E1","E2","E3","E4"])
+        XCTAssertEqual(entry.codes, ["E1", "E2"])
+        XCTAssertEqual(entry.values, ["E1", "E2", "E3", "E4"])
         XCTAssertTrue(entry.canAdd)
-        XCTAssertEqual(entry.add(), ["codes":"E1, E2, E3, E4", "pendingCode":""])
+        XCTAssertEqual(entry.add(), ["codes": "E1, E2, E3, E4", "pendingCode": ""])
         let added = ReportCodes(draft.merging(entry.add()) { _, new in new })
         XCTAssertEqual(added.codes, entry.values)
         XCTAssertFalse(added.canAdd)
         XCTAssertTrue(added.add().isEmpty)
-        XCTAssertTrue(ReportCodes(["pendingCode":" ,  , "]).add().isEmpty)
-        XCTAssertNotNil(ReportCodes(["pendingCode":"E\0A"]).warning)
+        XCTAssertTrue(ReportCodes(["pendingCode": " ,  , "]).add().isEmpty)
+        XCTAssertNotNil(ReportCodes(["pendingCode": "E\0A"]).warning)
     }
 
     func testRemoveOnlyTheSelectedDuplicateAndKeepTyping() {
-        let draft = ["codes":"E7, E8, E7", "pendingCode":" e9 "]
+        let draft = ["codes": "E7, E8, E7", "pendingCode": " e9 "]
         let entry = ReportCodes(draft)
-        XCTAssertEqual(entry.remove(0), ["codes":"E8, E7"])
-        XCTAssertEqual(entry.remove(2), ["codes":"E7, E8"])
+        XCTAssertEqual(entry.remove(0), ["codes": "E8, E7"])
+        XCTAssertEqual(entry.remove(2), ["codes": "E7, E8"])
         XCTAssertTrue(entry.remove(-1).isEmpty)
         XCTAssertTrue(entry.remove(3).isEmpty)
         let remaining = ReportCodes(draft.merging(entry.remove(2)) { _, new in new })
-        XCTAssertEqual(remaining.values, ["E7","E8","E9"])
+        XCTAssertEqual(remaining.values, ["E7", "E8", "E9"])
     }
 
     func testLimitCountsTheUppercaseCodePointsAndLeavesInvalidInputForCorrection() {
-        let full = String(repeating:"🌡", count:40)
-        XCTAssertNil(ReportCodes(["pendingCode":full]).warning)
-        XCTAssertNil(ReportCodes(["pendingCode":String(repeating:"E", count:38) + "ß"]).warning)
-        for draft in [["codes":full + "x"], ["pendingCode":String(repeating:"E", count:39) + "ß"],
-                      ["pendingCode":String(repeating:"e\u{301}", count:21)]] {
+        let full = String(repeating: "🌡", count: 40)
+        XCTAssertNil(ReportCodes(["pendingCode": full]).warning)
+        XCTAssertNil(ReportCodes(["pendingCode": String(repeating: "E", count: 38) + "ß"]).warning)
+        for draft in [
+            ["codes": full + "x"], ["pendingCode": String(repeating: "E", count: 39) + "ß"],
+            ["pendingCode": String(repeating: "e\u{301}", count: 21)],
+        ] {
             let entry = ReportCodes(draft)
             XCTAssertTrue(entry.warning?.contains("40") == true)
             XCTAssertFalse(entry.canAdd)
@@ -42,12 +45,12 @@ final class ReportCodesTests: XCTestCase {
     }
 
     func testCountLimitAppliesAfterDeduplicatingOnlyNewInput() {
-        let full = (0..<20).map { "E\($0)" }.joined(separator:", ")
-        let duplicate = ReportCodes(["codes":full, "pendingCode":" e9 "])
+        let full = (0..<20).map { "E\($0)" }.joined(separator: ", ")
+        let duplicate = ReportCodes(["codes": full, "pendingCode": " e9 "])
         XCTAssertNil(duplicate.warning)
         XCTAssertEqual(duplicate.values.count, 20)
         XCTAssertEqual(duplicate.add()["pendingCode"], "")
-        let draft = ["codes":full, "pendingCode":"e20"]
+        let draft = ["codes": full, "pendingCode": "e20"]
         let overflow = ReportCodes(draft)
         XCTAssertTrue(overflow.warning?.contains("20") == true)
         XCTAssertTrue(overflow.add().isEmpty)

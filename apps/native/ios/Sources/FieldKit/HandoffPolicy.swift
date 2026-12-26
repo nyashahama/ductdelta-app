@@ -8,42 +8,48 @@ func helpVisit(_ path: String) -> String? {
 
 func cacheAllowed(_ path: String) -> Bool {
     let route = String(path.prefix(while: { $0 != "?" }))
-    return !route.hasPrefix("/library/") && route != "/help" && !route.hasPrefix("/help/") && route != "/auth/sessions" && !route.hasSuffix("/follow-up")
+    return !route.hasPrefix("/library/") && route != "/help" && !route.hasPrefix("/help/")
+        && route != "/auth/sessions" && !route.hasSuffix("/follow-up")
 }
 
 func helpCopy(_ data: Record, _ visit: String, _ user: String) -> Record {
     let answers = data.rows("requests").filter {
-        !$0.id.isEmpty && $0.str("session_id") == visit && $0.str("requested_by") == user &&
-            $0.str("status") == "answered" && !$0.str("reply").trimmed.isEmpty
+        !$0.id.isEmpty && $0.str("session_id") == visit && $0.str("requested_by") == user
+            && $0.str("status") == "answered" && !$0.str("reply").trimmed.isEmpty
     }
-    return ["saved":true,"requests":answers]
+    return ["saved": true, "requests": answers]
 }
 
-func sentQuestion(_ row: Record, _ id: String, _ session: String, _ user: String, _ recipient: String, _ text: String) -> Bool {
-    !id.isEmpty && row.id == id && row.str("session_id") == session && row.str("requested_by") == user &&
-        row.str("recipient_id") == recipient && row.str("question") == text && !text.isEmpty
+func sentQuestion(
+    _ row: Record, _ id: String, _ session: String, _ user: String, _ recipient: String, _ text: String
+) -> Bool {
+    !id.isEmpty && row.id == id && row.str("session_id") == session && row.str("requested_by") == user
+        && row.str("recipient_id") == recipient && row.str("question") == text && !text.isEmpty
 }
 
 func sentReply(_ row: Record, _ id: String, _ recipient: String, _ text: String) -> Bool {
-    !id.isEmpty && row.id == id && row.str("recipient_id") == recipient && row.str("status") == "answered" &&
-        !text.isEmpty && row.str("reply") == text
+    !id.isEmpty && row.id == id && row.str("recipient_id") == recipient && row.str("status") == "answered"
+        && !text.isEmpty && row.str("reply") == text
 }
 
 extension FieldModel {
     var waitingForReply: Bool {
-        route.page == .help && !busy && !workspace.offline && record.rows("requests").contains {
-            ["sent","acknowledged"].contains($0.str("status"))
-        }
+        route.page == .help && !busy && !workspace.offline
+            && record.rows("requests").contains {
+                ["sent", "acknowledged"].contains($0.str("status"))
+            }
     }
 
     // A successful read can recover a lost POST. A competing edit remains a draft.
-    func reconcileMessages(_ data:Record) throws {
+    func reconcileMessages(_ data: Record) throws {
         guard !data.flag("saved") else { return }
-        let matches = route.page == .help ? data.rows("requests").contains {
-            sentQuestion($0,field("_key"),route.id,user.id,field("recipient"),field("question"))
-        } : sentReply(data,route.id,user.id,field("reply"))
+        let matches =
+            route.page == .help
+            ? data.rows("requests").contains {
+                sentQuestion($0, field("_key"), route.id, user.id, field("recipient"), field("question"))
+            } : sentReply(data, route.id, user.id, field("reply"))
         if matches {
-            try workspace.saveDraft(route.draft,fields:nil)
+            try workspace.saveDraft(route.draft, fields: nil)
             clearForm()
             notice = "Delivery confirmed"
         }
@@ -59,7 +65,7 @@ struct ReportHandoff: Equatable {
     let office: String
     private let customerText: String
 
-    init(_ report:Record,_ evidence:RepairEvidence? = nil) {
+    init(_ report: Record, _ evidence: RepairEvidence? = nil) {
         id = report.id
         job = report.str("job_id")
         asset = report.str("asset_id")
@@ -67,19 +73,23 @@ struct ReportHandoff: Equatable {
         version = report.int("version")
         current = report.bool("current_for_job")
         let summary = report.str("fsm_summary")
-        office = confirmedResult(report,evidence) == "restored" ? summary : summary.components(separatedBy:"\n")
-            .filter { !$0.hasPrefix("Service at visit: Repaired and checked") }.joined(separator:"\n")
-        customerText = report.str("action").trimmed.isEmpty ? "" : customerReport(report,evidence)
+        office =
+            confirmedResult(report, evidence) == "restored"
+            ? summary
+            : summary.components(separatedBy: "\n")
+                .filter { !$0.hasPrefix("Service at visit: Repaired and checked") }.joined(separator: "\n")
+        customerText = report.str("action").trimmed.isEmpty ? "" : customerReport(report, evidence)
     }
 
-    func text(customer:Bool,offline:Bool) -> String? {
+    func text(customer: Bool, offline: Bool) -> String? {
         guard !id.trimmed.isEmpty, !job.trimmed.isEmpty, !asset.trimmed.isEmpty, version > 0,
-              !customer || (!offline && current == true) else { return nil }
+            !customer || (!offline && current == true)
+        else { return nil }
         let message = customer ? customerText : office
         return message.trimmed.isEmpty ? nil : message
     }
 
-    func verifies(_ previous:ReportHandoff) -> Bool {
+    func verifies(_ previous: ReportHandoff) -> Bool {
         id == previous.id && job == previous.job && asset == previous.asset && version >= previous.version
     }
 }

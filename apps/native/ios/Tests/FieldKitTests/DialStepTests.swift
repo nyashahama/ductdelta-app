@@ -1,53 +1,55 @@
 import XCTest
+
 @testable import FieldKit
 
 final class DialStepTests: XCTestCase {
-    private var specs: [String:UnitSpec] = [:]
+    private var specs: [String: UnitSpec] = [:]
 
     override func setUpWithError() throws {
-        let path = URL(fileURLWithPath:#filePath).deletingLastPathComponent()
+        let path = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../../shared/units.json")
-        specs = try JSONDecoder().decode([String:UnitSpec].self,from:Data(contentsOf:path))
+        specs = try JSONDecoder().decode([String: UnitSpec].self, from: Data(contentsOf: path))
     }
 
-    private func step(_ text:String,_ direction:Int,_ unit:String) -> String? {
-        adjustReading(text,direction,unit,specs[unit]!)
+    private func step(_ text: String, _ direction: Int, _ unit: String) -> String? {
+        adjustReading(text, direction, unit, specs[unit]!)
     }
 
     func testStepsInTheSelectedMeterUnitWithoutRounding() {
-        XCTAssertEqual(step("165",-1,"Pa"),"160")
-        XCTAssertEqual(step("165",1,"Pa"),"170")
-        XCTAssertEqual(step("165.20",1,"Pa"),"170.20")
-        XCTAssertEqual(step("1",1,"inWC"),"1.01")
-        XCTAssertEqual(step("10.00",1,"inWC"),"10.01")
-        XCTAssertEqual(step("0.12345",1,"inWC"),"0.13345")
-        XCTAssertEqual(step("-0.01",1,"inWC"),"0.00")
-        XCTAssertEqual(step("0.0",-1,"VDC"),"-1.0")
-        XCTAssertEqual(step("0.000000000001",1,"VAC"),"1.000000000001")
-        XCTAssertEqual(step("24,50",1,"VAC"),"25.50")
-        XCTAssertEqual(step("999999999999.00",1,"ohm"),"1000000000000.00")
+        XCTAssertEqual(step("165", -1, "Pa"), "160")
+        XCTAssertEqual(step("165", 1, "Pa"), "170")
+        XCTAssertEqual(step("165.20", 1, "Pa"), "170.20")
+        XCTAssertEqual(step("1", 1, "inWC"), "1.01")
+        XCTAssertEqual(step("10.00", 1, "inWC"), "10.01")
+        XCTAssertEqual(step("0.12345", 1, "inWC"), "0.13345")
+        XCTAssertEqual(step("-0.01", 1, "inWC"), "0.00")
+        XCTAssertEqual(step("0.0", -1, "VDC"), "-1.0")
+        XCTAssertEqual(step("0.000000000001", 1, "VAC"), "1.000000000001")
+        XCTAssertEqual(step("24,50", 1, "VAC"), "25.50")
+        XCTAssertEqual(step("999999999999.00", 1, "ohm"), "1000000000000.00")
     }
 
     func testStopsOnlyTheDirectionThatWouldCrossTheLimit() {
-        for (unit,spec) in specs {
-            let low = formatReading(spec.hard[0]), high = formatReading(spec.hard[1])
-            XCTAssertNil(step(low,-1,unit),unit)
-            XCTAssertNotNil(step(low,1,unit),unit)
-            XCTAssertNil(step(high,1,unit),unit)
-            XCTAssertNotNil(step(high,-1,unit),unit)
+        for (unit, spec) in specs {
+            let low = formatReading(spec.hard[0])
+            let high = formatReading(spec.hard[1])
+            XCTAssertNil(step(low, -1, unit), unit)
+            XCTAssertNotNil(step(low, 1, unit), unit)
+            XCTAssertNil(step(high, 1, unit), unit)
+            XCTAssertNotNil(step(high, -1, unit), unit)
         }
-        XCTAssertEqual(step("660",1,"VAC"),"661")
-        XCTAssertEqual(step("14999",1,"VAC"),"15000")
-        XCTAssertEqual(step("15000",-1,"VAC"),"14999")
-        XCTAssertNil(step("0.000001",-1,"VAC"))
-        XCTAssertNil(step("249999",1,"Pa"))
+        XCTAssertEqual(step("660", 1, "VAC"), "661")
+        XCTAssertEqual(step("14999", 1, "VAC"), "15000")
+        XCTAssertEqual(step("15000", -1, "VAC"), "14999")
+        XCTAssertNil(step("0.000001", -1, "VAC"))
+        XCTAssertNil(step("249999", 1, "Pa"))
     }
 
     func testDoesNotRepairInvalidInputOrDiscardPrecisionToFit() {
-        for text in ["","-","1e2","1.2.3","15001","0.123456789012345"] {
-            XCTAssertNil(step(text,-1,"VAC"),text)
+        for text in ["", "-", "1e2", "1.2.3", "15001", "0.123456789012345"] {
+            XCTAssertNil(step(text, -1, "VAC"), text)
         }
-        XCTAssertNil(step("9.12345678901234",1,"VAC"))
-        XCTAssertEqual(step("9.12345678901234",-1,"VAC"),"8.12345678901234")
+        XCTAssertNil(step("9.12345678901234", 1, "VAC"))
+        XCTAssertEqual(step("9.12345678901234", -1, "VAC"), "8.12345678901234")
     }
 }

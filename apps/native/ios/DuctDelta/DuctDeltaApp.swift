@@ -5,30 +5,32 @@ struct DuctDeltaApp: App {
     @State private var model: FieldModel
 
     init() {
-        let configured = Bundle.main.object(forInfoDictionaryKey:"DuctDeltaOrigin") as? String ?? ""
+        let configured = Bundle.main.object(forInfoDictionaryKey: "DuctDeltaOrigin") as? String ?? ""
         #if DEBUG
-        let origin = canonicalOrigin(configured.fallback("http://127.0.0.1:8787"),debug:true) ?? ""
+        let origin = canonicalOrigin(configured.fallback("http://127.0.0.1:8787"), debug: true) ?? ""
         let debug = true
         #else
-        let origin = canonicalOrigin(configured,debug:false) ?? ""
+        let origin = canonicalOrigin(configured, debug: false) ?? ""
         let debug = false
         #endif
-        let api = API(origin:origin,debug:debug)
-        let documents = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask).first
-        let workspace = Workspace(origin:origin,api:api,storage:PrivateStorage(),earlier:documents.map(EarlierDatabase.init))
-        let url = Bundle.main.url(forResource:"units",withExtension:"json")
-        let specs = url.flatMap { try? JSONDecoder().decode([String:UnitSpec].self,from:Data(contentsOf:$0)) } ?? [:]
-        _model = State(initialValue: FieldModel(workspace:workspace,specs:specs))
+        let api = API(origin: origin, debug: debug)
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        let workspace = Workspace(
+            origin: origin, api: api, storage: PrivateStorage(), earlier: documents.map(EarlierDatabase.init))
+        let url = Bundle.main.url(forResource: "units", withExtension: "json")
+        let specs =
+            url.flatMap { try? JSONDecoder().decode([String: UnitSpec].self, from: Data(contentsOf: $0)) } ?? [:]
+        _model = State(initialValue: FieldModel(workspace: workspace, specs: specs))
     }
 
     var body: some Scene {
         WindowGroup {
-            FieldScreen(m:model).tint(.cobalt).preferredColorScheme(.light)
+            FieldScreen(m: model).tint(.cobalt).preferredColorScheme(.light)
                 .onOpenURL { url in
                     #if DEBUG
-                    model.receiveLink(url.absoluteString,scheme:"ductdelta-preview")
+                    model.receiveLink(url.absoluteString, scheme: "ductdelta-preview")
                     #else
-                    model.receiveLink(url.absoluteString,scheme:"ductdelta")
+                    model.receiveLink(url.absoluteString, scheme: "ductdelta")
                     #endif
                 }
         }
@@ -48,37 +50,53 @@ struct FieldScreen: View {
     @State var issueImage = 0
     var route: Route { m.route }
     var data: Record { m.record }
-    private var visibleCheck:Int {
+    private var visibleCheck: Int {
         guard route.page == .visit else { return 0 }
         return currentCard(workspace.displayVisit(data))?.int("seq") ?? 0
     }
     var workspace: Workspace { m.workspace }
     var field: (String) -> String { m.field }
-    var set: (String,String) -> Void { m.set }
-    var nested: Bool { m.canBack || ![Page.day,.library,.profile].contains(route.page) }
-    private var tabs: [(Page,String)] { [(.day,"calendar"),(.library,"book"),(.profile,"person"),(.new,"plus")] }
+    var set: (String, String) -> Void { m.set }
+    var nested: Bool { m.canBack || ![Page.day, .library, .profile].contains(route.page) }
+    private var tabs: [(Page, String)] {
+        [(.day, "calendar"), (.library, "book"), (.profile, "person"), (.new, "plus")]
+    }
 
     var body: some View {
         let _ = m.revision
         GeometryReader { geometry in
-            VStack(spacing:0) {
+            VStack(spacing: 0) {
                 if m.signedIn && !workspace.updateRequired { topBar }
-                if m.checkingPlan { copy("Checking the office plan…",.muted,15) }
+                if m.checkingPlan { copy("Checking the office plan…", .muted, 15) }
                 if m.busy { ProgressView().controlSize(.small).accessibilityLabel("Loading") }
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(alignment:.leading,spacing:!m.signedIn && focus != nil ? 8 : route.page == .reading ? 7 : geometry.size.width < 360 ? 12 : 16) {
-                            Color.clear.frame(height:0).id("start")
-                            if !m.error.isEmpty && (m.signedIn || m.locked || workspace.updateRequired || workspace.origin.isEmpty) { warning(m.error,danger:true) }
-                            if !m.notice.isEmpty && !(route.page == .visit && m.notice == "Saved") { panel(.sky) { copy(m.notice,.onSecondary,15,true) } }
+                        VStack(
+                            alignment: .leading,
+                            spacing: !m.signedIn && focus != nil
+                                ? 8 : route.page == .reading ? 7 : geometry.size.width < 360 ? 12 : 16
+                        ) {
+                            Color.clear.frame(height: 0).id("start")
+                            if !m.error.isEmpty
+                                && (m.signedIn || m.locked || workspace.updateRequired || workspace.origin.isEmpty)
+                            {
+                                warning(m.error, danger: true)
+                            }
+                            if !m.notice.isEmpty && !(route.page == .visit && m.notice == "Saved") {
+                                panel(.sky) { copy(m.notice, .onSecondary, 15, true) }
+                            }
                             if workspace.origin.isEmpty {
                                 heading("Setup incomplete")
-                                copy("This build needs a valid DuctDelta server address. Contact your administrator.")
+                                copy(
+                                    "This build needs a valid DuctDelta server address. Contact your administrator."
+                                )
                             } else if workspace.updateRequired {
                                 heading("Update DuctDelta")
-                                copy("Install the latest version to continue. Keep this app installed to protect saved work.")
+                                copy(
+                                    "Install the latest version to continue. Keep this app installed to protect saved work."
+                                )
                                 if m.signedIn {
-                                    copy(String(workspace.queue.count) + " waiting to sync",.ink,17,true)
+                                    copy(String(workspace.queue.count) + " waiting to sync", .ink, 17, true)
                                     action("Check access again") { m.resume() }
                                 }
                             } else if m.locked {
@@ -88,85 +106,100 @@ struct FieldScreen: View {
                             } else {
                                 content.id(route)
                             }
-                        }.padding(.horizontal,!m.signedIn && (textSize >= .xxLarge || geometry.size.width < 360) ? 10 : geometry.size.width < 360 ? 14 : 20)
-                            .padding(.bottom,24).frame(maxWidth:680)
+                        }.padding(
+                            .horizontal,
+                            !m.signedIn && (textSize >= .xxLarge || geometry.size.width < 360)
+                                ? 10 : geometry.size.width < 360 ? 14 : 20
+                        )
+                        .padding(.bottom, 24).frame(maxWidth: 680)
                     }.scrollDismissesKeyboard(.interactively)
-                        .onChange(of:route.page == .start ? issuePhotos(m.fields).count : 0) { old,count in
+                        .onChange(of: route.page == .start ? issuePhotos(m.fields).count : 0) { old, count in
                             guard count > old else { return }
                             issueImage = count - 1
-                            proxy.scrollTo("issue-photos",anchor:.center)
+                            proxy.scrollTo("issue-photos", anchor: .center)
                         }
-                        .onChange(of:m.devices.review) { _,_ in proxy.scrollTo("start",anchor:.top) }
-                        .onChange(of:m.error) { _,value in
+                        .onChange(of: m.devices.review) { _, _ in proxy.scrollTo("start", anchor: .top) }
+                        .onChange(of: m.error) { _, value in
                             if route.canReviewFailedDraft && m.draftWriteFailed && focus != nil { return }
-                            if !value.isEmpty && m.focusRequest.isEmpty { proxy.scrollTo("start",anchor:.top) }
+                            if !value.isEmpty && m.focusRequest.isEmpty { proxy.scrollTo("start", anchor: .top) }
                         }
-                        .onChange(of:m.notice) { _,value in if !value.isEmpty { proxy.scrollTo("start",anchor:.top) } }
-                        .onChange(of:m.editFailure) { _,value in
+                        .onChange(of: m.notice) { _, value in
+                            if !value.isEmpty { proxy.scrollTo("start", anchor: .top) }
+                        }
+                        .onChange(of: m.editFailure) { _, value in
                             if !value.isEmpty {
                                 focus = nil
-                                proxy.scrollTo("start",anchor:.top)
+                                proxy.scrollTo("start", anchor: .top)
                             }
                         }
-                        .onChange(of:visibleCheck) { _,check in
+                        .onChange(of: visibleCheck) { _, check in
                             guard check > 0 else { return }
                             focus = nil
                             showSkip = false
                             showCauses = false
-                            proxy.scrollTo("start",anchor:.top)
+                            proxy.scrollTo("start", anchor: .top)
                         }
-                        .onChange(of:route) { _,_ in
+                        .onChange(of: route) { _, _ in
                             focus = nil
                             showSkip = false
                             showCauses = false
                             gallery = nil
                             issueImage = 0
-                            proxy.scrollTo("start",anchor:.top)
+                            proxy.scrollTo("start", anchor: .top)
                         }
-                        .onChange(of:m.signedIn) { _,_ in proxy.scrollTo("start",anchor:.top) }
-                        .task(id:route.page == .find ? m.lookup : nil) {
+                        .onChange(of: m.signedIn) { _, _ in proxy.scrollTo("start", anchor: .top) }
+                        .task(id: route.page == .find ? m.lookup : nil) {
                             guard route.page == .find else { return }
                             let query = m.lookup
-                            proxy.scrollTo("start",anchor:.top)
+                            proxy.scrollTo("start", anchor: .top)
                             await m.findJobs(query)
                         }
-                        .task(id:m.busy ? "" : m.focusRequest) {
+                        .task(id: m.busy ? "" : m.focusRequest) {
                             let request = m.focusRequest
                             guard !m.busy, !request.isEmpty else { return }
                             await Task.yield()
                             guard !Task.isCancelled, m.focusRequest == request else { return }
                             focus = request
                             m.focusRequest = ""
-                            proxy.scrollTo(request,anchor:.center)
+                            proxy.scrollTo(request, anchor: .center)
                         }
-                        .task(id:focus) {
+                        .task(id: focus) {
                             guard let value = focus else { return }
-                            try? await Task.sleep(for:.milliseconds(280))
-                            if !Task.isCancelled, focus == value { proxy.scrollTo(value,anchor:.center) }
+                            try? await Task.sleep(for: .milliseconds(280))
+                            if !Task.isCancelled, focus == value { proxy.scrollTo(value, anchor: .center) }
                         }
                 }
-                if m.signedIn && !nested && !workspace.updateRequired { DayDock(model:m,hidden:focus != nil) }
-                if m.signedIn && !workspace.updateRequired && !m.locked &&
-                    route.page != .new && route.canReviewFailedDraft && m.draftWriteFailed {
+                if m.signedIn && !nested && !workspace.updateRequired { DayDock(model: m, hidden: focus != nil) }
+                if m.signedIn && !workspace.updateRequired && !m.locked && route.page != .new
+                    && route.canReviewFailedDraft && m.draftWriteFailed
+                {
                     Divider()
-                    HStack(spacing:8) {
+                    HStack(spacing: 8) {
                         action("Retry saving draft") { m.flush() }
                         formKeyboardButton
-                    }.padding(.horizontal,12).padding(.vertical,6)
-                } else if m.signedIn && !workspace.updateRequired && !m.locked && (route.page == .repair || route.page == .edit) {
+                    }.padding(.horizontal, 12).padding(.vertical, 6)
+                } else if m.signedIn && !workspace.updateRequired && !m.locked
+                    && (route.page == .repair || route.page == .edit)
+                {
                     reportFooter
                 } else if m.signedIn && !workspace.updateRequired && !m.locked && route.page == .new {
                     newJobFooter
-                } else if m.signedIn && !workspace.updateRequired && !m.locked && route.page == .start && diagnosisAction != .hidden {
+                } else if m.signedIn && !workspace.updateRequired && !m.locked && route.page == .start
+                    && diagnosisAction != .hidden
+                {
                     startFooter
                 } else if focus != nil {
                     HStack {
                         Spacer()
-                        Button { focus = nil } label: {
-                            Text("Done").frame(minWidth:70,minHeight:48).contentShape(Rectangle())
+                        Button {
+                            focus = nil
+                        } label: {
+                            Text("Done").frame(minWidth: 70, minHeight: 48).contentShape(Rectangle())
                         }.accessibilityIdentifier("dismiss-keyboard")
                     }.background(Color.mist)
-                } else if m.signedIn && !nested && !workspace.updateRequired { tabBar }
+                } else if m.signedIn && !nested && !workspace.updateRequired {
+                    tabBar
+                }
             }.background(Color.white).disabled(m.busy)
         }.overlay {
             if !m.transferProgress.isEmpty && !m.photo.hasPreview {
@@ -174,213 +207,289 @@ struct FieldScreen: View {
                     Color.navy.opacity(0.36).ignoresSafeArea()
                     panel(.mist) {
                         ProgressView(m.transferProgress)
-                        action(route.page == .identify ? "Cancel scan" : "Stop sending",primary:false) { m.stopTransfer() }
+                        action(route.page == .identify ? "Cancel scan" : "Stop sending", primary: false) {
+                            m.stopTransfer()
+                        }
                     }.padding(25)
                 }.accessibilityAddTraits(.isModal)
             }
-        }.confirmationDialog("Leave this issue?",isPresented:Binding(get:{m.showLeaveIssue},set:{m.showLeaveIssue = $0}),titleVisibility:.visible) {
-            Button("Save for later") { m.leaveIssue(discard:false) }
-            Button("Discard changes",role:.destructive) { m.leaveIssue(discard:true) }
-            Button("Keep editing",role:.cancel) {}
-        } message: { Text("Save the issue and attachments on this phone or discard your changes.") }
-            .overlay { if phase != .active { Color.white.ignoresSafeArea() } }
-            .alert("Draft not saved",isPresented:Binding(get:{
-                m.draftExit != nil && m.signedIn && workspace.signedIn && !workspace.updateRequired && !m.locked
-            },set:{ if !$0 { m.draftExit = nil } }),presenting:m.draftExit) { review in
-                Button("Keep editing",role:.cancel) {}
-                Button("Leave without saving",role:.destructive) { m.leaveFailedDraft(review) }
-            } message: { _ in Text("Leaving loses your latest edits. Any earlier draft stays on this phone.") }
-            .alert("Discard report edits?",isPresented:Binding(get:{m.showDiscard},set:{m.showDiscard = $0})) {
-                Button("Keep editing",role:.cancel) {}
-                Button("Discard edits",role:.destructive) { m.leaveEditor() }
-            } message: { Text("Your changes have not been sent.") }
-            .fullScreenCover(item:$gallery) { selection in
-                EvidenceViewer(workspace:workspace,source:selection) { gallery = nil }
+        }.confirmationDialog(
+            "Leave this issue?", isPresented: Binding(get: { m.showLeaveIssue }, set: { m.showLeaveIssue = $0 }),
+            titleVisibility: .visible
+        ) {
+            Button("Save for later") { m.leaveIssue(discard: false) }
+            Button("Discard changes", role: .destructive) { m.leaveIssue(discard: true) }
+            Button("Keep editing", role: .cancel) {}
+        } message: {
+            Text("Save the issue and attachments on this phone or discard your changes.")
+        }
+        .overlay { if phase != .active { Color.white.ignoresSafeArea() } }
+        .alert(
+            "Draft not saved",
+            isPresented: Binding(
+                get: {
+                    m.draftExit != nil && m.signedIn && workspace.signedIn && !workspace.updateRequired && !m.locked
+                }, set: { if !$0 { m.draftExit = nil } }), presenting: m.draftExit
+        ) { review in
+            Button("Keep editing", role: .cancel) {}
+            Button("Leave without saving", role: .destructive) { m.leaveFailedDraft(review) }
+        } message: { _ in
+            Text("Leaving loses your latest edits. Any earlier draft stays on this phone.")
+        }
+        .alert("Discard report edits?", isPresented: Binding(get: { m.showDiscard }, set: { m.showDiscard = $0 })) {
+            Button("Keep editing", role: .cancel) {}
+            Button("Discard edits", role: .destructive) { m.leaveEditor() }
+        } message: {
+            Text("Your changes have not been sent.")
+        }
+        .fullScreenCover(item: $gallery) { selection in
+            EvidenceViewer(workspace: workspace, source: selection) { gallery = nil }
+        }
+        .onChange(of: workspace.epoch) { _, _ in gallery = nil }
+        .onChange(of: m.record.id) { _, id in
+            if id.isEmpty || id != route.id { gallery = nil }
+        }
+        .modifier(Connectivity(model: m))
+        .modifier(PhotoPresentation(m: m))
+        .onChange(of: workspace.signedIn) { _, active in
+            if m.signedIn && !active { m.streamFailed(ServiceError(refusal(401, [:]), status: 401)) }
+        }
+        .onChange(of: phase) { _, phase in
+            if phase == .active { m.resume() } else { m.pause() }
+        }.task {
+            m.start()
+            var seconds = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                seconds += 1
+                if phase == .active { m.tick(seconds) }
             }
-            .onChange(of:workspace.epoch) { _,_ in gallery = nil }
-            .onChange(of:m.record.id) { _,id in
-                if id.isEmpty || id != route.id { gallery = nil }
-            }
-            .modifier(Connectivity(model:m))
-            .modifier(PhotoPresentation(m:m))
-            .onChange(of:workspace.signedIn) { _,active in
-                if m.signedIn && !active { m.streamFailed(ServiceError(refusal(401,[:]),status:401)) }
-            }
-            .onChange(of:phase) { _,phase in
-                if phase == .active { m.resume() } else { m.pause() }
-            }.task {
-                m.start()
-                var seconds = 0
-                while !Task.isCancelled {
-                    try? await Task.sleep(for:.seconds(1))
-                    seconds += 1
-                    if phase == .active { m.tick(seconds) }
-                }
-            }
+        }
     }
 
-    @ViewBuilder var formKeyboardButton:some View {
+    @ViewBuilder var formKeyboardButton: some View {
         if focus != nil {
-            Button { focus = nil } label: {
-                Image(systemName:"keyboard.chevron.compact.down").frame(width:48,height:48)
+            Button {
+                focus = nil
+            } label: {
+                Image(systemName: "keyboard.chevron.compact.down").frame(width: 48, height: 48)
             }.accessibilityLabel("Hide keyboard").accessibilityIdentifier("dismiss-keyboard")
         }
     }
 
     var logo: some View {
-        HStack(spacing:8) {
-            Image("LaunchMark").renderingMode(.original).resizable().frame(width:34,height:34)
-                .clipShape(RoundedRectangle(cornerRadius:9)).accessibilityHidden(true)
-            Text("DuctDelta").font(.custom("Geist-SemiBold",size:23)).tracking(-1).foregroundStyle(Color.ink)
+        HStack(spacing: 8) {
+            Image("LaunchMark").renderingMode(.original).resizable().frame(width: 34, height: 34)
+                .clipShape(RoundedRectangle(cornerRadius: 9)).accessibilityHidden(true)
+            Text("DuctDelta").font(.custom("Geist-SemiBold", size: 23)).tracking(-1).foregroundStyle(Color.ink)
         }
     }
 
     @ViewBuilder var topBar: some View {
-        HStack(spacing:5) {
+        HStack(spacing: 5) {
             if nested {
-                Button { m.back() } label: { Image(systemName:"chevron.left").frame(width:48,height:48) }.accessibilityLabel("Back")
+                Button {
+                    m.back()
+                } label: {
+                    Image(systemName: "chevron.left").frame(width: 48, height: 48)
+                }.accessibilityLabel("Back")
                 if route.page == .find {
-                    input("q","Find a job","Find a job",done:m.retryLookup).padding(.vertical,4)
+                    input("q", "Find a job", "Find a job", done: m.retryLookup).padding(.vertical, 4)
                 } else if m.visitTarget != nil {
-                    ViewThatFits(in:.horizontal) {
-                        copy("Diagnosis",.ink,18,true).fixedSize(horizontal:true,vertical:true)
-                        copy("Visit",.ink,18,true)
-                    }.frame(maxWidth:.infinity,alignment:.leading).accessibilityLabel("Diagnosis")
+                    ViewThatFits(in: .horizontal) {
+                        copy("Diagnosis", .ink, 18, true).fixedSize(horizontal: true, vertical: true)
+                        copy("Visit", .ink, 18, true)
+                    }.frame(maxWidth: .infinity, alignment: .leading).accessibilityLabel("Diagnosis")
                 } else {
-                    copy(route.page.rawValue,.ink,18,true)
+                    copy(route.page.rawValue, .ink, 18, true)
                 }
-                if route.page == .job && !data.id.isEmpty && data.id == route.id { JobMenu(m:m) }
+                if route.page == .job && !data.id.isEmpty && data.id == route.id { JobMenu(m: m) }
             } else {
-                logo.padding(.leading,10)
+                logo.padding(.leading, 10)
                 Spacer()
             }
             if !nested || route.page == .history {
-                Button { m.go(.find,"",field("assigned")) } label: {
-                    Image(systemName:"magnifyingglass").frame(width:48,height:48)
+                Button {
+                    m.go(.find, "", field("assigned"))
+                } label: {
+                    Image(systemName: "magnifyingglass").frame(width: 48, height: 48)
                 }.accessibilityLabel("Find a job")
             }
             if let target = m.visitTarget {
-                VisitMenu(m:m,target:target)
+                VisitMenu(m: m, target: target)
             } else if route.page != .reading && route.page != .find {
-                Button { m.perform { try await m.refresh() } } label: {
-                    Image(systemName:"arrow.clockwise").frame(width:48,height:48)
+                Button {
+                    m.perform { try await m.refresh() }
+                } label: {
+                    Image(systemName: "arrow.clockwise").frame(width: 48, height: 48)
                 }.accessibilityLabel("Refresh")
             }
-        }.padding(.horizontal,8).frame(minHeight:54)
+        }.padding(.horizontal, 8).frame(minHeight: 54)
         if route.page != .sync && (workspace.offline || !workspace.queue.isEmpty) {
-            Button { m.go(.sync) } label: {
+            Button {
+                m.go(.sync)
+            } label: {
                 Text(workspace.counts.status(workspace.offline)).foregroundStyle(.white)
-                    .font(.custom("Geist-SemiBold",size:15)).frame(maxWidth:.infinity,minHeight:48).background(Color.navy)
+                    .font(.custom("Geist-SemiBold", size: 15)).frame(maxWidth: .infinity, minHeight: 48).background(
+                        Color.navy)
             }
         }
     }
 
     var tabBar: some View {
-        HStack(spacing:5) {
-            ForEach(tabs.indices,id:\.self) { index in
+        HStack(spacing: 5) {
+            ForEach(tabs.indices, id: \.self) { index in
                 let item = tabs[index]
                 let selected = item.0 == route.page
-                Button { m.go(item.0) } label: {
-                    VStack(spacing:4) {
-                        Image(systemName:item.1).font(.system(size:21)).accessibilityHidden(true)
-                        Text(item.0.rawValue).font(.custom("Geist-SemiBold",size:13))
+                Button {
+                    m.go(item.0)
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: item.1).font(.system(size: 21)).accessibilityHidden(true)
+                        Text(item.0.rawValue).font(.custom("Geist-SemiBold", size: 13))
                             .lineLimit(1).minimumScaleFactor(0.8).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    }.padding(.vertical,9).frame(maxWidth:.infinity,minHeight:60)
+                    }.padding(.vertical, 9).frame(maxWidth: .infinity, minHeight: 60)
                         .foregroundStyle(item.0 == .new ? Color.white : selected ? .onSecondary : .muted)
-                        .background(item.0 == .new ? Color.cobalt : selected ? .sky : .white,in:RoundedRectangle(cornerRadius:16))
+                        .background(
+                            item.0 == .new ? Color.cobalt : selected ? .sky : .white,
+                            in: RoundedRectangle(cornerRadius: 16))
                 }.accessibilityLabel(item.0.rawValue).accessibilityAddTraits(selected ? .isSelected : [])
             }
-        }.padding(7).overlay(alignment:.top) { Divider() }
+        }.padding(7).overlay(alignment: .top) { Divider() }
     }
 
-    func input(_ name: String, _ label: String, _ hint: String = "", lines: Int = 1,
-               next: String? = nil, done: (() -> Void)? = nil) -> some View {
-        let value = Binding(get: { m.fields[name] ?? "" }, set: { text in
-            if name == "code" { m.enterCode(text) } else { set(name,text) }
-        })
-        let problem = m.supplyWarnings.first(where:{ $0.field == name })?.message
-        return VStack(alignment:.leading,spacing:6) {
-            if route.page != .find { copy(label,.ink,15,true) }
-            HStack(spacing:0) {
-                TextField(label,text:value,prompt:Text(hint).foregroundColor(.muted),axis:lines > 1 ? .vertical : .horizontal)
-                    .lineLimit(lines...max(lines,lines > 1 ? 8 : 1))
-                    .keyboardType(name == "email" ? .emailAddress : name == "code" ? .numberPad : name.hasPrefix("qty") || name.hasPrefix("charged") || name.hasPrefix("recovered") ? .decimalPad : .default)
-                    .textContentType(name == "email" ? .emailAddress : name == "code" ? .oneTimeCode : nil)
-                    .textInputAutocapitalization(lines > 1 ? .sentences : .never)
-                    .autocorrectionDisabled(lines == 1).focused($focus,equals:name)
-                    .submitLabel(route.searchInput(name) ? .search : next == nil ? .done : .next)
-                    .onSubmit { focus = next; done?() }
-                    .font(.custom("Geist-Regular",size:17)).foregroundStyle(Color.ink)
-                    .padding(14)
-                    .accessibilityLabel(label).accessibilityIdentifier(name)
-                    .accessibilityHint(problem ?? hint)
+    func input(
+        _ name: String, _ label: String, _ hint: String = "", lines: Int = 1,
+        next: String? = nil, done: (() -> Void)? = nil
+    ) -> some View {
+        let value = Binding(
+            get: { m.fields[name] ?? "" },
+            set: { text in
+                if name == "code" { m.enterCode(text) } else { set(name, text) }
+            })
+        let problem = m.supplyWarnings.first(where: { $0.field == name })?.message
+        return VStack(alignment: .leading, spacing: 6) {
+            if route.page != .find { copy(label, .ink, 15, true) }
+            HStack(spacing: 0) {
+                TextField(
+                    label, text: value, prompt: Text(hint).foregroundColor(.muted),
+                    axis: lines > 1 ? .vertical : .horizontal
+                )
+                .lineLimit(lines...max(lines, lines > 1 ? 8 : 1))
+                .keyboardType(
+                    name == "email"
+                        ? .emailAddress
+                        : name == "code"
+                            ? .numberPad
+                            : name.hasPrefix("qty") || name.hasPrefix("charged") || name.hasPrefix("recovered")
+                                ? .decimalPad : .default
+                )
+                .textContentType(name == "email" ? .emailAddress : name == "code" ? .oneTimeCode : nil)
+                .textInputAutocapitalization(lines > 1 ? .sentences : .never)
+                .autocorrectionDisabled(lines == 1).focused($focus, equals: name)
+                .submitLabel(route.searchInput(name) ? .search : next == nil ? .done : .next)
+                .onSubmit {
+                    focus = next
+                    done?()
+                }
+                .font(.custom("Geist-Regular", size: 17)).foregroundStyle(Color.ink)
+                .padding(14)
+                .accessibilityLabel(label).accessibilityIdentifier(name)
+                .accessibilityHint(problem ?? hint)
                 if route.searchInput(name) && !value.wrappedValue.isEmpty {
                     Button {
-                        set(name,"")
+                        set(name, "")
                         focus = name
                     } label: {
-                        Image(systemName:"xmark.circle.fill").frame(width:48,height:48).contentShape(Rectangle())
+                        Image(systemName: "xmark.circle.fill").frame(width: 48, height: 48).contentShape(
+                            Rectangle())
                     }.accessibilityLabel("Clear search").accessibilityIdentifier("clear-" + name)
                 }
             }
-                .frame(minHeight:55).background(Color.white,in:RoundedRectangle(cornerRadius:14))
-                .overlay(RoundedRectangle(cornerRadius:14).stroke(problem != nil ? Color.red : focus == name ? Color.cobalt : .strongBorder,lineWidth:focus == name ? 2 : 1))
-            if let problem { warning(problem,danger:true) }
+            .frame(minHeight: 55).background(Color.white, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14).stroke(
+                    problem != nil ? Color.red : focus == name ? Color.cobalt : .strongBorder,
+                    lineWidth: focus == name ? 2 : 1))
+            if let problem { warning(problem, danger: true) }
         }.id(name)
     }
 
     @ViewBuilder func login(_ height: CGFloat) -> some View {
         let typing = focus != nil
         let narrow = height < 470 || textSize >= .xxLarge
-        let layout = CodeLayout(typing:typing,compact:narrow,digits:field("code").count,wait:m.verifySeconds)
+        let layout = CodeLayout(typing: typing, compact: narrow, digits: field("code").count, wait: m.verifySeconds)
         if !typing || (!m.codeSent && layout.showWelcome) {
             logo
             if !typing && !m.codeSent && !workspace.serverChanged && height > 560 && !narrow && m.error.isEmpty {
-                StudioPhoto(height:min(290,max(120,height-480)))
+                StudioPhoto(height: min(290, max(120, height - 480)))
             }
         }
         if m.codeSent {
-            if !typing { heading("Check your email",32) }
-            HStack(spacing:8) {
+            if !typing { heading("Check your email", 32) }
+            HStack(spacing: 8) {
                 if typing {
-                    Button { focus = nil; m.back() } label: {
-                        Image(systemName:"chevron.left").frame(width:48,height:48).background(Color.sky,in:Circle())
+                    Button {
+                        focus = nil
+                        m.back()
+                    } label: {
+                        Image(systemName: "chevron.left").frame(width: 48, height: 48).background(
+                            Color.sky, in: Circle())
                     }.accessibilityLabel("Change email")
                 }
-                copy(field("email"),.ink,17,true)
+                copy(field("email"), .ink, 17, true)
             }
-            input("code","Email code","6 digits",done:{ m.login() })
-            if !m.error.isEmpty { warning(layout.feedback(m.error),danger:true) }
-            else { copy(layout.expiry,.muted,15) }
+            input("code", "Email code", "6 digits", done: { m.login() })
+            if !m.error.isEmpty {
+                warning(layout.feedback(m.error), danger: true)
+            } else {
+                copy(layout.expiry, .muted, 15)
+            }
             if layout.showVerify {
-                action(m.verifySeconds > 0 ? "Retry in \(m.verifySeconds) s" : "Verify & sign in",enabled:field("code").count == 6 && m.verifySeconds == 0) { m.login() }
+                action(
+                    m.verifySeconds > 0 ? "Retry in \(m.verifySeconds) s" : "Verify & sign in",
+                    enabled: field("code").count == 6 && m.verifySeconds == 0
+                ) { m.login() }
             }
-            if m.resendSeconds > 0 { copy("Resend in \(m.resendSeconds) s",.muted,15,true) }
-            else { link("Send a new code","envelope") { m.login(resend:true) } }
-            if !typing { link("Change email","pencil") { m.back() } }
+            if m.resendSeconds > 0 {
+                copy("Resend in \(m.resendSeconds) s", .muted, 15, true)
+            } else {
+                link("Send a new code", "envelope") { m.login(resend: true) }
+            }
+            if !typing { link("Change email", "pencil") { m.back() } }
         } else {
             if workspace.serverChanged {
                 if layout.showWelcome {
-                    heading("Server changed",30)
-                    copy("Keep this app installed. Ask your lead to restore the original server connection to finish earlier work.",.ink,17)
-                } else { warning("Server changed. Earlier work needs the original server.") }
+                    heading("Server changed", 30)
+                    copy(
+                        "Keep this app installed. Ask your lead to restore the original server connection to finish earlier work.",
+                        .ink, 17)
+                } else {
+                    warning("Server changed. Earlier work needs the original server.")
+                }
             } else if layout.showWelcome {
-                heading("Welcome back",34)
-                copy("Enter your work email to receive a sign-in code.",.muted,17)
+                heading("Welcome back", 34)
+                copy("Enter your work email to receive a sign-in code.", .muted, 17)
             }
-            input("email","Work email",narrow ? "me@work.test" : "you@company.com",done:{ m.login() })
-            if !m.error.isEmpty { warning(layout.feedback(m.error),danger:true) }
-            action(m.resendSeconds > 0 ? "Retry in \(m.resendSeconds) s" : "Send code",
-                enabled:m.resendSeconds == 0 && !field("email").isEmpty) { m.login() }
+            input("email", "Work email", narrow ? "me@work.test" : "you@company.com", done: { m.login() })
+            if !m.error.isEmpty { warning(layout.feedback(m.error), danger: true) }
+            action(
+                m.resendSeconds > 0 ? "Retry in \(m.resendSeconds) s" : "Send code",
+                enabled: m.resendSeconds == 0 && !field("email").isEmpty
+            ) { m.login() }
         }
         if focus == nil {
-            link("No invite or code?","questionmark.circle") { signInHelp.toggle() }
+            link("No invite or code?", "questionmark.circle") { signInHelp.toggle() }
             if signInHelp {
-                copy("Check your work email and spam folder. Ask your company administrator to check your invitation.")
-                action("Email your administrator",primary:false) {
-                    if let url = URL(string:"mailto:?subject=DuctDelta%20invitation") {
+                copy(
+                    "Check your work email and spam folder. Ask your company administrator to check your invitation."
+                )
+                action("Email your administrator", primary: false) {
+                    if let url = URL(string: "mailto:?subject=DuctDelta%20invitation") {
                         openURL(url) { accepted in
-                            if !accepted { m.error = "Couldn’t open email. Contact your company administrator directly." }
+                            if !accepted {
+                                m.error = "Couldn’t open email. Contact your company administrator directly."
+                            }
                         }
                     }
                 }
@@ -390,18 +499,18 @@ struct FieldScreen: View {
 
     @ViewBuilder var content: some View {
         if !route.path.isEmpty && data.isEmpty {
-            if route.page == .day && !m.busy { link("History","clock.arrow.circlepath") { m.go(.history) } }
+            if route.page == .day && !m.busy { link("History", "clock.arrow.circlepath") { m.go(.history) } }
             if !m.busy { action("Try again") { m.perform { try await m.load() } } }
         } else {
             switch route.page {
-            case .day,.history: jobs
+            case .day, .history: jobs
             case .find: jobMatches
-            case .new,.job,.start,.unit,.identify: workOrder
-            case .profile,.sync,.correct,.account,.drafts,.devices,.signOut: profile
-            case .library,.document: library
-            case .help,.inbox,.reply,.plan: handoff
-            case .visit,.reading,.evidence,.log: visit
-            case .repair,.report,.edit: repair
+            case .new, .job, .start, .unit, .identify: workOrder
+            case .profile, .sync, .correct, .account, .drafts, .devices, .signOut: profile
+            case .library, .document: library
+            case .help, .inbox, .reply, .plan: handoff
+            case .visit, .reading, .evidence, .log: visit
+            case .repair, .report, .edit: repair
             }
         }
     }
