@@ -65,7 +65,8 @@ dependencies {
 // Package the same Studio art and typefaces as the web client.
 val brand = tasks.register<Copy>("prepareBrand") {
     from("../../../mobile/assets") {
-        include("studio.png", "icon.png")
+        include("studio.png", "icon.png","android-icon-*.png")
+        rename { it.replace("-", "_") }
         rename("icon.png", "launcher.png")
         into("drawable-nodpi")
     }

@@ -1,16 +1,11 @@
 package com.ductdelta.mobile
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import androidx.exifinterface.media.ExifInterface
-import android.media.MediaRecorder
 import android.net.Uri
-import android.os.Build
-import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.*
@@ -20,6 +15,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
@@ -27,43 +24,82 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
-import androidx.lifecycle.*
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.*
 import java.io.ByteArrayOutputStream
 import java.io.File
 
-private fun encode(context: Context, uri: Uri): ByteArray {
-    val resolver = context.contentResolver
-    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true; inSampleSize = 1 }
-    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,opts) }
-    require(opts.outWidth > 0 && opts.outHeight > 0)
-    opts.inJustDecodeBounds = false
-    while (maxOf(opts.outWidth,opts.outHeight)/opts.inSampleSize > 2200) opts.inSampleSize *= 2
-    val bitmap = requireNotNull(resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,opts) })
-    val degrees = runCatching { resolver.openInputStream(uri)?.use { when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION,1)) { 6 -> 90; 8 -> 270; 3 -> 180; else -> 0 } } }.getOrNull() ?: 0
-    val rotated = Bitmap.createBitmap(bitmap,0,0,bitmap.width,bitmap.height,Matrix().apply { postRotate(degrees.toFloat()) },true)
-    return ByteArrayOutputStream().use {
-        check(rotated.compress(Bitmap.CompressFormat.JPEG,88,it))
-        it.toByteArray()
+// Only touch the native app's throwaway captures. Persistent evidence and
+// files awaiting an earlier-version import are in separate directories.
+fun cleanCaptureCache(context:Context) {
+    val cache = context.cacheDir
+    val stale = System.currentTimeMillis() - 86_400_000L
+    for ((dir,ext) in listOf(cache to "m4a",File(cache,"capture") to "jpg")) {
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && file.extension == ext && file.lastModified() < stale &&
+                runCatching { java.util.UUID.fromString(file.nameWithoutExtension) }.isSuccess) file.delete()
+        }
     }
+}
+
+private fun decoded(read:(BitmapFactory.Options) -> Bitmap?):Bitmap {
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    read(options)
+    require(options.outWidth > 0 && options.outHeight > 0)
+    options.inSampleSize = imageSample(options.outWidth,options.outHeight)
+    options.inJustDecodeBounds = false
+    return checkNotNull(read(options))
+}
+
+private fun encode(context:Context,uri:Uri):ByteArray {
+    val resolver = context.contentResolver
+    val source = decoded { options -> resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,options) } }
+    val (flipped,degrees) = runCatching {
+        resolver.openInputStream(uri)?.use { stream ->
+            val exif = ExifInterface(stream)
+            exif.isFlipped to exif.rotationDegrees
+        }
+    }.getOrNull() ?: (false to 0)
+    val scale = photoScale(source.width,source.height)
+    val matrix = Matrix().apply {
+        setScale(if (flipped) -scale else scale,scale)
+        postRotate(degrees.toFloat())
+    }
+    val result = Bitmap.createBitmap(source,0,0,source.width,source.height,matrix,true)
+    if (result !== source) source.recycle()
+    return try {
+        ByteArrayOutputStream().use {
+            check(result.compress(Bitmap.CompressFormat.JPEG,85,it))
+            it.toByteArray()
+        }
+    } finally { result.recycle() }
 }
 
 @Composable fun FieldModel.Photo(onPhoto: (ByteArray) -> Unit) {
     val context = LocalContext.current
-    val file = remember { File(context.cacheDir,"capture/${uuid7()}.jpg") }
+    val filename = rememberSaveable { uuid7() + ".jpg" }
+    val file = remember(filename) { File(context.cacheDir,"capture/$filename") }
+    var loading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var preview by remember { mutableStateOf<ByteArray?>(null) }
     fun select(uri: Uri) {
+        loading = true
         scope.launch {
             try { preview = withContext(Dispatchers.IO) { encode(context,uri) } }
+            catch (e: CancellationException) { throw e }
             catch (_: Exception) { error = "Couldn’t open the photo. Choose another or type the details." }
-            finally { file.delete() }
+            finally { file.delete(); loading = false }
         }
     }
     val camera = rememberLauncherForActivityResult(TakePicture()) { if (it) select(Uri.fromFile(file)) else file.delete() }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { it?.let { uri -> select(uri) } }
-    if (preview == null) {
+    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+    else if (preview == null) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.weight(1f)) { Action("Take photo", false) {
                 runCatching {
@@ -99,7 +135,7 @@ private fun encode(context: Context, uri: Uri): ByteArray {
                 manual -> workspace.manuals.image(id,address,workspace)
                 else -> workspace.image(id,address,save = route.page != Page.EVIDENCE)
             }
-            bitmap = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes,0,bytes.size).asImageBitmap() }
+            bitmap = withContext(Dispatchers.Default) { decoded { options -> BitmapFactory.decodeByteArray(bytes,0,bytes.size,options) }.asImageBitmap() }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { failed = true }
     }
     val picture = bitmap
@@ -108,18 +144,49 @@ private fun encode(context: Context, uri: Uri): ByteArray {
         return
     }
     Image(picture,"Open full image",Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(rounded).clickable { zoom = true })
-    if (zoom) Dialog({ zoom = false },properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        var scale by remember { mutableFloatStateOf(1f) }
-        var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-        val transform = rememberTransformableState { factor,pan,_ ->
-            scale = (scale*factor).coerceIn(1f,6f)
-            offset = if (scale == 1f) androidx.compose.ui.geometry.Offset.Zero else offset + pan
+    if (zoom) PhotoViewer(picture) { zoom = false }
+}
+
+@Composable private fun PhotoViewer(picture:ImageBitmap,close:()->Unit) {
+    Dialog(close,properties = DialogProperties(usePlatformDefaultWidth = false,decorFitsSystemWindows = false)) {
+        var viewport by remember { mutableStateOf(IntSize.Zero) }
+        var scale by remember(viewport) { mutableFloatStateOf(1f) }
+        var offset by remember(viewport) { mutableStateOf(Offset.Zero) }
+        fun adjust(next:Float,pan:Offset = Offset.Zero,anchor:Offset = Offset.Zero) {
+            val zoom = next.coerceIn(1f,6f)
+            val x = photoPanLimit(picture.width,picture.height,viewport.width,viewport.height,zoom)
+            val y = photoPanLimit(picture.height,picture.width,viewport.height,viewport.width,zoom)
+            val shifted = (offset - anchor) * (zoom / scale) + anchor + pan
+            offset = Offset(shifted.x.coerceIn(-x,x),shifted.y.coerceIn(-y,y))
+            scale = zoom
         }
-        Box(Modifier.fillMaxSize().background(Navy).safeDrawingPadding()) {
-            Image(picture,"Pinch to zoom",Modifier.fillMaxSize().graphicsLayer {
-                scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y
-            }.transformable(transform))
-            TextButton({ zoom = false }, Modifier.align(Alignment.TopEnd).background(Navy,rounded)) { Copy("Done",White,17,true) }
+        Column(Modifier.fillMaxSize().background(Navy).safeDrawingPadding()) {
+            Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton({ adjust(1f) }) { Copy("Reset",White,16,true) }
+                TextButton({ adjust(scale/1.5f) },Modifier.semantics { contentDescription = "Zoom out" }) { Copy("−",White,23,true) }
+                TextButton({ adjust(scale*1.5f) },Modifier.semantics { contentDescription = "Zoom in" }) { Copy("+",White,23,true) }
+                TextButton(close) { Copy("Done",White,16,true) }
+            }
+            Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()
+                .onSizeChanged { viewport = it }
+                .pointerInput(viewport) {
+                    detectTapGestures(onDoubleTap = { point ->
+                        adjust(if (scale > 1f) 1f else 2.5f,anchor = point - Offset(size.width/2f,size.height/2f))
+                    })
+                }
+                .pointerInput(viewport) {
+                    detectTransformGestures { point,pan,zoom,_ ->
+                        adjust(scale*zoom,pan,point - Offset(size.width/2f,size.height/2f))
+                    }
+                }) {
+                Image(picture,"Pinch or double tap to zoom",Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                })
+            }
         }
     }
 }

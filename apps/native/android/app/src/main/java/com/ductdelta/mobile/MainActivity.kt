@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { cleanCaptureCache(applicationContext) }
         if (!BuildConfig.DEBUG) {
             if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
             else window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
