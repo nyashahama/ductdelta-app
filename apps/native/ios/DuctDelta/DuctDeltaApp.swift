@@ -124,6 +124,7 @@ struct FieldScreen: View {
                 Button("Keep editing",role:.cancel) {}
                 Button("Discard edits",role:.destructive) { m.leaveEditor() }
             } message: { Text("Your changes have not been sent.") }
+            .modifier(Connectivity(model:m))
             .onChange(of:workspace.signedIn) { _,active in
                 if m.signedIn && !active { m.streamFailed(ServiceError(refusal(401,[:]),status:401)) }
             }

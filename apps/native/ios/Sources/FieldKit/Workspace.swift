@@ -28,7 +28,7 @@ final class Workspace {
     func retryIn() -> Int { max(0,retryAt - Int(Date().timeIntervalSince1970)) }
     private var reads:ReadCache?
     private(set) var manuals = ManualShelf()
-    private var epoch = 0
+    private(set) var epoch = 0
     private var syncing = false
     private var scope: String { profileScope(origin, profile) ?? "" }
     private var work: String { scope + "\nwork" }

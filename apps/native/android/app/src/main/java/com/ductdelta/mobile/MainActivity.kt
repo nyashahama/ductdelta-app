@@ -39,11 +39,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(primary = Blue, onPrimary = White, background = White,
                 surface = White, onSurface = Ink, error = Red)) {
+                Connectivity(model)
                 // A new screen owns its scroll, text input, focus and layout nodes.
                 key(model.signedIn, model.codeSent, model.route) { model.FieldApp() }
             }
         }
-        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) {
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var tick = 0
             while (true) {
                 delay(1000)

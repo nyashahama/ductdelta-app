@@ -41,7 +41,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     private var reads:ReadCache? = null
     var manuals by mutableStateOf(ManualShelf())
         private set
-    private var epoch = 0L
+    var epoch = 0L
+        private set
     private val syncLock = Mutex()
     private val scope get() = profileScope(origin, profile)
     private val work get() = "$scope\nwork"
