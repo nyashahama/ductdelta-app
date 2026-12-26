@@ -346,8 +346,20 @@ final class FieldUITests: XCTestCase {
         } else {
             // Older XCUITest runners can relaunch the app without the URL.
             // Ask the harness to deliver it via the simulator's Launch Services.
+            XCUIDevice.shared.press(.home)
+            let system = XCUIApplication(bundleIdentifier:"com.apple.springboard")
             let endpoint = URL(string:"http://127.0.0.1:8787/__simulator/open-about")!
             XCTAssertNoThrow(try Data(contentsOf:endpoint))
+            let prompt = system.alerts.firstMatch
+            if prompt.waitForExistence(timeout:4) {
+                let named = prompt.staticTexts.matching(NSPredicate(format:"label CONTAINS[c] %@", "DuctDelta"))
+                if prompt.label.contains("DuctDelta") || named.firstMatch.exists {
+                    let open = prompt.buttons["Open"]
+                    XCTAssertTrue(open.waitForExistence(timeout:5))
+                    open.tap()
+                }
+            }
+            XCTAssertTrue(app.wait(for:.runningForeground,timeout:20),"The system did not open DuctDelta")
         }
         XCTAssertTrue(app.staticTexts["App details"].waitForExistence(timeout:30))
         XCTAssertTrue(app.staticTexts["DuctDelta"].waitForExistence(timeout:30))
