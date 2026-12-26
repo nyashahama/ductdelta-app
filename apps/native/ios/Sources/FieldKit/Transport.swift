@@ -10,9 +10,11 @@ struct ServiceError: LocalizedError {
     let message: String
     var errorDescription: String? { message }
     let retryAfter:Int
-    init(_ message: String, status: Int = 0, retryAfter:Int = 0) {
+    let code:String
+    init(_ message: String, status: Int = 0, retryAfter:Int = 0,code:String = "") {
         self.message = retryAfter > 0 ? "Try again in \(retryAfter) seconds." : message
         self.status = status
+        self.code = code
         self.retryAfter = retryAfter
     }
 }
@@ -77,18 +79,13 @@ final class API: NSObject, Transport, URLSessionTaskDelegate, @unchecked Sendabl
         completionHandler(nil)
     }
 
-    private func execute(_ request: URLRequest) async throws -> Data {
-        let config = URLSessionConfiguration.ephemeral
-        config.httpCookieStorage = nil
-        config.urlCache = nil
-        let connection = URLSession(configuration: config, delegate: self, delegateQueue: nil)
-        defer { connection.finishTasksAndInvalidate() }
-        let (data, response) = try await connection.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+    private func execute(_ request: URLRequest,limit:Int = 24 * 1024 * 1024) async throws -> Data {
+        let (data,response) = try await Transfer(limit:limit).run(request)
+        let status = response.statusCode
         guard (200..<300).contains(status) else {
             let problem = (try? JSONSerialization.jsonObject(with: data)) as? Record ?? [:]
-            let wait = serverDelay((response as? HTTPURLResponse)?.value(forHTTPHeaderField:"Retry-After"))
-            throw ServiceError(refusal(status, problem), status: status,retryAfter:wait)
+            let wait = serverDelay(response.value(forHTTPHeaderField:"Retry-After"))
+            throw ServiceError(refusal(status, problem), status: status,retryAfter:wait,code:problem.str("code"))
         }
         return data
     }
@@ -142,12 +139,11 @@ final class API: NSObject, Transport, URLSessionTaskDelegate, @unchecked Sendabl
     func upload(_ data: Data, slot: Record) async throws {
         var req = URLRequest(url: try mediaURL(slot.str("put_url")), timeoutInterval: 60)
         req.httpMethod = "PUT"
-        for (key, value) in slot.obj("required_headers") {
-            guard let text = value as? String else { throw ServiceError("Invalid upload details.") }
+        for (key, text) in try uploadHeaders(slot.obj("required_headers")) {
             req.setValue(text, forHTTPHeaderField: key)
         }
         req.httpBody = data
-        _ = try await execute(req)
+        _ = try await execute(req,limit:128 * 1024)
     }
 }
 

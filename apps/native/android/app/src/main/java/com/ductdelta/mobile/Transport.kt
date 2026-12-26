@@ -18,7 +18,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class ServiceError(val status: Int, message: String, val retryAfter:Int = 0) : IOException(
+class ServiceError(val status: Int, message: String, val retryAfter:Int = 0,val code:String = "") : IOException(
     if (retryAfter > 0) "Try again in $retryAfter seconds." else message
 )
 
@@ -93,7 +93,7 @@ class API(private val origin: String, private val debug: Boolean) : Transport {
         }
     }
 
-    private fun execute(connection: HttpURLConnection, bytes: ByteArray? = null): ByteArray = with(connection) {
+    private fun execute(connection: HttpURLConnection, bytes: ByteArray? = null,limit:Int = 24 * 1024 * 1024): ByteArray = with(connection) {
         try {
             if (bytes != null) {
                 doOutput = true
@@ -102,10 +102,10 @@ class API(private val origin: String, private val debug: Boolean) : Transport {
             }
             val status = responseCode
             if (status !in 200..299) {
-                val problem = runCatching { json(errorStream.bufferedReader().use { it.readText() }) }.getOrDefault(obj())
-                throw ServiceError(status, refusal(status, problem),serverDelay(getHeaderField("Retry-After")))
+                val problem = runCatching { json(errorStream.use { it.readBounded(128 * 1024,contentLengthLong).decodeToString() }) }.getOrDefault(obj())
+                throw ServiceError(status, refusal(status, problem),serverDelay(getHeaderField("Retry-After")),problem.str("code"))
             }
-            inputStream.use { it.readBytes() }
+            inputStream.use { it.readBounded(limit,contentLengthLong) }
         } finally {
             disconnect()
         }
@@ -132,10 +132,9 @@ class API(private val origin: String, private val debug: Boolean) : Transport {
     override suspend fun upload(bytes: ByteArray, slot: Record) = withContext(Dispatchers.IO) {
         val req = connect(URL(slot.str("put_url"))).apply {
             requestMethod = "PUT"
-            val headers = slot.obj("required_headers")
-            headers.keys().forEach { setRequestProperty(it, headers.getString(it)) }
+            uploadHeaders(slot.obj("required_headers")).forEach { (name,value) -> setRequestProperty(name,value) }
         }
-        execute(req, bytes)
+        execute(req, bytes,128 * 1024)
         Unit
     }
 }
