@@ -24,7 +24,10 @@ import org.json.JSONArray
     Panel {
         Kicker("Earlier version")
         Heading("Unsent work on this phone",21)
-        Copy(previous.changes.size.toString()+" changes · "+previous.notes.size+" drafts · "+previous.files.size+" attachments")
+        val changes = if (previous.changes.size == 1) "1 change" else previous.changes.size.toString()+" changes"
+        val drafts = if (previous.notes.size == 1) "1 draft" else previous.notes.size.toString()+" drafts"
+        val captures = if (previous.files.size == 1) "1 attachment" else previous.files.size.toString()+" attachments"
+        Copy(joined(changes,drafts,captures))
         Copy("You can review older notes in Saved drafts. Any newer drafts stay unchanged.")
         Confirm("Move and sync","Move this account’s work into DuctDelta, remove the earlier copies and send waiting changes when connected?") {
             perform {
@@ -117,7 +120,10 @@ import org.json.JSONArray
         }
         Page.SYNC -> {
             PreviousWork()
-            Heading(if (workspace.previous != null) "Sync" else if (workspace.waitingOnSpeech) "Saved recordings" else if (changes.isEmpty()) "All changes sent" else "${changes.size} waiting")
+            val failed = changes.count { it.has("error") }
+            if (workspace.previous == null)
+            Heading(if (failed > 0) (if (failed == 1) "1 needs attention" else "$failed need attention") else if (workspace.waitingOnSpeech) "Saved recordings" else if (changes.isEmpty()) "All changes sent" else "${changes.size} waiting")
+            if (drafts.isNotEmpty()) Link("Saved drafts",Icons.Default.Edit,drafts.size.toString()) { go(Page.DRAFTS) }
             Copy(if (workspace.offline) "Offline · Changes are saved on this phone." else "Connected to ${company.str("name")}")
             if (workspace.lastSync.isNotEmpty()) Copy("Last sent " + format(workspace.lastSync),Muted,15)
             if (retrySeconds > 0) Alert("The server asked us to wait. Retrying in $retrySeconds s.")
@@ -130,7 +136,8 @@ import org.json.JSONArray
                         Kicker(if (row.has("error")) "Needs attention" else "Waiting to send",if (row.has("error")) Red else Blue)
                         val label = if (body.str("kind") == "audio") voiceTitle(contents) else body.str("kind").ifBlank {
                             row.str("path").substringAfterLast('/').takeUnless { it == resource } ?: "Job change" }.words()
-                        Copy(label,Ink,18,true)
+                        val names = mapOf("/v1/jobs" to "New job","/v1/sites" to "New site","/v1/assets" to "New unit")
+                        Copy(names[row.str("path")] ?: label,Ink,18,true)
                         if (row.str("blob") == "photo") MediaImage(row.id,"",queued = row)
                         if (row.has("speech_after")) Copy("Saved. Waiting for a transcript. You can type instead.")
                         SelectionContainer { Copy(listOf("name","manufacturer_text","model_text","reported_fault","text","reason","choice","symptom","root_cause","action","notes")

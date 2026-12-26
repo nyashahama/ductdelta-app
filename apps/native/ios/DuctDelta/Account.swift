@@ -94,7 +94,10 @@ extension FieldScreen {
             panel {
                 kicker("Earlier version")
                 heading("Unsent work on this phone",21)
-                copy("\(previous.changes.count) changes · \(previous.notes.count) drafts · \(previous.files.count) attachments")
+                let changes = previous.changes.count == 1 ? "1 change" : "\(previous.changes.count) changes"
+                let drafts = previous.notes.count == 1 ? "1 draft" : "\(previous.notes.count) drafts"
+                let captures = previous.files.count == 1 ? "1 attachment" : "\(previous.files.count) attachments"
+                copy([changes,drafts,captures].joinedNonEmpty())
                 copy("You can review older notes in Saved drafts. Any newer drafts stay unchanged.")
                 Confirm("Move and sync","Move this account’s work into DuctDelta, remove the earlier copies and send waiting changes when connected?") {
                     m.perform {
@@ -110,7 +113,11 @@ extension FieldScreen {
     @ViewBuilder var sync: some View {
         let groups = Dictionary(grouping:workspace.queue) { $0.str("resource_id") }
         previousWork
-        heading(workspace.previous != nil ? "Sync" : workspace.waitingOnSpeech ? "Saved recordings" : workspace.queue.isEmpty ? "All changes sent" : "\(workspace.queue.count) waiting")
+        let failed = workspace.queue.filter { $0["error"] != nil }.count
+        if workspace.previous == nil {
+        heading(failed > 0 ? (failed == 1 ? "1 needs attention" : "\(failed) need attention") : workspace.waitingOnSpeech ? "Saved recordings" : workspace.queue.isEmpty ? "All changes sent" : "\(workspace.queue.count) waiting")
+        }
+        if !workspace.drafts.isEmpty { link("Saved drafts","pencil",String(workspace.drafts.count)) { m.go(.drafts) } }
         copy(workspace.offline ? "Offline · Changes are saved on this phone." : "Connected to " + m.company.str("name"))
         if !workspace.lastSync.isEmpty { copy("Last sent " + m.format(workspace.lastSync),.muted,15) }
         if m.retrySeconds > 0 { warning("The server asked us to wait. Retrying in \(m.retrySeconds) s.") }
@@ -136,7 +143,8 @@ extension FieldScreen {
         let failed = change["error"] != nil
         kicker(failed ? "Needs attention" : "Waiting to send",failed ? .danger : .cobalt)
         let label = body.str("kind") == "audio" ? voiceTitle(contents) : body.str("kind").fallback(last == resource ? "Job change" : last).words
-        copy(label,.ink,18,true)
+        let names = ["/v1/jobs":"New job","/v1/sites":"New site","/v1/assets":"New unit"]
+        copy(names[change.str("path")] ?? label,.ink,18,true)
         if change.str("blob") == "photo" { MediaImage(workspace:workspace,id:change.id,address:"",queued:change) }
         if change["speech_after"] != nil { copy("Saved. Waiting for a transcript. You can type instead.") }
         copy(["name","manufacturer_text","model_text","reported_fault","text","reason","choice","symptom","root_cause","action","notes"]
