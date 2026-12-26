@@ -41,6 +41,7 @@ extension Workspace {
             switch (parts[0],String(parts[1][query...])) {
             case ("asset","?view=history"): return Route(.unit,id,"history")
             case ("fix","?view=transcript"): return Route(.report,id,"transcript")
+            case ("fix","?view=edit"): return Route(.report,id,"edit")
             default: return nil
             }
         }
@@ -74,6 +75,22 @@ extension Workspace {
         default: return nil
         }
     }
+
+    // The original confirmer may still edit after a reassignment. Use the
+    // authenticated report's job and session, never the current assignment.
+    func editLinkIssue(_ report:Record,_ route:Route,_ source:Record? = nil) -> String? {
+        if let reason = editAccess(report,route).reason { return reason }
+        let job = report.str("job_id"), session = report.str("session_id")
+        if let source, source.str("job_id") != job || source.str("session_id") != session {
+            return "The visit changed. Review the latest report before editing."
+        }
+        if queue.contains(where:{ row in
+            let target = row.str("resource_id")
+            return target == report.id || target == job || (!session.isEmpty && target == session) ||
+                row.obj("body").obj("fix_record").id == report.id
+        }) { return "Sync the outstanding changes before editing this report." }
+        return nil
+    }
 }
 
 extension Route {
@@ -90,13 +107,30 @@ extension Route {
 
 extension FieldModel {
     func openLink(_ next:Route) async throws {
-        guard next.page == .report && next.context == "transcript" || next.page == .unit && next.context == "history" else {
+        let edit = next.page == .report && next.context == "edit"
+        guard edit || next.page == .report && next.context == "transcript" || next.page == .unit && next.context == "history" else {
             try await open(next)
             return
         }
         let parent = Route(next.page,next.id), epoch = workspace.epoch
         try await open(parent)
         guard route == parent, workspace.epoch == epoch, workspace.signedIn, !workspace.updateRequired else { return }
+        if edit {
+            if let reason = workspace.editLinkIssue(record,parent) { notice = reason; return }
+            let source = record, editor = Route(.edit,parent.id,record.str("asset_id"),record.int("version"))
+            do { try await open(editor,keepParent:true) }
+            catch let failure as ServiceError {
+                guard route == editor, workspace.epoch == epoch, workspace.signedIn, !workspace.updateRequired else { throw failure }
+                try await open(parent)
+                throw failure
+            }
+            guard route == editor, workspace.epoch == epoch, workspace.signedIn, !workspace.updateRequired else { return }
+            if let reason = workspace.editLinkIssue(record,editor,source) {
+                try await open(parent)
+                notice = reason
+            }
+            return
+        }
         guard let detail = next.linkDetail(record,results) else {
             notice = "This visit log is unavailable. Refresh the report to check again."
             return

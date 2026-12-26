@@ -17,6 +17,7 @@ final class LinksTests:XCTestCase {
             "asset/"+id:Route(.unit,id),"fix/"+id:Route(.report,id),"page/"+id:Route(.document,id),
             "asset/"+id+"?view=history":Route(.unit,id,"history"),
             "/fix/"+id.uppercased()+"?view=transcript":Route(.report,id,"transcript"),
+            "fix/"+id+"?view=edit":Route(.report,id,"edit"),
             "/job/"+id.uppercased():Route(.job,id)]
         for (path,expected) in routes {
             let destination = try await work.resolveLink("ductdelta://"+path)
@@ -45,7 +46,9 @@ final class LinksTests:XCTestCase {
                      "ductdelta://job/new","ductdelta://profile/sign-out","ductdelta://job/"+id+"/start",
                      "ductdelta://job/"+id+"/follow-up?save=true","ductdelta://job/"+id+"/follow-up/close",
                      "ductdelta://job/"+id+"/identify","ductdelta://job/"+id+"/close",
-                     "ductdelta://fix/"+id+"?view=edit","ductdelta://fix/"+id+"?view=history",
+                     "ductdelta://fix/"+id+"?view=edit&action=save","ductdelta://fix/"+id+"?view=history",
+                     "ductdelta://fix/"+id+"?view=%65dit","ductdelta://fix/"+id+"/edit",
+                     "ductdelta://fix/"+id+"?view=edit#save","ductdelta-preview://fix/"+id+"?view=edit",
                      "ductdelta://fix/"+id+"?view=transcript&view=edit","ductdelta://fix/"+id+"?view=%74ranscript",
                      "ductdelta://asset/"+id+"?view=transcript","ductdelta://asset/"+id+"?view=history#x",
                      "ductdelta://asset/"+id+"?view=history&action=save","ductdelta://manual/"+id+"?view=history",
@@ -58,10 +61,89 @@ final class LinksTests:XCTestCase {
         let loggedOut = Workspace(origin:service.origin,api:service,storage:service.storage)
         let denied = try await loggedOut.resolveLink("ductdelta://session/"+id)
         XCTAssertNil(denied)
+        let edit = try await loggedOut.resolveLink("ductdelta://fix/"+id+"?view=edit")
+        XCTAssertNil(edit)
         try service.storage.save("credentials",work.profile.adding(["retired_version":appVersion]))
         try work.restore()
         let blocked = try await work.resolveLink("ductdelta://me")
         XCTAssertNil(blocked)
+        let retired = try await work.resolveLink("ductdelta://fix/"+id+"?view=edit")
+        XCTAssertNil(retired)
+    }
+
+    @MainActor func testEditLinkOpensOnlyTheLiveReportAndBackReturnsToIt() async throws {
+        let service = ServiceStub(), model = FieldModel(workspace:try service.restore(),specs:[:])
+        let unit = uuid7(), parent = Route(.report,id), editor = Route(.edit,id,unit,3)
+        let report:Record = ["id":id,"job_id":job,"asset_id":unit,"version":3,"confirmed_by":"tech",
+                             "editable_until":"2099-01-01T00:00:00Z","action":"Replaced fan",
+                             "current_for_job":false,"assigned_to":"other"]
+        model.signedIn = true
+        service.request = { path,body in
+            XCTAssertNil(body)
+            if path == "/assets/"+unit { return ["id":unit,"model_text":"Test unit"] }
+            XCTAssertEqual(path,parent.path)
+            return report
+        }
+        try await model.open(editor)
+        let link = try await model.workspace.resolveLink("ductdelta:///fix/"+id.uppercased()+"?view=edit")
+        try await model.openLink(XCTUnwrap(link))
+        XCTAssertEqual(model.route,editor)
+        XCTAssertEqual(model.field("action"),"Replaced fan")
+        XCTAssertTrue(model.workspace.queue.isEmpty)
+        model.back()
+        while model.busy { await Task.yield() }
+        XCTAssertEqual(model.route,parent)
+    }
+
+    @MainActor func testEditLinkStaysOnReportIfPermissionOrVersionChanges() async throws {
+        let service = ServiceStub(), work = try service.restore(), model = FieldModel(workspace:work,specs:[:])
+        let unit = uuid7(), parent = Route(.report,id), link = Route(.report,id,"edit")
+        let report:Record = ["id":id,"job_id":job,"asset_id":unit,"version":1,"confirmed_by":"tech",
+                             "editable_until":"2099-01-01T00:00:00Z"]
+        let editor = Route(.edit,id,unit,1)
+        for update:Record in [["tenant_id":"other"],["refused":true],["job_id":uuid7()],["session_id":uuid7()],["asset_id":uuid7()]] {
+            XCTAssertNotNil(work.editLinkIssue(report.adding(update),editor,report))
+        }
+        for update:Record in [["reviewed_by":"lead"],["editable_until":"2000-01-01T00:00:00Z"],
+                              ["confirmed_by":"other"],["saved":true],["version":2]] {
+            var reads = 0
+            service.request = { path,body in
+                XCTAssertNil(body)
+                if path == "/assets/"+unit { return ["id":unit,"model_text":"Test unit"] }
+                XCTAssertEqual(path,parent.path)
+                reads += 1
+                return reads == 1 ? report : report.adding(update)
+            }
+            model.notice = ""
+            try await model.openLink(link)
+            XCTAssertEqual(model.route,parent)
+            XCTAssertFalse(model.notice.isEmpty)
+            XCTAssertTrue(work.queue.isEmpty)
+        }
+        let pending = try editChange(report,["action":"Unsent"])
+        try work.enqueue([pending])
+        service.request = { path,body in
+            XCTAssertNil(body)
+            XCTAssertEqual(path,parent.path)
+            return report.adding(["version":2])
+        }
+        try await model.openLink(link)
+        XCTAssertEqual(model.route,parent)
+        XCTAssertEqual(work.queue.map(\.id),[pending.id])
+        try work.discard(id)
+        var reads = 0
+        service.request = { path,body in
+            XCTAssertNil(body)
+            XCTAssertEqual(path,parent.path)
+            reads += 1
+            if reads == 1 { return report.adding(["version":2]) }
+            throw ServiceError("Removed",status:403)
+        }
+        do { try await model.openLink(link); XCTFail() }
+        catch let error as ServiceError { XCTAssertEqual(error.status,403) }
+        XCTAssertEqual(model.route,parent)
+        XCTAssertTrue(model.record.isEmpty)
+        XCTAssertTrue(try work.cached(parent.path).isEmpty)
     }
 
     @MainActor func testFollowUpUsesAssignedJobAndCurrentQueue() async throws {

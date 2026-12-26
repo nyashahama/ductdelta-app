@@ -37,6 +37,7 @@ suspend fun Workspace.resolveLink(address:String,scheme:String = "ductdelta"):Ro
         return when (parts[0] to parts[1].substringAfter('?')) {
             "asset" to "view=history" -> Route(Page.UNIT,id,"history")
             "fix" to "view=transcript" -> Route(Page.REPORT,id,"transcript")
+            "fix" to "view=edit" -> Route(Page.REPORT,id,"edit")
             else -> null
         }
     }
@@ -77,6 +78,22 @@ suspend fun Workspace.resolveLink(address:String,scheme:String = "ductdelta"):Ro
     }
 }
 
+// The original confirmer may still edit after a reassignment. Use the
+// authenticated report's job and session, never the current assignment.
+fun Workspace.editLinkIssue(report:Record,route:Route,source:Record? = null):String? {
+    editAccess(report,route).reason?.let { return it }
+    val job = report.str("job_id")
+    val session = report.str("session_id")
+    if (source != null && (source.str("job_id") != job || source.str("session_id") != session))
+        return "The visit changed. Review the latest report before editing."
+    if (queue.any { row ->
+        val target = row.str("resource_id")
+        target == report.id || target == job || session.isNotEmpty() && target == session ||
+            row.obj("body").obj("fix_record").id == report.id
+    }) return "Sync the outstanding changes before editing this report."
+    return null
+}
+
 // Only the authorized parent can supply a detail's identity.
 fun Route.linkDetail(record:Record,visit:Record):Route? {
     if (record.id != id) return null
@@ -89,7 +106,8 @@ fun Route.linkDetail(record:Record,visit:Record):Route? {
 }
 
 suspend fun FieldModel.openLink(next:Route) {
-    if (!(next.page == Page.REPORT && next.context == "transcript" || next.page == Page.UNIT && next.context == "history")) {
+    val edit = next.page == Page.REPORT && next.context == "edit"
+    if (!(edit || next.page == Page.REPORT && next.context == "transcript" || next.page == Page.UNIT && next.context == "history")) {
         open(next)
         return
     }
@@ -97,6 +115,23 @@ suspend fun FieldModel.openLink(next:Route) {
     val epoch = workspace.epoch
     open(parent)
     if (route != parent || workspace.epoch != epoch || !workspace.signedIn || workspace.updateRequired) return
+    if (edit) {
+        workspace.editLinkIssue(record,parent)?.let { notice = it; return }
+        val source = record
+        val editor = Route(Page.EDIT,parent.id,record.str("asset_id"),record.int("version"))
+        try { open(editor,keepParent = true) }
+        catch (failure:ServiceError) {
+            if (route != editor || workspace.epoch != epoch || !workspace.signedIn || workspace.updateRequired) throw failure
+            open(parent)
+            throw failure
+        }
+        if (route != editor || workspace.epoch != epoch || !workspace.signedIn || workspace.updateRequired) return
+        workspace.editLinkIssue(record,editor,source)?.let {
+            open(parent)
+            notice = it
+        }
+        return
+    }
     val detail = next.linkDetail(record,results)
     if (detail == null) {
         notice = "This visit log is unavailable. Refresh the report to check again."

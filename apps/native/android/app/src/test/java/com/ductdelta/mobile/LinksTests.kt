@@ -22,6 +22,7 @@ class LinksTests {
             "asset/$id" to Route(Page.UNIT,id),"fix/$id" to Route(Page.REPORT,id),"page/$id" to Route(Page.DOCUMENT,id),
             "asset/$id?view=history" to Route(Page.UNIT,id,"history"),
             "/fix/${id.uppercase()}?view=transcript" to Route(Page.REPORT,id,"transcript"),
+            "fix/$id?view=edit" to Route(Page.REPORT,id,"edit"),
             "/job/${id.uppercase()}" to Route(Page.JOB,id))
         for ((path,expected) in routes) assertEquals(path,expected,work.resolveLink("ductdelta://$path"))
         assertEquals(Route(Page.JOB,id),work.resolveLink("ductdelta-preview://job/$id","ductdelta-preview"))
@@ -44,7 +45,9 @@ class LinksTests {
             "ductdelta://job/new","ductdelta://profile/sign-out","ductdelta://job/$id/start",
             "ductdelta://job/$id/follow-up?save=true","ductdelta://job/$id/follow-up/close",
             "ductdelta://job/$id/identify","ductdelta://job/$id/close",
-            "ductdelta://fix/$id?view=edit","ductdelta://fix/$id?view=history",
+            "ductdelta://fix/$id?view=edit&action=save","ductdelta://fix/$id?view=history",
+            "ductdelta://fix/$id?view=%65dit","ductdelta://fix/$id/edit",
+            "ductdelta://fix/$id?view=edit#save","ductdelta-preview://fix/$id?view=edit",
             "ductdelta://fix/$id?view=transcript&view=edit","ductdelta://fix/$id?view=%74ranscript",
             "ductdelta://asset/$id?view=transcript","ductdelta://asset/$id?view=history#x",
             "ductdelta://asset/$id?view=history&action=save","ductdelta://manual/$id?view=history",
@@ -55,9 +58,43 @@ class LinksTests {
         }
         val loggedOut = Workspace(service.origin,service,service.storage)
         assertNull(loggedOut.resolveLink("ductdelta://session/$id"))
+        assertNull(loggedOut.resolveLink("ductdelta://fix/$id?view=edit"))
         service.storage.save("credentials",work.profile.adding(obj("retired_version" to BuildConfig.VERSION_NAME)))
         work.restore()
         assertNull(work.resolveLink("ductdelta://me"))
+        assertNull(work.resolveLink("ductdelta://fix/$id?view=edit"))
+    }
+
+    @Test fun editLinkRequiresTheSameLiveAuthorizedRevisionAndNoPendingWork() = runBlocking {
+        val service = ServiceStub()
+        val work = service.restore()
+        val unit = uuid7()
+        val parent = Route(Page.REPORT,id)
+        val editor = Route(Page.EDIT,id,unit,3)
+        val report = obj("id" to id,"job_id" to job,"asset_id" to unit,"version" to 3,"confirmed_by" to "tech",
+            "editable_until" to "2099-01-01T00:00:00Z")
+        service.request = { path,body ->
+            assertEquals(parent.path,path)
+            assertNull(body)
+            report
+        }
+        assertEquals(Route(Page.REPORT,id,"edit"),work.resolveLink("ductdelta:///fix/${id.uppercase()}?view=edit"))
+        val source = work.get(parent.path)
+        assertNull(work.editLinkIssue(source,parent))
+        assertNull(work.editLinkIssue(source,editor,source))
+        for (update in listOf(obj("reviewed_by" to "lead"),obj("editable_until" to "2000-01-01T00:00:00Z"),
+            obj("confirmed_by" to "other"),obj("saved" to true),obj("refused" to true),obj("version" to 4),
+            obj("tenant_id" to "other"),obj("job_id" to uuid7()),obj("session_id" to uuid7()),obj("asset_id" to uuid7()))) {
+            assertNotNull(work.editLinkIssue(source.adding(update),editor,source))
+        }
+        val pending = editChange(source,obj("action" to "Unsent"))
+        work.enqueue(listOf(pending))
+        assertNotNull(work.editLinkIssue(source,parent))
+        assertEquals(listOf(pending.id),work.queue.map { it.id })
+        service.request = { _,_ -> throw ServiceError(403,"Removed") }
+        val failure = runCatching { work.get(parent.path) }.exceptionOrNull()
+        assertEquals(403,(failure as? ServiceError)?.status)
+        assertEquals(0,work.cached(parent.path).length())
     }
 
     @Test fun followUpUsesAssignedJobAndCurrentQueue() = runBlocking {
