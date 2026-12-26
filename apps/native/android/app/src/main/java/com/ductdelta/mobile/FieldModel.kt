@@ -141,7 +141,10 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     val lead get() = user.str("role") in listOf("lead","admin")
     val zone get() = runCatching { ZoneId.of(company.str("time_zone")) }.getOrDefault(ZoneId.of("UTC"))
 
-    init { if (origin.isNotBlank()) start() }
+    init {
+        workspace.beforeExpiry = { flush() }
+        if (origin.isNotBlank()) start()
+    }
 
     fun format(date: String, pattern: String = "d MMM yyyy · HH:mm"): String = runCatching {
         DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH).withZone(zone).format(Instant.parse(date))
@@ -179,6 +182,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 transferProgress = ""
                 if (signedIn && !workspace.signedIn) reset()
                 signedIn = workspace.signedIn
+                if (workspace.cleanupRequired) locked = true
                 retrySeconds = workspace.retryIn()
                 revision++
                 busy = false
@@ -284,6 +288,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
 
     fun pause() {
         foreground = false
+        resuming = false
         preparing?.cancel()
         workspace.manuals.stop()
         flush()
@@ -316,6 +321,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun tick() {
+        if (workspace.cleanupRequired) locked = true
         if (!workspace.signedIn) {
             loginTime = Instant.now().epochSecond
             return

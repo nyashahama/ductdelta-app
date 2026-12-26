@@ -151,6 +151,7 @@ final class FieldModel {
     init(workspace: Workspace, specs: [String:UnitSpec]) {
         self.workspace = workspace
         self.specs = specs
+        workspace.beforeExpiry = { [weak self] in _ = self?.flush() }
     }
 
     var user: Record { workspace.profile.obj("user") }
@@ -181,6 +182,7 @@ final class FieldModel {
                 transferProgress = ""
                 if signedIn && !workspace.signedIn { reset() }
                 signedIn = workspace.signedIn
+                if workspace.cleanupRequired { locked = true }
                 retrySeconds = workspace.retryIn()
                 revision += 1
                 busy = false
@@ -316,6 +318,7 @@ final class FieldModel {
 
     func pause() {
         foreground = false
+        resuming = false
         preparing?.cancel()
         workspace.manuals.stop()
         flush()
@@ -348,6 +351,7 @@ final class FieldModel {
     }
 
     func tick(_ seconds: Int) {
+        if workspace.cleanupRequired { locked = true }
         guard workspace.signedIn else {
             loginTime = Int(Date().timeIntervalSince1970)
             return

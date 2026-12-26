@@ -52,11 +52,40 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     private val token get() = profile.str("token")
     val signedIn get() = token.isNotEmpty()
 
+    var beforeExpiry:(() -> Unit)? = null
+    private var pendingCleanup = ""
+    val cleanupRequired get() = pendingCleanup.isNotEmpty()
+
+    private fun clearAccount(directory:String) {
+        if (directory.isEmpty()) return
+        pendingCleanup = directory
+        val marker = obj("cleanup" to directory)
+        try { storage.save("credentials",marker) }
+        catch (_:Exception) {
+            try { storage.save("credentials",marker) }
+            catch (_:Exception) {
+                try { storage.save("removal",marker) }
+                catch (failure:Exception) {
+                    runCatching { storage.write("credentials",null) }
+                    throw failure
+                }
+            }
+        }
+        storage.clear(directory)
+        storage.write("credentials",null)
+        storage.write("removal",null)
+        pendingCleanup = ""
+    }
+
     fun restore() {
+        val backup = storage.record("removal").str("cleanup")
+        if (cleanupRequired || backup.isNotEmpty()) {
+            clearAccount(pendingCleanup.ifEmpty { backup })
+            return
+        }
         val saved = storage.record("credentials")
         if (saved.has("cleanup")) {
-            storage.clear(saved.str("cleanup"))
-            storage.write("credentials", null)
+            clearAccount(saved.str("cleanup"))
             return
         }
         if (saved.length() == 0) return
@@ -92,6 +121,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     }
 
     private fun end(discard: Boolean) {
+        if (!signedIn) return
+        if (!discard) beforeExpiry?.invoke()
         val directory = if (discard) scope else cache
         epoch++
         manuals.close()
@@ -110,9 +141,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         moveProblem = ""
         checkedEarlier = false
         offline = false
-        storage.save("credentials", obj("cleanup" to directory))
-        storage.clear(directory)
-        storage.write("credentials", null)
+        clearAccount(directory)
     }
 
     fun expireIfNeeded() {
@@ -121,7 +150,11 @@ class Workspace(val origin: String, private val api: Transport, private val stor
 
     suspend fun signOut(): Boolean {
         val previous = token
-        end(true)
+        try { end(true) }
+        catch (failure:Exception) {
+            runCatching { sendWithRetry(epoch,"/auth/sign-out","POST",previous,null,"",0) }
+            throw failure
+        }
         return try {
             sendWithRetry(epoch,"/auth/sign-out","POST",previous,null,"",0)
             true
@@ -130,6 +163,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     }
 
     suspend fun authenticate(email: String, code: String = "") {
+        if (cleanupRequired) throw ServiceError(0,"Finish removing the previous account first.")
         val proof = storage.record("proof")
         val body = obj("email" to email)
         if (proof.str("origin") == origin && proof.str("email") == email && proof.str("device_proof").isNotBlank())
@@ -217,10 +251,21 @@ class Workspace(val origin: String, private val api: Transport, private val stor
                 update(snapshot)
                 if (!awaitingCheck(view) || offline) return
                 val cursor = snapshot.rows("events").maxOfOrNull { it.int("seq") } ?: return
+                val ticket = reads?.begin() ?: 0L
                 try {
                     api.follow(id,cursor,token) { stage -> if (session == epoch) progress(stage) }
                 } catch (e:ServiceError) {
-                    if (e.status !in listOf(401,403,404,426)) delay(delayMs)
+                    if (session != epoch) throw CancellationException()
+                    when (e.status) {
+                        401 -> { end(false); throw e }
+                        426 -> { requireUpdate(); throw e }
+                        403,404,410 -> {
+                            val access = reads
+                            withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { access?.invalidate("/sessions/$id",ticket) }
+                            throw e
+                        }
+                        else -> delay(delayMs)
+                    }
                 } catch (_:IOException) {
                     delay(delayMs)
                 }

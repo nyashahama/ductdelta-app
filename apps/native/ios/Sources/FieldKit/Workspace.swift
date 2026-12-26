@@ -48,11 +48,39 @@ final class Workspace {
         self.storage = storage
     }
 
+    var beforeExpiry:(() -> Void)?
+    private var pendingCleanup = ""
+    var cleanupRequired:Bool { !pendingCleanup.isEmpty }
+
+    // A failed Keychain update must not make a signed-out account current
+    // on restart. On repeated failure use a separate installation-local marker.
+    private func clearAccount(_ directory:String) throws {
+        guard !directory.isEmpty else { return }
+        pendingCleanup = directory
+        let marker:Record = ["cleanup":directory]
+        do { try storage.save("credentials",marker) }
+        catch {
+            do { try storage.save("credentials",marker) }
+            catch {
+                do { try storage.save("removal",marker) }
+                catch { try? storage.write("credentials",nil); throw error }
+            }
+        }
+        try storage.clear(directory)
+        try storage.write("credentials",nil)
+        try storage.write("removal",nil)
+        pendingCleanup = ""
+    }
+
     func restore() throws {
+        let backup = try storage.record("removal").str("cleanup")
+        if cleanupRequired || !backup.isEmpty {
+            try clearAccount(pendingCleanup.fallback(backup))
+            return
+        }
         let saved = try storage.record("credentials")
         if !saved.str("cleanup").isEmpty {
-            try storage.clear(saved.str("cleanup"))
-            try storage.write("credentials", nil)
+            try clearAccount(saved.str("cleanup"))
             return
         }
         guard !saved.isEmpty else { return }
@@ -88,6 +116,8 @@ final class Workspace {
     }
 
     private func end(discard: Bool) throws {
+        guard signedIn else { return }
+        if !discard { beforeExpiry?() }
         let directory = discard ? scope : cache
         epoch += 1
         manuals.close()
@@ -106,9 +136,7 @@ final class Workspace {
         moveProblem = ""
         checkedEarlier = false
         offline = false
-        try storage.save("credentials", ["cleanup": directory])
-        try storage.clear(directory)
-        try storage.write("credentials", nil)
+        try clearAccount(directory)
     }
 
     func expireIfNeeded() throws {
@@ -117,7 +145,11 @@ final class Workspace {
 
     func signOut() async throws -> Bool {
         let previous = token
-        try end(discard: true)
+        do { try end(discard: true) }
+        catch {
+            _ = try? await sendWithRetry(epoch,"/auth/sign-out","POST",previous,nil,"",0)
+            throw error
+        }
         do {
             _ = try await sendWithRetry(epoch,"/auth/sign-out","POST",previous,nil,"",0)
             return true
@@ -126,6 +158,7 @@ final class Workspace {
     }
 
     func authenticate(_ email: String, code: String = "") async throws {
+        guard !cleanupRequired else { throw ServiceError("Finish removing the previous account first.") }
         let proof = try storage.record("proof")
         var body: Record = ["email": email]
         if proof.str("origin") == origin && proof.str("email") == email && !proof.str("device_proof").isEmpty {
@@ -218,12 +251,17 @@ final class Workspace {
                 guard view.id == id, view.str("job_id") == job else { return }
                 update(snapshot)
                 guard awaitingCheck(view), !offline, let cursor = snapshot.rows("events").last?.int("seq") else { return }
+                let ticket = reads?.begin() ?? 0
                 do {
                     try await api.follow(id,after:cursor,token:token) { [weak self] stage in
                         if self?.epoch == session { progress(stage) }
                     }
-                } catch let issue as ServiceError where [401,403,404,426].contains(issue.status) {
-                    // The subsequent read enforces revoked access and version gates.
+                } catch let issue as ServiceError where [401,403,404,410,426].contains(issue.status) {
+                    guard session == epoch else { throw CancellationError() }
+                    if issue.status == 401 { try end(discard:false) }
+                    else if issue.status == 426 { try requireUpdate() }
+                    else if let cache = reads { try await Task.detached { try cache.invalidate("/sessions/" + id,ticket) }.value }
+                    throw issue
                 } catch {
                     try await Task.sleep(for:.seconds(wait))
                 }
