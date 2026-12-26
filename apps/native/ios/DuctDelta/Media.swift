@@ -60,6 +60,7 @@ private extension EnvironmentValues {
     }
 }
 
+@MainActor
 struct Photo: View {
     let m:FieldModel
     let purpose:PhotoPurpose
@@ -90,27 +91,34 @@ private struct PhotoRequest:Identifiable {
 @MainActor
 struct PhotoPresentation:ViewModifier {
     let m:FieldModel
-    @State private var request:PhotoRequest?
+    @State private var source = PhotoSource.album
+
+    private var request:PhotoRequest? {
+        guard let id = m.photo.token,let scope = m.photo.scope else { return nil }
+        return PhotoRequest(id:id,scope:scope,source:source)
+    }
 
     func body(content:Content) -> some View {
+        let item = request
+        let current = item?.current(m)
+        let selection = Binding<PhotoRequest?>(get:{ current == true ? item : nil },set:{ next in
+            if next == nil,let item { m.photo = m.photo.discard(item.id,item.scope) }
+        })
         content.environment(\.launchPhoto,begin)
-            .fullScreenCover(item:$request) { item in
+            .fullScreenCover(item:selection) { item in
                 PhotoCapture(m:m,request:item).interactiveDismissDisabled()
             }
-            .onChange(of:request?.current(m)) { _,current in
-                guard current == false,let request else { return }
-                m.photo = m.photo.discard(request.id,request.scope)
-                self.request = nil
+            .onChange(of:current,initial:true) { _,valid in
+                if valid == false,let item { m.photo = m.photo.discard(item.id,item.scope) }
             }
     }
 
     private func begin(_ scope:PhotoScope,_ source:PhotoSource) {
-        guard !m.busy,!m.photo.pending,request == nil,m.signedIn,m.workspace.signedIn,
+        guard !m.busy,!m.photo.pending,m.signedIn,m.workspace.signedIn,
               !m.locked,!m.workspace.updateRequired,m.workspace.epoch == scope.epoch,m.route == scope.route else { return }
-        m.photo = m.photo.begin(scope)
-        guard let id = m.photo.token else { return }
+        self.source = source
         m.error = ""
-        request = PhotoRequest(id:id,scope:scope,source:source)
+        m.photo = m.photo.begin(scope)
     }
 }
 
@@ -124,7 +132,7 @@ private struct PhotoCapture:View {
     @State private var transfer:Progress?
 
     var body:some View {
-        Group {
+        ZStack {
             if !request.current(m) { Color.white }
             else if let bytes = m.photo.preview {
                 PhotoPreview(m:m,request:request,bytes:bytes)
@@ -175,6 +183,8 @@ private struct PhotoCapture:View {
 
     private func finish(_ bytes:Data?,_ message:String = "") {
         guard request.current(m),!m.photo.hasPreview else { return }
+        if bytes == nil { transfer?.cancel() }
+        transfer = nil
         m.photo = m.photo.complete(request.id,request.scope,bytes)
         if !message.isEmpty { m.error = message }
     }
@@ -218,6 +228,7 @@ private struct PhotoPicker:UIViewControllerRepresentable {
     }
 }
 
+@MainActor
 private struct PhotoPreview:View {
     let m:FieldModel
     let request:PhotoRequest
@@ -236,11 +247,13 @@ private struct PhotoPreview:View {
 
     private var changedStep:Bool {
         guard case .inspect = request.scope.purpose else { return false }
-        let card = currentCard(m.workspace.displayVisit(m.record))
+        let visit = m.workspace.displayVisit(m.record)
+        let card = missingStep(visit) ? nil : currentCard(visit)
         return m.photo.bytesForUse(request.id,request.scope,card) == nil
     }
 
     var body:some View {
+        let stale = !m.busy && changedStep
         ScrollView {
             VStack(spacing:16) {
                 heading(title)
@@ -251,8 +264,8 @@ private struct PhotoPreview:View {
                 else { ProgressView("Preparing photo") }
                 if !m.error.isEmpty { warning(m.error,danger:true) }
                 if m.busy { ProgressView("Please wait") }
-                else if changedStep { warning("The check changed. This photo cannot answer a different check.") }
-                action("Use photo",enabled:image != nil && !m.busy && !changedStep) {
+                else if stale { warning("The check changed. This photo cannot answer a different check.") }
+                action("Use photo",enabled:image != nil && !m.busy && !stale) {
                     if request.current(m) { m.usePhoto() }
                 }
                 action("Discard photo",primary:false,enabled:!m.busy) {
