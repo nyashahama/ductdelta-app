@@ -359,8 +359,10 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
             MediaImage(field("_plate"),"",local = true)
             Copy("Photo saved with this unit. Check the label and correct any details.")
             RequestAction("Read nameplate",false) { perform { readPlate() } }
-            Link("Remove photo",Icons.Default.Delete,danger = true) { set("_plate",""); set("plate",""); flush() }
-        } else Photo(PhotoPurpose.Nameplate)
+            Confirm("Remove photo","Remove this label and its equipment details? The selected site stays.",true) { removePlate() }
+            Copy("Taking or choosing another photo replaces these equipment details after review.")
+        }
+        Photo(PhotoPurpose.Nameplate)
         Input("site","Site name")
         if (results.flag("saved")) Copy("Showing only sites saved on this phone.",Blue,15,true)
         RequestAction(if (results.flag("saved")) "Retry full list" else "Find existing sites",false) {
@@ -375,7 +377,9 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         val existing = field("siteId").isNotBlank() && field("selectedSite") == field("site")
         if (existing) Copy("Existing site selected",Blue) else Input("address","New site address")
         Input("manufacturer","Manufacturer")
+        plateFlag("manufacturer")?.let { Alert(it) }
         Input("model","Model")
+        plateFlag("model")?.let { Alert(it) }
         RequestAction("Match model to manuals",false) { identifySearch(query("/equipment-models","q" to "${field("manufacturer")} ${field("model")}".trim())) }
         results.rows("items").filter { it.has("family") }.forEach { model ->
             Link(joined(model.str("manufacturer"),model.str("family"))) {
@@ -385,8 +389,11 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
         val matched = field("matched") == field("manufacturer") + "|" + field("model") && field("modelId").isNotBlank()
         if (matched) Copy("Model matched",Blue)
         Input("serial","Serial number")
+        plateFlag("serial")?.let { Alert(it) }
         Input("refrigerant","Refrigerant")
+        plateFlag("refrigerant")?.let { Alert(it) }
         Input("voltage","Voltage")
+        plateFlag("voltage")?.let { Alert(it) }
         Confirm("Confirm equipment","Check the site, model and serial on the unit before linking it.") {
             perform {
                 val site = if (existing) field("siteId") else uuid7()

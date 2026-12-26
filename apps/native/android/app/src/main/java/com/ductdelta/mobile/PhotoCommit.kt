@@ -98,9 +98,6 @@ suspend fun FieldModel.readPlate(preview:PhotoReview? = null) {
         workspace.scanPlate(target,original,preview) {
             route == target && fields == original && photo.token == preview?.token
         }
-    } catch (cancel:CancellationException) {
-        if (photo.token == preview?.token) photo = PhotoReview()
-        throw cancel
     } finally { transferProgress = "" }
     photo = PhotoReview()
     clearForm()
@@ -140,8 +137,8 @@ class PlateRead(var fields:Map<String,String>) {
             // Re-reading this file must respect a correction, including a cleared value.
             if (next[name].isNullOrBlank() && "_read_$name" !in next && value.isNotEmpty()) {
                 next[name] = value
-                next["_read_$name"] = value
             }
+            if (!next[name].isNullOrBlank()) next["_read_$name"] = "1"
             val confidence = (item.opt("confidence") as? Number)?.toDouble() ?: 0.0
             if (value.isEmpty() || confidence !in 0.8..1.0) next["_check_$name"] = value else next.remove("_check_$name")
         }
@@ -149,10 +146,18 @@ class PlateRead(var fields:Map<String,String>) {
         val model = next["model"].orEmpty().trim()
         val serial = next["serial"].orEmpty().trim()
         val existing = response.obj("existing_asset")
+        // Refresh a suggested model without overwriting an explicit manual selection.
+        val previous = next.remove("_read_modelId")
+        if (previous != null && previous == next["modelId"]) {
+            next.remove("modelId")
+            next.remove("matched")
+        }
         if (make.isEmpty() || !make.equals(scan.obj("manufacturer").str("value").trim(),ignoreCase = true)) return
         val id = response.obj("equipment_model").id
-        if (id.isNotEmpty() && model.isNotEmpty() && model == scan.obj("model").str("value").trim()) {
+        val chosen = !next["modelId"].isNullOrEmpty() && next["matched"] == "$make|$model"
+        if (!chosen && id.isNotEmpty() && model.isNotEmpty() && model.equals(scan.obj("model").str("value").trim(),ignoreCase = true)) {
             next["modelId"] = id
+            next["_read_modelId"] = id
             next["matched"] = "$make|$model"
         }
         if (existing.id.isNotEmpty() && serial.isNotEmpty() && serial == scan.obj("serial").str("value").trim() &&
@@ -191,7 +196,8 @@ suspend fun Workspace.scanPlate(route:Route,fields:Map<String,String>,preview:Ph
     try {
         if (key.isEmpty()) key = upload(bytes,"photo")
         check()
-        val site = fields["siteId"]?.takeIf { it.isNotEmpty() && fields["site"]?.trim() == fields["selectedSite"] }
+        val name = fields["site"].orEmpty().trim()
+        val site = fields["siteId"]?.takeIf { it.isNotEmpty() && name.isNotEmpty() && name == fields["selectedSite"] }
         val response = request("/assets/identify","POST",obj("photo_key" to key,"site_id" to site))
         read.apply(response)
     } catch (issue:ServiceError) {

@@ -137,12 +137,12 @@ struct FieldScreen: View {
                 } else if m.signedIn && !nested && !workspace.updateRequired { tabBar }
             }.background(Color.white).disabled(m.busy)
         }.overlay {
-            if !m.transferProgress.isEmpty {
+            if !m.transferProgress.isEmpty && !m.photo.hasPreview {
                 ZStack {
                     Color.navy.opacity(0.36).ignoresSafeArea()
                     panel(.mist) {
                         ProgressView(m.transferProgress)
-                        action("Stop sending",primary:false) { m.stopTransfer() }
+                        action(route.page == .identify ? "Cancel scan" : "Stop sending",primary:false) { m.stopTransfer() }
                     }.padding(25)
                 }.accessibilityAddTraits(.isModal)
             }

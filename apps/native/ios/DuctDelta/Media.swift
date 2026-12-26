@@ -263,7 +263,10 @@ private struct PhotoPreview:View {
                 } else if failed { warning("Couldn’t open photo. Discard it and choose another.") }
                 else { ProgressView("Preparing photo") }
                 if !m.error.isEmpty { warning(m.error,danger:true) }
-                if m.busy { ProgressView("Please wait") }
+                if m.busy && request.scope.purpose == .nameplate && !m.transferProgress.isEmpty {
+                    ProgressView(m.transferProgress)
+                    action("Cancel scan",primary:false) { m.stopTransfer() }
+                } else if m.busy { ProgressView("Please wait") }
                 else if stale { warning("The check changed. This photo cannot answer a different check.") }
                 action("Use photo",enabled:image != nil && !m.busy && !stale) {
                     if request.current(m) { m.usePhoto() }

@@ -97,4 +97,26 @@ class PhotoRetakeTests {
             }
         }
     }
+
+    @Test fun readingAgainReusesTheUploadAndRespectsClearedFieldsAndAManualModel() = runBlocking {
+        val api = ServiceStub()
+        val work = api.restore()
+        work.store(route.path,job)
+        var uploads = 0
+        api.put = { _,_ -> uploads++ }
+        api.request = { path,_ ->
+            if (path == "/uploads") obj("key" to "upload") else
+                obj("fields" to obj("manufacturer" to obj("value" to "Maker"),"model" to obj("value" to "M"),
+                    "serial" to obj("value" to "B")),"equipment_model" to obj("id" to "catalog"))
+        }
+        val typed = site + mapOf("serial" to "A","model" to "m")
+        val first = work.scanPlate(route,typed,preview(work,1)) { true }
+        assertEquals("catalog",first.fields["modelId"])
+        val edited = first.fields + mapOf("serial" to "","modelId" to "manual")
+        val retry = work.scanPlate(route,edited,null) { true }
+        assertEquals(1,uploads)
+        assertEquals("",retry.fields["serial"])
+        assertEquals("manual",retry.fields["modelId"])
+        assertEquals(first.fields["_plate"],retry.fields["_plate"])
+    }
 }

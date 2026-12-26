@@ -87,11 +87,11 @@ class MainActivity : ComponentActivity() {
     val compact = LocalWindowInfo.current.containerSize.width < with(LocalDensity.current) { 360.dp.roundToPx() }
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     BackHandler(nested || codeSent || busy) { back() }
-    if (transferProgress.isNotEmpty()) AlertDialog(
+    if (transferProgress.isNotEmpty() && !photo.hasPreview) AlertDialog(
         onDismissRequest = { stopTransfer() },
         title = { Heading(transferProgress,20) },
         text = { LinearProgressIndicator(Modifier.fillMaxWidth()) },
-        confirmButton = { TextButton({ stopTransfer() }) { Copy("Stop sending",Blue,16,true) } })
+        confirmButton = { TextButton({ stopTransfer() }) { Copy(if (route.page == Page.IDENTIFY) "Cancel scan" else "Stop sending",Blue,16,true) } })
     if (showLeaveIssue) AlertDialog(
         onDismissRequest = { showLeaveIssue = false },
         title = { Heading("Leave this issue?") },

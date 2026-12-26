@@ -91,4 +91,50 @@ final class PhotoRetakeTests:XCTestCase {
             }
         }
     }
+
+    @MainActor func testStoppingRecognitionKeepsThePreviewUntilExplicitDiscard() async throws {
+        let api = ServiceStub(),work = try api.restore()
+        let model = FieldModel(workspace:work,specs:[:])
+        api.request = { [self] path,_ in
+            if path == route.path { return job }
+            if path == "/uploads" { return ["key":"upload"] }
+            throw CancellationError()
+        }
+        api.put = { _,_ in }
+        try await model.open(route)
+        model.fields = site
+        model.photo = try preview(work,3)
+        do { try await model.readPlate(model.photo) } catch is CancellationError {}
+        XCTAssertEqual(model.photo.preview,Data([3]))
+        XCTAssertEqual(model.fields,site)
+        XCTAssertTrue(model.transferProgress.isEmpty)
+        XCTAssertNil(work.drafts[route.draft])
+        model.discardPhoto()
+        XCTAssertFalse(model.photo.pending)
+    }
+
+    @MainActor func testReadingAgainReusesTheUploadAndRespectsClearedFieldsAndAManualModel() async throws {
+        let api = ServiceStub(), work = try api.restore()
+        try work.store(route.path,job)
+        var uploads = 0
+        api.put = { _,_ in uploads += 1 }
+        api.request = { path,_ in
+            if path == "/uploads" { return ["key":"upload"] }
+            return ["fields":["manufacturer":["value":"Maker"],"model":["value":"M"],"serial":["value":"B"]],
+                    "equipment_model":["id":"catalog"]]
+        }
+        var typed = site
+        typed["serial"] = "A"
+        typed["model"] = "m"
+        let first = try await work.scanPlate(route,typed,preview(work,1)) { true }
+        XCTAssertEqual(first.fields["modelId"],"catalog")
+        var edited = first.fields
+        edited["serial"] = ""
+        edited["modelId"] = "manual"
+        let retry = try await work.scanPlate(route,edited,nil) { true }
+        XCTAssertEqual(uploads,1)
+        XCTAssertEqual(retry.fields["serial"],"")
+        XCTAssertEqual(retry.fields["modelId"],"manual")
+        XCTAssertEqual(retry.fields["_plate"],first.fields["_plate"])
+    }
 }

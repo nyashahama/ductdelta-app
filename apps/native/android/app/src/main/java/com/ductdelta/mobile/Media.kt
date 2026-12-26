@@ -234,6 +234,10 @@ private val LocalPhotoLaunchers = staticCompositionLocalOf<PhotoLaunchers> { err
                 Image(picture,"Review photo",Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(rounded)
                     .clickable(onClickLabel = "Enlarge photo") { zoom = true })
                 if (error.isNotEmpty()) Alert(error,true)
+                if (busy && scope.purpose == PhotoPurpose.Nameplate && transferProgress.isNotEmpty()) {
+                    Copy(transferProgress,Ink,16,true)
+                    Action("Cancel scan",false) { stopTransfer() }
+                }
                 Action("Use photo",enabled = !busy) {
                     if (!busy && currentPhotoScope(scope) && photo.matches(token,scope)) usePhoto()
                 }

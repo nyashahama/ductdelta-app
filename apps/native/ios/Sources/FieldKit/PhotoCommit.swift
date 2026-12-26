@@ -93,14 +93,9 @@ extension FieldModel {
         let original = fields, target = route
         transferProgress = "Reading nameplate"
         defer { transferProgress = "" }
-        let read:PlateRead
-        do {
-            read = try await workspace.scanPlate(target,original,preview) {
-                self.route == target && self.fields == original && self.photo.token == preview?.token
-            }
-        } catch is CancellationError {
-            if photo.token == preview?.token { photo = PhotoReview() }
-            return
+        // Cancelling recognition stops the transfer, not the photo review.
+        let read = try await workspace.scanPlate(target,original,preview) {
+            self.route == target && self.fields == original && self.photo.token == preview?.token
         }
         photo = PhotoReview()
         clearForm()
@@ -141,17 +136,24 @@ struct PlateRead {
             // Re-reading this file must respect a correction, including a cleared value.
             if fields[name,default:""].trimmed.isEmpty && fields["_read_" + name] == nil && !value.isEmpty {
                 fields[name] = value
-                fields["_read_" + name] = value
             }
+            if !fields[name,default:""].trimmed.isEmpty { fields["_read_" + name] = "1" }
             let confidence = item.number("confidence")?.doubleValue ?? 0
             fields["_check_" + name] = value.isEmpty || !(0.8...1).contains(confidence) ? value : nil
         }
         let make = fields["manufacturer",default:""].trimmed, model = fields["model",default:""].trimmed
         let serial = fields["serial",default:""].trimmed, existing = response.obj("existing_asset")
+        // Refresh a suggested model without overwriting an explicit manual selection.
+        if let previous = fields.removeValue(forKey:"_read_modelId"),previous == fields["modelId"] {
+            fields["modelId"] = nil
+            fields["matched"] = nil
+        }
         guard !make.isEmpty,make.lowercased() == scan.obj("manufacturer").str("value").trimmed.lowercased() else { return }
         let id = response.obj("equipment_model").id
-        if !id.isEmpty,!model.isEmpty,model == scan.obj("model").str("value").trimmed {
+        let chosen = !fields["modelId",default:""].isEmpty && fields["matched"] == make + "|" + model
+        if !chosen,!id.isEmpty,!model.isEmpty,model.lowercased() == scan.obj("model").str("value").trimmed.lowercased() {
             fields["modelId"] = id
+            fields["_read_modelId"] = id
             fields["matched"] = make + "|" + model
         }
         if !existing.id.isEmpty,!serial.isEmpty,serial == scan.obj("serial").str("value").trimmed,
@@ -196,7 +198,8 @@ extension Workspace {
             if key.isEmpty { key = try await upload(bytes,kind:"photo") }
             try check()
             var body:Record = ["photo_key":key]
-            if let site = fields["siteId"],!site.isEmpty,fields["site"]?.trimmed == fields["selectedSite"] {
+            if let site = fields["siteId"],!site.isEmpty,let name = fields["site"]?.trimmed,
+               !name.isEmpty,name == fields["selectedSite"] {
                 body["site_id"] = site
             }
             let response = try await request("/assets/identify",method:"POST",body:body)

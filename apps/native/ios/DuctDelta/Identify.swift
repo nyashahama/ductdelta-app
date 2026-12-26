@@ -55,14 +55,10 @@ extension FieldScreen {
             MediaImage(workspace:workspace,id:field("_plate"),address:"",local:true)
             copy("Photo saved with this unit. Check the label and correct any details.")
             requestAction("Read nameplate",primary:false) { m.perform { try await m.readPlate() } }
-            link("Remove photo","trash",danger:true) {
-                set("_plate","")
-                set("plate","")
-                m.flush()
-            }
-        } else {
-            Photo(m:m,purpose:.nameplate)
+            Confirm("Remove photo","Remove this label and its equipment details? The selected site stays.",danger:true) { m.removePlate() }
+            copy("Taking or choosing another photo replaces these equipment details after review.")
         }
+        Photo(m:m,purpose:.nameplate)
         input("site","Site name",next:siteChosen ? "manufacturer" : "address")
         if m.results.flag("saved") { copy("Showing only sites saved on this phone.",.cobalt,15,true) }
         requestAction(m.results.flag("saved") ? "Retry full list" : "Find existing sites",primary:false) {
@@ -77,7 +73,9 @@ extension FieldScreen {
         if siteChosen { copy("Existing site selected",.cobalt) }
         else { input("address","New site address",next:"manufacturer") }
         input("manufacturer","Manufacturer",next:"model")
+        if let prompt = m.plateFlag("manufacturer") { warning(prompt) }
         input("model","Model",next:"serial")
+        if let prompt = m.plateFlag("model") { warning(prompt) }
         requestAction("Match model to manuals",primary:false) {
             identifySearch(query("/equipment-models",[("q",[field("manufacturer"),field("model")].joinedNonEmpty(" "))]))
         }
@@ -89,8 +87,11 @@ extension FieldScreen {
         }
         if matchedModel { copy("Model matched",.cobalt) }
         input("serial","Serial number",next:"refrigerant")
+        if let prompt = m.plateFlag("serial") { warning(prompt) }
         input("refrigerant","Refrigerant",next:"voltage")
+        if let prompt = m.plateFlag("refrigerant") { warning(prompt) }
         input("voltage","Voltage")
+        if let prompt = m.plateFlag("voltage") { warning(prompt) }
         Confirm("Confirm equipment","Check the site, model and serial before linking this unit.") { m.perform(createUnit) }
     }
 
