@@ -209,18 +209,13 @@ extension FieldScreen {
             link(title, "calendar") { m.go(.plan, id, target.context, target.version) }
         }
         historyLinks
-        if (!active || !mine) && !session.id.isEmpty {
+        if !active || !mine, session.str("status") != "abandoned", session.str("job_id") == id,
+            validEditID(session.id)
+        {
             link("Diagnosis log", "list.bullet") { m.go(.log, session.id, id) }
         }
         if !mine && !unit.id.isEmpty { unitManualLink(data.str("asset_id"), unit) }
-        ForEach(data.rows("ended_diagnoses").filter { $0.id != session.id }, id: \.id) { ended in
-            link(
-                "Earlier diagnosis", "list.bullet",
-                [ended.str("reason").words, m.format(ended.str("ended_at"))].joinedNonEmpty()
-            ) {
-                m.go(.log, ended.id, id)
-            }
-        }
+        visitLinks(visitIndex(id, data.rows("ended_diagnoses"), session, m.zone))
     }
 
     @ViewBuilder var equipment: some View {

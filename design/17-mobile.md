@@ -1302,7 +1302,10 @@ ended diagnosis. Show the reason and step count on the job. Show the end
 time in the company calendar when the event is available. Closing the log
 returns to the job. Starting a new diagnosis stays a separate action.
 Keep earlier ended logs on the assigned job. List the end reason and
-company time, newest first. Distinguish matching times. Open a single log
+company time, newest first. Add seconds for visits in one local minute,
+then a sequence number for matching seconds, including a repeated hour.
+Order by the original instant when identifying the latest safety log.
+Use the same labels on an earlier service report. Open a single log
 directly or expand the list to choose one. Load the selected log only.
 When a technician reported a safety concern, keep a notice on the open job,
 the issue confirmation and the manual close form. Open the most recent

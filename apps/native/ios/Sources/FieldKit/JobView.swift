@@ -110,7 +110,11 @@ func visitWritable(_ job: Record, _ session: Record, _ user: String, _ changes: 
 
 func safetyLog(_ job: Record) -> Record? {
     job.rows("ended_diagnoses").filter {
-        !$0.id.isEmpty && $0.str("job_id") == job.id && $0.flag("safety_reported")
+        validEditID($0.id) && $0.str("job_id") == job.id && $0.flag("safety_reported")
     }
-    .max { $0.str("ended_at") < $1.str("ended_at") }
+    .max {
+        (reportTime($0.str("ended_at")) ?? .distantPast, $0.id) < (
+            reportTime($1.str("ended_at")) ?? .distantPast, $1.id
+        )
+    }
 }

@@ -534,6 +534,36 @@ private fun FieldModel.Supplies() {
 }
 
 @Composable
+fun FieldModel.VisitLinks(index: VisitIndex) {
+    index.latest?.let { latest ->
+        Link("View visit log", Icons.AutoMirrored.Filled.List, latest.detail) {
+            go(Page.LOG, latest.id, latest.job)
+        }
+    }
+    val logs = index.earlier
+    if (logs.size == 1) {
+        val earlier = logs.single()
+        Link("Earlier visit log", Icons.AutoMirrored.Filled.List, earlier.detail) {
+            go(Page.LOG, earlier.id, earlier.job)
+        }
+    } else if (logs.size > 1) {
+        var expanded by remember(logs) { mutableStateOf(false) }
+        Link(
+            "Earlier visit logs (" + logs.size + ")",
+            if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+        ) {
+            expanded = !expanded
+        }
+        if (expanded)
+            logs.forEach { item ->
+                Link(item.detail, Icons.AutoMirrored.Filled.List) {
+                    go(Page.LOG, item.id, item.job)
+                }
+            }
+    }
+}
+
+@Composable
 fun FieldModel.HistoryLinks() {
     val links = reportLinks ?: return
     if (route.page == Page.JOB)
@@ -563,15 +593,8 @@ fun FieldModel.HistoryLinks() {
                 }
             }
     }
-    links.logs.forEach { ended ->
-        Link(
-            "Earlier diagnosis",
-            Icons.AutoMirrored.Filled.List,
-            joined(ended.str("reason").words(), format(ended.str("ended_at"))),
-        ) {
-            go(Page.LOG, ended.id, ended.str("job_id"))
-        }
-    }
+    if (route.page == Page.REPORT)
+        VisitLinks(visitIndex(record.str("job_id"), links.logs, obj(), zone))
     if (links.needsConnection) Copy("Reconnect to open other reports and visit logs.")
 }
 

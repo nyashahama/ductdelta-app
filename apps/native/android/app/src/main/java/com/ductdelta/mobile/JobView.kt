@@ -143,5 +143,5 @@ fun visitWritable(job: Record, session: Record, user: String, changes: List<Reco
 
 fun safetyLog(job: Record): Record? =
     job.rows("ended_diagnoses")
-        .filter { it.id.isNotEmpty() && it.str("job_id") == job.id && it.flag("safety_reported") }
-        .maxByOrNull { it.str("ended_at") }
+        .filter { validEditID(it.id) && it.str("job_id") == job.id && it.flag("safety_reported") }
+        .maxWithOrNull(compareBy({ reportTime(it.str("ended_at")) }, { it.id }))

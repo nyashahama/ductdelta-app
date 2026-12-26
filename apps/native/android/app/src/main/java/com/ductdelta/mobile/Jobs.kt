@@ -298,22 +298,17 @@ fun FieldModel.WorkOrder() {
                 }
             }
             HistoryLinks()
-            if ((!active || !mine) && session.id.isNotEmpty())
+            if (
+                (!active || !mine) &&
+                    session.str("status") != "abandoned" &&
+                    session.str("job_id") == id &&
+                    validEditID(session.id)
+            )
                 Link("Diagnosis log", Icons.AutoMirrored.Filled.List) {
                     go(Page.LOG, session.id, id)
                 }
             if (!mine && asset.id.isNotEmpty()) UnitManualLink(job.str("asset_id"), asset)
-            job.rows("ended_diagnoses")
-                .filter { it.id != session.id }
-                .forEach {
-                    Link(
-                        "Earlier diagnosis",
-                        Icons.AutoMirrored.Filled.List,
-                        joined(it.str("reason").words(), format(it.str("ended_at"))),
-                    ) {
-                        go(Page.LOG, it.id, id)
-                    }
-                }
+            VisitLinks(visitIndex(id, job.rows("ended_diagnoses"), session, zone))
         }
         Page.UNIT -> {
             Kicker(job.title())

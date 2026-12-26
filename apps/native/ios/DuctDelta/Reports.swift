@@ -325,6 +325,21 @@ extension FieldScreen {
         historyLinks
     }
 
+    @ViewBuilder func visitLinks(_ index: VisitIndex) -> some View {
+        if let latest = index.latest {
+            link("View visit log", "list.bullet", latest.detail) { m.go(.log, latest.id, latest.job) }
+        }
+        if index.earlier.count == 1, let earlier = index.earlier.first {
+            link("Earlier visit log", "list.bullet", earlier.detail) { m.go(.log, earlier.id, earlier.job) }
+        } else if index.earlier.count > 1 {
+            DisclosureGroup("Earlier visit logs (\(index.earlier.count))") {
+                ForEach(index.earlier) { item in
+                    link(item.detail, "list.bullet") { m.go(.log, item.id, item.job) }
+                }
+            }.id(index.earlier).padding(.vertical, 8)
+        }
+    }
+
     @ViewBuilder var historyLinks: some View {
         if let links = m.reportLinks {
             if route.page == .job, let current = links.current {
@@ -341,13 +356,8 @@ extension FieldScreen {
                     }
                 }.id(route).padding(.vertical, 8)
             }
-            ForEach(links.logs, id: \.id) { ended in
-                link(
-                    "Earlier diagnosis", "list.bullet",
-                    [ended.str("reason").words, m.format(ended.str("ended_at"))].joinedNonEmpty()
-                ) {
-                    m.go(.log, ended.id, ended.str("job_id"))
-                }
+            if route.page == .report {
+                visitLinks(visitIndex(data.str("job_id"), links.logs, [:], m.zone))
             }
             if links.needsConnection { copy("Reconnect to open other reports and visit logs.") }
         }
