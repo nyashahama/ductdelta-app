@@ -9,10 +9,16 @@ xcodegen generate
 xcrun simctl list devices available | grep -E 'iPhone|iOS'
 
 device=$(xcrun simctl list devices available -j | python3 -c '
-import json, sys
+import json, platform, subprocess, sys
 devices = json.load(sys.stdin)["devices"]
-phones = [d for runtime in sorted(devices, reverse=True) if "iOS-" in runtime for d in devices[runtime] if d["name"].startswith("iPhone")]
-print(phones[0]["udid"])')
+# Prefer a runtime supported by the installed SDK. Older Intel hosts can
+# take minutes to respond to a single UI action on newer, mismatched runtimes.
+sdk = subprocess.check_output(["xcrun","--sdk","iphonesimulator","--show-sdk-version"],text=True).strip()
+versions = [(tuple(map(int,key.split("iOS-")[-1].split("-"))),pool) for key,pool in devices.items() if "iOS-" in key]
+compatible = [(v,pool) for v,pool in versions if 17 <= v[0] <= int(sdk.split(".")[0])]
+phones = [d for _,pool in sorted(compatible or versions, reverse=True) for d in pool if d["name"].startswith("iPhone")]
+preferred = "iPhone SE (3rd generation)" if platform.machine() == "x86_64" else "iPhone 17 Pro"
+print(next((d["udid"] for d in phones if d["name"] == preferred), phones[0]["udid"]))')
 # Let Xcode use simulator ad-hoc signing. Unsigned apps cannot reliably
 # access their own Keychain on recent simulator runtimes.
 # Fail with a useful diagnostic when a hosted simulator never finishes booting.
@@ -26,4 +32,4 @@ PY
 echo "Simulator ready for the field walkthrough"
 xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath build/DerivedData -resultBundlePath build/Field.xcresult \
-  -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 600 test
+  -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 1200 test

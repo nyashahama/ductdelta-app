@@ -20,19 +20,27 @@ final class FieldUITests: XCTestCase {
 
     private func tap(_ label:String) {
         let button = app.buttons[label].firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout:12), "Missing " + label)
-        for _ in 0..<4 { if button.isHittable { break }; app.swipeUp() }
+        XCTAssertTrue(button.waitForExistence(timeout:30), "Missing " + label)
+        for _ in 0..<6 {
+            if button.isHittable { break }
+            if button.frame.midY < app.frame.midY { app.swipeDown(velocity:.slow) }
+            else { app.swipeUp(velocity:.slow) }
+        }
+        if button.isHittable && button.isEnabled {
+            button.tap()
+            return
+        }
         let usable = XCTNSPredicateExpectation(predicate:NSPredicate { object,_ in
             guard let element = object as? XCUIElement else { return false }
             return element.exists && element.isEnabled && element.isHittable
         }, object: button)
-        XCTAssertEqual(XCTWaiter.wait(for:[usable], timeout:10), .completed, "Unavailable " + label)
+        XCTAssertEqual(XCTWaiter.wait(for:[usable], timeout:30), .completed, "Unavailable " + label)
         button.tap()
     }
 
     private func type(_ field:String, _ text:String) {
         let input = app.descendants(matching:.any).matching(identifier:field).firstMatch
-        XCTAssertTrue(input.waitForExistence(timeout:12))
+        XCTAssertTrue(input.waitForExistence(timeout:30))
         input.tap()
         input.typeText(text)
         if app.buttons["Done"].firstMatch.exists && app.buttons["Done"].firstMatch.isHittable { app.buttons["Done"].firstMatch.tap() }
@@ -48,17 +56,17 @@ final class FieldUITests: XCTestCase {
         type("email","alex@example.test")
         tap("Send code")
         type("code","123456")
-        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:12))
-        XCTAssertTrue(app.buttons["Continue visit"].waitForExistence(timeout:12))
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.buttons["Continue visit"].waitForExistence(timeout:30))
         capture("02-day")
         tap("Continue visit")
-        XCTAssertTrue(app.buttons["Enter reading"].waitForExistence(timeout:12))
+        XCTAssertTrue(app.buttons["Enter reading"].waitForExistence(timeout:30))
         tap("Back")
         tap("job-job")
-        XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout:12))
+        XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout:30))
         capture("03-job")
         tap("Continue diagnosis")
-        XCTAssertTrue(app.buttons["Enter reading"].firstMatch.waitForExistence(timeout:12))
+        XCTAssertTrue(app.buttons["Enter reading"].firstMatch.waitForExistence(timeout:30))
         capture("04-visit")
         tap("Enter reading")
         tap("5")
@@ -68,46 +76,46 @@ final class FieldUITests: XCTestCase {
         tap("Back")
         tap("Enter reading")
         tap("Save reading")
-        XCTAssertTrue(app.staticTexts["Is the fan running?"].waitForExistence(timeout:12))
+        XCTAssertTrue(app.staticTexts["Is the fan running?"].waitForExistence(timeout:30))
         capture("06-next-step")
         tap("Ask a lead")
-        XCTAssertTrue(app.staticTexts["Choose a lead"].waitForExistence(timeout:12))
+        XCTAssertTrue(app.staticTexts["Choose a lead"].waitForExistence(timeout:30))
         capture("07-help")
         tap("Back")
         tap("Back")
         tap("Leave a follow-up")
-        XCTAssertTrue(app.staticTexts["Why is this open?"].waitForExistence(timeout:12))
+        XCTAssertTrue(app.staticTexts["Why is this open?"].waitForExistence(timeout:30))
         capture("08-follow-up")
         tap("Back")
         tap("Aero · AR-48 · A1452")
-        XCTAssertTrue(app.buttons["View report"].waitForExistence(timeout:12))
+        XCTAssertTrue(app.buttons["View report"].waitForExistence(timeout:30))
         capture("09-equipment")
         tap("View report")
-        XCTAssertTrue(app.staticTexts["After · 54 °F"].waitForExistence(timeout:12))
+        XCTAssertTrue(app.staticTexts["After · 54 °F"].waitForExistence(timeout:30))
         capture("10-report")
         tap("Edit report")
-        XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"root_cause").firstMatch.waitForExistence(timeout:12))
+        XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"root_cause").firstMatch.waitForExistence(timeout:30))
         capture("11-edit")
         tap("Back")
         tap("Back")
         tap("Back")
         tap("Back")
         tap("New job")
-        XCTAssertTrue(app.buttons["Create job"].waitForExistence(timeout:12))
+        XCTAssertTrue(app.buttons["Create job"].waitForExistence(timeout:30))
         capture("12-new")
         tap("Back")
         tap("Library")
-        XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"q").firstMatch.waitForExistence(timeout:12))
+        XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"q").firstMatch.waitForExistence(timeout:30))
         capture("13-library")
         type("q","E7")
         tap("Search")
         tap("reference-fault")
-        XCTAssertTrue(app.staticTexts["Check the unit model before using this table."].waitForExistence(timeout:10))
+        XCTAssertTrue(app.staticTexts["Check the unit model before using this table."].waitForExistence(timeout:30))
         capture("16-manual")
         tap("Previous page")
-        XCTAssertTrue(app.staticTexts["Supply air specifications"].waitForExistence(timeout:10))
+        XCTAssertTrue(app.staticTexts["Supply air specifications"].waitForExistence(timeout:30))
         tap("Back")
-        XCTAssertTrue(app.buttons["reference-fault"].firstMatch.waitForExistence(timeout:10))
+        XCTAssertTrue(app.buttons["reference-fault"].firstMatch.waitForExistence(timeout:30))
         tap("Profile")
         XCTAssertTrue(app.buttons.containing(.staticText,identifier:"Saved drafts").firstMatch.exists ||
                       app.buttons["Saved drafts"].firstMatch.waitForExistence(timeout:5))
@@ -116,7 +124,7 @@ final class FieldUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName","UICTContentSizeCategoryXXXL"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:12))
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout:30))
         capture("15-large-type")
     }
 }
