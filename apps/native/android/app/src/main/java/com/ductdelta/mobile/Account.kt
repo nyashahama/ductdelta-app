@@ -90,6 +90,7 @@ import org.json.JSONArray
                         val label = if (body.str("kind") == "audio") voiceTitle(contents) else body.str("kind").ifBlank {
                             row.str("path").substringAfterLast('/').takeUnless { it == resource } ?: "Job change" }.words()
                         Copy(label,Ink,18,true)
+                        if (row.str("blob") == "photo") MediaImage(row.id,"",queued = row)
                         if (row.has("speech_after")) Copy("Saved. Waiting for a transcript. You can type instead.")
                         SelectionContainer { Copy(listOf("name","manufacturer_text","model_text","reported_fault","text","reason","choice","symptom","root_cause","action","notes")
                             .map { contents.str(it) }.filter { it.isNotBlank() }.joinToString("\n")) }

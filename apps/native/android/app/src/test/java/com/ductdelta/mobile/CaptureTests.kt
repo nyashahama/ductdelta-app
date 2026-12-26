@@ -6,6 +6,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CaptureTests {
+    @Test fun nameplateSurvivesRelaunchAndTransfersFromDraftToQueue() {
+        val service = ServiceStub()
+        val route = Route(Page.IDENTIFY,"job","",1)
+        val work = service.restore()
+        val bytes = "label".toByteArray()
+        val fields = work.stageNameplate(route.draft,mapOf("site" to "Hall","plate" to "old"),bytes)
+        assertEquals("Hall",fields["site"])
+        assertNull(fields["plate"])
+        val restored = service.restore()
+        val row = change("job","/assets",obj("id" to "a"))
+        val file = restored.drafts.obj(route.draft).str("_plate")
+        assertTrue(file.isNotBlank())
+        assertArrayEquals(bytes,restored.stagedMedia(file))
+        restored.enqueue(listOf(row),route.draft)
+        assertNull(restored.stagedMedia(file))
+        assertFalse(restored.drafts.has(route.draft))
+        assertArrayEquals(bytes,restored.capture(row))
+        restored.discard("job")
+        assertNull(restored.capture(row))
+        val next = restored.stageNameplate(route.draft,emptyMap(),bytes)
+        restored.saveDraft(route.draft,null)
+        assertNull(restored.stagedMedia(next.getValue("_plate")))
+    }
+
     @Test fun renewOnlyExpiredNameplateAndPreserveIdentity() = runBlocking {
         val service = ServiceStub()
         val job = uuid7()

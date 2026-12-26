@@ -85,15 +85,22 @@ private fun encode(context: Context, uri: Uri): ByteArray {
     }
 }
 
-@Composable fun FieldModel.MediaImage(id: String, address: String,manual:Boolean = false) {
+@Composable fun FieldModel.MediaImage(id: String, address: String,manual:Boolean = false,local:Boolean = false,queued:Record? = null) {
     var bitmap by remember(id) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(id) { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(false) }
     LaunchedEffect(id,address) {
+        bitmap = null
+        failed = false
         try {
-            val bytes = if (manual) workspace.manuals.image(id,address,workspace) else workspace.image(id,address,save = route.page != Page.EVIDENCE)
+            val bytes = when {
+                local -> checkNotNull(workspace.stagedMedia(id))
+                queued != null -> checkNotNull(workspace.capture(queued))
+                manual -> workspace.manuals.image(id,address,workspace)
+                else -> workspace.image(id,address,save = route.page != Page.EVIDENCE)
+            }
             bitmap = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes,0,bytes.size).asImageBitmap() }
-        } catch (_: Exception) { failed = true }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { failed = true }
     }
     val picture = bitmap
     if (picture == null) {

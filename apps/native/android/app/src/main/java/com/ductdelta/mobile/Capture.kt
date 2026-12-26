@@ -19,3 +19,9 @@ fun wireMutation(row:Record):Record = obj().also { wire ->
         if (row.has(field)) wire.put(field,row.get(field))
     }
 }
+
+val mediaFields = listOf("plate","issueAudio") + (0 until 10).map { "issuePhoto$it" }
+fun draftFiles(drafts:Record):Set<String> = drafts.keys().asSequence().flatMap { draft ->
+    val fields = drafts.obj(draft)
+    mediaFields.map { fields.str("_$it") }.filter { it.isNotEmpty() && runCatching { java.util.UUID.fromString(it) }.isSuccess }
+}.toSet()

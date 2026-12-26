@@ -99,6 +99,7 @@ extension FieldScreen {
         kicker(failed ? "Needs attention" : "Waiting to send",failed ? .danger : .cobalt)
         let label = body.str("kind") == "audio" ? voiceTitle(contents) : body.str("kind").fallback(last == resource ? "Job change" : last).words
         copy(label,.ink,18,true)
+        if change.str("blob") == "photo" { MediaImage(workspace:workspace,id:change.id,address:"",queued:change) }
         if change["speech_after"] != nil { copy("Saved. Waiting for a transcript. You can type instead.") }
         copy(["name","manufacturer_text","model_text","reported_fault","text","reason","choice","symptom","root_cause","action","notes"]
             .map { contents.str($0) }.joinedNonEmpty("\n")).textSelection(.enabled)

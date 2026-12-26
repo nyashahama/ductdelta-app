@@ -242,8 +242,10 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val next = holds + changes.filter { safetyStop(it.obj("body")) }.map { it.str("resource_id") }
         storage.save(work, obj("queue" to JSONArray(changes), "drafts" to edits,"retry_at" to retryAt,"last_sync" to lastSync,
             "safety_holds" to JSONArray(next)))
+        val removed = draftFiles(drafts) - draftFiles(edits)
         holds = next
         drafts = edits
+        for (file in removed) runCatching { storage.write("$scope\nstaged\n$file",null) }
         queue = changes
     }
 
@@ -267,6 +269,12 @@ class Workspace(val origin: String, private val api: Transport, private val stor
 
     fun enqueue(changes: List<Record>, draft: String = "", retaining:Record? = null) {
         require(signedIn && (queue + changes).map { it.id }.toSet().size == queue.size + changes.size)
+        val file = drafts.obj(draft).str("_plate")
+        val asset = changes.firstOrNull { it.str("path") == "/v1/assets" && !it.has("blob") }
+        if (file.isNotEmpty() && asset != null) {
+            val bytes = stagedMedia(file) ?: throw ServiceError(0,"Nameplate unavailable. Remove it or take a new photo.")
+            return enqueueWithCapture(changes,asset.id,bytes,"photo",draft,retaining)
+        }
         val edits = json(drafts.toString())
         if (retaining == null) edits.remove(draft) else edits.put(draft,retaining)
         persist(queue + changes, edits)
@@ -346,6 +354,25 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val row = event(session, kind, details)
         val remaining = remainingVisitFields(fields,row)
         enqueueWithCapture(listOf(row),row.id,bytes,kind,draft,if (remaining.isEmpty()) null else Record(remaining))
+    }
+
+    fun stageNameplate(draft:String,fields:Map<String,String>,bytes:ByteArray):Map<String,String> =
+        stageMedia(draft,fields,bytes,"plate")
+
+    fun stageMedia(draft:String,fields:Map<String,String>,bytes:ByteArray,key:String):Map<String,String> {
+        require(signedIn && !updateRequired && draft.isNotEmpty() && bytes.isNotEmpty() && key in mediaFields)
+        val id = uuid7()
+        val updated = fields - key + ("_$key" to id)
+        val file = "$scope\nstaged\n$id"
+        storage.write(file,bytes)
+        try { saveDraft(draft,Record(updated)) }
+        catch (e:Exception) { runCatching { storage.write(file,null) }; throw e }
+        return updated
+    }
+
+    fun stagedMedia(id:String):ByteArray? {
+        if (!signedIn || updateRequired || runCatching { java.util.UUID.fromString(id) }.isFailure || id !in draftFiles(drafts)) return null
+        return storage.read("$scope\nstaged\n$id")
     }
 
     fun capture(row:Record):ByteArray? {

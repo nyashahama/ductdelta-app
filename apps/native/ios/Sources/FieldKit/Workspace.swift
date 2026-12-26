@@ -239,8 +239,10 @@ final class Workspace {
         let stops = changes.filter { safetyStop($0.obj("body")) }.map { $0.str("resource_id") }
         let next = holds.union(stops)
         try storage.save(work, ["queue": changes, "drafts": edits, "retry_at":retryAt,"last_sync":lastSync,"safety_holds":Array(next)])
+        let removed = draftFiles(drafts).subtracting(draftFiles(edits))
         holds = next
         drafts = edits
+        for file in removed { try? storage.write(scope + "\nstaged\n" + file,nil) }
         queue = changes
     }
 
@@ -265,6 +267,11 @@ final class Workspace {
     func enqueue(_ changes: [Record], draft: String = "", retaining:Record? = nil) throws {
         guard Set((queue + changes).map(\.id)).count == queue.count + changes.count else {
             throw ServiceError("This change is already waiting to sync.")
+        }
+        let file = drafts.obj(draft).str("_plate")
+        if !file.isEmpty, let asset = changes.first(where:{ $0.str("path") == "/v1/assets" && $0["blob"] == nil }) {
+            guard let bytes = try stagedMedia(file) else { throw ServiceError("Nameplate unavailable. Remove it or take a new photo.") }
+            return try enqueueWithCapture(changes,row:asset.id,bytes:bytes,kind:"photo",draft:draft,retaining:retaining)
         }
         var edits = drafts
         edits[draft] = retaining
@@ -351,6 +358,30 @@ final class Workspace {
         let row = event(session, kind, details)
         let remaining = remainingVisitFields(fields,row)
         try enqueueWithCapture([row],row:row.id,bytes:bytes,kind:kind,draft:draft,retaining:remaining.isEmpty ? nil : remaining)
+    }
+
+    func stageNameplate(_ draft:String,fields:[String:String],bytes:Data) throws -> [String:String] {
+        try stageMedia(draft,fields:fields,bytes:bytes,key:"plate")
+    }
+
+    func stageMedia(_ draft:String,fields:[String:String],bytes:Data,key:String) throws -> [String:String] {
+        guard signedIn, !updateRequired, !draft.isEmpty, !bytes.isEmpty, mediaFields.contains(key) else {
+            throw ServiceError("Couldn’t save this attachment.")
+        }
+        var updated = fields
+        updated.removeValue(forKey:key)
+        let id = uuid7()
+        updated["_" + key] = id
+        let file = scope + "\nstaged\n" + id
+        try storage.write(file,bytes)
+        do { try saveDraft(draft,fields:updated) }
+        catch { try? storage.write(file,nil); throw error }
+        return updated
+    }
+
+    func stagedMedia(_ id:String) throws -> Data? {
+        guard signedIn, !updateRequired, UUID(uuidString:id) != nil, draftFiles(drafts).contains(id) else { return nil }
+        return try storage.read(scope + "\nstaged\n" + id)
     }
 
     func capture(_ row:Record) throws -> Data? {

@@ -2,6 +2,28 @@ import XCTest
 @testable import FieldKit
 
 final class CaptureTests:XCTestCase {
+    @MainActor func testNameplateSurvivesRelaunchAndTransfersFromDraftToQueue() async throws {
+        let service = ServiceStub(), route = Route(.identify,"job","",1)
+        let work = try service.restore(), bytes = Data("label".utf8)
+        let fields = try work.stageNameplate(route.draft,fields:["site":"Hall","plate":"old"],bytes:bytes)
+        XCTAssertEqual(fields["site"],"Hall")
+        XCTAssertNil(fields["plate"])
+        let restored = try service.restore(), row = change("job","/assets",["id":"a"])
+        let draft = restored.drafts.obj(route.draft)
+        let file = draft.str("_plate")
+        XCTAssertFalse(file.isEmpty)
+        XCTAssertEqual(try restored.stagedMedia(file),bytes)
+        try restored.enqueue([row],draft:route.draft)
+        XCTAssertNil(try restored.stagedMedia(file))
+        XCTAssertNil(restored.drafts[route.draft])
+        XCTAssertEqual(try restored.capture(row),bytes)
+        try restored.discard("job")
+        XCTAssertNil(try restored.capture(row))
+        let next = try restored.stageNameplate(route.draft,fields:[:],bytes:bytes)
+        try restored.saveDraft(route.draft,fields:nil)
+        XCTAssertNil(try restored.stagedMedia(next["_plate"] ?? ""))
+    }
+
     @MainActor func testRenewOnlyExpiredNameplateAndPreserveIdentity() async throws {
         let service = ServiceStub(), job = uuid7(), asset = uuid7()
         let work = try service.restore()

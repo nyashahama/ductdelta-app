@@ -32,23 +32,21 @@ extension FieldScreen {
     var matchedModel: Bool { field("matched") == field("manufacturer") + "|" + field("model") && !field("modelId").isEmpty }
 
     @ViewBuilder var newUnit: some View {
-        Photo { bytes in
-            m.perform {
-                let key = try await workspace.upload(bytes,kind:"photo")
-                set("plate",key)
-                var body: Record = ["photo_key":key]
-                if siteChosen { body["site_id"] = field("siteId") }
-                let response = try await workspace.request("/assets/identify",method:"POST",body:body)
-                for name in ["manufacturer","model","serial","voltage","refrigerant"] {
-                    set(name,response.obj("fields").obj(name).str("value"))
+        if !field("_plate").isEmpty {
+            MediaImage(workspace:workspace,id:field("_plate"),address:"",local:true)
+            copy("Photo saved with this unit. Check the label and correct any details.")
+            action("Read nameplate",primary:false) { m.perform { try await readPlate() } }
+            link("Remove photo","trash",danger:true) {
+                set("_plate","")
+                set("plate","")
+                m.flush()
+            }
+        } else {
+            Photo { bytes in
+                m.perform {
+                    m.fields = try workspace.stageNameplate(route.draft,fields:m.fields,bytes:bytes)
+                    if !workspace.offline { try await readPlate() }
                 }
-                set("modelId",response.obj("equipment_model").id)
-                set("matched",field("manufacturer") + "|" + field("model"))
-                let existing = response.obj("existing_asset")
-                if !existing.id.isEmpty {
-                    set("mode","existing")
-                    m.results = ["items":[existing]]
-                } else { m.notice = "Review every field against the nameplate." }
             }
         }
         input("site","Site name",next:siteChosen ? "manufacturer" : "address")
@@ -77,6 +75,36 @@ extension FieldScreen {
         input("refrigerant","Refrigerant",next:"voltage")
         input("voltage","Voltage")
         Confirm("Confirm equipment","Check the site, model and serial before linking this unit.") { m.perform(createUnit) }
+    }
+
+    func readPlate() async throws {
+        guard let bytes = try workspace.stagedMedia(field("_plate")) else { throw ServiceError("Choose a new photo.") }
+        do {
+            let key = try await workspace.upload(bytes,kind:"photo")
+            set("plate",key)
+            var body: Record = ["photo_key":key]
+            if siteChosen { body["site_id"] = field("siteId") }
+            let response = try await workspace.request("/assets/identify",method:"POST",body:body)
+            for name in ["manufacturer","model","serial","voltage","refrigerant"] {
+                let value = response.obj("fields").obj(name).str("value")
+                if !value.isEmpty && field(name).isEmpty { set(name,value) }
+            }
+            let scan = response.obj("fields")
+            if field("manufacturer") == scan.obj("manufacturer").str("value") && field("model") == scan.obj("model").str("value") {
+                set("modelId",response.obj("equipment_model").id)
+                set("matched",field("manufacturer") + "|" + field("model"))
+            }
+            let existing = response.obj("existing_asset")
+            if !existing.id.isEmpty {
+                set("mode","existing")
+                m.results = ["items":[existing]]
+                m.notice = "Possible match. Compare the unit and site before linking."
+            } else { m.notice = "Review every field against the nameplate." }
+        } catch is URLError {
+            m.notice = "Photo saved on this phone. Type the details or retry when connected."
+        } catch let issue as ServiceError where [422,503].contains(issue.status) {
+            m.notice = "Couldn’t read the label. Type the details or try another photo."
+        }
     }
 
     func createUnit() async throws {

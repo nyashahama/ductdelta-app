@@ -85,6 +85,8 @@ struct MediaImage: View {
     let address: String
     var save = true
     var manual = false
+    var local = false
+    var queued: Record? = nil
     @State private var image: UIImage?
     @State private var failure = false
     @State private var open = false
@@ -117,14 +119,23 @@ struct MediaImage: View {
                 }
             } else if failure { copy("Image unavailable. Reconnect and refresh.") }
             else { ProgressView() }
-        }.task(id:address) {
+        }.task(id:id+"|"+address) {
+            image = nil
+            failure = false
             do {
                 let bytes:Data
-                if manual { bytes = try await workspace.manuals.image(id,address,workspace) }
+                if local {
+                    guard let data = try workspace.stagedMedia(id) else { failure = true; return }
+                    bytes = data
+                } else if let queued {
+                    guard let data = try workspace.capture(queued) else { failure = true; return }
+                    bytes = data
+                } else if manual { bytes = try await workspace.manuals.image(id,address,workspace) }
                 else { bytes = try await workspace.image(id,address:address,save:save) }
+                try Task.checkCancellation()
                 image = UIImage(data:bytes)
                 failure = image == nil
-            } catch { failure = true }
+            } catch { if !Task.isCancelled { failure = true } }
         }
     }
 }

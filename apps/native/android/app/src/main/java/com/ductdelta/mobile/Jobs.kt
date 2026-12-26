@@ -263,6 +263,35 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
     } else Action("Start diagnosis") { startDiagnosis() }
 }
 
+private suspend fun FieldModel.readPlate() {
+    val bytes = workspace.stagedMedia(field("_plate")) ?: throw ServiceError(0,"Choose a new photo.")
+    try {
+        val key = workspace.upload(bytes,"photo")
+        set("plate",key)
+        val site = field("siteId").takeIf { it.isNotEmpty() && field("site") == field("selectedSite") }
+        val response = workspace.request("/assets/identify","POST",obj("photo_key" to key,"site_id" to site))
+        val scan = response.obj("fields")
+        for (name in listOf("manufacturer","model","serial","voltage","refrigerant")) {
+            val value = scan.obj(name).str("value")
+            if (value.isNotEmpty() && field(name).isEmpty()) set(name,value)
+        }
+        if (field("manufacturer") == scan.obj("manufacturer").str("value") && field("model") == scan.obj("model").str("value")) {
+            set("modelId",response.obj("equipment_model").id)
+            set("matched",field("manufacturer") + "|" + field("model"))
+        }
+        if (response.obj("existing_asset").id.isNotBlank()) {
+            set("mode","existing")
+            results = obj("items" to org.json.JSONArray().put(response.obj("existing_asset")))
+            notice = "Possible match. Compare the unit and site before linking."
+        } else notice = "Review every field against the nameplate."
+    } catch (issue:ServiceError) {
+        if (issue.status !in listOf(422,503)) throw issue
+        notice = "Couldn’t read the label. Type the details or try another photo."
+    } catch (_:java.io.IOException) {
+        notice = "Photo saved on this phone. Type the details or retry when connected."
+    }
+}
+
 @Composable private fun FieldModel.Identify() {
     val id = route.id
     if (record.int("version") != route.version || (record.flag("pending") && !record.flag("can_identify"))) { Alert("This job changed. Review it before selecting equipment."); return }
@@ -283,17 +312,14 @@ fun FieldModel.required(key: String, label: String) = field(key).ifEmpty { throw
             }
         }
     } else {
-        Photo { bytes -> perform {
-            val key = workspace.upload(bytes,"photo")
-            set("plate",key)
-            val response = workspace.request("/assets/identify","POST",obj("photo_key" to key,"site_id" to field("siteId").ifBlank { null }))
-            for (name in listOf("manufacturer","model","serial","voltage","refrigerant")) set(name,response.obj("fields").obj(name).str("value"))
-            set("modelId",response.obj("equipment_model").id)
-            set("matched",field("manufacturer") + "|" + field("model"))
-            if (response.obj("existing_asset").id.isNotBlank()) {
-                set("mode","existing")
-                results = obj("items" to org.json.JSONArray().put(response.obj("existing_asset")))
-            } else notice = "Review every field against the nameplate."
+        if (field("_plate").isNotEmpty()) {
+            MediaImage(field("_plate"),"",local = true)
+            Copy("Photo saved with this unit. Check the label and correct any details.")
+            Action("Read nameplate",false) { perform { readPlate() } }
+            Link("Remove photo",Icons.Default.Delete,danger = true) { set("_plate",""); set("plate",""); flush() }
+        } else Photo { bytes -> perform {
+            fields = workspace.stageNameplate(route.draft,fields,bytes)
+            if (!workspace.offline) readPlate()
         } }
         Input("site","Site name")
         Action("Find existing sites", false) { search(query("/sites","q" to field("site"),"limit" to "50")) }
