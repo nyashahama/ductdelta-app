@@ -572,6 +572,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     }
 
     fun cached(path:String):Record = reads?.read(path) ?: obj()
+    fun pageRefusal(id:String):Long = reads?.pageRefusal(id) ?: 0L
+
     fun reportContext(jobID:String) = runCatching { reads?.reportContext(jobID) }.getOrNull()
     fun restored(path:String,previous:Record):Record = reads?.restored(path,previous) ?: obj()
     fun store(path:String,data:Record) {

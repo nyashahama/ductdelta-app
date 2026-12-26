@@ -491,6 +491,8 @@ final class Workspace {
     }
 
     func cached(_ path:String) throws -> Record { try reads?.read(path) ?? [:] }
+    func pageRefusal(_ id:String) -> Int { reads?.pageRefusal(id) ?? 0 }
+
     func reportContext(_ jobID:String) -> (job:Record,blocked:Set<String>)? {
         try? reads?.reportContext(jobID)
     }

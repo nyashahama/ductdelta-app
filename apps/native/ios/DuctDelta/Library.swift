@@ -100,6 +100,7 @@ extension FieldScreen {
         kicker([page,data.str("kind").words,shelf.state.pageStatus(route.id)].joinedNonEmpty())
         heading(data.str("document_title"))
         ForEach(Array(data.strings("warnings").enumerated()),id:\.offset) { _,text in warning(text) }
+        if data.flag("temporary") { copy("Showing recently opened text. Reconnect to check for updates and diagrams.") }
         if data.flag("saved") { copy("Showing the last saved copy. Reconnect to check for updates.") }
         if saved || !data.str("image_url").isEmpty {
             MediaImage(workspace:workspace,id:route.id,address:data.str("image_url"),manual:true)

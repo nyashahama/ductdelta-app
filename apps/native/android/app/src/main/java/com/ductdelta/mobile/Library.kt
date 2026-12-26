@@ -68,6 +68,7 @@ private fun ManualState.pageStatus(id:String):String {
         Kicker(joined("Page $number",record.str("kind").words(),state.pageStatus(route.id)))
         Heading(record.str("document_title"))
         record.strings("warnings").forEach { Alert(it) }
+        if (record.flag("temporary")) Copy("Showing recently opened text. Reconnect to check for updates and diagrams.")
         if (record.flag("saved")) Copy("Showing the last saved copy. Reconnect to check for updates.")
         if (saved || record.str("image_url").isNotBlank()) MediaImage(route.id,record.str("image_url"),manual = true)
         else if (record.flag("scan")) Copy("This scan needs a connection.")

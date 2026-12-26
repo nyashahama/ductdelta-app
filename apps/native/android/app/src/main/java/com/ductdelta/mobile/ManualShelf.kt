@@ -2,6 +2,7 @@ package com.ductdelta.mobile
 
 import androidx.compose.runtime.*
 import kotlinx.coroutines.*
+import org.json.JSONArray
 import java.io.IOException
 
 data class ManualUnit(val id:String,val model:String,val name:String)
@@ -31,12 +32,27 @@ class ManualShelf(private val store:ManualStore? = null) {
     var assigned by mutableStateOf(emptyList<ManualUnit>())
     private val protected get() = assigned.map { it.model }.toSet()
     private var closed = false
+    private class Citation(val page:Record,val epoch:Long,val refusal:Long)
+    private class PageRead { val refreshed = mutableSetOf<String>() }
+    private val reading = mutableMapOf<String,PageRead>()
+    private val recent = LinkedHashMap<String,Citation>(12,0.75f,true)
     fun stop() { downloads.values.toList().forEach { it.cancel() } }
-    fun close() { closed = true; stop(); store?.close() }
-    private suspend fun update(next:ManualState) {
+    fun close() { closed = true; recent.clear(); reading.clear(); stop(); store?.close() }
+    private suspend fun update(next:ManualState,replacing:String? = null) {
         currentCoroutineContext().ensureActive()
         if (closed) throw CancellationException()
-        if (next.revision > state.revision) state = next
+        if (replacing != null && (recent.isNotEmpty() || reading.isNotEmpty())) {
+            // A replacement can omit a page, or even the whole document.
+            val documents = listOf(state.index,next.index).flatMap { index ->
+                index.model(replacing).strings("ids").map { index.page(it).str("document_id") }
+            }.toSet()
+            recent.values.removeAll { it.page.str("document_id") in documents }
+            reading.values.forEach { it.refreshed.addAll(documents) }
+        }
+        if (next.revision > state.revision) {
+            state = next
+            recent.keys.removeAll { it in next.index.byID }
+        }
     }
     suspend fun load() {
         val disk = store ?: throw CancellationException()
@@ -60,7 +76,7 @@ class ManualShelf(private val store:ManualStore? = null) {
         if (closed) throw CancellationException()
         val started = state.revision
         val data = service.get(query("/library/prefetch","asset_ids" to unit.id),save = false)
-        update(withContext(Dispatchers.IO) { disk.replace(data,unit.model,unit.name,started) })
+        update(withContext(Dispatchers.IO) { disk.replace(data,unit.model,unit.name,started) },replacing = unit.model)
         val accepted = state.index.model(unit.model).strings("ids").toSet()
         for (item in data.rows("pages")) {
             if (item.id !in accepted || !state.index.page(item.id).flag("scan") ||
@@ -69,25 +85,59 @@ class ManualShelf(private val store:ManualStore? = null) {
             catch (e:IOException) { if (!service.signedIn || service.updateRequired || service.offline || e !is ServiceError) throw e }
         }
     }
+    // Keep up to twelve text copies in access order. Allow 128 KiB of UTF-16
+    // per page including warning entries. Never truncate a safety warning.
+    private fun remember(page:Record,epoch:Long,refusal:Long) {
+        val text = page.str("text")
+        val warnings = page.strings("warnings")
+        val size = warnings.sumOf { it.length + 16L } + text.length + page.str("document_title").length + page.str("kind").length
+        if (size > 65_536 || text.isBlank()) return
+        val copy = obj("id" to page.id,"document_id" to page.str("document_id"),"number" to page.int("number"),
+            "document_title" to page.str("document_title"),"kind" to page.str("kind"),"text" to text,"warnings" to JSONArray(warnings))
+        recent[page.id] = Citation(copy,epoch,refusal)
+        if (recent.size > 12) recent.remove(recent.keys.first())
+    }
     suspend fun page(id:String,service:Workspace):Record {
         val disk = store ?: throw CancellationException()
+        if (service.manuals !== this || closed) throw CancellationException()
+        val invalid = ServiceError(0,"Check the source page and try again.")
+        if (!validEditID(id)) throw invalid
         load()
+        val epoch = service.epoch
+        val refusal = service.pageRefusal(id)
+        recent.values.removeAll { it.epoch != epoch || it.page.id == id && it.refusal != refusal }
+        val read = PageRead()
+        reading[id] = read
+        fun current() = !closed && reading[id] === read && service.epoch == epoch && service.signedIn &&
+            !service.updateRequired && service.pageRefusal(id) == refusal
         try {
             val page = service.get("/library/pages/$id",save = false)
-            val old = state.index.page(id)
-            if (page.id != id || page.str("document_id").isEmpty() || page.int("number") <= 0 ||
+            currentCoroutineContext().ensureActive()
+            if (!current()) throw CancellationException()
+            val saved = state.index.byID[id]
+            val old = saved ?: recent.remove(id)?.page
+            val document = page.str("document_id")
+            if (page.id != id || !validEditID(document) || page.str("document_title").isBlank() ||
+                page.int("number") <= 0 || page.opt("text") !is String ||
                 page.optJSONArray("warnings")?.length() != page.strings("warnings").size ||
-                old.length() > 0 && (old.str("document_id") != page.str("document_id") || old.int("number") != page.int("number")))
-                throw ServiceError(0,"Check the source page and try again.")
+                old != null && (old.str("document_id") != document || old.int("number") != page.int("number"))) throw invalid
+            if (document in read.refreshed) return saved?.adding(obj("saved" to true)) ?: throw invalid
+            if (saved == null) remember(page,epoch,refusal)
             return page
         } catch (e:IOException) {
             val status = (e as? ServiceError)?.status ?: 0
             if (status == 403 || status == 404 || status == 410) {
+                recent.remove(id)
                 stale = stale + state.index.models.filter { id in it.strings("ids") }.map { it.id }
-                update(withContext(Dispatchers.IO) { disk.forget(id) })
-            } else if (!closed && service.signedIn && !service.updateRequired && (service.offline || status >= 500 || status == 429))
+                update(withContext(Dispatchers.IO + NonCancellable) { disk.forget(id) })
+            } else if (current() && currentCoroutineContext().isActive &&
+                (e !is ServiceError && service.offline || status >= 500 || status == 429)) {
                 state.index.byID[id]?.let { return it.adding(obj("saved" to true)) }
+                recent[id]?.let { return it.page.adding(obj("temporary" to true)) }
+            }
             throw e
+        } finally {
+            if (reading[id] === read) reading.remove(id)
         }
     }
     suspend fun image(id:String,address:String,service:Workspace):ByteArray {

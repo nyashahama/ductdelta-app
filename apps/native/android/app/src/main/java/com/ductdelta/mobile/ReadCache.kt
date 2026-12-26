@@ -21,6 +21,7 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
     private val marker = "$root\ncleanup"
     @Synchronized fun close() { closed = true }
     @Synchronized fun begin() = ++clock
+    @Synchronized fun pageRefusal(id:String):Long = refusedPages[id] ?: 0L
     private fun checkTicket(ticket:Long) {
         if (ticket < barrier) throw ServiceError(409,"Access changed while loading. Refresh to check again.")
     }

@@ -40,13 +40,32 @@ final class ManualShelf {
     var assigned:[ManualUnit] = []
     private var protected:Set<String> { Set(assigned.map(\.model)) }
     private var closed = false
+    private struct Citation {
+        let page:Record
+        let epoch:Int
+        let refusal:Int
+    }
+    private final class PageRead { var refreshed = Set<String>() }
+    private var reading = [String:PageRead]()
+    private var recent = [Citation]()
     init(_ store:ManualStore? = nil) { self.store = store }
     func stop() { for task in downloads.values { task.cancel() } }
-    func close() { closed = true; stop(); store?.close() }
-    private func update(_ next:ManualState) throws {
+    func close() { closed = true; recent.removeAll(); reading.removeAll(); stop(); store?.close() }
+    private func update(_ next:ManualState,replacing model:String? = nil) throws {
         try Task.checkCancellation()
         guard !closed else { throw CancellationError() }
-        if state.revision < next.revision { state = next }
+        if let model,!recent.isEmpty || !reading.isEmpty {
+            // A replacement can omit a page, or even the whole document.
+            let documents = Set([state.index,next.index].flatMap { index in
+                index.model(model).strings("ids").map { index.page($0).str("document_id") }
+            })
+            recent.removeAll { documents.contains($0.page.str("document_id")) }
+            for read in reading.values { read.refreshed.formUnion(documents) }
+        }
+        if state.revision < next.revision {
+            state = next
+            recent.removeAll { next.index.byID[$0.page.id] != nil }
+        }
     }
     func load() async throws {
         guard let store,!closed else { throw CancellationError() }
@@ -72,7 +91,7 @@ final class ManualShelf {
         let started = state.revision
         let data = try await service.get(query("/library/prefetch",[("asset_ids",unit.id)]),save:false)
         try Task.checkCancellation()
-        try update(await Task.detached(priority:.utility) { try store.replace(data,unit.model,unit.name,started:started) }.value)
+        try update(await Task.detached(priority:.utility) { try store.replace(data,unit.model,unit.name,started:started) }.value,replacing:unit.model)
         let accepted = Set(state.index.model(unit.model).strings("ids"))
         for item in data.rows("pages") where accepted.contains(item.id) && state.index.page(item.id).flag("scan")
             && !state.available.contains(item.id) && !item.str("image_url").isEmpty {
@@ -81,23 +100,64 @@ final class ManualShelf {
             catch { if !service.signedIn || service.updateRequired || service.offline || error is URLError { throw error } }
         }
     }
+    // Keep up to twelve text copies in access order. Allow 128 KiB of UTF-16
+    // per page including warning entries. Never truncate a safety warning.
+    private func remember(_ page:Record,_ epoch:Int,_ refusal:Int) {
+        let text = page.str("text"), warnings = page.strings("warnings")
+        let size = warnings.reduce(0) { $0 + $1.utf16.count + 16 }
+            + text.utf16.count + page.str("document_title").utf16.count + page.str("kind").utf16.count
+        guard size <= 65_536,!text.trimmed.isEmpty else { return }
+        let copy:Record = ["id":page.id,"document_id":page.str("document_id"),"number":page.int("number"),
+            "document_title":page.str("document_title"),"kind":page.str("kind"),"text":text,"warnings":warnings]
+        recent.append(Citation(page:copy,epoch:epoch,refusal:refusal))
+        if recent.count > 12 { recent.removeFirst() }
+    }
     func page(_ id:String,_ service:Workspace) async throws -> Record {
-        guard let store else { throw CancellationError() }
+        guard let store,service.manuals === self,!closed else { throw CancellationError() }
+        let invalid = ServiceError("Check the source page and try again.")
+        guard validEditID(id) else { throw invalid }
         try await load()
+        let epoch = service.epoch, refusal = service.pageRefusal(id)
+        recent.removeAll { $0.epoch != epoch || $0.page.id == id && $0.refusal != refusal }
+        let read = PageRead()
+        reading[id] = read
+        defer { if reading[id] === read { reading[id] = nil } }
+        var current:Bool {
+            !closed && reading[id] === read && service.epoch == epoch && service.signedIn && !service.updateRequired
+                && service.pageRefusal(id) == refusal
+        }
         do {
             let page = try await service.get("/library/pages/"+id,save:false)
-            let old = state.index.page(id)
-            guard page.id == id,!page.str("document_id").isEmpty,page.int("number") > 0,page["warnings"] is [String],
-                  old.isEmpty || old.str("document_id") == page.str("document_id") && old.int("number") == page.int("number")
-            else { throw ServiceError("Check the source page and try again.") }
+            try Task.checkCancellation()
+            guard current else { throw CancellationError() }
+            let saved = state.index.byID[id]
+            let old = saved ?? recent.first { $0.page.id == id }?.page
+            recent.removeAll { $0.page.id == id }
+            let document = page.str("document_id")
+            guard page.id == id,validEditID(document),!page.str("document_title").trimmed.isEmpty,
+                  page.int("number") > 0,page["text"] is String,page["warnings"] is [String],
+                  old == nil || old?.str("document_id") == document && old?.int("number") == page.int("number")
+            else { throw invalid }
+            if read.refreshed.contains(document) {
+                guard let saved else { throw invalid }
+                return saved.adding(["saved":true])
+            }
+            if saved == nil { remember(page,epoch,refusal) }
             return page
         } catch {
             let status = (error as? ServiceError)?.status ?? 0
             if [403,404,410].contains(status) {
+                recent.removeAll { $0.page.id == id }
                 for model in state.index.models where model.strings("ids").contains(id) { stale.insert(model.id) }
                 try update(await Task.detached(priority:.utility) { try store.forget(id) }.value)
-            } else if !closed,service.signedIn,!service.updateRequired, (service.offline || status >= 500 || status == 429),
-                      let page = state.index.byID[id] { return page.adding(["saved":true]) }
+            } else if current,!Task.isCancelled,(error is URLError && service.offline || status >= 500 || status == 429) {
+                if let page = state.index.byID[id] { return page.adding(["saved":true]) }
+                if let index = recent.firstIndex(where:{ $0.page.id == id }) {
+                    let copy = recent.remove(at:index)
+                    recent.append(copy)
+                    return copy.page.adding(["temporary":true])
+                }
+            }
             throw error
         }
     }

@@ -32,6 +32,11 @@ final class ReadCache: @unchecked Sendable {
         clock += 1
         return clock
     }
+    func pageRefusal(_ id:String) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return refusedPages[id] ?? 0
+    }
     private func checkTicket(_ ticket:Int) throws {
         guard ticket >= barrier else { throw ServiceError("Access changed while loading. Refresh to check again.",status:409) }
     }
