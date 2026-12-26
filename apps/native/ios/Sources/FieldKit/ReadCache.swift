@@ -32,6 +32,17 @@ final class ReadCache: @unchecked Sendable {
         clock += 1
         return clock
     }
+    private func checkTicket(_ ticket:Int) throws {
+        guard ticket >= barrier else { throw ServiceError("Access changed while loading. Refresh to check again.",status:409) }
+    }
+    // Uncached replies must still respect invalidation through the journal write.
+    func withCurrentAccess(_ ticket:Int,_ action:() throws -> Void) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !closed else { throw CancellationError() }
+        try checkTicket(ticket)
+        try action()
+    }
     // Commit order protects same-version data. Access follows request starts
     // or a direct local receipt. Rewriting a saved list grants no new access.
     private func written(_ path:String,_ start:Int?) {
@@ -227,7 +238,7 @@ final class ReadCache: @unchecked Sendable {
         try check()
         let filter = ReadFilter(request),path = filter.path
         let start = ticket ?? begin()
-        guard start >= barrier else { throw ServiceError("Access changed while loading. Refresh to check again.",status:409) }
+        try checkTicket(start)
         let now = ISO8601DateFormatter().string(from:Date())
         var next = directory
         var touched = [String]()

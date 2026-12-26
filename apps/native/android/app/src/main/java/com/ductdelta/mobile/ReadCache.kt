@@ -21,6 +21,15 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
     private val marker = "$root\ncleanup"
     @Synchronized fun close() { closed = true }
     @Synchronized fun begin() = ++clock
+    private fun checkTicket(ticket:Long) {
+        if (ticket < barrier) throw ServiceError(409,"Access changed while loading. Refresh to check again.")
+    }
+    // Uncached replies must still respect invalidation through the journal write.
+    @Synchronized fun withCurrentAccess(ticket:Long,action:() -> Unit) {
+        if (closed) throw CancellationException()
+        checkTicket(ticket)
+        action()
+    }
     // Commit order protects same-version data. Access follows request starts
     // or a direct local receipt. Rewriting a saved list grants no new access.
     private fun written(path:String,start:Long?) {
@@ -183,7 +192,7 @@ class ReadCache(private val storage:Storage,private val root:String,private val 
         val filter = ReadFilter(request)
         val path = filter.path
         val start = ticket ?: begin()
-        if (start < barrier) throw ServiceError(409,"Access changed while loading. Refresh to check again.")
+        checkTicket(start)
         val now = Instant.now().toString()
         val next = FieldDirectory(directory.snapshot)
         val touched = mutableListOf<String>()

@@ -522,12 +522,17 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         checkCurrent()
         val review = conflictReview(row) ?: changed()
         if (!review.canRecover || queue.none { it.id == row.id }) changed()
+        // A session read must remain valid while its job is loading.
+        val access = reads ?: changed()
+        val ticket = access.begin()
         suspend fun current(base:String,id:String):Record {
             if (id.isEmpty()) return obj()
             checkCurrent()
             if (!id.matches(Regex("[A-Za-z0-9_-]{1,100}"))) changed()
             val record = get(base + id,false)
-            if (record.id != id || record.flag("saved") || cached(base + id).int("version") > record.int("version")) changed()
+            access.withCurrentAccess(ticket) {
+                if (record.id != id || record.flag("saved") || access.read(base + id).int("version") > record.int("version")) changed()
+            }
             return record
         }
         val visit = current("/sessions/",review.session)
@@ -539,7 +544,9 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val edits = json(drafts.toString())
         if (plan.removeDraft.isNotEmpty()) edits.remove(plan.removeDraft)
         edits.put(plan.route.draft,Record(plan.fields))
-        persist(queue.filterNot { it.id in plan.removeIDs },edits)
+        access.withCurrentAccess(ticket) {
+            persist(queue.filterNot { it.id in plan.removeIDs },edits)
+        }
         return plan.route
     }
 

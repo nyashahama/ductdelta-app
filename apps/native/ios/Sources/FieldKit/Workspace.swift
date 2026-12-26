@@ -437,13 +437,17 @@ final class Workspace {
             guard signedIn,!updateRequired,!syncing,epoch == generation else { throw changed }
         }
         try check()
-        guard let review = conflictReview(row),review.canRecover,queue.contains(where:{ $0.id == row.id }) else { throw changed }
+        guard let cache = reads,let review = conflictReview(row),review.canRecover,queue.contains(where:{ $0.id == row.id }) else { throw changed }
+        // A session read must remain valid while its job is loading.
+        let ticket = cache.begin()
         func current(_ base:String,_ id:String) async throws -> Record {
             if id.isEmpty { return [:] }
             try check()
             guard id.range(of:#"^[A-Za-z0-9_-]{1,100}\z"#,options:.regularExpression) != nil else { throw changed }
             let record = try await get(base + id,save:false)
-            guard record.id == id,!record.flag("saved"),try cached(base + id).int("version") <= record.int("version") else { throw changed }
+            try cache.withCurrentAccess(ticket) {
+                guard record.id == id,!record.flag("saved"),try cache.read(base + id).int("version") <= record.int("version") else { throw changed }
+            }
             return record
         }
         let visit = try await current("/sessions/",review.session)
@@ -455,7 +459,9 @@ final class Workspace {
         var edits = drafts
         if !plan.removeDraft.isEmpty { edits.removeValue(forKey:plan.removeDraft) }
         edits[plan.route.draft] = plan.fields
-        try persist(queue.filter { !plan.removeIDs.contains($0.id) },edits)
+        try cache.withCurrentAccess(ticket) {
+            try persist(queue.filter { !plan.removeIDs.contains($0.id) },edits)
+        }
         return plan.route
     }
 
