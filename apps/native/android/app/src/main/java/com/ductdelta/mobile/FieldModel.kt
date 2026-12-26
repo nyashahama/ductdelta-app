@@ -132,6 +132,7 @@ fun Route.searchInput(name: String): Boolean =
 
 fun Route.resetSearch(name: String): Boolean =
     (searchInput(name) && name != "modelQuery") ||
+        (page == Page.IDENTIFY && name in listOf("site", "manufacturer", "model", "mode")) ||
         (page == Page.LIBRARY && name in listOf("filter", "kind", "document"))
 
 class FieldModel(app: Application) : AndroidViewModel(app) {

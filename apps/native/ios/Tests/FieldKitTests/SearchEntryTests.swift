@@ -13,6 +13,11 @@ final class SearchEntryTests: XCTestCase {
         XCTAssertFalse(Route(.new).searchInput("site"))
         XCTAssertFalse(Route(.job).searchInput("q"))
         XCTAssertFalse(Route(.library).searchInput("document"))
+        for key in ["site", "manufacturer", "model"] {
+            XCTAssertTrue(Route(.identify).resetSearch(key))
+        }
+        XCTAssertFalse(Route(.new).resetSearch("site"))
+        XCTAssertFalse(Route(.identify).resetSearch("voltage"))
     }
 
     @MainActor func testUnitSearchCannotRetainResultsAfterAddressOrSerialChanges() async throws {

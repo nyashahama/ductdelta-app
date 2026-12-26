@@ -20,6 +20,11 @@ class SearchEntryTests {
         assertFalse(Route(Page.LIBRARY).searchInput("document"))
         assertTrue(Route(Page.LIBRARY).resetSearch("document"))
         assertTrue(Route(Page.IDENTIFY).resetSearch("unit"))
+        for (key in listOf("site", "manufacturer", "model")) assertTrue(
+            Route(Page.IDENTIFY).resetSearch(key)
+        )
+        assertFalse(Route(Page.NEW).resetSearch("site"))
+        assertFalse(Route(Page.IDENTIFY).resetSearch("voltage"))
         assertTrue(Route(Page.NEW).resetSearch("siteQuery"))
         assertFalse(Route(Page.READING).resetSearch("unit"))
         assertFalse(Route(Page.LIBRARY).resetSearch("modelQuery"))

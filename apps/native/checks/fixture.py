@@ -41,6 +41,9 @@ pages = [
 ]
 codes = [dict(id="e7", document_id="guide", document_title=book["document_title"], page_number=4, page_id="fault",
               code="E7", meaning="Outdoor fan overload", probable_causes=["Fan obstruction"])]
+sites = [dict(id="0199d809-a273-7d9d-84f7-110e64672000", name="Grove Bakery", address="32 Grove Street", version=1),
+         dict(id="0199d809-a273-7d9d-84f7-110e64672001", name="Grove Bakery", address="84 Willow Lane", version=1)]
+
 prior = dict(order,id="prior",external_ref="WO-0970",status="closed",
              opened_at="2026-04-16T13:30:00Z",closed_at="2026-04-16T14:15:00Z",
              reported_fault="Poor cooling in the lobby",
@@ -221,6 +224,10 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if path == "/sites":
+            term = parse_qs(urlsplit(self.path).query).get("q", [""])[0].casefold()
+            return self.respond(dict(items=[row for row in sites if term in row["address"].casefold()
+                                           or term in row["name"].casefold()]))
         if path == "/jobs":
             params = parse_qs(urlsplit(self.path).query)
             term = params.get("q", [""])[0].casefold()

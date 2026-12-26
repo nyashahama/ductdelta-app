@@ -22,6 +22,14 @@ class SignInFixtureTests(unittest.TestCase):
         self.addCleanup(thread.join)
         self.addCleanup(self.server.shutdown)
 
+    def test_similar_sites_are_searchable_by_street(self):
+        for q,expected in [("Grove",["32 Grove Street","84 Willow Lane"]),("Willow",["84 Willow Lane"]),("Missing",[])]:
+            with closing(HTTPConnection(*self.server.server_address,timeout=3)) as connection:
+                connection.request("GET","/v1/sites?limit=50&q="+q,headers={"Authorization":"Bearer synthetic"})
+                response=connection.getresponse()
+                self.assertEqual(response.status,200)
+                self.assertEqual([row["address"] for row in json.load(response)["items"]],expected)
+
     def test_history_shows_an_earlier_job_with_the_right_report(self):
         with closing(HTTPConnection(*self.server.server_address, timeout=3)) as connection:
             connection.request("GET","/v1/jobs?assigned=me&view=history&include=details",headers={"Authorization":"Bearer synthetic"})

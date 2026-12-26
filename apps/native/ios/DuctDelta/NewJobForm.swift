@@ -2,6 +2,9 @@ import SwiftUI
 
 extension FieldScreen {
     @ViewBuilder var newJobForm: some View {
+        if field("siteMode") == "find" { jobSiteSearch } else { jobDetails }
+    }
+    @ViewBuilder private var jobDetails: some View {
         let saved = workspace.savedNewWork
         let saving = newWorkFields(m.fields) != saved
         heading("What’s the issue?", 30)
@@ -33,12 +36,8 @@ extension FieldScreen {
             }
         }
         kicker("Site · optional")
-        if field("siteMode") == "find" {
-            jobSiteSearch
-        } else {
-            jobSiteChoice
-            if !saved.isEmpty { RestartNewJob(model: m) }
-        }
+        jobSiteChoice
+        if !saved.isEmpty { RestartNewJob(model: m) }
     }
 
     @ViewBuilder var newJobFooter: some View {
@@ -79,12 +78,7 @@ extension FieldScreen {
 
     @ViewBuilder private var jobSiteSearch: some View {
         input("siteQuery", "Find a site", "Site name or address", done: { m.findJobSites() })
-        link("New site", "plus") { m.pickJobSite(new: true) }
-        link("Cancel search") {
-            m.fields["siteMode"] = nil
-            m.fields["siteQuery"] = nil
-            m.results = [:]
-        }
+        if focus != "siteQuery" { jobSiteActions }
         if m.results["items"] != nil && m.results.str("term") == field("siteQuery") {
             let sites = m.results.rows("items")
             if m.results.flag("saved") {
@@ -97,11 +91,27 @@ extension FieldScreen {
                         ? "No saved matches. Reconnect to search all sites." : "No matching sites.")
             }
             ForEach(sites, id: \.id) { site in
-                link(site.str("name"), "mappin", site.str("address")) { m.pickJobSite(site) }
+                link(site.str("name"), "mappin", site.str("address")) {
+                    focus = nil
+                    m.pickJobSite(site)
+                }
             }
             if !m.results.str("next_cursor").isEmpty {
                 action("More sites", primary: false) { m.findJobSites(more: true) }
             }
+        }
+        if focus == "siteQuery" { jobSiteActions }
+    }
+
+    @ViewBuilder private var jobSiteActions: some View {
+        link("New site", "plus") {
+            focus = nil
+            m.pickJobSite(new: true)
+            m.focusRequest = "site"
+        }
+        link("Cancel search") {
+            focus = nil
+            m.cancelJobSiteSearch()
         }
     }
 }

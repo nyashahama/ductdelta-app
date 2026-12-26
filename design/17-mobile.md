@@ -117,6 +117,10 @@ source paths, schema and web checks describe the earlier client.
   selected manual when searching and preserve short codes and punctuation.
   Distinguish missing pages from unavailable scans. Local text and diagrams
   remain usable across a restart without a connection.
+- Inside New job, give the site picker the full form area. Back or Cancel
+  search returns to the original issue and site. While typing, put matching
+  addresses ahead of New site and Cancel search. Changing a site name,
+  manufacturer or model clears the earlier identification results.
 - On New job, keep the relevant action above the keyboard. Search sites
   while choosing a site. A failed draft write replaces the action with
   Retry saving draft. A successful local retry clears its warning and

@@ -19,6 +19,10 @@ import androidx.compose.ui.unit.dp
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FieldModel.NewJobForm() {
+    if (field("siteMode") == "find") {
+        JobSiteSearch()
+        return
+    }
     val saved = workspace.savedNewWork
     val saving = newWorkFields(fields) != saved
     Heading("What’s the issue?", 30)
@@ -66,12 +70,8 @@ fun FieldModel.NewJobForm() {
         }
     }
     Kicker("Site · optional")
-    if (field("siteMode") == "find") {
-        JobSiteSearch()
-    } else {
-        JobSiteChoice()
-        if (saved.isNotEmpty()) RestartNewJob()
-    }
+    JobSiteChoice()
+    if (saved.isNotEmpty()) RestartNewJob()
 }
 
 @Composable
@@ -127,11 +127,8 @@ private fun FieldModel.JobSiteChoice() {
 @Composable
 private fun FieldModel.JobSiteSearch() {
     Input("siteQuery", "Find a site", "Site name or address", onSearch = { findJobSites() })
-    Link("New site", Icons.Default.Add) { pickJobSite(new = true) }
-    Link("Cancel search") {
-        fields = fields - "siteMode" - "siteQuery"
-        results = obj()
-    }
+    val typing = LocalTypingHeight.current > 0
+    if (!typing) JobSiteActions()
     if (results.has("items") && results.str("term") == field("siteQuery")) {
         val sites = results.rows("items")
         if (results.flag("saved")) {
@@ -151,6 +148,16 @@ private fun FieldModel.JobSiteSearch() {
         if (results.str("next_cursor").isNotEmpty())
             Action("More sites", false, enabled = !busy) { findJobSites(more = true) }
     }
+    if (typing) JobSiteActions()
+}
+
+@Composable
+private fun FieldModel.JobSiteActions() {
+    Link("New site", Icons.Default.Add) {
+        pickJobSite(new = true)
+        focusRequest = "site"
+    }
+    Link("Cancel search") { cancelJobSiteSearch() }
 }
 
 private data class RestartRequest(

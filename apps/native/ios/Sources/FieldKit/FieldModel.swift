@@ -72,6 +72,7 @@ struct Route: Hashable {
 
     func resetSearch(_ name: String) -> Bool {
         (searchInput(name) && name != "modelQuery")
+            || (page == .identify && ["site", "manufacturer", "model", "mode"].contains(name))
             || (page == .library && ["filter", "kind", "document"].contains(name))
     }
 

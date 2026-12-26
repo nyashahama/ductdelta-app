@@ -39,7 +39,8 @@ final class FieldUITests: XCTestCase {
         let lazyRow =
             label.hasPrefix("View issue photo") || label.hasPrefix("reference-")
             || [
-                "Sign out", "Start over", "Saved drafts", "Signed-in devices", "Edit report", "Save edits",
+                "Choose a site", "Change site", "Sign out", "Start over", "Saved drafts", "Signed-in devices",
+                "Edit report", "Save edits",
                 "Start diagnosis", "View latest report", "View nameplate", "View report",
             ].contains(label)
         let button = lazyRow ? reveal(label) : app.buttons[label].firstMatch
@@ -341,6 +342,27 @@ final class FieldUITests: XCTestCase {
         capture("48-job-keyboard")
         tap("dismiss-keyboard")
         XCTAssertTrue(app.staticTexts["Draft saved on this phone"].waitForExistence(timeout: 15))
+        tap("Choose a site")
+        let sites = app.buttons.matching(NSPredicate(format: "label == %@", "Grove Bakery"))
+        XCTAssertTrue(sites.element(boundBy: 1).waitForExistence(timeout: 15))
+        XCTAssertEqual(sites.element(boundBy: 0).value as? String, "32 Grove Street")
+        XCTAssertEqual(sites.element(boundBy: 1).value as? String, "84 Willow Lane")
+        capture("61-sites")
+        type("siteQuery", "Willow")
+        tap("Search sites")
+        ready(sites.firstMatch, "Grove Bakery")
+        XCTAssertEqual(sites.count, 1)
+        XCTAssertEqual(sites.firstMatch.value as? String, "84 Willow Lane")
+        sites.firstMatch.tap()
+        let address = app.staticTexts["84 Willow Lane"].firstMatch
+        XCTAssertTrue(reveal(address).waitForExistence(timeout: 10))
+        ready(address, "84 Willow Lane")
+        capture("62-site-picked")
+        tap("Change site")
+        XCTAssertTrue(sites.element(boundBy: 1).waitForExistence(timeout: 15))
+        tap("Back")
+        XCTAssertTrue(reveal(address).waitForExistence(timeout: 10))
+        XCTAssertEqual(fault.value as? String, "Check fan coil")
         tap("Back")
         tap("Profile")
         tap("Sign out")
