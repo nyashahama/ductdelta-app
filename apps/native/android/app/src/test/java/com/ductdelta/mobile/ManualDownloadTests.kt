@@ -1,5 +1,8 @@
 package com.ductdelta.mobile
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.junit.Assert.*
@@ -32,6 +35,39 @@ class ManualDownloadTests {
             val index = ManualIndex(saved.index.snapshot.put("models",JSONArray().put(entry)))
             assertFalse(ManualState(index).recent(unit.model))
         }
+    }
+
+    @Test fun downloadUsesTheShelfOfTheRequestingAccount() = runBlocking {
+        val api = ServiceStub()
+        val original = api.restore()
+        val other = api.restore("second")
+        api.request = { _,_ -> bundle(text) }
+        val error = runCatching { original.manuals.fetch(unit,other) }.exceptionOrNull()
+        assertTrue(error is kotlinx.coroutines.CancellationException)
+        assertTrue(original.manuals.state.index.byID.isEmpty())
+        assertTrue(other.manuals.state.index.byID.isEmpty())
+    }
+
+    @Test fun changedModelReplacesAnActiveDownloadForTheSameUnit() = runBlocking {
+        val api = ServiceStub()
+        val work = api.restore()
+        val replacement = ManualUnit(unit.id,"new","Replacement")
+        val started = CompletableDeferred<Unit>()
+        val next = bundle(text.adding(obj("id" to "new-page","document_id" to "new-doc"))).put("equipment_model_id","new")
+        api.request = { _,_ ->
+            api.request = { _,_ -> next }
+            started.complete(Unit)
+            delay(1000)
+            bundle(text)
+        }
+        val original = async { work.manuals.fetch(unit,work) }
+        started.await()
+        work.manuals.fetch(replacement,work)
+        assertTrue(runCatching { original.await() }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        assertTrue(work.manuals.downloads.isEmpty())
+        assertTrue(work.manuals.state.index.pages(unit.model).isEmpty())
+        assertEquals(listOf("new-page"),work.manuals.state.index.pages("new").map { it.id })
+        assertFalse(unit.id in work.manuals.state.changed)
     }
 
     @Test fun mixedBundleRequiresOnlyAdvertisedScansOnDisk() = runBlocking {

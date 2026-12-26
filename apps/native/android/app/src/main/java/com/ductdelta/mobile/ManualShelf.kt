@@ -72,8 +72,18 @@ class ManualShelf(private val store:ManualStore? = null) {
         update(withContext(Dispatchers.IO) { disk.load() })
     }
     suspend fun fetch(unit:ManualUnit,service:Workspace) = supervisorScope {
-        downloads[unit.id]?.let { return@supervisorScope it.second.await() }
-        val task = async(start = CoroutineStart.LAZY) { download(unit,service) }
+        if (closed || service.manuals !== this@ManualShelf) throw CancellationException()
+        val previous = downloads[unit.id]
+        if (previous != null && previous.first == unit.model && !previous.second.isCancelled) {
+            return@supervisorScope previous.second.await()
+        }
+        // A corrected model needs a new response. Let any outstanding disk
+        // write finish before checking the new match for the same equipment.
+        previous?.second?.cancel()
+        val task = async(start = CoroutineStart.LAZY) {
+            previous?.second?.join()
+            download(unit,service)
+        }
         downloads[unit.id] = unit.model to task
         try {
             task.await()
@@ -81,12 +91,14 @@ class ManualShelf(private val store:ManualStore? = null) {
         } catch (e:Exception) {
             if (e !is CancellationException) stale = stale + unit.model
             throw e
-        } finally { downloads.remove(unit.id) }
+        } finally {
+            if (downloads[unit.id]?.second === task) downloads.remove(unit.id)
+        }
         Unit
     }
     private suspend fun download(unit:ManualUnit,service:Workspace) {
         val disk = store ?: throw CancellationException()
-        if (closed) throw CancellationException()
+        if (closed || service.manuals !== this) throw CancellationException()
         val started = state.revision
         val data = try {
             service.get(query("/library/prefetch","asset_ids" to unit.id),save = false)

@@ -30,6 +30,39 @@ final class ManualDownloadTests:XCTestCase {
         }
     }
 
+    @MainActor func testDownloadUsesTheShelfOfTheRequestingAccount() async throws {
+        let api = ServiceStub(), original = try api.restore()
+        let other = try api.restore("second")
+        api.request = { [self] _,_ in bundle([text]) }
+        do { try await original.manuals.fetch(unit,other); XCTFail("Foreign shelf accepted the download") }
+        catch is CancellationError {}
+        XCTAssertTrue(original.manuals.state.index.byID.isEmpty)
+        XCTAssertTrue(other.manuals.state.index.byID.isEmpty)
+    }
+
+    @MainActor func testChangedModelReplacesAnActiveDownloadForTheSameUnit() async throws {
+        let api = ServiceStub(), work = try api.restore()
+        let replacement = ManualUnit(id:unit.id,model:"new",name:"Replacement")
+        let started = expectation(description:"Original download started")
+        let first = bundle([text])
+        let next = bundle([text.adding(["id":"new-page","document_id":"new-doc"])]).adding(["equipment_model_id":"new"])
+        api.request = { _,_ in
+            api.request = { _,_ in next }
+            started.fulfill()
+            try await Task.sleep(for:.seconds(1))
+            return first
+        }
+        let original = Task { [unit] in try await work.manuals.fetch(unit,work) }
+        await fulfillment(of:[started],timeout:3)
+        try await work.manuals.fetch(replacement,work)
+        do { try await original.value; XCTFail("An old model cannot satisfy the new request") }
+        catch is CancellationError {}
+        XCTAssertTrue(work.manuals.downloads.isEmpty)
+        XCTAssertTrue(work.manuals.state.index.pages(unit.model).isEmpty)
+        XCTAssertEqual(work.manuals.state.index.pages("new").map(\.id),["new-page"])
+        XCTAssertFalse(work.manuals.state.changed.contains(unit.id))
+    }
+
     @MainActor func testMixedBundleRequiresOnlyAdvertisedScansOnDisk() async throws {
         let api = ServiceStub(), work = try api.restore()
         let response = bundle([text,scan])

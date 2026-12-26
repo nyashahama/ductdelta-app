@@ -87,10 +87,21 @@ final class ManualShelf {
     }
     func fetch(_ unit:ManualUnit,_ service:Workspace) async throws {
         try Task.checkCancellation()
-        if let active = downloads[unit.id] { return try await active.task.value }
-        let task = Task { try await download(unit,service) }
+        guard !closed, service.manuals === self else { throw CancellationError() }
+        let previous = downloads[unit.id]
+        if let active = previous, active.model == unit.model, !active.task.isCancelled {
+            return try await active.task.value
+        }
+        // A corrected model needs a new response. Let any outstanding disk
+        // write finish before checking the new match for the same equipment.
+        previous?.task.cancel()
+        let task = Task {
+            if let previous { _ = await previous.task.result }
+            try Task.checkCancellation()
+            try await download(unit,service)
+        }
         downloads[unit.id] = (unit.model,task)
-        defer { downloads[unit.id] = nil }
+        defer { if downloads[unit.id]?.task == task { downloads[unit.id] = nil } }
         do {
             try await task.value
             if state.index.model(unit.model).int("checked") == 0 { stale.insert(unit.model) }
@@ -101,7 +112,7 @@ final class ManualShelf {
         }
     }
     private func download(_ unit:ManualUnit,_ service:Workspace) async throws {
-        guard let store,!closed else { throw CancellationError() }
+        guard let store,!closed,service.manuals === self else { throw CancellationError() }
         let started = state.revision
         let data:Record
         do {
