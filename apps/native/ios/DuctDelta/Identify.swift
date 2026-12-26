@@ -53,7 +53,7 @@ extension FieldScreen {
         action("Find existing sites",primary:false) { m.search(query("/sites",[("q",field("site")),("limit","50")])) }
         ForEach(m.results.rows("items").filter { $0["name"] != nil },id:\.id) { site in
             link(site.str("name"),"mappin",site.str("address")) {
-                set("site",site.str("name")); set("siteId",site.id); set("selectedSite",site.str("name"))
+                for (key,value) in newSiteFields(site) { set(key,value) }
                 m.results = [:]
             }
         }

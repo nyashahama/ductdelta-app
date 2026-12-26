@@ -335,7 +335,8 @@ private suspend fun FieldModel.readPlate() {
         Action("Find existing sites", false) { search(query("/sites","q" to field("site"),"limit" to "50")) }
         results.rows("items").filter { it.has("name") }.forEach { site ->
             Link(site.str("name"),Icons.Default.Place,site.str("address")) {
-                set("site",site.str("name")); set("siteId",site.id); set("selectedSite",site.str("name")); results = obj()
+                newSiteFields(site).forEach { (key,value) -> set(key,value) }
+                results = obj()
             }
         }
         val existing = field("siteId").isNotBlank() && field("selectedSite") == field("site")

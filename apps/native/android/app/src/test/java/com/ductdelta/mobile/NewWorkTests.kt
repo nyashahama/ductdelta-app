@@ -94,4 +94,67 @@ class NewWorkTests {
         work.sync()
         assertFalse(work.drafts.has(destination))
     }
+
+    @Test fun writeFailureLeavesDraftAndQueueTogetherForRetry() {
+        val api = ServiceStub()
+        val initial = api.restore()
+        initial.saveDraft(form,Record(fields))
+        val storage = object:Storage {
+            var full = true
+            override fun read(key:String) = api.storage.read(key)
+            override fun clear(scope:String) = api.storage.clear(scope)
+            override fun write(key:String,bytes:ByteArray?) {
+                if (full && key.endsWith("\nwork")) throw ServiceError(0,"Storage full")
+                api.storage.write(key,bytes)
+            }
+        }
+        val work = Workspace(api.origin,api,storage)
+        work.restore()
+        val key = work.newWorkID
+        assertThrows(ServiceError::class.java) { work.queueNewJob(fields,key) }
+        assertEquals(fields,work.savedNewWork)
+        assertTrue(work.queue.isEmpty())
+        val again = api.restore()
+        assertEquals(key,again.newWorkID)
+        assertFalse(again.drafts.has(Route(Page.IDENTIFY,key,"",1).draft))
+        storage.full = false
+        work.queueNewJob(fields,key)
+        assertEquals(key,work.queue.single().obj("body").id)
+        assertFalse(work.drafts.has(form))
+    }
+
+    @Test fun transientSearchAndRecreatedDraftWithSameWords() {
+        val work = ServiceStub().restore()
+        work.saveDraft(form,obj("siteQuery" to "West","siteMode" to "find"))
+        assertFalse(work.drafts.has(form))
+        work.saveDraft(form,obj("siteQuery" to "West","fault" to "Buzzing"))
+        assertFalse(work.drafts.obj(form).has("siteQuery"))
+        val previous = work.newWorkID
+        work.saveDraft(form,null)
+        val same = mapOf("fault" to "Buzzing")
+        work.saveDraft(form,Record(same))
+        assertNotEquals(previous,work.newWorkID)
+        assertEquals(same,work.restartNewWork(same,work.epoch,previous))
+        assertEquals(same,work.savedNewWork)
+    }
+
+    @Test fun assignmentKeepsSiteUntilMatchingReceipt() = runBlocking {
+        val api = ServiceStub()
+        val work = api.restore()
+        work.queueNewJob(fields,job)
+        val patch = change(job,"/jobs/$job",obj("asset_id" to "unit"),method = "PATCH",version = 1)
+        work.enqueue(listOf(patch),destination)
+        assertTrue(jobSiteOnly(work.drafts.obj(destination),job))
+        val open = obj("id" to job,"version" to 1,"status" to "open","assigned_to" to "tech")
+        api.request = { _,body ->
+            val receipts = body!!.rows("mutations").map { row ->
+                val result = if (row.id == patch.id) open.adding(obj("asset_id" to "unit","version" to 2)) else open
+                obj("id" to row.id,"status" to 200,"body" to result)
+            }
+            obj("results" to JSONArray(receipts))
+        }
+        work.sync()
+        assertTrue(work.queue.isEmpty())
+        assertFalse(work.drafts.has(destination))
+    }
 }

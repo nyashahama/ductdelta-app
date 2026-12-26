@@ -89,3 +89,70 @@ final class NewWorkTests: XCTestCase {
         XCTAssertNil(work.drafts[destination])
     }
 }
+
+private final class NewWorkStorage:Storage {
+    let base: TestStorage
+    var full = true
+    init(_ storage:TestStorage) { base = storage }
+    func read(_ key:String) -> Data? { base.read(key) }
+    func clear(_ scope:String) { base.clear(scope) }
+    func write(_ key:String,_ data:Data?) throws {
+        if full && key.hasSuffix("\nwork") { throw ServiceError("Storage full") }
+        base.write(key,data)
+    }
+}
+
+extension NewWorkTests {
+    @MainActor func testWriteFailureLeavesDraftAndQueueTogetherForRetry() async throws {
+        let api = ServiceStub(), initial = try api.restore()
+        try initial.saveDraft(form,fields:fields)
+        let storage = NewWorkStorage(api.storage)
+        let work = Workspace(origin:api.origin,api:api,storage:storage)
+        try work.restore()
+        let key = work.newWorkID
+        XCTAssertThrowsError(try work.queueNewJob(fields,id:key))
+        XCTAssertEqual(work.savedNewWork,fields)
+        XCTAssertTrue(work.queue.isEmpty)
+        let again = try api.restore()
+        XCTAssertEqual(again.newWorkID,key)
+        XCTAssertNil(again.drafts[Route(.identify,key,"",1).draft])
+        storage.full = false
+        try work.queueNewJob(fields,id:key)
+        XCTAssertEqual(work.queue.first?.obj("body").id,key)
+        XCTAssertNil(work.drafts[form])
+    }
+
+    @MainActor func testTransientSearchAndRecreatedDraftWithSameWords() async throws {
+        let work = try ServiceStub().restore()
+        try work.saveDraft(form,fields:["siteQuery":"West","siteMode":"find"])
+        XCTAssertNil(work.drafts[form])
+        try work.saveDraft(form,fields:["siteQuery":"West","fault":"Buzzing"])
+        XCTAssertNil(work.drafts.obj(form)["siteQuery"])
+        let previous = work.newWorkID
+        try work.saveDraft(form,fields:nil)
+        let same = ["fault":"Buzzing"]
+        try work.saveDraft(form,fields:same)
+        XCTAssertNotEqual(work.newWorkID,previous)
+        XCTAssertEqual(try work.restartNewWork(same,epoch:work.epoch,key:previous),same)
+        XCTAssertEqual(work.savedNewWork,same)
+    }
+
+    @MainActor func testAssignmentKeepsSiteUntilMatchingReceipt() async throws {
+        let api = ServiceStub(), work = try api.restore()
+        try work.queueNewJob(fields,id:job)
+        let patch = change(job,"/jobs/"+job,["asset_id":"unit"],method:"PATCH",version:1)
+        try work.enqueue([patch],draft:destination)
+        XCTAssertTrue(jobSiteOnly(work.drafts.obj(destination),job))
+        let open:Record = ["id":job,"version":1,"status":"open","assigned_to":"tech"]
+        api.request = { _,body in
+            let receipts:[Record] = (body?.rows("mutations") ?? []).map { row in
+                let result = row.id == patch.id ? open.adding(["asset_id":"unit","version":2]) : open
+                return ["id":row.id,"status":200,"body":result]
+            }
+            return ["results":receipts]
+        }
+        try await work.sync()
+        XCTAssertTrue(work.queue.isEmpty)
+        XCTAssertNil(work.drafts[destination])
+    }
+}
