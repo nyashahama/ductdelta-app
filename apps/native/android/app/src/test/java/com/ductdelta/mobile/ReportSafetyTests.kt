@@ -63,6 +63,33 @@ class ReportSafetyTests {
         assertNull(acceptedCause(feedback("unsafe_suggestion",false)))
     }
 
+    @Test fun readOnlyVisitsCarryLocalSafetyHoldsWithoutUnsentAnswers() {
+        val api = ServiceStub()
+        val work = api.restore()
+        val flag = event("visit","feedback",obj("for_card_seq" to 2,"reason" to "unsafe_suggestion","request_alternative" to false))
+        work.enqueue(listOf(flag))
+        work.discard("visit")
+        val restored = api.restore()
+        restored.enqueue(listOf(event("visit","note",obj("text" to "Unsent observation"))))
+        val held = restored.displayVisit(proposal,readOnly = true)
+        assertNull(currentCard(held))
+        assertTrue(held.rows("events").any(::safetyStop))
+        assertFalse(held.rows("events").any { it.flag("pending") })
+    }
+
+    @Test fun changingFollowUpRetainsTextAndClearsOnlyDecisions() {
+        val fields = mapOf("result" to "restored","after" to "22","confirmAfter" to "22",
+            "restored" to "Cycle tested","unverified" to "Breaker locked")
+        assertEquals(fields,changedReading(fields,"22"))
+        for (input in listOf("23","")) {
+            val next = changedReading(fields,input)
+            assertFalse(next.containsKey("result"))
+            assertFalse(next.containsKey("confirmAfter"))
+            assertEquals("Cycle tested",next["restored"])
+            assertEquals("Breaker locked",next["unverified"])
+        }
+    }
+
     @Test fun decisionOpensFromLocalEvidenceWhileTheSendContinues() = runBlocking {
         val api = ServiceStub()
         val work = api.restore()
@@ -91,6 +118,12 @@ class ReportSafetyTests {
         assertTrue(sent)
         assertEquals(409,work.queue.first().int("status"))
         assertNull(acceptedCause(work.currentDecision(route,job).visit))
+        val current = work.closeEvidence(decision.target,job)
+        assertTrue(current.refused)
+        assertNull(acceptedCause(current.visit))
+        assertEquals(listOf(row.id),work.queue.map { it.id })
+        work.store("/jobs/job",job.adding(obj("version" to 4,"assigned_to" to "other")))
+        assertTrue(runCatching { work.closeEvidence(decision.target,job) }.isFailure)
         work.store("/jobs/job",job.adding(obj("assigned_to" to "other")))
         assertTrue(runCatching { work.currentDecision(route,job) }.isFailure)
     }

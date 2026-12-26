@@ -103,7 +103,7 @@ extension FieldModel {
         guard record.id == route.id,record.str("asset_id") == route.context,record.int("version") == route.version else {
             throw ServiceError("Review the updated work order before saving.")
         }
-        if !edit { try workspace.checkJob(record,route.id,route.context) }
+        if !edit { try reconcileRepair() }
         let fix = try reportBody(edit:edit), session = record.obj("session")
         let row:Record
         if edit { row = change(route.id,"/fix-records/" + route.id,fix,method:"PATCH",version:route.version) }

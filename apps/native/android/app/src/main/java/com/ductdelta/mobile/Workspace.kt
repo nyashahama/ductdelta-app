@@ -383,8 +383,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     }
 
     // Removing an unsent mutation cannot make the disputed instruction safe again.
-    fun displayVisit(record:Record): Record {
-        val view = sessionView(record,queue)
+    fun displayVisit(record:Record,readOnly:Boolean = false): Record {
+        val view = if (readOnly) record else sessionView(record,queue)
         val events = view.rows("events")
         if (record.id in holds && events.none(::safetyStop)) {
             val hold = obj("kind" to "local_safety_stop","seq" to ((events.lastOrNull()?.int("seq") ?: 0) + 1),

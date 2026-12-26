@@ -74,7 +74,13 @@ extension FieldModel {
             try await workspace.sendDecision { [weak self] in
                 guard let self else { return }
                 if signedIn && !workspace.signedIn { streamFailed(CancellationError()); return }
-                guard generation == workspace.epoch,route == screen,!busy else { return }
+                guard generation == workspace.epoch,!busy else { return }
+                if route.page == .repair,route.id == job.id,record.obj("session").id == screen.id {
+                    do { try reconcileRepair() } catch { self.error = error.localizedDescription }
+                    revision += 1
+                    return
+                }
+                guard route == screen else { return }
                 if let latest = try? workspace.cached(screen.path),latest.id == screen.id {
                     record = latest
                     revision += 1

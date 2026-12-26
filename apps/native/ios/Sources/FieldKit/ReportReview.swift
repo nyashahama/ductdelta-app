@@ -29,7 +29,8 @@ extension FieldModel {
         let active = ["active","concluded"].contains(summary.str("status"))
         let id = closing ? (active ? summary.id : "") : record.str("session_id")
         results = [:]
-        if let acceptedVisit,closing,acceptedVisit.id == id {
+        guard id.isEmpty || validReportSession(id) else { throw ServiceError("The visit does not match this report.") }
+        if let acceptedVisit,closing,acceptedVisit.id == id,acceptedVisit.str("job_id") == job {
             results = acceptedVisit
         } else if !id.isEmpty {
             do {
@@ -37,7 +38,7 @@ extension FieldModel {
                 guard visit.id == id, visit.str("job_id") == job else {
                     throw ServiceError("The visit does not match this report.")
                 }
-                results = closing ? workspace.displayVisit(keepingSteps(visit,summary)) : visit
+                results = closing ? workspace.displayVisit(keepingSteps(visit,summary)) : workspace.displayVisit(visit,readOnly:true)
                 if closing && missingStep(results) { results["missing"] = true }
             } catch {
                 if !workspace.signedIn || workspace.updateRequired { throw error }
@@ -52,8 +53,8 @@ extension FieldModel {
         } else if closing, !fields.isEmpty {
             let reviewed = reviewRepair(fields,evidenceKey,stopped || results.flag("missing"))
             if reviewed != fields {
-                try workspace.saveDraft(route.draft,fields:reviewed)
                 fields = reviewed
+                try workspace.saveDraft(route.draft,fields:reviewed)
             }
         }
         if route.page == .edit && record.int("version") == route.version && record.str("asset_id") == route.context {

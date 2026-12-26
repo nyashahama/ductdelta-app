@@ -235,6 +235,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             fields = fields - "pageCount"
         }
         if (name == "modelQuery") modelOptions = emptyList()
+        if (name == "after") fields = changedReading(fields,value)
         fields = fields + (name to value)
         if (supplyWarnings.isNotEmpty()) supplyWarnings = SupplyRows(fields).warnings(supplyWarnings)
         if (name.startsWith("remove")) focusRequest = ""

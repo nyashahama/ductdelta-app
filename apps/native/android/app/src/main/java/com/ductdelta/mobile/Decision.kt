@@ -67,7 +67,11 @@ fun FieldModel.decide(seq:Int,accept:Boolean) {
         fields = remainingVisitFields(fields,row)
         workspace.sendDecision(viewModelScope) {
             if (signedIn && !workspace.signedIn) streamFailed(CancellationException())
-            else if (generation == workspace.epoch && route == screen && !busy) {
+            else if (generation == workspace.epoch && !busy && route.page == Page.REPAIR &&
+                route.id == job.id && record.obj("session").id == screen.id) {
+                runCatching { reconcileRepair() }.onFailure { error = it.message ?: "Review the visit in Sync." }
+                revision++
+            } else if (generation == workspace.epoch && route == screen && !busy) {
                 val latest = runCatching { workspace.cached(screen.path) }.getOrNull()
                 if (latest?.id == screen.id) {
                     record = latest

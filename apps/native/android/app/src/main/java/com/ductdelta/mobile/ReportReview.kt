@@ -27,12 +27,13 @@ suspend fun FieldModel.prepareReport(acceptedVisit:Record? = null) {
     val active = summary.str("status") in listOf("active","concluded")
     val id = if (closing) (if (active) summary.id else "") else record.str("session_id")
     results = obj()
-    if (acceptedVisit != null && closing && acceptedVisit.id == id) results = acceptedVisit
+    if (id.isNotEmpty() && !validReportSession(id)) throw ServiceError(0,"The visit does not match this report.")
+    if (acceptedVisit != null && closing && acceptedVisit.id == id && acceptedVisit.str("job_id") == job) results = acceptedVisit
     else if (id.isNotBlank()) {
         try {
             val visit = workspace.get("/sessions/$id")
             if (visit.id != id || visit.str("job_id") != job) throw ServiceError(0,"The visit does not match this report.")
-            results = if (closing) workspace.displayVisit(keepingSteps(visit,summary)) else visit
+            results = if (closing) workspace.displayVisit(keepingSteps(visit,summary)) else workspace.displayVisit(visit,readOnly = true)
             if (closing && missingStep(results)) results = results.adding(obj("missing" to true))
         } catch (e:IOException) {
             if (!workspace.signedIn || workspace.updateRequired) throw e
@@ -45,8 +46,8 @@ suspend fun FieldModel.prepareReport(acceptedVisit:Record? = null) {
     } else if (closing && fields.isNotEmpty()) {
         val reviewed = reviewRepair(fields,evidenceKey,stopped || results.flag("missing"))
         if (reviewed != fields) {
-            workspace.saveDraft(route.draft,Record(reviewed))
             fields = reviewed
+            workspace.saveDraft(route.draft,Record(reviewed))
         }
     }
     if (route.page == Page.EDIT && record.int("version") == route.version && record.str("asset_id") == route.context) {

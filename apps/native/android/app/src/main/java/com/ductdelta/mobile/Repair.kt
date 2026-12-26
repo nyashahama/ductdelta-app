@@ -174,7 +174,7 @@ fun FieldModel.prefill(report: Record) {
             if (edit && !editChanged) { open(Route(Page.REPORT,id),replace = true); return@perform }
             if (record.id != route.id || record.str("asset_id") != route.context || record.int("version") != route.version)
                 throw ServiceError(0,"Review the updated work order before saving.")
-            if (!edit) workspace.checkJob(record,route.id,route.context)
+            if (!edit) reconcileRepair()
             val fix = reportBody(edit)
             val row = when {
                 edit -> change(id,"/fix-records/$id",fix,"PATCH",route.version)

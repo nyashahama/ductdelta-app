@@ -41,7 +41,7 @@ extension FieldScreen {
 
     @ViewBuilder var visit: some View {
         let readOnly = [.evidence,.log].contains(route.page)
-        let session = readOnly ? data : workspace.displayVisit(data)
+        let session = workspace.displayVisit(data,readOnly:readOnly)
         let card = currentCard(session)
         let events = session.rows("events")
         let status = session.str("status")

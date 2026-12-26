@@ -258,6 +258,10 @@ final class FieldModel {
             fields["pageCount"] = ""
         }
         if name == "modelQuery" { modelOptions = [] }
+        if name == "after",fields[name,default:""] != value {
+            fields["result"] = nil
+            fields["confirmAfter"] = nil
+        }
         fields[name] = value
         if !supplyWarnings.isEmpty { supplyWarnings = SupplyRows(fields).warnings(supplyWarnings) }
         if name.hasPrefix("remove") { focusRequest = "" }

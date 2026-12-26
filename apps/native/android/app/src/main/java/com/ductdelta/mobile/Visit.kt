@@ -48,7 +48,7 @@ private fun FieldModel.addMedia(bytes:ByteArray,kind:String,details:Record) = pe
 
 @Composable fun FieldModel.Visit() {
     val readOnly = route.page in listOf(Page.EVIDENCE,Page.LOG)
-    val view = if (readOnly) record else workspace.displayVisit(record)
+    val view = workspace.displayVisit(record,readOnly = readOnly)
     val card = currentCard(view)
     val events = view.rows("events")
     val status = view.str("status")

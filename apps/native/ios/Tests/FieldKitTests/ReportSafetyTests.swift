@@ -198,10 +198,65 @@ final class ReportSafetyTests: XCTestCase {
         let decision = try work.currentDecision(route,job)
         XCTAssertEqual(acceptedCause(decision.visit),"Fan motor")
         XCTAssertNil(decision.visit["action"])
+        let model = FieldModel(workspace:work,specs:[:])
+        model.signedIn = true
+        try await model.open(decision.target,review:decision)
+        model.set("action","Replaced fuse")
+        model.set("notes","Customer requested a call")
+        model.set("result","restored")
+        model.set("restored","Ran two cycles")
         for await _ in done.stream {}
         XCTAssertTrue(sent)
         XCTAssertEqual(work.queue.first?.int("status"),409)
         XCTAssertNil(acceptedCause(try work.currentDecision(route,job).visit))
+        do { try await model.closeOut(); XCTFail("Close cannot follow a refused decision") } catch {}
+        XCTAssertEqual(work.queue.map(\.id),[row.id])
+        XCTAssertEqual(model.route,decision.target)
+        XCTAssertNil(acceptedCause(model.results))
+        XCTAssertTrue(model.field("accepted").isEmpty)
+        XCTAssertTrue(model.field("result").isEmpty)
+        XCTAssertEqual(model.field("restored"),"Ran two cycles")
+        XCTAssertEqual(model.field("action"),"Replaced fuse")
+        XCTAssertEqual(work.drafts.obj(decision.target.draft).str("notes"),"Customer requested a call")
+        model.set("result","restored")
+        do { try await model.closeOut(); XCTFail("The refusal needs a decision in Sync first") } catch {}
+        XCTAssertEqual(work.queue.map(\.id),[row.id])
+    }
+
+    @MainActor func testReadOnlyVisitsCarryLocalSafetyHoldsWithoutUnsentAnswers() async throws {
+        let api = ServiceStub(),work = try api.restore()
+        let flag = event("visit","feedback",["for_card_seq":2,"reason":"unsafe_suggestion","request_alternative":false])
+        try work.enqueue([flag])
+        try work.discard("visit")
+        let restored = try api.restore()
+        try restored.enqueue([event("visit","note",["text":"Unsent observation"])])
+        let held = restored.displayVisit(accepted,readOnly:true)
+        XCTAssertNil(acceptedCause(held))
+        XCTAssertTrue(held.rows("events").contains(where:safetyStop))
+        XCTAssertFalse(held.rows("events").contains(where:{ $0.flag("pending") }))
+    }
+
+    @MainActor func testFollowUpReadingChangesRetainTextButRequireANewDecision() async throws {
+        let work = try ServiceStub().restore()
+        let model = FieldModel(workspace:work,specs:[:])
+        let job:Record = ["id":"job","status":"in_progress","assigned_to":"tech","version":3,
+                          "asset_id":"unit","asset":["id":"unit"],"session":proposal]
+        try await model.open(Route(.repair,"job","unit",3),review:RepairStart(job:job,visit:accepted))
+        model.set("after","22")
+        model.set("result","restored")
+        model.set("confirmAfter","22")
+        model.set("restored","Checked airflow")
+        model.set("unverified","Breaker locked")
+        model.set("after","22")
+        XCTAssertEqual(model.field("result"),"restored")
+        for input in ["23","","22"] {
+            model.set("result","restored")
+            model.set("after",input)
+            XCTAssertTrue(model.field("result").isEmpty)
+            XCTAssertTrue(model.field("confirmAfter").isEmpty)
+            XCTAssertEqual(model.field("restored"),"Checked airflow")
+            XCTAssertEqual(model.field("unverified"),"Breaker locked")
+        }
     }
 
     @MainActor func testAcceptingDoesNotReplaceWorkOrContactTheDraftGenerator() async throws {
