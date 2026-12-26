@@ -60,7 +60,8 @@ final class ManualShelf {
         defer { downloads[unit.model] = nil }
         do {
             try await task.value
-            stale.remove(unit.model)
+            if state.index.model(unit.model).int("checked") == 0 { stale.insert(unit.model) }
+            else { stale.remove(unit.model) }
         } catch {
             if !(error is CancellationError) { stale.insert(unit.model) }
             throw error
@@ -68,10 +69,13 @@ final class ManualShelf {
     }
     private func download(_ unit:ManualUnit,_ service:Workspace) async throws {
         guard let store,!closed else { throw CancellationError() }
+        let started = state.revision
         let data = try await service.get(query("/library/prefetch",[("asset_ids",unit.id)]),save:false)
         try Task.checkCancellation()
-        try update(await Task.detached(priority:.utility) { try store.replace(data,unit.model,unit.name) }.value)
-        for item in data.rows("pages") where !state.available.contains(item.id) && !item.str("image_url").isEmpty {
+        try update(await Task.detached(priority:.utility) { try store.replace(data,unit.model,unit.name,started:started) }.value)
+        let accepted = Set(state.index.model(unit.model).strings("ids"))
+        for item in data.rows("pages") where accepted.contains(item.id) && state.index.page(item.id).flag("scan")
+            && !state.available.contains(item.id) && !item.str("image_url").isEmpty {
             do { _ = try await image(item.id,item.str("image_url"),service) }
             catch is CancellationError { throw CancellationError() }
             catch { if !service.signedIn || service.updateRequired || service.offline || error is URLError { throw error } }
@@ -90,6 +94,7 @@ final class ManualShelf {
         } catch {
             let status = (error as? ServiceError)?.status ?? 0
             if [403,404,410].contains(status) {
+                for model in state.index.models where model.strings("ids").contains(id) { stale.insert(model.id) }
                 try update(await Task.detached(priority:.utility) { try store.forget(id) }.value)
             } else if !closed,service.signedIn,!service.updateRequired, (service.offline || status >= 500 || status == 429),
                       let page = state.index.byID[id] { return page.adding(["saved":true]) }

@@ -10,10 +10,21 @@ data class ManualState(
     val revision:Int = 0
 ) {
     fun complete(model:String):Boolean {
-        val ids = index.model(model).strings("ids")
-        return ids.isNotEmpty() && ids.all { it in available }
+        val entry = index.model(model)
+        val ids = entry.strings("ids")
+        // Removing a refused page clears checked even when other pages remain.
+        if (entry.optLong("checked",0) <= 0 || ids.isEmpty()) return false
+        return ids.all { id ->
+            val page = index.byID[id] ?: return@all false
+            val scan = page.opt("scan") as? Boolean ?: return@all false
+            if (scan) id in available else page.str("text").isNotBlank()
+        }
     }
-    fun recent(model:String) = Instant.now().epochSecond - index.model(model).optLong("checked",0) in 0..299 && complete(model)
+    fun recent(model:String):Boolean {
+        val now = Instant.now().epochSecond
+        val checked = index.model(model).optLong("checked",0)
+        return checked > now - 300 && checked <= now && complete(model)
+    }
 }
 
 /** Accessed from IO workers. Closing the store prevents a late download from
@@ -21,6 +32,7 @@ data class ManualState(
  * and individual scans. Cross-file interruption is repaired on first open. */
 class ManualStore(private val storage:Storage,folder:String,private val limit:Int = 250_000_000) {
     private val scans = mutableMapOf<String,Scan>()
+    private val refusedAt = mutableMapOf<String,Int>()
     private var state = ManualState()
     private var closed = false
     private val directory = "$folder\nscans"
@@ -34,7 +46,7 @@ class ManualStore(private val storage:Storage,folder:String,private val limit:In
         if (state.revision == 0) {
             val index = ManualIndex(storage.record(library))
             val records = storage.record(manifest).rows("scans")
-            for (row in records) if (index.byID.containsKey(row.id) && row.int("bytes") > 0) {
+            for (row in records) if (index.page(row.id).flag("scan") && row.int("bytes") > 0) {
                 scans[row.id] = Scan(row.id,row.int("bytes"),row.optLong("used"))
             }
             val found = storage.reconcileFiles(directory,scans.mapValues { it.value.bytes })
@@ -63,12 +75,27 @@ class ManualStore(private val storage:Storage,folder:String,private val limit:In
         return state
     }
 
-    @Synchronized fun replace(bundle:Record,model:String,title:String):ManualState =
-        commit(load().index.accept(bundle,model,title))
+    @Synchronized fun replace(bundle:Record,model:String,title:String,started:Int = Int.MAX_VALUE):ManualState {
+        val current = load().index
+        var next = current.accept(bundle,model,title)
+        val denied = next.model(model).strings("ids").filter { (refusedAt[it] ?: 0) > started }
+        if (denied.isNotEmpty()) {
+            // Filter the late model only. A newer download for another model
+            // may already have restored a shared page with fresh access.
+            for (id in denied) next = next.removing(id)
+            val models = listOf(next.model(model)) + current.models.filter { it.id != model }
+            val pages = next.byID.toMutableMap()
+            for (id in denied) current.byID[id]?.let { pages[id] = it }
+            next = ManualIndex(obj("models" to JSONArray(models),"pages" to Record(pages)))
+        }
+        return commit(next)
+    }
 
     @Synchronized fun forget(page:String):ManualState {
         val current = load()
-        if (!current.index.byID.containsKey(page)) return current
+        state = state.copy(revision = state.revision + 1)
+        refusedAt[page] = state.revision
+        if (!current.index.byID.containsKey(page)) return state
         return commit(current.index.removing(page))
     }
 

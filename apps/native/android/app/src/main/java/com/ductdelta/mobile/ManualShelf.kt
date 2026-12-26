@@ -48,7 +48,7 @@ class ManualShelf(private val store:ManualStore? = null) {
         downloads[unit.model] = task
         try {
             task.await()
-            stale = stale - unit.model
+            stale = if (state.index.model(unit.model).optLong("checked",0) == 0L) stale + unit.model else stale - unit.model
         } catch (e:Exception) {
             if (e !is CancellationException) stale = stale + unit.model
             throw e
@@ -58,10 +58,13 @@ class ManualShelf(private val store:ManualStore? = null) {
     private suspend fun download(unit:ManualUnit,service:Workspace) {
         val disk = store ?: throw CancellationException()
         if (closed) throw CancellationException()
+        val started = state.revision
         val data = service.get(query("/library/prefetch","asset_ids" to unit.id),save = false)
-        update(withContext(Dispatchers.IO) { disk.replace(data,unit.model,unit.name) })
+        update(withContext(Dispatchers.IO) { disk.replace(data,unit.model,unit.name,started) })
+        val accepted = state.index.model(unit.model).strings("ids").toSet()
         for (item in data.rows("pages")) {
-            if (item.id in state.available || item.str("image_url").isEmpty()) continue
+            if (item.id !in accepted || !state.index.page(item.id).flag("scan") ||
+                item.id in state.available || item.str("image_url").isEmpty()) continue
             try { image(item.id,item.str("image_url"),service) }
             catch (e:IOException) { if (!service.signedIn || service.updateRequired || service.offline || e !is ServiceError) throw e }
         }
@@ -79,8 +82,10 @@ class ManualShelf(private val store:ManualStore? = null) {
             return page
         } catch (e:IOException) {
             val status = (e as? ServiceError)?.status ?: 0
-            if (status == 403 || status == 404 || status == 410) update(withContext(Dispatchers.IO) { disk.forget(id) })
-            else if (!closed && service.signedIn && !service.updateRequired && (service.offline || status >= 500 || status == 429))
+            if (status == 403 || status == 404 || status == 410) {
+                stale = stale + state.index.models.filter { id in it.strings("ids") }.map { it.id }
+                update(withContext(Dispatchers.IO) { disk.forget(id) })
+            } else if (!closed && service.signedIn && !service.updateRequired && (service.offline || status >= 500 || status == 429))
                 state.index.byID[id]?.let { return it.adding(obj("saved" to true)) }
             throw e
         }

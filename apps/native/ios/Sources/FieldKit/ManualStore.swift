@@ -5,12 +5,17 @@ struct ManualState {
     var available = Set<String>()
     var revision = 0
     func complete(_ model:String) -> Bool {
-        let ids = index.model(model).strings("ids")
-        return !ids.isEmpty && ids.allSatisfy { available.contains($0) }
+        let entry = index.model(model), ids = entry.strings("ids")
+        // Removing a refused page clears checked even when other pages remain.
+        guard entry.int("checked") > 0, !ids.isEmpty else { return false }
+        return ids.allSatisfy { id in
+            guard let page = index.byID[id],let scan = page.bool("scan") else { return false }
+            return scan ? available.contains(id) : !page.str("text").trimmed.isEmpty
+        }
     }
     func recent(_ model:String) -> Bool {
-        let age = Int(Date().timeIntervalSince1970) - index.model(model).int("checked")
-        return (0..<300).contains(age) && complete(model)
+        let now = Int(Date().timeIntervalSince1970), checked = index.model(model).int("checked")
+        return checked > now - 300 && checked <= now && complete(model)
     }
 }
 
@@ -22,6 +27,7 @@ final class ManualStore: @unchecked Sendable {
     private let limit:Int
     private let lock = NSRecursiveLock()
     private var scans = [String:Scan]()
+    private var refusedAt = [String:Int]()
     private var state = ManualState()
     private var closed = false
     private var directory:String { folder+"\nscans" }
@@ -42,7 +48,7 @@ final class ManualStore: @unchecked Sendable {
         if state.revision == 0 {
             let index = ManualIndex(try storage.record(library))
             let records = try storage.record(manifest).rows("scans")
-            for row in records where index.byID[row.id] != nil && row.int("bytes") > 0 {
+            for row in records where index.page(row.id).flag("scan") && row.int("bytes") > 0 {
                 scans[row.id] = Scan(id:row.id,bytes:row.int("bytes"),used:row.int("used"))
             }
             let found = try storage.reconcileFiles(directory,scans.mapValues(\.bytes))
@@ -73,17 +79,30 @@ final class ManualStore: @unchecked Sendable {
         return state
     }
 
-    func replace(_ bundle:Record,_ model:String,_ title:String) throws -> ManualState {
+    func replace(_ bundle:Record,_ model:String,_ title:String,started:Int = .max) throws -> ManualState {
         lock.lock()
         defer { lock.unlock() }
-        let index = try load().index.accept(bundle,model:model,title:title)
-        return try commit(index)
+        let current = try load().index
+        var next = try current.accept(bundle,model:model,title:title)
+        let denied = next.model(model).strings("ids").filter { (refusedAt[$0] ?? 0) > started }
+        if !denied.isEmpty {
+            // Filter the late model only. A newer download for another model
+            // may already have restored a shared page with fresh access.
+            for id in denied { next = next.removing(page:id) }
+            let models = [next.model(model)] + current.models.filter { $0.id != model }
+            var pages = next.byID
+            for id in denied { pages[id] = current.byID[id] }
+            next = ManualIndex(["models":models,"pages":pages])
+        }
+        return try commit(next)
     }
     func forget(_ page:String) throws -> ManualState {
         lock.lock()
         defer { lock.unlock() }
         let current = try load()
-        if current.index.byID[page] == nil { return current }
+        state.revision += 1
+        refusedAt[page] = state.revision
+        if current.index.byID[page] == nil { return state }
         return try commit(current.index.removing(page:page))
     }
     func install(_ id:String,_ png:Data,protected:Set<String>) throws -> ManualState {
