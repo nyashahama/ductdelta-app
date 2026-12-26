@@ -99,7 +99,11 @@ class MainActivity : ComponentActivity() {
             when {
                 workspace.updateRequired -> {
                     Heading("Update DuctDelta")
-                    Copy("Install the latest version from your app store to continue. Your saved work stays on this phone.")
+                    Copy("Install the latest version to continue. Keep this app installed to protect saved work.")
+                    if (signedIn) {
+                        Copy(workspace.queue.size.toString() + " waiting to sync",Ink,17,true)
+                        Action("Check access again",enabled = !busy) { perform { refresh() } }
+                    }
                 }
                 locked -> if (!busy) Action("Retry") { start() }
                 !signedIn -> Login(typing)

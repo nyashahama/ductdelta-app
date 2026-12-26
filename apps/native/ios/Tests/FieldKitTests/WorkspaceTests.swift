@@ -70,6 +70,26 @@ final class WorkspaceTests:XCTestCase {
         XCTAssertTrue(restarted.offline)
     }
 
+    @MainActor func testUnsupportedVersionFreezesReplayAcrossRestarts() async throws {
+        let service = ServiceStub()
+        let first = try service.restore()
+        try first.enqueue([event("v","note",["text":"Before update"])])
+        let profile = first.profile
+        service.request = { _,_ in throw ServiceError("Update required",status:426) }
+        do { try await first.sync(); XCTFail() } catch {}
+        let restarted = Workspace(origin:service.origin,api:service,storage:service.storage)
+        try restarted.restore()
+        XCTAssertTrue(restarted.updateRequired)
+        var requests = 0
+        service.request = { path,_ in requests += 1; XCTAssertEqual(path,"/me"); return profile }
+        try? await restarted.sync()
+        XCTAssertEqual(requests,0)
+        XCTAssertEqual(restarted.queue.count,1)
+        try await restarted.refreshAccount()
+        XCTAssertFalse(restarted.updateRequired)
+        XCTAssertEqual(requests,1)
+    }
+
     @MainActor func testIsolationAndRevocation() async throws {
         let service = ServiceStub()
         let w = try service.restore()

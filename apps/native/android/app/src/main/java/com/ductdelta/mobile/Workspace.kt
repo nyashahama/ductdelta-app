@@ -57,6 +57,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         queue = state.rows("queue")
         drafts = state.obj("drafts")
         profile = account
+        updateRequired = account.str("retired_version") == BuildConfig.VERSION_NAME
         offline = false
     }
 
@@ -64,6 +65,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         val directory = if (discard) scope else cache
         epoch++
         profile = obj()
+        updateRequired = false
         queue = emptyList()
         drafts = obj()
         offline = false
@@ -102,6 +104,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
 
     suspend fun request(path: String, method: String = "GET", body: Record? = null, key: String = "",
                         version: Int = 0, anonymous: Boolean = false): Record {
+        if (updateRequired && path != "/me") throw ServiceError(426,refusal(426,obj()))
         if (!anonymous) {
             expireIfNeeded()
             if (!signedIn) throw ServiceError(401, refusal(401, obj()))
@@ -115,7 +118,14 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         } catch (error: ServiceError) {
             if (epoch != session) throw CancellationException()
             if (error.status == 401 && !anonymous) end(false)
-            if (error.status == 426) updateRequired = true
+            if (error.status == 426) {
+                epoch++
+                updateRequired = true
+                if (signedIn) {
+                    profile = profile.adding(obj("retired_version" to BuildConfig.VERSION_NAME))
+                    storage.save("credentials",profile)
+                }
+            }
             if (error.status in listOf(403,404) && signedIn) storage.write("$cache\n$path", null)
             throw error
         } catch (error: IOException) {
@@ -172,8 +182,10 @@ class Workspace(val origin: String, private val api: Transport, private val stor
             end(false)
             throw ServiceError(401, refusal(401, obj()))
         }
+        updated.remove("retired_version")
         storage.save("credentials", updated)
         profile = updated
+        updateRequired = false
     }
 
     private fun persist(changes: List<Record>, edits: Record) {
@@ -229,6 +241,8 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     suspend fun image(id: String, address: String): ByteArray {
         val name = "$cache\nimages\n$id"
         storage.read(name)?.let { return it }
+        expireIfNeeded()
+        if (!signedIn || updateRequired) throw CancellationException()
         val session = epoch
         val bytes = api.download(address, token)
         if (session != epoch) throw CancellationException()
@@ -252,6 +266,7 @@ class Workspace(val origin: String, private val api: Transport, private val stor
     }
 
     suspend fun sync() = syncLock.withLock {
+        if (!signedIn || updateRequired) return@withLock
         val batch = sendable(queue)
         if (batch.isEmpty()) return@withLock
         val wire = batch.map { row ->

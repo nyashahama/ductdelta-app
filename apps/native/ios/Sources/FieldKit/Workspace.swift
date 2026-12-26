@@ -55,6 +55,7 @@ final class Workspace {
         queue = state.rows("queue")
         drafts = state.obj("drafts")
         profile = account
+        updateRequired = account.str("retired_version") == appVersion
         offline = false
     }
 
@@ -62,6 +63,7 @@ final class Workspace {
         let directory = discard ? scope : cache
         epoch += 1
         profile = [:]
+        updateRequired = false
         queue = []
         drafts = [:]
         offline = false
@@ -106,6 +108,7 @@ final class Workspace {
     @discardableResult
     func request(_ path: String, method: String = "GET", body: Record? = nil, key: String = "",
                  version: Int = 0, anonymous: Bool = false) async throws -> Record {
+        if updateRequired && path != "/me" { throw ServiceError(refusal(426,[:]),status:426) }
         if !anonymous {
             try expireIfNeeded()
             guard signedIn else { throw ServiceError(refusal(401, [:]), status: 401) }
@@ -120,7 +123,14 @@ final class Workspace {
         } catch let error as ServiceError {
             guard epoch == session else { throw CancellationError() }
             if error.status == 401 && !anonymous { try end(discard: false) }
-            if error.status == 426 { updateRequired = true }
+            if error.status == 426 {
+                epoch += 1
+                updateRequired = true
+                if signedIn {
+                    profile["retired_version"] = appVersion
+                    try storage.save("credentials",profile)
+                }
+            }
             if [403, 404].contains(error.status) && signedIn { try storage.write(cache + "\n" + path, nil) }
             throw error
         } catch let error as URLError {
@@ -168,15 +178,17 @@ final class Workspace {
 
     func refreshAccount() async throws {
         let latest = try await request("/me")
-        let updated = profile.adding(latest)
+        var updated = profile.adding(latest)
         guard profileScope(origin, latest) == scope,
               latest.obj("user").str("role") == profile.obj("user").str("role"),
               validSession(origin, updated) else {
             try end(discard: false)
             throw ServiceError(refusal(401, [:]), status: 401)
         }
+        updated.removeValue(forKey:"retired_version")
         try storage.save("credentials", updated)
         profile = updated
+        updateRequired = false
     }
 
     private func persist(_ changes: [Record], _ edits: Record) throws {
@@ -246,6 +258,8 @@ final class Workspace {
     func image(_ id: String, address: String) async throws -> Data {
         let name = cache + "\nimages\n" + id
         if let saved = try storage.read(name) { return saved }
+        try expireIfNeeded()
+        guard signedIn && !updateRequired else { throw CancellationError() }
         let session = epoch
         let bytes = try await api.download(address, token: token)
         guard session == epoch else { throw CancellationError() }
@@ -271,7 +285,7 @@ final class Workspace {
 
     func sync() async throws {
         let batch = sendable(queue)
-        guard !batch.isEmpty, !syncing else { return }
+        guard signedIn, !updateRequired, !batch.isEmpty, !syncing else { return }
         syncing = true
         defer { syncing = false }
         var wire: [Record] = []

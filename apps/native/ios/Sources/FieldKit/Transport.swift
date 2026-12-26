@@ -3,6 +3,8 @@ import Foundation
 import FoundationNetworking
 #endif
 
+let appVersion = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "2.0.0"
+
 struct ServiceError: LocalizedError {
     let status: Int
     let message: String
@@ -84,7 +86,7 @@ final class API: NSObject, Transport, URLSessionTaskDelegate, @unchecked Sendabl
             throw ServiceError("Check the server address in this build.")
         }
         var request = URLRequest(url: url, timeoutInterval: 35)
-        request.setValue("2.0.0", forHTTPHeaderField: "X-App-Version")
+        request.setValue(appVersion, forHTTPHeaderField: "X-App-Version")
         request.setValue(uuid7(), forHTTPHeaderField: "X-Request-ID")
         if !token.isEmpty { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         return request

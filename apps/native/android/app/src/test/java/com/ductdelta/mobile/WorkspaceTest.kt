@@ -80,6 +80,25 @@ class WorkspaceTest {
         assertTrue(restarted.offline)
     }
 
+    @Test fun unsupportedVersionFreezesAllReplayAcrossRestarts() = runBlocking {
+        val service = ServiceStub()
+        val first = service.restore()
+        first.enqueue(listOf(event("v","note",obj("text" to "Before update"))))
+        val profile = first.profile
+        service.request = { _,_ -> throw ServiceError(426,"Update required") }
+        assertTrue(runCatching { first.sync() }.isFailure)
+        val restarted = Workspace(service.origin,service,service.storage).apply { restore() }
+        assertTrue(restarted.updateRequired)
+        var requests = 0
+        service.request = { path,_ -> requests++; assertEquals("/me",path); profile }
+        runCatching { restarted.sync() }
+        assertEquals(0,requests)
+        assertEquals(1,restarted.queue.size)
+        restarted.refreshAccount()
+        assertFalse(restarted.updateRequired)
+        assertEquals(1,requests)
+    }
+
     @Test fun unsentWorkIsIsolatedAndRevocationRemovesCachedContent() = runBlocking {
         val service = ServiceStub()
         val w = service.restore()

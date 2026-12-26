@@ -58,7 +58,11 @@ struct FieldScreen: View {
                             if !m.notice.isEmpty { panel(.sky) { copy(m.notice,.cobalt,15,true) } }
                             if workspace.updateRequired {
                                 heading("Update DuctDelta")
-                                copy("Install the latest version from the App Store to continue. Your saved work stays on this phone.")
+                                copy("Install the latest version to continue. Keep this app installed to protect saved work.")
+                                if m.signedIn {
+                                    copy(String(workspace.queue.count) + " waiting to sync",.ink,17,true)
+                                    action("Check access again") { m.resume() }
+                                }
                             } else if m.locked {
                                 if !m.busy { action("Retry") { m.start() } }
                             } else if !m.signedIn {
