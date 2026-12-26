@@ -39,14 +39,3 @@ fun Workspace.queueNewJobCancellation(job:Record,generation:Long) {
         throw ServiceError(0,"This job changed. Review it before cancelling.")
     enqueue(listOf(change(job.id,"/jobs/${job.id}/cancel",obj(),version = 1)))
 }
-
-fun FieldModel.cancelNewJob() {
-    val job = record
-    val generation = workspace.epoch
-    perform {
-        if (route.page != Page.JOB || route.id != job.id) return@perform
-        workspace.queueNewJobCancellation(job,generation)
-        open(Route(Page.DAY),replace = true,cachedDay = true)
-        if (!workspace.offline) resume()
-    }
-}

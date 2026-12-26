@@ -82,11 +82,17 @@ func reconcile(_ queue: [Record], _ results: [Record]) -> [Record] {
 }
 
 func sendable(_ queue: [Record]) -> [Record] {
-    var blocked = Set<String>()
+    var blocked = Set<String>(),cancelRefusals = Set<String>()
     let now = Int(Date().timeIntervalSince1970)
     let ready = queue.filter { row in
         let key = row.str("resource_id")
-        if row["error"] != nil { blocked.insert(key) }
+        if separateCancellation(row,key) {
+            cancelRefusals.insert(key)
+            return false
+        }
+        if row["error"] != nil || (cancelRefusals.contains(key) && row.str("path").hasSuffix("/cancel")) {
+            blocked.insert(key)
+        }
         return !blocked.contains(key) && row.int("speech_after") <= now
     }
     // Keep a setup or one card's observations in a single request when they fit.

@@ -491,6 +491,14 @@ class Workspace(val origin: String, private val api: Transport, private val stor
         return plan.route
     }
 
+    fun dismissCancellation(id:String,jobID:String) {
+        expireIfNeeded()
+        if (syncLock.isLocked || !signedIn || updateRequired ||
+            queue.none { it.id == id && refusedCancellation(it,jobID) })
+            throw ServiceError(0,"The saved changes have moved. Review Sync again.")
+        persist(queue.filterNot { it.id == id },drafts)
+    }
+
     fun discard(resource: String) {
         check(!syncLock.isLocked)
         val removed = queue.filter { it.str("resource_id") == resource }

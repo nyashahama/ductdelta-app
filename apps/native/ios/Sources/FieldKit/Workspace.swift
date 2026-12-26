@@ -407,6 +407,15 @@ final class Workspace {
         return plan.route
     }
 
+    func dismissCancellation(_ id:String,_ jobID:String) throws {
+        try expireIfNeeded()
+        guard !syncing,signedIn,!updateRequired,
+              let row = queue.first(where:{ $0.id == id }),refusedCancellation(row,jobID) else {
+            throw ServiceError("The saved changes have moved. Review Sync again.")
+        }
+        try persist(queue.filter { $0.id != id },drafts)
+    }
+
     func discard(_ resource: String) throws {
         guard !syncing else { throw ServiceError("Please wait for sync to finish.") }
         let removed = queue.filter { $0.str("resource_id") == resource }

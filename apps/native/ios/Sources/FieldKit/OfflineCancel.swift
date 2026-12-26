@@ -40,15 +40,3 @@ extension Workspace {
         try enqueue([change(job.id,"/jobs/\(job.id)/cancel",[:],version:1)])
     }
 }
-
-extension FieldModel {
-    func cancelNewJob() {
-        let job = record, generation = workspace.epoch
-        perform { [self] in
-            guard route.page == .job,route.id == job.id else { return }
-            try workspace.queueNewJobCancellation(job,epoch:generation)
-            try await open(Route(.day),replace:true,cachedDay:true)
-            if !workspace.offline { resume() }
-        }
-    }
-}

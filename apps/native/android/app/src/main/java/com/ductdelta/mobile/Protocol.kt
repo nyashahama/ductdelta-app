@@ -73,10 +73,15 @@ fun reconcile(queue: List<Record>, results: List<Record>): List<Record> {
 
 fun sendable(queue: List<Record>): List<Record> {
     val blocked = mutableSetOf<String>()
+    val cancelRefusals = mutableSetOf<String>()
     val now = Instant.now().epochSecond
     val ready = queue.filter {
         val key = it.str("resource_id")
-        if (it.has("error")) blocked.add(key)
+        if (separateCancellation(it,key)) {
+            cancelRefusals.add(key)
+            return@filter false
+        }
+        if (it.has("error") || (key in cancelRefusals && it.str("path").endsWith("/cancel"))) blocked.add(key)
         key !in blocked && it.int("speech_after") <= now
     }
     // Move the boundary back around setup and observation groups, in reverse start order.

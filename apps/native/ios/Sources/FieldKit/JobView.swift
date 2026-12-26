@@ -1,5 +1,24 @@
 import Foundation
 
+func refusedCancellation(_ row:Record,_ jobID:String) -> Bool {
+    !jobID.isEmpty && !row.id.isEmpty && row["error"] != nil && row.str("resource_id") == jobID &&
+        row.str("method") == "POST" && row.str("path") == "/v1/jobs/\(jobID)/cancel"
+}
+
+func separateCancellation(_ row:Record,_ jobID:String) -> Bool {
+    refusedCancellation(row,jobID) && (400...499).contains(row.int("status")) &&
+        ![401,403,404,410].contains(row.int("status"))
+}
+
+// Keep the review link without locking an existing job. An access refusal,
+// an unconfirmed creation or another outstanding change still blocks work.
+private func canContinueJob(_ job:Record,_ rows:[Record]) -> Bool {
+    guard rows.count == 1,let row = rows.first,separateCancellation(row,job.id),
+          job.int("version") > 0,job.str("pending_creation").isEmpty,!job.flag("refused"),
+          !job.flag("pending") else { return false }
+    return true
+}
+
 /// Fold only related changes into the work-order preview. A locally selected
 /// unit must never supersede a newer server assignment.
 func jobView(_ original:Record,_ queue:[Record]) -> Record {
@@ -17,11 +36,23 @@ func jobView(_ original:Record,_ queue:[Record]) -> Record {
         job = creating.obj("body").adding(["status":"open","version":1])
         job["pending_creation"] = creating.id
     }
+    if let cancellation = rows.first(where:{ refusedCancellation($0,id) }) {
+        job["cancel_refusal"] = cancellation.id
+        if canContinueJob(original,rows) { return job }
+    }
     let refused = rows.contains { $0["error"] != nil }
     job["pending"] = true
     job["refused"] = refused
     job["cancelling"] = !refused && rows.contains {
         $0.str("method") == "POST" && $0.str("path") == "/v1/jobs/\(id)/cancel"
+    }
+    if !refused {
+        if job.flag("cancelling") { job["pending_operation"] = "Cancelling" }
+        else if rows.contains(where:{ $0.str("path").hasSuffix("/abandon") }) { job["pending_operation"] = "Ending diagnosis" }
+        else if rows.contains(where:{ $0.str("path").hasSuffix("/close") }) { job["pending_operation"] = "Closing" }
+        else if rows.contains(where:{ $0.str("method") == "PATCH" && !$0.obj("body").str("asset_id").isEmpty }) {
+            job["pending_operation"] = "Selecting unit"
+        } else if creating != nil { job["pending_operation"] = "Creating job" }
     }
     job["can_identify"] = !refused && creating != nil && rows.count == 1 && job.str("asset_id").isEmpty
     guard !refused, let patch = rows.last(where:{ $0.str("path") == "/v1/jobs/" + id && $0.str("method") == "PATCH" }),
@@ -53,10 +84,11 @@ func visitWritable(_ job:Record,_ session:Record,_ user:String,_ changes:[Record
           ["active","concluded"].contains(session.str("status")),
           !job.str("asset_id").isEmpty,asset.isEmpty || asset == job.str("asset_id")
     else { return false }
-    return !changes.contains { change in
+    let pending = changes.filter { change in
         let target = change.str("resource_id"),path = change.str("path")
         return target == job.id || target == session.id && (path.hasSuffix("/abandon") || path.hasSuffix("/close"))
     }
+    return pending.isEmpty || canContinueJob(job,pending)
 }
 
 func safetyLog(_ job:Record) -> Record? {
