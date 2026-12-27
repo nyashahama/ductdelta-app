@@ -16,6 +16,10 @@ source paths, schema and web checks describe the earlier client.
   Scope work to the API origin, tenant and user. Reject callbacks from an
   earlier login. On expiry, lock local work for the same owner. Explicit
   sign-out warns about unsent work and removes it.
+- While opening the local store or checking an existing session, show the
+  DuctDelta mark, progress and Checking access and saved work. Keep sign-in,
+  job details and navigation hidden. Offer Retry if local recovery fails.
+  A mandatory update takes precedence over the progress message.
 - On iPhone keep login material in Keychain, bound to an installation marker.
   Store private files under protected Application Support, excluded from
   backup. On Android keep encrypted records in the no-backup directory with

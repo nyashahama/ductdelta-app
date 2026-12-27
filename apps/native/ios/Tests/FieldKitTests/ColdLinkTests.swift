@@ -26,6 +26,46 @@ final class ColdLinkTests: XCTestCase {
         XCTAssertFalse(model.busy, file: file, line: line)
     }
 
+    @MainActor func testOpeningProtectsTheTransitionUntilTheDayIsReady() async throws {
+        let api = ServiceStub()
+        let model = try coldModel(api)
+        XCTAssertTrue(model.opening)
+        let send = api.request
+        var paths: [String] = []
+        api.request = { path, body in
+            await MainActor.run {
+                paths.append(path)
+                XCTAssertTrue(model.opening)
+                XCTAssertFalse(model.signedIn)
+                XCTAssertTrue(model.workspace.signedIn)
+            }
+            return try await send(path, body)
+        }
+        model.start()
+        await waitForIdle(model)
+        XCTAssertEqual(paths, ["/me", dayPath])
+        XCTAssertFalse(model.opening)
+        XCTAssertTrue(model.signedIn)
+        api.request = send
+    }
+
+    @MainActor func testOpeningYieldsToSignInOrRecoveryAfterLocalChecks() async throws {
+        let api = ServiceStub()
+        let model = try coldModel(api)
+        api.storage.records["credentials"] = Data("broken".utf8)
+        model.start()
+        await waitForIdle(model)
+        XCTAssertTrue(model.locked)
+        XCTAssertFalse(model.opening)
+        XCTAssertFalse(model.signedIn)
+        api.storage.records["credentials"] = nil
+        model.start()
+        await waitForIdle(model)
+        XCTAssertFalse(model.locked)
+        XCTAssertFalse(model.opening)
+        XCTAssertFalse(model.signedIn)
+    }
+
     @MainActor func testPreviewLinkBeforeStartOpensAfterRestoreAndBackReturnsToDay() async throws {
         let model = try coldModel(ServiceStub())
         model.receiveLink(preview, scheme: "ductdelta-preview")

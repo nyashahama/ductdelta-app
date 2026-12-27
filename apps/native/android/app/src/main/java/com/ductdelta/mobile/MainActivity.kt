@@ -267,7 +267,8 @@ private fun FieldModel.FieldApp() {
                 }
             }
         }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (busy && (!opening || workspace.updateRequired))
+            LinearProgressIndicator(Modifier.fillMaxWidth())
         if (checkingPlan) Copy("Checking the office plan…", size = 15)
         val scroll = rememberScrollState()
         val check =
@@ -349,7 +350,30 @@ private fun FieldModel.FieldApp() {
                         )
                     }
                     workspace.updateRequired -> UpdateGate()
-                    locked -> if (!busy) Action("Retry") { start() }
+                    opening -> {
+                        val minHeight = with(LocalDensity.current) { window.height.toDp() * 0.72f }
+                        Column(
+                            Modifier.fillMaxWidth().heightIn(min = minHeight),
+                            verticalArrangement =
+                                Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Logo()
+                            CircularProgressIndicator(
+                                Modifier.size(28.dp),
+                                color = Blue,
+                                strokeWidth = 3.dp,
+                            )
+                            Text(
+                                "Checking access and saved work…",
+                                fontFamily = Face,
+                                fontSize = 16.sp,
+                                color = Muted,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
+                        }
+                    }
+                    locked -> Action("Retry") { start() }
                     !signedIn -> Login(typing, signIn)
                     else ->
                         CompositionLocalProvider(

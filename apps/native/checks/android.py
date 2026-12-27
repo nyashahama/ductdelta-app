@@ -981,7 +981,17 @@ if int(shell("getprop ro.build.version.sdk").strip()) >= 36:
     find("Replaced bracket",True)
     shot("78-recovered-repair")
     shell("am force-stop",package)
-    shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
+    with urlopen("http://127.0.0.1:8787/__field/hold-account",timeout=5) as response:
+        assert response.status == 200
+    try:
+        shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
+        find("Checking access and saved work…")
+        assert not any(n.get("text") in ("Send code","Your day","1 needs attention")
+                       for n in screen().iter("node"))
+        shot("82-starting")
+    finally:
+        with urlopen("http://127.0.0.1:8787/__field/resume-account",timeout=5) as response:
+            assert response.status == 200
     tap("1 needs attention",True)
     find("Reported issue\nEarlier compressor note",True)
     tap("Saved drafts",True)

@@ -37,6 +37,20 @@ class LostReplyTests(unittest.TestCase):
             response = connection.getresponse()
             return response.status, json.load(response)
 
+    def test_hold_only_the_signed_in_profile_during_startup_review(self):
+        self.assertEqual(self.call("/__field/hold-account")[0], 200)
+        self.assertEqual(self.call("/v1/me", token="wrong")[0], 401)
+        result = []
+        pending = Thread(target=lambda:result.append(self.call("/v1/me")[0]))
+        pending.start()
+        try:
+            self.assertTrue(self.server.checking.wait(timeout=2))
+            self.assertEqual(result, [])
+        finally:
+            self.assertEqual(self.call("/__field/resume-account")[0], 200)
+            pending.join(timeout=3)
+        self.assertEqual(result, [200])
+
     def test_retirement_persists_through_reconnection_until_restored(self):
         self.assertEqual(self.call("/v1/me")[0], 200)
         self.assertEqual(self.call("/__field/retire")[0], 200)

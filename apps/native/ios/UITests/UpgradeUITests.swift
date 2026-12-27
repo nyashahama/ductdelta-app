@@ -179,8 +179,17 @@ final class UpgradeUITests: XCTestCase {
         app.terminate()
         reviewMatch()
 
-        // Restore the Keychain login and protected work without re-entering a code.
+        // Hold the account check at a real network boundary. A saved login
+        // must not reveal jobs or flash the email form during the wait.
+        let host = URL(string: "http://127.0.0.1:8787/__field/")!
+        _ = try Data(contentsOf: host.appendingPathComponent("hold-account"))
         app.launch()
+        XCTAssertTrue(app.staticTexts["Checking access and saved work…"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["Send code"].exists)
+        XCTAssertFalse(app.staticTexts["Your day"].exists)
+        XCTAssertFalse(app.buttons["1 needs attention"].exists)
+        capture("82-starting")
+        _ = try Data(contentsOf: host.appendingPathComponent("resume-account"))
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["Review earlier work"].exists)
         ready("1 needs attention").tap()

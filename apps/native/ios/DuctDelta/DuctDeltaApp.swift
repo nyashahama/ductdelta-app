@@ -78,7 +78,9 @@ struct FieldScreen: View {
             VStack(spacing: 0) {
                 if m.signedIn && !workspace.updateRequired { topBar }
                 if m.checkingPlan { copy("Checking the office plan…", .muted, 15) }
-                if m.busy { ProgressView().controlSize(.small).accessibilityLabel("Loading") }
+                if m.busy && (!m.opening || workspace.updateRequired) {
+                    ProgressView().controlSize(.small).accessibilityLabel("Loading")
+                }
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(
@@ -104,8 +106,18 @@ struct FieldScreen: View {
                                 )
                             } else if workspace.updateRequired {
                                 updateGate()
+                            } else if m.opening {
+                                VStack(spacing: 18) {
+                                    logo
+                                    ProgressView().accessibilityHidden(true)
+                                    Text("Checking access and saved work…")
+                                        .font(.custom("Geist-Regular", size: 16, relativeTo: .body))
+                                        .foregroundStyle(Color.muted).multilineTextAlignment(.center)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: geometry.size.height * 0.72)
                             } else if m.locked {
-                                if !m.busy { action("Retry") { m.start() } }
+                                action("Retry") { m.start() }
                             } else if !m.signedIn {
                                 login(geometry.size.height)
                             } else {

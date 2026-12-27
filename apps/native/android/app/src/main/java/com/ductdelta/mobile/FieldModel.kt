@@ -228,7 +228,12 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         private set
 
     private var resuming = false
-    private var restored = false
+    private var restored by mutableStateOf(false)
+
+    // A recovered session can wait on the profile check, replay and Day
+    // before perform publishes signedIn. Never flash the login form then.
+    val opening: Boolean
+        get() = if (locked) busy else !restored || (!signedIn && workspace.signedIn)
 
     private data class Incoming(val address: String, val scheme: String, val epoch: Long?)
 

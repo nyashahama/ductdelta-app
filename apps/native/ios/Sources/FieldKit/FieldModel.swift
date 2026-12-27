@@ -161,6 +161,14 @@ final class FieldModel {
     private(set) var activity = 0
     private var resuming = false
     private var restored = false
+
+    // A recovered session can wait on the profile check, replay and Day
+    // before perform publishes signedIn. Never flash the login form then.
+    var opening: Bool {
+        if locked { return busy }
+        return !restored || (!signedIn && workspace.signedIn)
+    }
+
     private var pendingLink: (address: String, scheme: String, epoch: Int?)?
 
     func receiveLink(_ address: String, scheme: String) {

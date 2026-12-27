@@ -4,7 +4,7 @@ The public preview fixture has no link controls. Only the device walkthroughs
 use this subclass. Neither app knows about the controls or receives a test flag.
 """
 import json
-from threading import Lock
+from threading import Event, Lock
 from uuid import UUID
 
 import upgrade
@@ -20,6 +20,9 @@ class DeviceServer(ThreadingHTTPServer):
         self.lock = Lock()
         self.offline = False
         self.retired = False
+        self.checking = Event()
+        self.account_ready = Event()
+        self.account_ready.set()
         self.original = None
         self.receipt = None
         self.replayed = False
@@ -35,6 +38,14 @@ class DeviceHandler(Handler):
         if not super().parse_request():
             return False
         server = self.server
+        if self.command == "GET" and self.path in ("/__field/hold-account", "/__field/resume-account"):
+            if self.path.endswith("/hold-account"):
+                server.checking.clear()
+                server.account_ready.clear()
+            else:
+                server.account_ready.set()
+            self.respond({"ready":server.account_ready.is_set()})
+            return False
         if self.command == "GET" and self.path in ("/__field/disconnect", "/__field/reconnect"):
             with server.lock:
                 server.offline = self.path.endswith("/disconnect")
@@ -65,8 +76,12 @@ class DeviceHandler(Handler):
 
     def do_GET(self):
         if self.headers.get("Authorization") == "Bearer synthetic":
-            if self.server.retired and self.path == "/v1/me":
-                return self.respond({"code":"upgrade_required"}, 426)
+            if self.path == "/v1/me":
+                self.server.checking.set()
+                if not self.server.account_ready.wait(timeout=25):
+                    return self.respond({}, 503)
+                if self.server.retired:
+                    return self.respond({"code":"upgrade_required"}, 426)
             if self.path == "/v1/jobs/"+upgrade.work_id:
                 return self.respond(self.upgrade_job())
             if self.path == "/v1/assets/"+upgrade.existing["id"]:
