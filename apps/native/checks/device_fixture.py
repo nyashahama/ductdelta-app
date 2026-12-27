@@ -3,9 +3,11 @@
 The public preview fixture has no link controls. Only the device walkthroughs
 use this subclass. Neither app knows about the controls or receives a test flag.
 """
+import json
 from threading import Lock
 from uuid import UUID
 
+import upgrade
 from fixture import VISIT, Handler, ThreadingHTTPServer, events, visit
 
 
@@ -21,6 +23,9 @@ class DeviceServer(ThreadingHTTPServer):
         self.receipt = None
         self.replayed = False
         self.rate_limited = False
+        self.photo_slot = False
+        self.uploaded = False
+        self.photo_event = None
 
 
 class DeviceHandler(Handler):
@@ -44,6 +49,50 @@ class DeviceHandler(Handler):
             return False
         return True
 
+    def do_POST(self):
+        if self.path != "/v1/uploads":
+            return super().do_POST()
+        if self.headers.get("Authorization") != "Bearer synthetic":
+            return self.respond({}, 401)
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        if body != dict(kind="photo", content_type="image/jpeg", bytes=upgrade.source_photo.stat().st_size):
+            return self.respond({}, 422)
+        with self.server.lock:
+            if self.server.photo_slot:
+                return self.respond({}, 409)
+            self.server.photo_slot = True
+        url = f"http://127.0.0.1:{self.server.server_port}/__field/photo"
+        return self.respond(dict(key="preview/renewed.jpg", put_url=url,
+                                 required_headers={"Content-Type":"image/jpeg"}), 201)
+
+    def do_PUT(self):
+        if self.path != "/__field/photo" or not self.server.photo_slot or self.headers.get("Authorization"):
+            return self.respond({}, 403)
+        image = upgrade.source_photo.read_bytes()
+        if (int(self.headers.get("Content-Length", 0)) != len(image)
+                or self.headers.get("Content-Type") != "image/jpeg" or self.rfile.read(len(image)) != image):
+            return self.respond({}, 422)
+        with self.server.lock:
+            if self.server.uploaded:
+                return self.respond({}, 409)
+            self.server.uploaded = True
+        return self.respond({})
+
+    def commit_photo(self, row):
+        server = self.server
+        with server.lock:
+            if (not server.uploaded or row.get("id") != upgrade.photo_id
+                    or row.get("method") != "POST" or row.get("resource_id") != VISIT
+                    or row.get("path") != f"/v1/sessions/{VISIT}/events"
+                    or row.get("body") != upgrade.photo_body("preview/renewed.jpg")):
+                return self.respond(dict(results=[dict(id=row.get("id"),status=422)]))
+            if server.photo_event is None:
+                server.photo_event = dict(row["body"], seq=len(server.log)+1, actor="tech",
+                                          actor_user_id="tech", created_at="2026-07-01T12:25:00Z")
+                server.log.append(server.photo_event)
+            item = dict(id=upgrade.photo_id,status=201,body=dict(session=visit,event=server.photo_event))
+        return self.respond(dict(results=[item]))
+
     def remove_device(self, row):
         with self.server.lock:
             if not self.server.rate_limited:
@@ -59,6 +108,8 @@ class DeviceHandler(Handler):
 
     def sync(self, body):
         mutations = body.get("mutations", [])
+        if len(mutations) == 1 and mutations[0]["body"].get("kind") == "photo":
+            return self.commit_photo(mutations[0])
         if len(mutations) != 1 or mutations[0]["body"].get("kind") != "note":
             return super().sync(body)
         row = mutations[0]

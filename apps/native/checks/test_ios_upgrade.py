@@ -1,4 +1,5 @@
 """Exercise simulator sandbox guards and the post-move check without Xcode."""
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -36,12 +37,32 @@ class SimulatorUpgradeTests(unittest.TestCase):
             with sqlite3.connect(self.db) as db:
                 self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (5,))
                 self.assertCountEqual([row[0] for row in db.execute("SELECT user_id FROM outbox_mutations")],
-                                      [upgrade.primary, upgrade.other_user, upgrade.other_server, None])
-                for table, key, owner in (("outbox_mutations", "user_id", upgrade.primary),
-                                          ("sync_meta", "key", "draft:" + upgrade.primary + ":new-job")):
-                    self.assertEqual(db.execute(f"DELETE FROM {table} WHERE {key}=?", (owner,)).rowcount, 1)
+                                      [upgrade.primary, upgrade.primary, upgrade.other_user, upgrade.other_server, None])
+                local, size, key, ident, body, code = db.execute("""
+                    SELECT a.local_uri, a.bytes, a.local_ref, m.id, m.body_json, m.last_error
+                    FROM local_attachments a JOIN outbox_mutations m ON m.id=a.mutation_id
+                    WHERE m.user_id=?""", (upgrade.primary,)).fetchone()
+                self.assertEqual(json.loads(body)["id"], ident)
+                self.assertEqual(json.loads(body)["payload"]["key"], key)
+                self.assertTrue(code.startswith("upload_not_found:"))
+                photo = self.documents / local
+                self.assertEqual(len(photo.read_bytes()), size)
+                self.assertEqual(db.execute("DELETE FROM local_attachments WHERE mutation_id=?", (ident,)).rowcount,1)
+                for table, key, owner, count in (("outbox_mutations", "user_id", upgrade.primary, 2),
+                                          ("sync_meta", "key", "draft:" + upgrade.primary + ":new-job", 1)):
+                    self.assertEqual(db.execute(f"DELETE FROM {table} WHERE {key}=?", (owner,)).rowcount, count)
             db.close()
+            photo.unlink()
         self.run_check(move)
+
+    def test_move_must_retire_the_copied_attachment(self):
+        def leak(*args, **kwargs):
+            with sqlite3.connect(self.db) as db:
+                db.execute("DELETE FROM outbox_mutations WHERE user_id=?", (upgrade.primary,))
+                db.execute("DELETE FROM sync_meta WHERE key=?", ("draft:" + upgrade.primary + ":new-job",))
+            db.close()
+        with self.assertRaises(AssertionError):
+            self.run_check(leak)
 
     def test_no_move_fails_even_if_xcode_reports_success(self):
         with self.assertRaises(AssertionError):

@@ -34,7 +34,7 @@ final class UpgradeUITests: XCTestCase {
     private func review() {
         app.launch()
         ready("Review earlier work").tap()
-        XCTAssertTrue(app.staticTexts["1 change · 1 draft · 0 attachments"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["2 changes · 1 draft · 1 attachment"].waitForExistence(timeout: 30))
         XCTAssertFalse(queueText(note).exists)
         XCTAssertFalse(queueText("Private unrelated note").exists)
     }
@@ -46,12 +46,47 @@ final class UpgradeUITests: XCTestCase {
         alert.buttons[label].tap()
     }
 
-    private func checkQueue() {
-        XCTAssertTrue(app.staticTexts["1 needs attention"].waitForExistence(timeout: 30))
+    private func checkQueue(_ count: String = "1 needs attention") {
+        XCTAssertTrue(app.staticTexts[count].waitForExistence(timeout: 30))
         XCTAssertTrue(queueText(note).waitForExistence(timeout: 30))
         XCTAssertTrue(app.staticTexts["This record changed. Review the latest version before trying again."].exists)
         XCTAssertFalse(queueText("Private unrelated note").exists)
         XCTAssertFalse(app.buttons["Move and sync"].exists)
+    }
+
+    private func scrollTo(_ label: String) -> XCUIElement {
+        let button = app.buttons[label].firstMatch
+        for _ in 0..<7 {
+            let visible = button.waitForExistence(timeout: 2)
+            if visible && button.isHittable { break }
+            if visible && button.frame.midY < app.frame.midY {
+                app.swipeDown(velocity: .slow)
+            } else {
+                app.swipeUp(velocity: .slow)
+            }
+        }
+        return ready(label)
+    }
+
+    private func reviewPhoto() {
+        scrollTo("Review visit photo").tap()
+        let image = scrollTo("Open full image")
+        capture("72-review-upload")
+        image.tap()
+        ready("Zoom in").tap()
+        capture("73-zoom-upload")
+        ready("Done").tap()
+        scrollTo("Try again").tap()
+        // The other refused job must survive the photo’s successful retry.
+        let sent = XCTNSPredicateExpectation(
+            predicate: NSPredicate { object, _ in
+                guard let button = object as? XCUIElement else { return false }
+                return !button.exists
+            }, object: app.buttons["Try again"].firstMatch)
+        XCTAssertEqual(XCTWaiter.wait(for: [sent], timeout: 30), .completed)
+        app.swipeDown(velocity: .slow)
+        XCTAssertTrue(app.staticTexts["1 needs attention"].waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons["Review visit photo"].firstMatch.exists)
     }
 
     func testConfirmedMoveSurvivesRestart() throws {
@@ -68,8 +103,9 @@ final class UpgradeUITests: XCTestCase {
         // Cancelling must leave the original offer intact across a restart.
         review()
         choose("Move and sync")
-        checkQueue()
+        checkQueue("2 need attention")
         capture("19-recovered")
+        reviewPhoto()
         app.terminate()
 
         // Restore the Keychain login and protected work without re-entering a code.

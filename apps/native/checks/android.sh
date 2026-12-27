@@ -15,3 +15,6 @@ grep -E 'GET /v1/sessions/[0-9a-f-]{36}/events/s/photos/2 HTTP/1.1" 200' fixture
 grep -E 'GET /v1/assets/[0-9a-f-]{36}/nameplate HTTP/1.1" 200' fixture.log
 grep -E 'PATCH /v1/fix-records/[0-9a-f-]{36} HTTP/1.1" 200' fixture.log
 grep -E 'PATCH /v1/fix-records/[0-9a-f-]{36} HTTP/1.1" 412' fixture.log
+if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') -ge 36 ]]; then
+    test "$(grep -c 'PUT /__field/photo HTTP/1.1" 200' fixture.log)" = 1
+fi

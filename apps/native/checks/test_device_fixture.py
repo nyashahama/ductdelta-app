@@ -5,6 +5,7 @@ from contextlib import closing
 from http.client import HTTPConnection, RemoteDisconnected
 from threading import Thread
 
+import upgrade
 from device_fixture import VISIT, DeviceServer, DeviceHandler
 
 
@@ -35,6 +36,34 @@ class LostReplyTests(unittest.TestCase):
                                    {"Authorization":"Bearer " + token,"Content-Type":"application/json"})
             response = connection.getresponse()
             return response.status, json.load(response)
+
+    def test_replacement_upload_keeps_exact_photo_and_event(self):
+        image = upgrade.source_photo.read_bytes()
+        post = json.dumps(dict(bytes=len(image), kind="photo", content_type="image/jpeg"))
+        def request(method, path, data, **headers):
+            with closing(HTTPConnection(*self.server.server_address, timeout=5)) as conn:
+                conn.request(method, path, data, headers=headers)
+                response = conn.getresponse()
+                return response.status, json.load(response)
+        token = {"Authorization":"Bearer synthetic"}
+        self.assertEqual(request("POST","/v1/uploads",post)[0],401)
+        status, slot = request("POST","/v1/uploads",post,**token)
+        self.assertEqual(status,201)
+        path = "/__field/photo"
+        self.assertTrue(slot["put_url"].endswith(path))
+        self.assertEqual(request("PUT",path,image,**token)[0],403)
+        self.assertEqual(request("PUT",path,image[:-1],**slot["required_headers"])[0],422)
+        self.assertEqual(request("PUT",path,image,**slot["required_headers"])[0],200)
+        self.assertEqual(request("PUT",path,image,**slot["required_headers"])[0],409)
+        sent = dict(path=self.row["path"], method="POST", resource_id=VISIT,
+                    id=upgrade.photo_id, body=upgrade.photo_body(slot["key"]))
+        wrong = dict(sent, id=self.row["id"])
+        self.assertEqual(self.call("/v1/sync",wrong)[1]["results"][0]["status"],422)
+        receipt = self.call("/v1/sync",sent)[1]
+        self.assertEqual(receipt["results"][0]["status"],201)
+        self.assertEqual(self.call("/v1/sync",sent)[1],receipt)
+        self.assertEqual(len(self.server.log),1)
+        self.assertEqual(self.server.log[0]["payload"],sent["body"]["payload"])
 
     def remove(self, device, token="synthetic"):
         with closing(HTTPConnection(*self.server.server_address, timeout=3)) as connection:
