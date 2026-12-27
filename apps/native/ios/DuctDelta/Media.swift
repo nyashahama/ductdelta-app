@@ -356,6 +356,7 @@ struct MediaImage: View {
                             EvidenceViewer(workspace: workspace, source: selection) { open = false }
                         } else {
                             ImageViewer(image: image) { open = false }
+                                .modifier(PhotoBackdrop())
                         }
                     }
             } else if failure {
@@ -415,6 +416,19 @@ struct MediaImage: View {
                 }
             } catch { if !Task.isCancelled { failure = true } }
         }
+    }
+}
+
+// Scope light system indicators and the privacy cover to the presented photo.
+// Dismissing the viewer restores the light field workspace.
+private struct PhotoBackdrop: ViewModifier {
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        content.foregroundStyle(.white).tint(.white)
+            .background(Color.navy.ignoresSafeArea())
+            .overlay { if phase != .active { Color.white.ignoresSafeArea() } }
+            .preferredColorScheme(.dark)
     }
 }
 
@@ -496,7 +510,7 @@ private struct ImageViewer: View {
                         initialOffset = offset
                     }
             }
-        }.background(Color.navy.ignoresSafeArea())
+        }
     }
 }
 
@@ -505,7 +519,6 @@ struct EvidenceViewer: View {
     let source: PhotoGallery
     let close: () -> Void
     @State private var selected: Int?
-    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         let index = selected ?? source.index
@@ -535,8 +548,7 @@ struct EvidenceViewer: View {
                     .accessibilityLabel("Next photo").disabled(index + 1 == source.entries.count)
                 }
             }.padding(8)
-        }.foregroundStyle(.white).tint(.white).background(Color.navy.ignoresSafeArea())
-            .overlay { if phase != .active { Color.white.ignoresSafeArea() } }
+        }.modifier(PhotoBackdrop())
     }
 }
 

@@ -7,12 +7,15 @@ final class FieldUITests: XCTestCase {
     private let bakeryMatchButton = "match-0199d809-a273-7d9d-84f7-110e64672010"
 
     private func capture(_ name: String) {
-        let image = XCTAttachment(
-            data: XCUIScreen.main.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
+        let shot = XCUIScreen.main.screenshot()
+        let image = XCTAttachment(data: shot.pngRepresentation, uniformTypeIdentifier: "public.png")
         image.name = name
         image.lifetime = .keepAlways
         add(image)
         print("DuctDelta captured", name)
+        if ["03-job", "23-zoom", "24-evidence"].contains(name) {
+            checkPhotoStatusBar(shot, overPhoto: name != "03-job", screen: name)
+        }
     }
 
     override func tearDown() {

@@ -163,7 +163,10 @@ source paths, schema and web checks describe the earlier client.
 
 - Keep Android status and navigation icons dark on the white field
   workspace, including when the phone uses its dark theme. The keyboard
-  and photo picker follow the phone's own settings.
+  and photo picker follow the phone's own settings. On iPhone use light
+  system indicators over the navy full-screen photo viewer. Restore dark
+  indicators on white when the viewer closes. Cover the standalone photo
+  and the gallery when the scene becomes inactive.
 - With the Android keyboard open, fit the focused form label and as many
   lines as the usable height allows. Respect the text setting. Longer
   entries scroll within the field until the keyboard is closed. Submitting
