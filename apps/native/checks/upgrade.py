@@ -8,6 +8,7 @@ import tempfile
 import uuid
 
 import fixture
+from android_controls import package
 
 source_photo = fixture.photos / "panel-test.jpg"
 photo_file = "pending/" + fixture.record_id(910) + ".jpg"
@@ -23,7 +24,6 @@ old = pathlib.Path(__file__).resolve().parents[2] / "mobile/src/offline/migratio
 primary = "#http%3A%2F%2F127.0.0.1%3A8787#tech"
 other_user = "#http%3A%2F%2F127.0.0.1%3A8787#another"
 other_server = "#https%3A%2F%2Ffield.example.test#tech"
-package = "com.ductdelta.mobile.nativepreview"
 
 
 # A refused creation, its exact selection and the first manual report held

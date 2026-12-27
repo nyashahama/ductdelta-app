@@ -7,9 +7,10 @@ import time
 from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
+from android_controls import app_nodes, package
+
 out = pathlib.Path("android-shots")
 out.mkdir(exist_ok=True)
-package = "com.ductdelta.mobile.nativepreview"
 
 
 def adb(*args):
@@ -50,8 +51,14 @@ def find(text, scroll=False, action=False, *, contains=False):
                 tap_node(dismiss)
                 time.sleep(1)
                 continue
-        parents = {child: parent for parent in nodes for child in parent}
-        for node in nodes:
+        # A cold boot can still be showing the launcher's search box
+        # when am start returns. Never type or swipe until the app appears.
+        controls = app_nodes(nodes)
+        if not controls:
+            time.sleep(0.5)
+            continue
+        parents = {child: parent for parent in controls for child in parent}
+        for node in controls:
             if contains:
                 if text not in node.get("text",""):
                     continue
@@ -78,7 +85,8 @@ def find(text, scroll=False, action=False, *, contains=False):
             shell("input swipe",width//2,height*3//4,width//2,height//3,380)
         time.sleep(0.5)
     shot("failed")
-    print("Visible labels", [n.get("text") for n in nodes if n.get("text") and not n.get("text").isdigit()])
+    print("Visible packages", sorted({n.get("package", "") for n in nodes}))
+    print("Preview labels", [n.get("text") for n in app_nodes(nodes) if n.get("text") and not n.get("text").isdigit()])
     raise AssertionError(f"Missing {text}")
 
 
@@ -184,6 +192,7 @@ def compact_sign_in():
         shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
         tap("android.widget.EditText",True)
         wait_keyboard(True)
+        assert find("android.widget.EditText").get("focused") == "true"
         shell("input text",address)
         tap("Send code")
         wait_keyboard(False)
