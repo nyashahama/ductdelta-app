@@ -396,6 +396,13 @@ final class FieldUITests: XCTestCase {
             let caution = app.staticTexts["Check the unit model before using this table."].firstMatch
             XCTAssertTrue(caution.waitForExistence(timeout: 15))
             tap("Back")
+            // No swipe on return. Even after Next page, restore the row originally chosen.
+            let returned = XCTNSPredicateExpectation(
+                predicate: NSPredicate { object, _ in
+                    guard let row = object as? XCUIElement else { return false }
+                    return row.exists && row.isHittable
+                }, object: app.buttons["reference-" + id].firstMatch)
+            XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 15), .completed, title)
         }
     }
 

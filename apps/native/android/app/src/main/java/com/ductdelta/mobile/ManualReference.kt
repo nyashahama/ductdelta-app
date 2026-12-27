@@ -31,3 +31,18 @@ internal class ManualReference(row: Record, inBook: Boolean, status: String) {
         source = if (inBook) "" else row.str("document_title")
     }
 }
+
+// A part and a fault code can open the same page. Use the identity of the tapped
+// result, never an old list offset. This value lives only in the Library stack.
+internal fun manualResultKey(row: Record): String {
+    val page = row.str("page_id").ifEmpty { row.id }
+    if (page.isEmpty()) return ""
+    return listOf(page, row.id, row.str("code"), row.str("part_number")).joinToString("") {
+        "${it.toByteArray().size}:$it"
+    }
+}
+
+internal fun manualResultIndex(rows: List<Record>, selection: String): Int? {
+    if (selection.isEmpty()) return null
+    return rows.indexOfFirst { manualResultKey(it) == selection }.takeIf { it >= 0 }
+}

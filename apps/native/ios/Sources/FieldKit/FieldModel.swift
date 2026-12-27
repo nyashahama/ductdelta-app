@@ -379,6 +379,7 @@ final class FieldModel {
             results = [:]
             searchPath = ""
             fields["pageCount"] = ""
+            if route.page == .library { fields["manualResult"] = nil }
         }
         if name == "modelQuery" { modelOptions = [] }
         if name == "after", fields[name, default: ""] != value {
@@ -1243,6 +1244,12 @@ final class FieldModel {
             if modelOptions.isEmpty { notice = "No matching models." }
         }
     }
+    func clearManualSearch() {
+        guard route.page == .library else { return }
+        for name in ["q", "kind", "document", "jump"] { set(name, "") }
+        focusRequest = "q"
+    }
+
     func turnPage(_ id: String) {
         perform { [self] in try await open(Route(.document, id, route.context), replace: true) }
     }

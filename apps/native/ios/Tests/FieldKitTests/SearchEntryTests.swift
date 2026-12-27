@@ -20,6 +20,32 @@ final class SearchEntryTests: XCTestCase {
         XCTAssertFalse(Route(.identify).resetSearch("voltage"))
     }
 
+    @MainActor func testClearingManualSearchKeepsOnlyTheEquipmentFilter() async throws {
+        let api = ServiceStub()
+        let work = try api.restore()
+        let model = FieldModel(workspace: work, specs: [:])
+        try await model.open(Route(.library))
+        model.fields = [
+            "q": "E7", "kind": "fault_table", "document": "guide", "jump": "15", "filter": "model",
+            "filterName": "Air unit", "pageCount": "60", "manualResult": "part",
+        ]
+        model.results = ["hits": [["id": "part"]]]
+        model.clearManualSearch()
+        for name in ["q", "kind", "document", "jump", "pageCount", "manualResult"] {
+            XCTAssertTrue(model.field(name).isEmpty, name)
+        }
+        XCTAssertEqual(model.libraryModel, "model")
+        XCTAssertEqual(model.field("filterName"), "Air unit")
+        XCTAssertTrue(model.results.isEmpty)
+        XCTAssertEqual(model.focusRequest, "q")
+        XCTAssertTrue(model.route.draft.isEmpty)
+        for name in ["kind", "filter", "document", "q"] {
+            model.set("manualResult", "old")
+            model.set(name, "new")
+            XCTAssertEqual(model.field("manualResult"), "")
+        }
+    }
+
     @MainActor func testUnitSearchCannotRetainResultsAfterAddressOrSerialChanges() async throws {
         let api = ServiceStub()
         let work = try api.restore()

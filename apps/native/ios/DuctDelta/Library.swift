@@ -1,5 +1,15 @@
 import SwiftUI
 
+/// Notify the scroll view only once the chosen result is in the visible batch.
+struct ManualRowTarget: PreferenceKey, Equatable {
+    let index: Int
+    let key: String
+    static let defaultValue: ManualRowTarget? = nil
+    static func reduce(value: inout ManualRowTarget?, nextValue: () -> ManualRowTarget?) {
+        value = nextValue() ?? value
+    }
+}
+
 extension ManualState {
     fileprivate func coverage(_ pages: [Record]) -> (summary: String, needsDownload: Bool) {
         let count = pages.count
@@ -91,10 +101,7 @@ extension FieldScreen {
             }
             if !term.isEmpty && !validManualQuery(term) {
                 warning("Use up to 300 characters for a manual search.")
-                action("Clear search", primary: false) {
-                    set("q", "")
-                    m.focusRequest = "q"
-                }
+                action("Clear search", primary: false, m.clearManualSearch)
             } else if m.deniedSearch.contains(m.libraryRequest) {
                 warning("Reconnect and retry to check access to these references.")
             } else if field("q").isEmpty && field("kind").isEmpty {
@@ -114,11 +121,7 @@ extension FieldScreen {
                         referenceRows(list)
                     }
                 }
-                action("Clear search", primary: false) {
-                    set("q", "")
-                    set("kind", "")
-                    m.focusRequest = "q"
-                }
+                action("Clear search", primary: false, m.clearManualSearch)
             }
         }
     }
@@ -316,11 +319,14 @@ extension FieldScreen {
 
     @ViewBuilder func referenceRows(_ matches: [Record], inBook: Bool = false) -> some View {
         let count = max(1, min(Int(field("pageCount")) ?? 12, matches.count))
+        let shown = Array(matches.prefix(count))
+        let selected = field("manualResult")
+        let target = manualResultIndex(shown, selected).map { ManualRowTarget(index: $0, key: selected) }
         LazyVStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(matches.prefix(count).enumerated()), id: \.offset) { _, item in
-                reference(item, inBook: inBook)
+            ForEach(Array(shown.enumerated()), id: \.offset) { index, item in
+                reference(item, inBook: inBook).id(index)
             }
-        }
+        }.preference(key: ManualRowTarget.self, value: m.busy ? nil : target)
         if matches.count > count { action("Show more", primary: false) { set("pageCount", String(count + 12)) } }
     }
     private func reference(_ item: Record, inBook: Bool) -> some View {
@@ -333,6 +339,7 @@ extension FieldScreen {
         let causes = item.strings("probable_causes")
         let spoken = [label.title, label.locator, item.str("document_title"), detail] + causes
         return Button {
+            set("manualResult", manualResultKey(item))
             m.go(.document, id, modelID)
         } label: {
             panel {

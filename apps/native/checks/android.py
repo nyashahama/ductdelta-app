@@ -340,7 +340,8 @@ def check_saved_pages():
                 tap("Next page", True)
             find("Check the unit model before using this table.", True)
             shell("input keyevent KEYCODE_BACK")
-            find("Library")
+            # No swipe on return. Next page still belongs to the original row.
+            find(title, action=True)
     finally:
         if compact:
             shell("wm size reset")

@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -198,10 +200,7 @@ fun FieldModel.Library() {
     if (valid && document.isEmpty()) Action("Search", icon = Icons.Default.Search, onClick = find)
     if (term.isNotEmpty() && !valid) {
         Alert("Use up to 300 characters for a manual search.")
-        Action("Clear search", false) {
-            set("q", "")
-            focusRequest = "q"
-        }
+        Action("Clear search", false) { clearManualSearch() }
     } else if (libraryRequest in deniedSearch) {
         Alert("Reconnect and retry to check access to these references.")
     } else if (term.isEmpty() && field("kind").isEmpty()) {
@@ -254,11 +253,7 @@ fun FieldModel.Library() {
             )
             if (!local) ManualHelp()
         } else ReferenceRows(rows, model)
-        Action("Clear search", false) {
-            set("q", "")
-            set("kind", "")
-            focusRequest = "q"
-        }
+        Action("Clear search", false) { clearManualSearch() }
     }
 }
 
@@ -420,22 +415,41 @@ private fun FieldModel.Manuals(state: ManualState, model: String) {
 @Composable
 private fun FieldModel.ReferenceRows(rows: List<Record>, model: String, inBook: Boolean = false) {
     val count = field("pageCount").toIntOrNull()?.coerceIn(1, 100000) ?: 12
-    for (item in rows.take(count)) {
+    val shown = rows.take(count)
+    val selected = field("manualResult")
+    val target = if (busy) null else manualResultIndex(shown, selected)
+    val position = remember { BringIntoViewRequester() }
+    LaunchedEffect(target, selected) {
+        if (target != null) {
+            withFrameNanos {}
+            position.bringIntoView()
+            if (route.page == Page.LIBRARY && field("manualResult") == selected)
+                set("manualResult", "")
+        }
+    }
+    for ((index, item) in shown.withIndex()) {
         val page = item.str("page_id").ifEmpty { item.id }
         val label = ManualReference(item, inBook, workspace.manuals.state.pageStatus(page))
-        Panel(onClick = { go(Page.DOCUMENT, page, model) }) {
-            Heading(label.title, 18)
-            Kicker(label.locator)
-            if (label.source.isNotEmpty()) Copy(label.source, Ink, 16, true)
-            Copy(
-                joined(
-                    item.str("meaning"),
-                    item.str("description"),
-                    item.str("snippet"),
-                    item.str("text").take(140),
+        Box(if (index == target) Modifier.bringIntoViewRequester(position) else Modifier) {
+            Panel(
+                onClick = {
+                    set("manualResult", manualResultKey(item))
+                    go(Page.DOCUMENT, page, model)
+                }
+            ) {
+                Heading(label.title, 18)
+                Kicker(label.locator)
+                if (label.source.isNotEmpty()) Copy(label.source, Ink, 16, true)
+                Copy(
+                    joined(
+                        item.str("meaning"),
+                        item.str("description"),
+                        item.str("snippet"),
+                        item.str("text").take(140),
+                    )
                 )
-            )
-            item.strings("probable_causes").forEach { Copy(it) }
+                item.strings("probable_causes").forEach { Copy(it) }
+            }
         }
     }
     if (rows.size > count) Action("Show more", false) { set("pageCount", (count + 12).toString()) }

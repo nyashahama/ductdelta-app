@@ -46,6 +46,18 @@ class ManualTests {
         )
 
     @Test
+    fun returnToTheSelectedManualResultOnASharedPage() {
+        val rows = listOf(page, part, code)
+        val selected = manualResultKey(part)
+        assertEquals(1, manualResultIndex(rows, selected))
+        assertEquals(2, manualResultIndex(listOf(code, page, part), selected))
+        assertNull(manualResultIndex(listOf(code, page), selected))
+        assertNull(manualResultIndex(listOf(part.adding(obj("page_id" to "moved"))), selected))
+        assertNull(manualResultIndex(rows, ""))
+        assertEquals("", manualResultKey(obj()))
+    }
+
+    @Test
     fun manualLabelsKeepThePageNumberAndDistinguishAMatchFromTheIndex() {
         val spec = page.adding(obj("kind" to "spec"))
         val saved = ManualReference(spec, inBook = true, status = "Text saved")

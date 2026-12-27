@@ -23,3 +23,16 @@ struct ManualReference {
         source = inBook ? "" : row.str("document_title")
     }
 }
+
+// A part and a fault code can open the same page. Use the identity of the tapped
+// result, never an old list offset. This value lives only in the Library stack.
+func manualResultKey(_ row: Record) -> String {
+    let page = row.str("page_id").fallback(row.id)
+    guard !page.isEmpty else { return "" }
+    return [page, row.id, row.str("code"), row.str("part_number")].map { "\($0.utf8.count):\($0)" }.joined()
+}
+
+func manualResultIndex(_ rows: [Record], _ selection: String) -> Int? {
+    guard !selection.isEmpty else { return nil }
+    return rows.firstIndex { manualResultKey($0) == selection }
+}

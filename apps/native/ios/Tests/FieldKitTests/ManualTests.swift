@@ -22,6 +22,17 @@ final class ManualTests: XCTestCase {
             "fault_codes": pages.isEmpty ? [] : [code],
         ]
     }
+    func testReturnToTheSelectedManualResultOnASharedPage() {
+        let rows = [page, part, code]
+        let selected = manualResultKey(part)
+        XCTAssertEqual(manualResultIndex(rows, selected), 1)
+        XCTAssertEqual(manualResultIndex([code, page, part], selected), 2)
+        XCTAssertNil(manualResultIndex([code, page], selected))
+        XCTAssertNil(manualResultIndex([part.adding(["page_id": "moved"])], selected))
+        XCTAssertNil(manualResultIndex(rows, ""))
+        XCTAssertEqual(manualResultKey([:]), "")
+    }
+
     func testManualLabelsKeepThePageNumberAndDistinguishAMatchFromTheIndex() {
         let spec = page.adding(["kind": "spec"])
         let saved = ManualReference(spec, inBook: true, status: "Text saved")

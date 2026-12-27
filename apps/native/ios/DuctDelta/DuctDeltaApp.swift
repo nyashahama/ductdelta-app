@@ -179,6 +179,17 @@ struct FieldScreen: View {
                             proxy.scrollTo("start", anchor: .top)
                         }
                         .onChange(of: m.signedIn) { _, _ in proxy.scrollTo("start", anchor: .top) }
+                        .onPreferenceChange(ManualRowTarget.self) { target in
+                            guard let target else { return }
+                            // Wait until the route's initial scroll has completed.
+                            Task { @MainActor in
+                                guard m.route.page == .library, m.field("manualResult") == target.key else {
+                                    return
+                                }
+                                proxy.scrollTo(target.index, anchor: .center)
+                                m.set("manualResult", "")
+                            }
+                        }
                         .task(id: [Page.find, .history].contains(route.page) ? m.lookup : nil) {
                             guard [Page.find, .history].contains(route.page) else { return }
                             let query = m.lookup

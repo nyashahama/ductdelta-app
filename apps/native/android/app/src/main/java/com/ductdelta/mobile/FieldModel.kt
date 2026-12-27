@@ -498,6 +498,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             results = obj()
             searchPath = ""
             fields = fields - "pageCount"
+            if (route.page == Page.LIBRARY) fields = fields - "manualResult"
         }
         if (name == "modelQuery") modelOptions = emptyList()
         if (name == "after") fields = changedReading(fields, value)
@@ -1503,6 +1504,12 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             workspace.get(query("/equipment-models", "q" to field("modelQuery")), save = false)
         modelOptions = data.rows("items")
         if (modelOptions.isEmpty()) notice = "No matching models."
+    }
+
+    fun clearManualSearch() {
+        if (route.page != Page.LIBRARY) return
+        listOf("q", "kind", "document", "jump").forEach { set(it, "") }
+        focusRequest = "q"
     }
 
     fun turnPage(id: String) = perform {
