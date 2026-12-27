@@ -69,8 +69,10 @@ fun FieldModel.NewJobForm() {
             }
         }
     }
-    Kicker("Site · optional")
-    JobSiteChoice()
+    ReportGroup("section-selected-site") {
+        Kicker("Site · optional")
+        JobSiteChoice()
+    }
     if (saved.isNotEmpty()) RestartNewJob()
 }
 
@@ -153,10 +155,7 @@ private fun FieldModel.JobSiteSearch() {
 
 @Composable
 private fun FieldModel.JobSiteActions() {
-    Link("New site", Icons.Default.Add) {
-        pickJobSite(new = true)
-        focusRequest = "site"
-    }
+    Link("New site", Icons.Default.Add) { pickJobSite(new = true) }
     Link("Cancel search") { cancelJobSiteSearch() }
 }
 

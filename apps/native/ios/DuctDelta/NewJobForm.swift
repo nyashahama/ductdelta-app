@@ -35,8 +35,10 @@ extension FieldScreen {
                 }.buttonStyle(.plain).accessibilityAddTraits(checked ? .isSelected : [])
             }
         }
-        kicker("Site · optional")
-        jobSiteChoice
+        VStack(alignment: .leading, spacing: 8) {
+            kicker("Site · optional")
+            jobSiteChoice
+        }.id("section-selected-site")
         if !saved.isEmpty { RestartNewJob(model: m) }
     }
 
@@ -107,7 +109,6 @@ extension FieldScreen {
         link("New site", "plus") {
             focus = nil
             m.pickJobSite(new: true)
-            m.focusRequest = "site"
         }
         link("Cancel search") {
             focus = nil

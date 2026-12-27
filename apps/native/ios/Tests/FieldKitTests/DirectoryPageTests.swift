@@ -54,6 +54,7 @@ final class DirectoryPageTests: XCTestCase {
         try await model.open(Route(.new))
         model.set("fault", "Leaking gasket")
         model.pickJobSite(["id": uuid7(), "name": "Bakery", "address": "11 Oak", "version": 1])
+        XCTAssertEqual(model.focusRequest, "section-selected-site")
         api.request = { _, _ in
             ["items": [["id": "x", "name": "Waterfront", "version": 1]], "next_cursor": "more"]
         }
@@ -69,6 +70,7 @@ final class DirectoryPageTests: XCTestCase {
         while model.busy { await Task.yield() }
         XCTAssertEqual(model.route.page, .new)
         XCTAssertEqual(model.field("siteMode"), "")
+        XCTAssertEqual(model.focusRequest, "section-selected-site")
         XCTAssertEqual(model.field("site"), "Bakery")
         XCTAssertEqual(model.field("fault"), "Leaking gasket")
         XCTAssertTrue(model.error.isEmpty)

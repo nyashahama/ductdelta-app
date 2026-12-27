@@ -205,13 +205,14 @@ extension FieldModel {
         }
         fields["siteMode"] = new ? "new" : nil
         set("site", chosen["site"] ?? "")
+        focusRequest = new ? "site" : "section-selected-site"
         error = ""
     }
 
     func cancelJobSiteSearch() {
         fields["siteMode"] = nil
         fields["siteQuery"] = nil
-        focusRequest = ""
+        focusRequest = "section-selected-site"
         results = [:]
         error = ""
     }
@@ -219,6 +220,7 @@ extension FieldModel {
     func findJobSites(more: Bool = false, retry: Bool = false) {
         guard !busy, route.page == .new else { return }
         let opening = field("siteMode") != "find"
+        focusRequest = ""
         fields["siteMode"] = "find"
         let term = field("siteQuery")
         let previous = more ? results : [:]

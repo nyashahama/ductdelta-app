@@ -274,8 +274,14 @@ private fun FieldModel.FieldApp() {
             if (page == Page.VISIT) currentCard(workspace.displayVisit(record))?.int("seq") ?: 0
             else 0
         val focusOwner = androidx.compose.ui.platform.LocalFocusManager.current
-        LaunchedEffect(page == Page.NEW && field("siteMode") == "find") {
-            if (page == Page.NEW) scroll.scrollTo(0)
+        val findingSite = page == Page.NEW && field("siteMode") == "find"
+        val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        LaunchedEffect(findingSite) {
+            if (page == Page.NEW && focusRequest != "site") {
+                focusOwner.clearFocus()
+                keyboard?.hide()
+                if (findingSite) scroll.scrollTo(0)
+            }
         }
         LaunchedEffect(devices.review) { if (page == Page.DEVICES) scroll.scrollTo(0) }
         LaunchedEffect(route, check) {

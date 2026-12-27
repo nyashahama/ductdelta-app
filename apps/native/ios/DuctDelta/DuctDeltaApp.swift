@@ -133,8 +133,10 @@ struct FieldScreen: View {
                             issueImage = count - 1
                             proxy.scrollTo("issue-photos", anchor: .center)
                         }
-                        .onChange(of: route.page == .new && field("siteMode") == "find") { _, _ in
-                            proxy.scrollTo("start", anchor: .top)
+                        .onChange(of: route.page == .new && field("siteMode") == "find") { _, searching in
+                            guard route.page == .new else { return }
+                            focus = nil
+                            if searching { proxy.scrollTo("start", anchor: .top) }
                         }
                         .onChange(of: m.devices.review) { _, _ in proxy.scrollTo("start", anchor: .top) }
                         .onChange(of: m.error) { _, value in

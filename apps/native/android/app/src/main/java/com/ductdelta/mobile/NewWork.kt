@@ -246,12 +246,13 @@ fun FieldModel.pickJobSite(site: Record = obj(), new: Boolean = false) {
     fields = fields - siteKeys - "siteQuery" - "siteMode" + chosen
     if (new) fields = fields + ("siteMode" to "new")
     set("site", chosen["site"].orEmpty())
+    focusRequest = if (new) "site" else "section-selected-site"
     error = ""
 }
 
 fun FieldModel.cancelJobSiteSearch() {
     fields = fields - "siteMode" - "siteQuery"
-    focusRequest = ""
+    focusRequest = "section-selected-site"
     results = obj()
     error = ""
 }
@@ -259,6 +260,7 @@ fun FieldModel.cancelJobSiteSearch() {
 fun FieldModel.findJobSites(more: Boolean = false, retry: Boolean = false) {
     if (busy || route.page != Page.NEW) return
     val opening = field("siteMode") != "find"
+    focusRequest = ""
     fields = fields + ("siteMode" to "find")
     val term = field("siteQuery")
     val previous = if (more) results else obj()
