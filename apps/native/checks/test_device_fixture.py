@@ -1,10 +1,13 @@
 """Check a lost sync acknowledgement on the synthetic device server."""
+import copy
 import json
 import unittest
 from contextlib import closing
 from http.client import HTTPConnection, RemoteDisconnected
 from threading import Thread
+from unittest.mock import patch
 
+import fixture
 import upgrade
 from device_fixture import JOB, VISIT, DeviceServer, DeviceHandler
 
@@ -36,6 +39,50 @@ class LostReplyTests(unittest.TestCase):
                                    {"Authorization":"Bearer " + token,"Content-Type":"application/json"})
             response = connection.getresponse()
             return response.status, json.load(response)
+
+    def test_first_check_requires_a_live_cursor_and_a_refresh(self):
+        routes, jobs = copy.deepcopy((fixture.routes, fixture.jobs))
+        session = "0199d809-a273-7d9d-84f7-110e64672021"
+        path = "/v1/sessions/" + session
+        headers = {"Authorization": "Bearer synthetic", "Content-Type": "application/json"}
+        data = dict(id=session, job_id=fixture.WORK_IDS[0], expected_asset_id=fixture.UNIT_IDS[0],
+                    symptom="Freezer temperature rising", source="typed")
+        def connect():
+            return closing(HTTPConnection(*self.server.server_address, timeout=3))
+        with patch.object(fixture, "routes", routes), patch.object(fixture, "jobs", jobs):
+            with connect() as client:
+                client.request("POST", "/v1/sessions", json.dumps(data), headers)
+                response = client.getresponse()
+                self.assertEqual(response.status, 201)
+                self.assertEqual(json.load(response)["session"]["step_count"], 0)
+            self.assertEqual(self.call(path + "/stream", token="elsewhere")[0], 401)
+            self.assertEqual(self.call("/__field/release-check")[0], 409)
+            headers.update({"Accept": "text/event-stream", "Last-Event-ID": "0"})
+            with connect() as client:
+                client.request("GET", path + "/stream", headers=headers)
+                self.assertEqual(client.getresponse().status, 400)
+            headers["Last-Event-ID"] = "1"
+            with connect() as client:
+                client.request("GET", path + "/stream", headers=headers)
+                response = client.getresponse()
+                self.assertEqual(response.getheader("Content-Type"), "text/event-stream")
+                self.assertEqual(response.readline(), b"event: progress\n")
+                self.assertEqual(json.loads(response.readline()[5:]), {"stage": "searching_manual"})
+                self.assertEqual(response.readline(), b"\n")
+                self.assertEqual([e["kind"] for e in self.call(path)[1]["events"]], ["symptom"])
+                self.assertEqual(self.call("/__field/release-check"), (200, {"streaming": True}))
+                self.assertEqual(response.readline(), b"id: 2\n")
+                self.assertEqual(response.readline(), b"event: card\n")
+                frame = json.loads(response.readline()[5:])
+                self.assertEqual(response.readline(), b"\n")
+                visit = self.call(path)[1]
+                self.assertEqual(visit["step_count"], 1)
+                step = visit["events"][1]["payload"]["card"]
+                self.assertEqual(step["title"], "Is the freezer display lit?")
+                self.assertNotEqual(frame["title"], step["title"])
+                self.assertEqual(response.read(), b"")
+            self.server.refresh_missed.set()
+            self.assertEqual(self.call(path)[0], 504)
 
     def test_hold_only_the_signed_in_profile_during_startup_review(self):
         self.assertEqual(self.call("/__field/hold-account")[0], 200)

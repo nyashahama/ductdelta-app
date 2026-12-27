@@ -278,6 +278,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(dict(code="validation", status=422), 422)
         self.respond(*self.report.apply(key, int(match[1:-1]), body))
 
+    def first_check(self, session, log, step):
+        # A local preview can start without a separate walkthrough controller.
+        log["events"].append(step)
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         if self.path == "/v1/auth/email/start":
@@ -308,7 +312,8 @@ class Handler(BaseHTTPRequestHandler):
             step = dict(id="display", seq=2, kind="step_card", payload=dict(v=1, step_number=1,
                         for_seq=1, card=prompt, validation=events[1]["payload"]["validation"]))
             resource = "/sessions/" + session["id"]
-            routes[resource] = dict(session, equipment_at_start=job["asset"], events=[issue, step])
+            routes[resource] = dict(session, equipment_at_start=job["asset"], events=[issue])
+            self.first_check(session, routes[resource], step)
             routes[resource+"/help"] = routes[f"/sessions/{VISIT}/help"]
             return self.respond(dict(session=session, event=issue), 201)
         if self.path == "/v1/sync":

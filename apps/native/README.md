@@ -183,7 +183,14 @@ emulator sample. Repeat on the reference phone with a signed build.
 On each phone, edit the prefilled symptom. The walkthrough cancels a
 replacement, checks the edited words, then confirms restoring the original.
 It declines the system microphone prompt, checks that the reported
-problem remains in the text field and continues with a typed symptom. It saves a visit note, loses the server reply
+problem remains in the text field and continues with a typed symptom.
+For the new visit, the test server holds back the first check until the
+phone subscribes to the event stream using the saved cursor. Capture 92
+shows the live “Searching the manual…” stage. The notification carries an
+outdated title. The phone must fetch the stored visit and display its actual
+question in capture 22 without waiting for the server to close the stream.
+
+The walkthrough also saves a visit note, loses the server reply
 and relaunches offline. It checks the saved times on the job and visit
 alongside the pending note, opens a saved manual, restores connectivity and
 checks for one saved note after retry. The signed-in device check distinguishes

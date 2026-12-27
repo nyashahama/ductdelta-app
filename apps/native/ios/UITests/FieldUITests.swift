@@ -401,6 +401,21 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 30))
     }
 
+    private func checkLiveProgress() throws {
+        // The server withholds the first check until the progress event reaches the screen.
+        let stage = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "Searching the manual")
+        ).firstMatch
+        XCTAssertTrue(stage.waitForExistence(timeout: 25))
+        XCTAssertFalse(app.staticTexts["Is the freezer display lit?"].firstMatch.exists)
+        capture("92-live-progress")
+        let receipt = try Data(contentsOf: URL(string: "http://127.0.0.1:8787/__field/release-check")!)
+        let result = try JSONDecoder().decode([String: Bool].self, from: receipt)
+        XCTAssertEqual(result["streaming"], true)
+        XCTAssertTrue(app.staticTexts["Is the freezer display lit?"].waitForExistence(timeout: 30))
+        XCTAssertFalse(app.staticTexts["Outdated notification"].firstMatch.exists)
+    }
+
     private func checkSavedPages() {
         for (id, title, number) in [("page", "Specifications", 3), ("fault", "Fault codes", 4)] {
             let row = reveal("reference-" + id)
@@ -713,7 +728,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Start diagnosis"].firstMatch.isHittable)
         capture("49-issue-keyboard")
         tap("Start diagnosis")
-        XCTAssertTrue(app.staticTexts["Is the freezer display lit?"].waitForExistence(timeout: 30))
+        try checkLiveProgress()
         capture("22-started")
         tap("More actions")
         tap("Earlier repair draft")

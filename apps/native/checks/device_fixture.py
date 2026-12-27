@@ -38,6 +38,11 @@ class DeviceServer(ThreadingHTTPServer):
         self.uploaded = False
         self.photo_event = None
         self.linked = None
+        self.first_check = None
+        self.streaming = Event()
+        self.release_check = Event()
+        self.refreshed = Event()
+        self.refresh_missed = Event()
 
 
 class DeviceHandler(Handler):
@@ -80,6 +85,13 @@ class DeviceHandler(Handler):
                 server.retired = self.path.endswith("/retire")
             self.respond({"retired": server.retired})
             return False
+        if self.command == "GET" and self.path == "/__field/release-check":
+            if not server.streaming.is_set():
+                self.respond({"streaming": False}, 409)
+            else:
+                server.release_check.set()
+                self.respond({"streaming": True})
+            return False
         if self.command == "GET" and self.path == "/__field/result":
             with server.lock:
                 notes = [e for e in server.log if e["kind"] == "note"]
@@ -98,8 +110,47 @@ class DeviceHandler(Handler):
                     opened_at="2026-07-01T13:00:00Z",reported_fault="Fan rattles",session=None,
                     fix_record_id=None,fix_record_ids=[])
 
+    def first_check(self, session, log, step):
+        # Only the newly started diagnosis waits. Existing visits have real history.
+        session["step_count"] = log["step_count"] = 0
+        self.server.first_check = (session, log, step)
+
+    def stream_check(self, session, log, step):
+        server = self.server
+        if self.headers.get("Accept") != "text/event-stream" or self.headers.get("Last-Event-ID") != "1":
+            return self.respond({}, 400)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache, no-transform")
+        self.end_headers()
+        server.streaming.set()
+        self.wfile.write(b'event: progress\ndata: {"stage":"searching_manual"}\n\n')
+        self.wfile.flush()
+        if not server.release_check.wait(timeout=40):
+            return
+        with server.lock:
+            if log["step_count"] == 0:
+                log["events"].append(step)
+                session["step_count"] = log["step_count"] = 1
+        # The notification is stale. The app must refetch the durable step.
+        frame = dict(step["payload"]["card"], title="Outdated notification")
+        self.wfile.write(("id: 2\nevent: card\ndata: " + json.dumps(frame) + "\n\n").encode())
+        self.wfile.flush()
+        # A reader that waits for EOF cannot refresh while the connection is open.
+        if not server.refreshed.wait(timeout=35):
+            server.refresh_missed.set()
+
     def do_GET(self):
         if self.headers.get("Authorization") == "Bearer synthetic":
+            if self.server.first_check:
+                session, log, step = self.server.first_check
+                path = "/v1/sessions/" + session["id"]
+                if self.path == path + "/stream":
+                    return self.stream_check(session, log, step)
+                if self.path == path and log["step_count"]:
+                    if self.server.refresh_missed.is_set():
+                        return self.respond({}, 504)
+                    self.server.refreshed.set()
             if self.path == "/v1/jobs?assigned=me&view=day&include=details&limit=50":
                 self.server.checking_day.set()
                 if not self.server.day_ready.wait(timeout=30):

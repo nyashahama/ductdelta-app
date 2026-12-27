@@ -993,7 +993,13 @@ finally:
         shell("settings delete secure show_ime_with_hard_keyboard")
     else:
         shell("settings put secure show_ime_with_hard_keyboard",previous)
-find("Is the freezer display lit?",True)
+waiting = find("Searching the manual…", True, snapshot=True)
+assert not any(n.get("text") == "Is the freezer display lit?" for n in waiting)
+shot("92-live-progress")
+with urlopen("http://127.0.0.1:8787/__field/release-check", timeout=5) as response:
+    assert json.load(response) == {"streaming": True}
+started = find("Is the freezer display lit?", True, snapshot=True)
+assert not any(n.get("text") == "Outdated notification" for n in started)
 shot("22-started")
 tap("More actions")
 tap("Earlier repair draft",True)
