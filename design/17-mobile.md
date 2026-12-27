@@ -241,8 +241,11 @@ source paths, schema and web checks describe the earlier client.
   exact part, fault or page when it still exists. Forget the selection
   when a filter or the query changes. On iPhone, when the list lays out,
   scroll to that result once and only if the same selection is still
-  active in Library. Clear search resets the manual and page type and
-  keeps the chosen equipment model.
+  active in Library. On Android measure the list after its navigation
+  controls and visit shortcut take their space. Center the selected row
+  when it fits. For a taller row start at its heading and saved status.
+  Clear search resets the manual and page type and keeps the chosen
+  equipment model.
 - For a refused new unit, keep the returned site and equipment details
   only for a different unit with the same manufacturer and exact serial.
   Apply the same check to a conflict imported from the earlier phone app.

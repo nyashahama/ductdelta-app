@@ -46,3 +46,13 @@ internal fun manualResultIndex(rows: List<Record>, selection: String): Int? {
     if (selection.isEmpty()) return null
     return rows.indexOfFirst { manualResultKey(it) == selection }.takeIf { it >= 0 }
 }
+
+// Coordinates are pixels in the measured list, excluding the status and bottom bars.
+internal data class ManualRowPosition(val top: Int, val height: Int) {
+    fun scrollOffset(viewport: Int, limit: Int): Int? {
+        if (viewport <= 0 || height <= 0 || limit == Int.MAX_VALUE) return null
+        // A long explanation can scroll. Start with the heading and saved page.
+        val margin = (viewport - height).coerceAtLeast(0) / 2
+        return (top - margin).coerceIn(0, limit)
+    }
+}

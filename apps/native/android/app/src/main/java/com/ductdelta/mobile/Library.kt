@@ -1,11 +1,10 @@
 package com.ductdelta.mobile
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -19,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
@@ -28,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -418,19 +420,10 @@ private fun FieldModel.ReferenceRows(rows: List<Record>, model: String, inBook: 
     val shown = rows.take(count)
     val selected = field("manualResult")
     val target = if (busy) null else manualResultIndex(shown, selected)
-    val position = remember { BringIntoViewRequester() }
-    LaunchedEffect(target, selected) {
-        if (target != null) {
-            withFrameNanos {}
-            position.bringIntoView()
-            if (route.page == Page.LIBRARY && field("manualResult") == selected)
-                set("manualResult", "")
-        }
-    }
     for ((index, item) in shown.withIndex()) {
         val page = item.str("page_id").ifEmpty { item.id }
         val label = ManualReference(item, inBook, workspace.manuals.state.pageStatus(page))
-        Box(if (index == target) Modifier.bringIntoViewRequester(position) else Modifier) {
+        Box(if (index == target) returningResult(selected) else Modifier) {
             Panel(
                 onClick = {
                     set("manualResult", manualResultKey(item))
@@ -453,4 +446,27 @@ private fun FieldModel.ReferenceRows(rows: List<Record>, model: String, inBook: 
         }
     }
     if (rows.size > count) Action("Show more", false) { set("pageCount", (count + 12).toString()) }
+}
+
+internal data class ManualViewport(val scroll: ScrollState, val top: Int)
+
+internal val LocalManualViewport = compositionLocalOf<ManualViewport?> { null }
+
+// Measure the entire panel, even when only its first line is currently visible.
+// Use the scroll container's actual viewport after the visit shortcut has laid out.
+@Composable
+private fun FieldModel.returningResult(key: String): Modifier {
+    val list = LocalManualViewport.current ?: return Modifier
+    var row by remember(key) { mutableStateOf<ManualRowPosition?>(null) }
+    val offset = row?.scrollOffset(list.scroll.viewportSize, list.scroll.maxValue)
+    LaunchedEffect(key, offset) {
+        if (offset != null && route.page == Page.LIBRARY && field("manualResult") == key) {
+            list.scroll.scrollTo(offset)
+            if (route.page == Page.LIBRARY && field("manualResult") == key) set("manualResult", "")
+        }
+    }
+    return Modifier.onGloballyPositioned {
+        val top = it.positionInRoot().y.roundToInt() - list.top + list.scroll.value
+        row = ManualRowPosition(top, it.size.height)
+    }
 }

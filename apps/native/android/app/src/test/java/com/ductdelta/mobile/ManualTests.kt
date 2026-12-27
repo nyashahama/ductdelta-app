@@ -46,6 +46,27 @@ class ManualTests {
         )
 
     @Test
+    fun restoreCentersTheResultAboveTheShortcutAndTabs() {
+        // Android 8 placed the Specifications heading just inside the list
+        // while the page number was entirely covered by the active visit.
+        val row = ManualRowPosition(840, 150)
+        assertEquals(615, row.scrollOffset(600, 900))
+        assertEquals(665, row.scrollOffset(500, 900))
+        assertEquals(0, ManualRowPosition(24, 80).scrollOffset(600, 900))
+        assertEquals(900, ManualRowPosition(1320, 160).scrollOffset(600, 900))
+    }
+
+    @Test
+    fun restoreStartsWithTheHeadingWhenEnlargedTextOverflows() {
+        val row = ManualRowPosition(670, 760)
+        assertEquals(670, row.scrollOffset(460, 1700))
+        assertEquals(0, row.scrollOffset(1300, 0))
+        assertNull(row.scrollOffset(0, 1700))
+        assertNull(row.scrollOffset(460, Int.MAX_VALUE))
+        assertNull(ManualRowPosition(670, 0).scrollOffset(460, 1700))
+    }
+
+    @Test
     fun returnToTheSelectedManualResultOnASharedPage() {
         val rows = listOf(page, part, code)
         val selected = manualResultKey(part)

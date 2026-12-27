@@ -19,7 +19,9 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
@@ -27,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.core.net.toUri
 import androidx.lifecycle.*
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -313,6 +316,13 @@ private fun FieldModel.FieldApp() {
             LinearProgressIndicator(Modifier.fillMaxWidth())
         if (checkingPlan) Copy("Checking the office plan…", size = 15)
         val scroll = rememberScrollState()
+        var manualViewport by remember(scroll) { mutableStateOf<ManualViewport?>(null) }
+        val measureList =
+            if (page == Page.LIBRARY)
+                Modifier.onGloballyPositioned {
+                    manualViewport = ManualViewport(scroll, it.positionInRoot().y.roundToInt())
+                }
+            else Modifier
         val check =
             if (page == Page.VISIT) currentCard(workspace.displayVisit(record))?.int("seq") ?: 0
             else 0
@@ -356,6 +366,7 @@ private fun FieldModel.FieldApp() {
                     .widthIn(max = 680.dp)
                     .fillMaxWidth()
                     .onSizeChanged { viewport = it.height }
+                    .then(measureList)
                     .verticalScroll(scroll)
                     .padding(
                         horizontal =
@@ -419,7 +430,8 @@ private fun FieldModel.FieldApp() {
                     !signedIn -> Login(typing, signIn)
                     else ->
                         CompositionLocalProvider(
-                            LocalTypingHeight provides if (typing) viewport else 0
+                            LocalManualViewport provides manualViewport,
+                            LocalTypingHeight provides if (typing) viewport else 0,
                         ) {
                             if (inList) DayDock(inList = true)
                             Content(page, revision)
