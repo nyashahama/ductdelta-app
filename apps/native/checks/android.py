@@ -177,6 +177,26 @@ def reopen_field(partial, *, replacement=None):
             shell("settings put secure show_ime_with_hard_keyboard",previous)
 
 
+def dark_system_sign_in():
+    # Use a separate cold launch. Restore the device theme before the IME tour.
+    previous = shell("cmd uimode night").strip().split()[-1]
+    if previous not in ("yes","no","auto"):
+        raise RuntimeError("Use a disposable emulator with standard night mode settings")
+    try:
+        shell("cmd uimode night yes")
+        time.sleep(2)
+        assert shell("cmd uimode night").strip().endswith("yes")
+        shell("pm clear",package)
+        shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
+        find("Send code")
+        find("Welcome back")
+        shot("83-dark-system")
+    finally:
+        shell("am force-stop",package)
+        shell("cmd uimode night",previous)
+        time.sleep(2)
+
+
 def compact_sign_in():
     previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
     scale = shell("settings get system font_scale").strip()
@@ -554,6 +574,7 @@ adb("reverse","tcp:8787","tcp:8787")
 shell("input keyevent KEYCODE_WAKEUP")
 shell("wm dismiss-keyguard")
 if int(shell("getprop ro.build.version.sdk").strip()) == 35:
+    dark_system_sign_in()
     compact_sign_in()
 shell("pm clear",package)
 shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")

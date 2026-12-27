@@ -141,9 +141,11 @@ fixture. Run them separately on disposable devices.
   emulators running API 26, 35 and 36 with animations disabled.
   The script clears the preview app, changes display and font settings and
   saves screenshots in `apps/native/android-shots/`. On the disposable
-  API 35 CI emulator, the script starts with an empty media library, adds
-  two sample photos and uses the system picker to test three attachments,
-  zoom and removal at 320 × 568 dp. API 36+ runs the earlier database check.
+  API 35 emulator the tour also captures the sign-in screen with system
+  night mode on and restores the original setting. In CI it starts with
+  an empty media library, adds two sample photos and uses the system picker
+  to test three attachments, zoom and removal at 320 × 568 dp. API 36+
+  runs the earlier database check.
 
 On both platforms the walkthrough saves a visit note, loses the server reply
 and relaunches offline. It opens a saved manual, restores connectivity and

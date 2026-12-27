@@ -76,6 +76,16 @@ class NativeThemeTests(unittest.TestCase):
                 self.assertIsNotNone(color)
                 self.assertEqual(color.group(1), default)
 
+    def test_system_bars_keep_dark_icons_on_the_light_workspace(self):
+        # The native workspace stays white even if the phone requests night mode.
+        source = (ANDROID / "MainActivity.kt").read_text()
+        style = re.search(r"val\s+(\w+)\s*=\s*SystemBarStyle\.light\(", source)
+        self.assertIsNotNone(style)
+        setup = re.search(r"enableEdgeToEdge\(([^)]*)\)", source)
+        self.assertIsNotNone(setup)
+        for bar in ("statusBarStyle", "navigationBarStyle"):
+            self.assertRegex(setup[1], rf"\b{bar}\s*=\s*{style[1]}\b")
+
     def test_android_icon_supplies_both_launcher_styles(self):
         from xml.etree import ElementTree
         sources = NATIVE.parent / "mobile/assets"

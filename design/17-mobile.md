@@ -131,6 +131,9 @@ source paths, schema and web checks describe the earlier client.
 
 ### Field interactions
 
+- Keep Android status and navigation icons dark on the white field
+  workspace, including when the phone uses its dark theme. The keyboard
+  and photo picker follow the phone's own settings.
 - With the Android keyboard open, fit the focused form label and as many
   lines as the usable height allows. Respect the text setting. Longer
   entries scroll within the field until the keyboard is closed. Submitting

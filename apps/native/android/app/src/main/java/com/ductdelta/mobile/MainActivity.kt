@@ -1,8 +1,10 @@
 package com.ductdelta.mobile
 
 import android.content.Intent
+import android.graphics.Color as SystemColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -43,7 +45,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // The field workspace stays white even when Android uses night mode.
+        val lightBars = SystemBarStyle.light(SystemColor.TRANSPARENT, SystemColor.BLACK)
+        enableEdgeToEdge(statusBarStyle = lightBars, navigationBarStyle = lightBars)
         if (savedInstanceState == null) receiveLink(intent)
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             cleanCaptureCache(applicationContext)
