@@ -732,6 +732,65 @@ class Workspace(
         }
     }
 
+    fun reviewPlate(confirmation: UnitApproval): ByteArray? {
+        val match = unitReplacement(confirmation.queue.resource) ?: return null
+        if (!match.hasPhoto || match.approval != confirmation) return null
+        return capture(match.creation)
+    }
+
+    // Save the new link and any draft together only after a live recheck.
+    suspend fun replaceUnit(confirmation: UnitApproval) {
+        fun changed(): Nothing =
+            throw ServiceError(0, "The job, equipment or report changed. Review Sync again.")
+        val id = confirmation.queue.resource
+        val context = currentCoroutineContext()
+        fun reviewed(): UnitReplacement {
+            expireIfNeeded()
+            context.ensureActive()
+            if (syncLock.isLocked || offline) changed()
+            return unitReplacement(id)?.takeIf { it.approval == confirmation } ?: changed()
+        }
+        val shown = reviewed()
+        val cache = reads ?: changed()
+        val ticket = cache.begin()
+        val path = "/assets/" + shown.existing.id
+        val fresh = get(path, false)
+        val verified = unitConflict(shown.creation, fresh) ?: changed()
+        if (fresh.flag("saved") || !samePreview(shown.existing, verified)) changed()
+        reviewed()
+        val job = get("/jobs/$id", validating = { it.id == id })
+        if (
+            job.flag("saved") ||
+                job.id != id ||
+                job.int("version") != shown.target.version - 1 ||
+                !assignedWork(job, profile.obj("user").id) ||
+                !firstRepairHistory(job) ||
+                job.str("asset_id").isNotEmpty() ||
+                job.obj("asset").length() != 0
+        )
+            changed()
+        cache.withCurrentAccess(ticket) {
+            val review = reviewed()
+            val cached = cache.read(path)
+            if (
+                cached.int("version") > verified.int("version") ||
+                    cached.int("site_version") > verified.int("site_version") ||
+                    !samePreview(review.existing, verified)
+            )
+                changed()
+            val patch =
+                change(id, "/jobs/$id", obj("asset_id" to verified.id), "PATCH", job.int("version"))
+                    .put("unit_preview", verified)
+            val edits = json(drafts.toString())
+            confirmation.draft?.let { edits.remove(it.key) }
+            review.fields?.let { edits.put(review.target.draft, Record(it)) }
+            val other = queue.filterNot { it.str("resource_id") == id }
+            persist(other + patch, edits)
+            if (review.hasPhoto)
+                runCatching { storage.write("$scope\nfiles\n" + review.creation.id, null) }
+        }
+    }
+
     suspend fun recoverChange(row: Record, generation: Long): Route {
         fun changed(): Nothing =
             throw ServiceError(

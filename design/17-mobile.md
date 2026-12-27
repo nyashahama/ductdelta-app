@@ -168,6 +168,10 @@ source paths, schema and web checks describe the earlier client.
   Compare the original selection, job version and assignment. Only a
   single dependent first manual report or its matching unfinished draft
   can move with a reviewed replacement. Keep all other work separate.
+  On confirmation recheck the equipment and assignment online. Replace
+  the failed group with one new selection in the same local write that
+  preserves the draft. Release the reviewed local photo after that save.
+  The technician must check and submit the report again.
 - Inside New job, give the site picker the full form area. Back or Cancel
   search returns to the original issue and site. On return, dismiss the
   search keyboard and show the chosen address above the footer. Focus a

@@ -491,6 +491,60 @@ final class Workspace {
         return row
     }
 
+    func reviewPlate(_ confirmation: UnitApproval) throws -> Data? {
+        guard let match = unitReplacement(confirmation.queue.resource), match.approval == confirmation,
+            match.hasPhoto
+        else { return nil }
+        return try capture(match.creation)
+    }
+
+    // Check both records online. The link and optional draft are saved in
+    // one journal write. No close request or old request ID can pass through.
+    func replaceUnit(_ confirmation: UnitApproval) async throws {
+        let changed = ServiceError("The job, equipment or report changed. Review Sync again.")
+        let id = confirmation.queue.resource
+        func reviewed() throws -> UnitReplacement {
+            try expireIfNeeded()
+            try Task.checkCancellation()
+            guard !syncing, !offline, let review = unitReplacement(id),
+                review.approval == confirmation
+            else { throw changed }
+            return review
+        }
+        let shown = try reviewed()
+        guard let cache = reads else { throw changed }
+        let ticket = cache.begin()
+        let path = "/assets/" + shown.existing.id
+        let fresh = try await get(path, save: false)
+        guard !fresh.flag("saved"), let verified = unitConflict(shown.creation, fresh),
+            samePreview(shown.existing, verified)
+        else { throw changed }
+        _ = try reviewed()
+        let job = try await get("/jobs/" + id, validating: { $0.id == id })
+        guard !job.flag("saved"), job.id == id, job.int("version") == shown.target.version - 1,
+            assignedWork(job, profile.obj("user").id), firstRepairHistory(job), job.str("asset_id").isEmpty,
+            job.obj("asset").isEmpty
+        else { throw changed }
+        try cache.withCurrentAccess(ticket) {
+            let review = try reviewed()
+            let cached = try cache.read(path)
+            guard cached.int("version") <= verified.int("version"),
+                cached.int("site_version") <= verified.int("site_version"),
+                samePreview(review.existing, verified)
+            else { throw changed }
+            let patch = change(
+                id, "/jobs/" + id, ["asset_id": verified.id], method: "PATCH", version: job.int("version")
+            )
+            .adding(["unit_preview": verified])
+            var edits = drafts
+            if let source = confirmation.draft { edits.removeValue(forKey: source.key) }
+            if let fields = review.fields { edits[review.target.draft] = fields }
+            let other = queue.filter { $0.str("resource_id") != id }
+            try persist(other + [patch], edits)
+            if review.hasPhoto { try? storage.write(scope + "\nfiles\n" + review.creation.id, nil) }
+        }
+    }
+
     func recoverChange(_ row: Record, generation: Int) async throws -> Route {
         let changed = ServiceError(
             "The work changed or already has a draft. Review the latest details before editing.")
