@@ -157,16 +157,8 @@ fun FieldModel.removeIssueAudio() =
             )
     )
 
-fun FieldModel.approveVoice(append: Boolean) {
-    if (field("transcript").isBlank() || field("pendingAudio").isBlank()) return
-    val text =
-        if (append)
-            listOf(issueText, field("transcript")).filter { it.isNotBlank() }.joinToString("\n")
-        else field("transcript")
-    saveIssueFields(
-        fields - setOf("transcript", "pendingAudio") +
-            mapOf("symptom" to text, "issueAudio" to field("pendingAudio"))
-    )
+fun FieldModel.approveVoice(append: Boolean, confirmed: Boolean = false) {
+    transcriptReview.approve(append, confirmed)?.let { saveIssueFields(it) }
 }
 
 fun FieldModel.transcribe(audio: ByteArray? = null) = perform {

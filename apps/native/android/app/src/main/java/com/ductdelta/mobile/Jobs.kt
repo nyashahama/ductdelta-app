@@ -448,18 +448,32 @@ private fun FieldModel.StartVisit() {
     if (!comparing && !reviewingAudio(fields) && field("issueAudio").isEmpty())
         Voice(VoicePurpose.SYMPTOM) { bytes, _ -> transcribe(bytes) }
     if (reviewingAudio(fields)) {
-        if (fields["transcript"] != null) {
-            Input("transcript", "Review transcription", lines = 3)
+        if (fields["transcript"] != null && field("pendingAudio").isNotBlank()) {
+            val review = transcriptReview
+            Input("transcript", "Review transcription", lines = 3, inlineWarning = review.warning)
             Copy(
                 if (comparing) "Only approved words can be added to this visit."
                 else
                     "Review the words before you attach the recording. You can keep the text and remove the audio."
             )
-            Action("Append to symptom", false, enabled = field("transcript").isNotEmpty()) {
-                approveVoice(true)
+            if (review.offersAppend) {
+                Action("Append to symptom", false, enabled = review.canAppend) {
+                    approveVoice(true)
+                }
             }
-            Action("Use transcription", false, enabled = field("transcript").isNotEmpty()) {
-                approveVoice(false)
+            val prompt = review.replacePrompt
+            if (prompt != null) {
+                Confirm("Replace symptom", prompt, primary = false) {
+                    approveVoice(false, confirmed = true)
+                }
+            } else {
+                Action(
+                    if (review.offersAppend) "Replace symptom" else "Use transcription",
+                    false,
+                    enabled = review.canUse,
+                ) {
+                    approveVoice(false)
+                }
             }
         } else if (!comparing) {
             Copy(

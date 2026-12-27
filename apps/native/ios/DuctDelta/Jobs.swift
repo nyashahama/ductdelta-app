@@ -333,18 +333,30 @@ extension FieldScreen {
             Voice(purpose: .symptom) { bytes, _ in m.transcribe(bytes) }
         }
         if reviewingAudio(m.fields) {
-            if !field("transcript").isEmpty || m.fields["transcript"] != nil {
-                input("transcript", "Review transcription", lines: 3)
+            if m.fields["transcript"] != nil && !field("pendingAudio").trimmed.isEmpty {
+                let review = m.transcriptReview
+                input("transcript", "Review transcription", lines: 3, inlineWarning: review.warning)
                 copy(
                     comparing
                         ? "Only approved words can be added to this visit."
                         : "Review the words before you attach the recording. You can keep the text and remove the audio."
                 )
-                action("Append to symptom", primary: false, enabled: !field("transcript").isEmpty) {
-                    m.approveVoice(append: true)
+                if review.offersAppend {
+                    action("Append to symptom", primary: false, enabled: review.canAppend) {
+                        m.approveVoice(append: true)
+                    }
                 }
-                action("Use transcription", primary: false, enabled: !field("transcript").isEmpty) {
-                    m.approveVoice(append: false)
+                if let prompt = review.replacePrompt {
+                    Confirm("Replace symptom", prompt, primary: false) {
+                        m.approveVoice(append: false, confirmed: true)
+                    }
+                } else {
+                    action(
+                        review.offersAppend ? "Replace symptom" : "Use transcription", primary: false,
+                        enabled: review.canUse
+                    ) {
+                        m.approveVoice(append: false)
+                    }
                 }
             } else if !comparing {
                 copy("Recording saved on this phone. Retry to get a transcript, or discard it and type the issue.")

@@ -116,12 +116,8 @@ extension FieldModel {
             })
     }
 
-    func approveVoice(append: Bool) {
-        guard !field("transcript").isEmpty, !field("pendingAudio").isEmpty else { return }
-        var next = fields
-        next["symptom"] = append ? [issueText, field("transcript")].joinedNonEmpty("\n") : field("transcript")
-        next["issueAudio"] = next.removeValue(forKey: "pendingAudio")
-        next.removeValue(forKey: "transcript")
+    func approveVoice(append: Bool, confirmed: Bool = false) {
+        guard let next = transcriptReview.approve(append: append, confirmed: confirmed) else { return }
         saveIssueFields(next)
     }
 

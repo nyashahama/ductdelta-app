@@ -193,6 +193,12 @@ source paths, schema and web checks describe the earlier client.
   remove only abandoned native clips from previous launches. Never sweep
   saved evidence or the current recording. Protect the file on iPhone
   before starting the microphone.
+- Keep typed observations and corrected transcripts separate until approval.
+  Give Append and Replace distinct labels. Omit Append for an empty field
+  or matching words. Confirm before replacing a technician’s own edits,
+  including when the work order had no issue. Require nonblank words and
+  the pending recording. Count the line break when checking the combined
+  4,000-character limit. Preserve both inputs if a choice would exceed it.
 - Bind manual references to the verified equipment model. Identify the
   selected manual when searching and preserve short codes and punctuation.
   Distinguish missing pages from unavailable scans. Local text and diagrams
