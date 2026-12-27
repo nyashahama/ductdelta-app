@@ -92,7 +92,10 @@ cases or append any of `ios`, `android`, `ios-help`, `android-help`,
 revoke one session, then check both phones against the API. The queue cases
 save 20 observations without a connection, restart, lose one batch reply,
 restart again and verify the ordered IDs and text before and after retry.
-They use serialized in-memory storage and loopback. Run the separate
+The report cases include an expired visit photo, an expired nameplate and
+a duplicate serial at a second site. They check that the server links the
+reviewed unit while its dependent repair stays in Drafts.
+These tests use serialized in-memory storage and loopback. Run the separate
 recovery and timing checks on signed devices for reboot and 3G results.
 
 Install the selected host toolchains,
@@ -126,7 +129,21 @@ fixture. Run them separately on disposable devices.
 On both platforms the walkthrough saves a visit note, loses the server reply
 and relaunches offline. It opens a saved manual, restores connectivity and
 checks for one saved note after retry. The signed-in device check distinguishes
-two similar sessions and retries a rate-limited sign-out.
+two similar sessions and retries a rate-limited sign-out. The tour also
+compares same-name sites by street address, searches earlier work, reviews
+a newer report after an edit conflict and ends a diagnosis. It checks the
+first invalid repair field and the Android 15 compact keyboard layout.
+Both iPhones and Android 15 and 16 also correct a 41-character fault code,
+add it with Return and remove the full-width entry.
+
+The seeded upgrade in both iPhone simulators and on Android 16 imports
+a visit photo with an expired upload, a new job draft, a refused creation
+and a duplicate equipment group from the earlier SQLite schema. The tests
+open the original photo, zoom it, retry and check the renewed upload.
+They then cancel one comparison, confirm the existing unit at the reviewed
+address and reopen the first repair as a draft. The server rejects an
+unexpected close or an attempt to replay the refused unit. Only the reviewed
+account's original records and photo may disappear from the old store.
 
 ### Validate an unsigned build
 

@@ -34,7 +34,7 @@ final class UpgradeUITests: XCTestCase {
     private func review() {
         app.launch()
         ready("Review earlier work").tap()
-        XCTAssertTrue(app.staticTexts["2 changes · 1 draft · 1 attachment"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["5 changes · 1 draft · 1 attachment"].waitForExistence(timeout: 30))
         XCTAssertFalse(queueText(note).exists)
         XCTAssertFalse(queueText("Private unrelated note").exists)
     }
@@ -85,8 +85,46 @@ final class UpgradeUITests: XCTestCase {
             }, object: app.buttons["Try again"].firstMatch)
         XCTAssertEqual(XCTWaiter.wait(for: [sent], timeout: 30), .completed)
         app.swipeDown(velocity: .slow)
-        XCTAssertTrue(app.staticTexts["1 needs attention"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["4 need attention"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["Review visit photo"].firstMatch.exists)
+    }
+
+    private func reviewMatch() {
+        app.launch()
+        ready("4 need attention").tap()
+        scrollTo("Review latest job").tap()
+        scrollTo("Review matching unit").tap()
+        let oldSite = app.staticTexts["310 Market Street"].firstMatch
+        let newSite = app.staticTexts["312 Market Street"].firstMatch
+        for _ in 0..<6 {
+            if oldSite.waitForExistence(timeout: 2) && oldSite.isHittable { break }
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(oldSite.exists)
+        XCTAssertTrue(newSite.waitForExistence(timeout: 10))
+        capture("76-unit-match")
+        let use = scrollTo("Use existing unit")
+        let part = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "BR-10")).firstMatch
+        XCTAssertTrue(part.waitForExistence(timeout: 10))
+        capture("77-held-repair")
+        for button in ["Go back", "Use existing unit"] {
+            use.tap()
+            let alert = app.alerts["Use existing unit?"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 10))
+            alert.buttons[button].tap()
+            let dismissed = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == false"), object: alert)
+            XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 10), .completed)
+        }
+        scrollTo("Resume repair draft").tap()
+        let action = app.descendants(matching: .any).matching(identifier: "action").firstMatch
+        for _ in 0..<5 {
+            if action.waitForExistence(timeout: 2) && action.isHittable { break }
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertEqual(action.value as? String, "Replaced bracket")
+        capture("78-recovered-repair")
+        app.terminate()
     }
 
     func testConfirmedMoveSurvivesRestart() throws {
@@ -103,10 +141,11 @@ final class UpgradeUITests: XCTestCase {
         // Cancelling must leave the original offer intact across a restart.
         review()
         choose("Move and sync")
-        checkQueue("2 need attention")
+        checkQueue("5 need attention")
         capture("19-recovered")
         reviewPhoto()
         app.terminate()
+        reviewMatch()
 
         // Restore the Keychain login and protected work without re-entering a code.
         app.launch()

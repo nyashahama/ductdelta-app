@@ -37,6 +37,26 @@ class LostReplyTests(unittest.TestCase):
             response = connection.getresponse()
             return response.status, json.load(response)
 
+    def test_matching_equipment_accepts_only_the_reviewed_patch(self):
+        job = "/v1/jobs/" + upgrade.work_id
+        self.assertEqual(self.call(job,token="wrong")[0],401)
+        self.assertIsNone(self.call(job)[1]["asset_id"])
+        unit = upgrade.existing["id"]
+        self.assertEqual(self.call("/v1/assets/"+unit)[1],upgrade.existing)
+        key = "0199d809-a273-7d9d-84f7-110e64672951"
+        row = dict(id=key,idempotency_key=key,method="PATCH",path=job,if_match='"1"',
+                   resource_id=upgrade.work_id,body=dict(asset_id=unit))
+        for change in (dict(if_match='"2"'),dict(body=dict(asset_id=upgrade.entered["id"])),
+                       dict(method="POST",path=job+"/close"),dict(id=upgrade.link_id,idempotency_key=upgrade.link_id)):
+            self.assertEqual(self.call("/v1/sync",dict(row,**change))[0],422)
+        result = self.call("/v1/sync",row)
+        self.assertEqual(result[0],200)
+        self.assertEqual(self.call("/v1/sync",row),result)
+        linked = self.call(job)[1]
+        self.assertEqual(linked["asset"],upgrade.existing)
+        self.assertEqual(linked["version"],2)
+        self.assertFalse(linked["fix_record_ids"])
+
     def test_replacement_upload_keeps_exact_photo_and_event(self):
         image = upgrade.source_photo.read_bytes()
         post = json.dumps(dict(bytes=len(image), kind="photo", content_type="image/jpeg"))

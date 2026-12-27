@@ -26,6 +26,7 @@ class DeviceServer(ThreadingHTTPServer):
         self.photo_slot = False
         self.uploaded = False
         self.photo_event = None
+        self.linked = None
 
 
 class DeviceHandler(Handler):
@@ -48,6 +49,34 @@ class DeviceHandler(Handler):
             self.close_connection = True
             return False
         return True
+
+    def upgrade_job(self):
+        unit = upgrade.existing if self.server.linked else None
+        return dict(id=upgrade.work_id,assigned_to="tech",status="open",external_ref="WO-1064",
+                    asset_id=unit["id"] if unit else None,asset=unit,version=2 if unit else 1,
+                    opened_at="2026-07-01T13:00:00Z",reported_fault="Fan rattles",session=None,
+                    fix_record_id=None,fix_record_ids=[])
+
+    def do_GET(self):
+        if self.headers.get("Authorization") == "Bearer synthetic":
+            if self.path == "/v1/jobs/"+upgrade.work_id:
+                return self.respond(self.upgrade_job())
+            if self.path == "/v1/assets/"+upgrade.existing["id"]:
+                return self.respond(upgrade.existing)
+        return super().do_GET()
+
+    def link_unit(self, row):
+        key = row.get("id")
+        server = self.server
+        with server.lock:
+            if (not key or key != row.get("idempotency_key") or key in
+                    (upgrade.create_id,upgrade.link_id,upgrade.close_id) or
+                    row.get("method") != "PATCH" or row.get("path") != "/v1/jobs/"+upgrade.work_id or
+                    row.get("if_match") != '"1"' or row.get("body") != {"asset_id":upgrade.existing["id"]} or
+                    server.linked and server.linked != row):
+                return self.respond({},422)
+            server.linked = row
+            return self.respond(dict(results=[dict(id=key,status=200,body=self.upgrade_job())]))
 
     def do_POST(self):
         if self.path != "/v1/uploads":
@@ -108,6 +137,10 @@ class DeviceHandler(Handler):
 
     def sync(self, body):
         mutations = body.get("mutations", [])
+        if any(row.get("resource_id") == upgrade.work_id for row in mutations):
+            if len(mutations) != 1:
+                return self.respond({},422)
+            return self.link_unit(mutations[0])
         if len(mutations) == 1 and mutations[0]["body"].get("kind") == "photo":
             return self.commit_photo(mutations[0])
         if len(mutations) != 1 or mutations[0]["body"].get("kind") != "note":

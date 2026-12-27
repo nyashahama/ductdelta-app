@@ -26,6 +26,38 @@ other_server = "#https%3A%2F%2Ffield.example.test#tech"
 package = "com.ductdelta.mobile.nativepreview"
 
 
+# A refused creation, its exact selection and the first manual report held
+# behind that selection. Only the original selection may be replaced.
+work_id, create_id, link_id, close_id = map(fixture.record_id, (920,921,922,923))
+entered = dict(id=fixture.record_id(924), site_id=fixture.record_id(925), manufacturer_text="Aero",
+               model_text="RT-48",serial="T-7021",refrigerant="R-410A",voltage="230 V")
+preview = dict(entered,site_name="Maple Market",site_address="310 Market Street")
+existing = dict(entered,id=fixture.record_id(926),site_id=fixture.record_id(927),model_text="RT-48B",
+                site_name="Maple Market",site_address="312 Market Street",site_version=1,version=3,
+                has_manuals=False)
+
+
+def add_duplicate(db):
+    job = "/v1/jobs/" + work_id
+    fix = dict(id=fixture.record_id(928),accepted_brain_conclusion=False,symptom="Fan rattles",
+               root_cause="Loose bracket",action="Replaced bracket",service_result="restored",
+               notes="Verification: Fan runs quietly",fault_codes=["E9"],refrigerant=[],
+               parts_used=[dict(part_number="BR-10",quantity=1)])
+    rows = [
+        (create_id,"POST","/v1/assets",entered,None,409,json.dumps(existing),None),
+        (link_id,"PATCH",job,dict(asset_id=entered["id"]),'"1"',424,None,json.dumps(preview)),
+        (close_id,"POST",job+"/close",dict(expected_asset_id=entered["id"],expected_fix_count=0,
+                                        fix_record=fix),None,424,None,None),
+    ]
+    for key,method,path,body,match,status,current,unit in rows:
+        db.execute("""INSERT INTO outbox_mutations
+                    (id,resource_id,user_id,method,path,body_json,if_match,idempotency_key,status,
+                     last_status_code,server_current,unit_preview_json,created_at)
+                    VALUES (?,?,?,?,?,?,?,?,'needs_attention',?,?,?,?)""",
+                   (key,work_id,primary,method,path,json.dumps(body),match,None if key==create_id else key,
+                    status,current,unit,"2026-07-01T14:12:05Z"))
+
+
 def seed(path):
     migrations = re.findall(r"^\s*\x60(.*?)\x60,", old.read_text(), re.MULTILINE | re.DOTALL)
     assert len(migrations) == 5, "Review the native upgrade for a new on-device schema"
@@ -53,6 +85,7 @@ def seed(path):
                     (local_ref,mutation_id,kind,content_type,local_uri,bytes,created_at)
                     VALUES (?,?,'photo','image/jpeg',?,?,?)""",
                     (local,event,photo_file,source_photo.stat().st_size,saved))
+        add_duplicate(db)
     db.close()
 
 

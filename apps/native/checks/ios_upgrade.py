@@ -62,7 +62,7 @@ def run(device):
         "-destination", "platform=iOS Simulator,id=" + device,
         "-derivedDataPath", "build/DerivedData", "-resultBundlePath", "build/Upgrade.xcresult",
         "-parallel-testing-enabled", "NO", "-test-timeouts-enabled", "YES",
-        "-default-test-execution-time-allowance", "360",
+        "-default-test-execution-time-allowance", "720",
         "-only-testing:FieldUITests/UpgradeUITests", "test-without-building",
     ], check=True, cwd=Path(__file__).resolve().parents[1] / "ios",
         env=dict(os.environ, TEST_RUNNER_DUCTDELTA_UPGRADE="1"))

@@ -37,7 +37,13 @@ class SimulatorUpgradeTests(unittest.TestCase):
             with sqlite3.connect(self.db) as db:
                 self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (5,))
                 self.assertCountEqual([row[0] for row in db.execute("SELECT user_id FROM outbox_mutations")],
-                                      [upgrade.primary, upgrade.primary, upgrade.other_user, upgrade.other_server, None])
+                                      [upgrade.primary] * 5 + [upgrade.other_user, upgrade.other_server, None])
+                group = db.execute("""SELECT path, body_json, last_status_code, server_current, unit_preview_json
+                                     FROM outbox_mutations WHERE resource_id=? ORDER BY seq""", (upgrade.work_id,)).fetchall()
+                self.assertEqual([r[2] for r in group], [409, 424, 424])
+                self.assertEqual(json.loads(group[0][3]),upgrade.existing)
+                self.assertEqual(json.loads(group[1][4]),upgrade.preview)
+                self.assertEqual(json.loads(group[2][1])["expected_asset_id"],upgrade.entered["id"])
                 local, size, key, ident, body, code = db.execute("""
                     SELECT a.local_uri, a.bytes, a.local_ref, m.id, m.body_json, m.last_error
                     FROM local_attachments a JOIN outbox_mutations m ON m.id=a.mutation_id
@@ -48,7 +54,7 @@ class SimulatorUpgradeTests(unittest.TestCase):
                 photo = self.documents / local
                 self.assertEqual(len(photo.read_bytes()), size)
                 self.assertEqual(db.execute("DELETE FROM local_attachments WHERE mutation_id=?", (ident,)).rowcount,1)
-                for table, key, owner, count in (("outbox_mutations", "user_id", upgrade.primary, 2),
+                for table, key, owner, count in (("outbox_mutations", "user_id", upgrade.primary, 5),
                                           ("sync_meta", "key", "draft:" + upgrade.primary + ":new-job", 1)):
                     self.assertEqual(db.execute(f"DELETE FROM {table} WHERE {key}=?", (owner,)).rowcount, count)
             db.close()
