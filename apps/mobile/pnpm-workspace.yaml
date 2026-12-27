@@ -17,3 +17,7 @@ overrides:
   '@jest/reporters@30.5.2>glob': 14.0.6
   'jest-config@30.5.2>glob': 14.0.6
   'jest-runtime@30.5.2>glob': 14.0.6
+
+  # Keep Jest's DOM parser and its types on the same patched release.
+  'jsdom@26.1.0>parse5': 8.1.1
+  '@types/jsdom@21.1.7>parse5': 8.1.1
