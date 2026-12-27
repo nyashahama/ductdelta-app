@@ -424,7 +424,7 @@ private fun FieldModel.ReferenceRows(rows: List<Record>, model: String, inBook: 
     for ((index, item) in shown.withIndex()) {
         val page = item.str("page_id").ifEmpty { item.id }
         val label = ManualReference(item, inBook, workspace.manuals.state.pageStatus(page))
-        Box(if (index == target) returningResult(selected) else Modifier) {
+        Box(if (index == target) Modifier.returningResult(this, selected) else Modifier) {
             Panel(
                 onClick = {
                     set("manualResult", manualResultKey(item))
@@ -456,15 +456,15 @@ internal val LocalManualViewport = compositionLocalOf<ManualViewport?> { null }
 // Measure the entire panel, even when only its first line is currently visible.
 // Use the scroll container's actual viewport after the visit shortcut has laid out.
 @Composable
-private fun FieldModel.returningResult(key: String): Modifier {
-    val list = LocalManualViewport.current ?: return Modifier
+private fun Modifier.returningResult(model: FieldModel, key: String): Modifier {
+    val list = LocalManualViewport.current ?: return this
     var row by remember(key) { mutableStateOf<ManualRowPosition?>(null) }
     fun measuredOffset() = row?.scrollOffset(list.scroll.viewportSize, list.scroll.maxValue)
     val offset = measuredOffset()
     val dragged by list.scroll.interactionSource.collectIsDraggedAsState()
-    val waiting = awaitingDayVisit(dayOrder, dayVisit, dayFailed)
+    val waiting = awaitingDayVisit(model.dayOrder, model.dayVisit, model.dayFailed)
     LaunchedEffect(key, offset, dragged, waiting) {
-        fun selected() = route.page == Page.LIBRARY && field("manualResult") == key
+        fun selected() = model.route.page == Page.LIBRARY && model.field("manualResult") == key
         if (!selected()) return@LaunchedEffect
         if (!dragged) {
             if (offset == null) return@LaunchedEffect
@@ -485,9 +485,9 @@ private fun FieldModel.returningResult(key: String): Modifier {
                     "row=${row?.top} height=${row?.height} view=${list.scroll.viewportSize} max=${list.scroll.maxValue} target=$offset scroll=${list.scroll.value}",
                 )
         }
-        if (selected()) set("manualResult", "")
+        if (selected()) model.set("manualResult", "")
     }
-    return Modifier.onGloballyPositioned {
+    return onGloballyPositioned {
         val top = it.positionInRoot().y.roundToInt() - list.top + list.scroll.value
         row = ManualRowPosition(top, it.size.height)
     }
