@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,6 +39,10 @@ fun FieldModel.ObserveDay() {
         }
     }
 }
+
+// A decorative arrow can only follow the title if its full 24 dp icon
+// and 10 dp gap fit. Keep the entire label when text scales up.
+internal fun showDayArrow(remainingWidth: Float) = remainingWidth >= 34f
 
 @Composable
 fun FieldModel.DayDock(inList: Boolean = false) {
@@ -80,9 +85,12 @@ fun FieldModel.DayDock(inList: Boolean = false) {
                         disabledContentColor = Muted,
                     ),
             ) {
-                Copy(next.title, LocalContentColor.current, 17, true)
-                Spacer(Modifier.width(10.dp))
-                Icon(forward, null)
+                Copy(next.title, LocalContentColor.current, 17, true, textAlign = TextAlign.Center)
+                BoxWithConstraints {
+                    if (showDayArrow(maxWidth.value)) {
+                        Icon(forward, null, Modifier.padding(start = 10.dp).size(24.dp))
+                    }
+                }
             }
         } else {
             val color = if (resume.stopped) Red else OnSecondary

@@ -18,6 +18,19 @@ class DayTests {
         )
 
     @Test
+    fun leaveSpaceAroundNewJobAndDrawOnlyAFullArrow() {
+        assertTrue(compactTabLabels(320f))
+        assertTrue(compactTabLabels(360f))
+        assertTrue(compactTabLabels(387f))
+        assertFalse(compactTabLabels(388f))
+        assertFalse(compactTabLabels(520f))
+        assertFalse(showDayArrow(0f))
+        assertFalse(showDayArrow(33f))
+        assertTrue(showDayArrow(34f))
+        assertTrue(showDayArrow(80f))
+    }
+
+    @Test
     fun dayHeaderScrollsBeforeAStopBecomesTallerThanTheList() {
         // Inside system bars. Keep the header fixed on the two 320 × 568 cases.
         assertFalse(scrollDayHeader(320f, 496f, 39f))

@@ -33,15 +33,19 @@ internal fun scrollDayHeader(width: Float, height: Float, line: Float): Boolean 
     return height < top + tabs + action + warning
 }
 
+// Leave room on both sides of New job, the widest of the four labels.
+// Measure after the system insets so a side navigation bar counts too.
+internal fun compactTabLabels(width: Float): Boolean = width < 388f
+
 @Composable
 internal fun FieldModel.FieldFrame(
     showTabs: Boolean,
-    compact: Boolean,
     content: @Composable ColumnScope.(scrollHeader: Boolean) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().background(White).safeDrawingPadding().imePadding()) {
         val rail = showTabs && useNavigationRail(maxWidth.value, maxHeight.value)
         val shortRail = maxHeight < 240.dp
+        val compact = compactTabLabels(maxWidth.value)
         val line = with(LocalDensity.current) { 23.sp.toDp().value }
         val short = showTabs && scrollDayHeader(maxWidth.value, maxHeight.value, line)
         Row(Modifier.fillMaxSize()) {

@@ -187,6 +187,10 @@ source paths, schema and web checks describe the earlier client.
   the list scrolls. On windows under 400 dp high abbreviate the weekday
   and month and trim padding around History and Choose job. Keep both
   touch targets at least 48 dp tall.
+- On Android use compact navigation labels below 388 dp of usable width.
+  Leave breathing room on both sides of New job as text grows. Center
+  each line of the pinned Day action. Draw the forward arrow only if
+  the title leaves room for the entire icon and its 10 dp gap.
 - With the Android keyboard open, fit the focused form label and as many
   lines as the usable height allows. Respect the text setting. Longer
   entries scroll within the field until the keyboard is closed. Submitting

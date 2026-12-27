@@ -309,7 +309,7 @@ private fun FieldModel.FieldApp() {
             }
         }
     }
-    FieldFrame(showTabs = tabs && !typing, compact = compact) { scrollHeader ->
+    FieldFrame(showTabs = tabs && !typing) { scrollHeader ->
         if (!scrollHeader) header()
         if (busy && (!opening || workspace.updateRequired))
             LinearProgressIndicator(Modifier.fillMaxWidth())

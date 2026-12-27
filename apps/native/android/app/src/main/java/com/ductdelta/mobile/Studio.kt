@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 
 val Blue = Color(0xFF193FCD)
@@ -68,6 +69,7 @@ fun Copy(
     size: Int = 16,
     bold: Boolean = false,
     modifier: Modifier = Modifier,
+    textAlign: TextAlign? = null,
 ) {
     if (text.isNotBlank())
         Text(
@@ -77,6 +79,7 @@ fun Copy(
             fontFamily = Face,
             fontSize = size.sp,
             fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
+            textAlign = textAlign,
             letterSpacing = (-0.25).sp,
             lineHeight = (size + 6).sp,
         )
