@@ -187,6 +187,13 @@ the job picker and profile, and a separate Continue visit action below
 the list.
 It restores the rotation setting before continuing in portrait.
 
+On the same emulator, after editing the reported symptom, the tour opens
+Leave this issue at 320 × 480 dp with 200% text. Capture 94 shows the
+question. After scrolling, capture 95 shows Save for later, Keep editing
+and Discard changes in separate rows. The check requires all three actions
+to be at least 48 dp tall and wide. It taps Keep editing and verifies the
+edited symptom before testing replacement with the original work order text.
+
 On Android the tour force-stops the signed-in app once online and once
 with the fixture offline. It checks for an enabled job and records
 `online-startup.txt` and `offline-startup.txt`. Android reports the

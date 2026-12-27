@@ -155,74 +155,61 @@ private fun FieldModel.FieldApp() {
     val meter = if (signedIn && page == Page.READING) meterLayout() else null
     BackHandler(nested || codeSent || busy) { back() }
     if (transferProgress.isNotEmpty() && !photo.hasPreview)
-        AlertDialog(
+        FieldAlert(
             onDismissRequest = { stopTransfer() },
             title = { Heading(transferProgress, 20) },
             text = { LinearProgressIndicator(Modifier.fillMaxWidth()) },
             confirmButton = {
-                TextButton({ stopTransfer() }) {
-                    Copy(
-                        if (route.page == Page.IDENTIFY) "Cancel scan" else "Stop sending",
-                        Blue,
-                        16,
-                        true,
-                    )
+                AlertChoice(if (route.page == Page.IDENTIFY) "Cancel scan" else "Stop sending") {
+                    stopTransfer()
                 }
             },
         )
     if (showLeaveIssue)
-        AlertDialog(
+        FieldAlert(
             onDismissRequest = { showLeaveIssue = false },
             title = { Heading("Leave this issue?") },
             text = {
-                Column {
-                    Copy("Save the issue and attachments on this phone or discard your changes.")
-                    TextButton({ leaveIssue(true) }) { Copy("Discard changes", Red, 16, true) }
-                }
+                Copy("Save the issue and attachments on this phone or discard your changes.")
             },
             confirmButton = {
-                TextButton({ leaveIssue(false) }) { Copy("Save for later", Blue, 16, true) }
-            },
-            dismissButton = {
-                TextButton({ showLeaveIssue = false }) { Copy("Keep editing", Blue, 16, true) }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Action("Save for later") { leaveIssue(false) }
+                    Action("Keep editing", false) { showLeaveIssue = false }
+                    AlertChoice("Discard changes", true, Modifier.fillMaxWidth()) {
+                        leaveIssue(true)
+                    }
+                }
             },
         )
     val unsaved = draftExit
     if (unsaved != null && signedIn && workspace.signedIn && !workspace.updateRequired && !locked)
-        AlertDialog(
+        FieldAlert(
             onDismissRequest = { draftExit = null },
             title = { Heading("Draft not saved") },
             text = {
                 Copy("Leaving loses your latest edits. Any earlier draft stays on this phone.")
             },
             confirmButton = {
-                TextButton({
+                AlertChoice("Leave without saving", true) {
                     leaveFailedDraft(unsaved)
                     draftExit = null
-                }) {
-                    Copy("Leave without saving", Red, bold = true)
                 }
             },
-            dismissButton = {
-                TextButton({ draftExit = null }) { Copy("Keep editing", Blue, bold = true) }
-            },
+            dismissButton = { AlertChoice("Keep editing") { draftExit = null } },
         )
     if (showDiscard)
-        AlertDialog(
+        FieldAlert(
             onDismissRequest = { showDiscard = false },
             title = { Heading("Discard report edits?") },
             text = { Copy("Your changes have not been sent.") },
             confirmButton = {
-                TextButton({
+                AlertChoice("Discard edits", true) {
                     showDiscard = false
                     leaveEditor()
-                }) {
-                    Copy("Discard edits", Red, 16, true)
                 }
             },
-            dismissButton = {
-                TextButton({ showDiscard = false }) { Copy("Keep editing", Blue, 16, true) }
-            },
+            dismissButton = { AlertChoice("Keep editing") { showDiscard = false } },
         )
     revision // recompose the shell after a workspace transaction
     val header: @Composable () -> Unit = {

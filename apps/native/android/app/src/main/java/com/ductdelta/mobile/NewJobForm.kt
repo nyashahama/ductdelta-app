@@ -5,10 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -170,12 +168,12 @@ private fun FieldModel.RestartNewJob() {
             request = RestartRequest(newWorkFields(fields), workspace.epoch, workspace.newWorkID)
     }
     val snapshot = request ?: return
-    AlertDialog(
+    FieldAlert(
         onDismissRequest = { request = null },
         title = { Heading("Discard this draft?") },
         text = { Copy("This removes the site choice and reported issue from this phone.") },
         confirmButton = {
-            TextButton({
+            AlertChoice("Discard draft", true) {
                 request = null
                 perform {
                     if (route.page != Page.NEW || newWorkFields(fields) != snapshot.fields)
@@ -188,10 +186,8 @@ private fun FieldModel.RestartNewJob() {
                         error = "The draft changed. Review the latest details before starting over."
                     }
                 }
-            }) {
-                Copy("Discard draft", Red, bold = true)
             }
         },
-        dismissButton = { TextButton({ request = null }) { Copy("Keep draft", Blue, bold = true) } },
+        dismissButton = { AlertChoice("Keep draft") { request = null } },
     )
 }

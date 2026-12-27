@@ -64,6 +64,26 @@ def saved_sync_button(nodes, status, saved, density):
     raise AssertionError("The status and saved time must share a Sync action")
 
 
+def issue_choices(nodes, density):
+    """All three choices must fit at the bottom of the enlarged issue dialog."""
+    names = ("Save for later", "Keep editing", "Discard changes")
+    minimum = round(48 * density / 160)
+    buttons = {}
+    for node in app_nodes(nodes):
+        if node.get("clickable") != "true" or node.get("enabled") != "true":
+            continue
+        bounds = list(map(int, re.findall(r"-?\d+", node.get("bounds", ""))))
+        if len(bounds) != 4 or min(bounds[2] - bounds[0], bounds[3] - bounds[1]) < minimum:
+            continue
+        for child in node.iter("node"):
+            label = child.get("text")
+            if label in names:
+                buttons[label] = bounds
+    return len(buttons) == len(names) and all(
+        buttons[a][3] <= buttons[b][1] for a, b in zip(names, names[1:])
+    )
+
+
 def day_rail(nodes, density):
     """Check the four actions, work list and pinned visit on a short display."""
     tabs = ("Day", "Library", "Profile", "New job")

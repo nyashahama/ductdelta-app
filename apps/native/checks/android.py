@@ -9,7 +9,7 @@ from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
 from android_controls import (
-    app_nodes, append_report_cause, day_rail, decline_microphone, launch_timings, library_swipe,
+    app_nodes, append_report_cause, day_rail, decline_microphone, issue_choices, launch_timings, library_swipe,
     move_to_end, package, restored_manual_row, saved_heading, saved_sync_button,
 )
 
@@ -581,6 +581,51 @@ def find_job():
             time.sleep(2)
 
 
+def check_issue_exit(edited):
+    if shell("getprop ro.build.version.sdk").strip() != "35":
+        return
+    scale = shell("settings get system font_scale").strip()
+    try:
+        shell("wm size 640x960")
+        shell("wm density 320")
+        shell("settings put system font_scale 2.0")
+        time.sleep(2)
+        tap("Back")
+        find("Leave this issue?")
+        find("Save the issue and attachments", contains=True)
+        shot("94-issue-question")
+        # Finish the scroll before checking button sizes. Compose can expose
+        # the full label of a control that has only a few pixels in view.
+        for _ in range(5):
+            try:
+                nodes = list(screen().iter("node"))
+            except (ET.ParseError, subprocess.CalledProcessError):
+                time.sleep(0.5)
+                continue
+            if issue_choices(nodes, 320):
+                shot("95-issue-choices")
+                tap("Keep editing")
+                find("Back", action=True)
+                break
+            if not app_nodes(nodes):
+                time.sleep(0.5)
+                continue
+            shell("input swipe 320 710 320 220 380")
+            time.sleep(0.5)
+        else:
+            shot("failed")
+            raise AssertionError("Expected all three choices in the issue dialog")
+    finally:
+        shell("wm size reset")
+        shell("wm density reset")
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale", scale)
+        time.sleep(2)
+    assert find("android.widget.EditText").get("text") == edited
+
+
 def check_reported_issue():
     reported = "Freezer temperature rising"
     field = "android.widget.EditText"
@@ -597,6 +642,7 @@ def check_reported_issue():
     shot("85-restore-symptom")
     tap("Go back")
     assert find(field).get("text") == edited
+    check_issue_exit(edited)
     tap(use,True)
     find(use + "?")
     tap(use)

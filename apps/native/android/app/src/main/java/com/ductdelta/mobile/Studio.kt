@@ -543,22 +543,18 @@ fun Confirm(
             if (validate()) visible = true
         }
     if (visible)
-        AlertDialog(
+        FieldAlert(
             onDismissRequest = { visible = false },
             title = { Heading(label + "?") },
             text = {
                 Copy(if (removalContext != null) removalContext + "\n\n" + detail else detail)
             },
             confirmButton = {
-                TextButton({
+                AlertChoice(label, dangerous) {
                     visible = false
                     confirm()
-                }) {
-                    Copy(label, if (dangerous) Red else Blue, bold = true)
                 }
             },
-            dismissButton = {
-                TextButton({ visible = false }) { Copy("Go back", Blue, bold = true) }
-            },
+            dismissButton = { AlertChoice("Go back") { visible = false } },
         )
 }

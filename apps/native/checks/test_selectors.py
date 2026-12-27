@@ -9,6 +9,28 @@ from android_controls import app_nodes, package
 
 
 class FieldSelectorTests(unittest.TestCase):
+    def test_issue_dialog_keeps_both_safe_choices_before_discard(self):
+        from android_controls import issue_choices
+        root = fromstring("<node/>")
+        for i, name in enumerate(("Save for later", "Keep editing", "Discard changes")):
+            y = 430 + 128 * i
+            root.append(fromstring(f"""<node package="{package}" clickable="true" enabled="true"
+                bounds="[78,{y}][562,{y + 96}]"><node text="{name}"/></node>"""))
+
+        def ready():
+            return issue_choices(root.iter("node"), 320)
+
+        self.assertTrue(ready())
+        for i, key, value in [(0, "bounds", "[78,436][562,526]"), (1, "enabled", "false"),
+                              (1, "package", "launcher"), (2, "clickable", "false"),
+                              (2, "bounds", "[78,0][562,128]"), (2, "bounds", "[78,630][562,752]")]:
+            old = root[i].get(key)
+            root[i].set(key, value)
+            self.assertFalse(ready())
+            root[i].set(key, old)
+        root.remove(root[2])
+        self.assertFalse(ready())
+
     def test_sync_strip_is_one_tappable_button_including_both_lines(self):
         from android_controls import saved_sync_button
         root = fromstring(f"""<node>
