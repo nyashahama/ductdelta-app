@@ -306,6 +306,15 @@ def lost_note_receipt():
     find("Continue diagnosis",True)
 
 
+def check_site_choice():
+    find("Create job",action=True)
+    wait_keyboard(False)
+    find("84 Willow Lane")
+    assert not any(n.get("class") == "android.widget.EditText" and n.get("focused") == "true"
+                   for n in screen().iter("node")), "Returning from site search refocused the issue"
+    wait_keyboard(False)
+
+
 def check_update():
     for step in ("retire", "disconnect"):
         with urlopen("http://127.0.0.1:8787/__field/"+step, timeout=5) as response:
@@ -698,17 +707,13 @@ assert not any(node.get("text") == "32 Grove Street" for node in screen().iter("
 tap("Grove Bakery",True)
 # Selecting a site should show the chosen address without a swipe through
 # a keyboard or another search. Check the reported issue after restoring.
-find("Create job",action=True)
-wait_keyboard(False)
-find("84 Willow Lane")
+check_site_choice()
 find("Change site",True,action=True)
 shot("62-site-picked")
 tap("Change site",True)
 find("32 Grove Street",True)
 tap("Back")
-find("Create job",action=True)
-wait_keyboard(False)
-find("84 Willow Lane")
+check_site_choice()
 tap("Back")
 tap("Profile")
 tap("Sign out",True)

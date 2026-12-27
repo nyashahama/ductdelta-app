@@ -444,19 +444,42 @@ fun StudioPhoto(column: Int = 0, row: Int = 0, height: Dp = 190.dp) {
 }
 
 @Composable
-fun FieldModel.ReportGroup(name: String, content: @Composable ColumnScope.() -> Unit) {
+fun FieldModel.ReportGroup(
+    name: String,
+    focusHeading: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val headingFocus =
+        if (focusHeading != null) remember { androidx.compose.ui.focus.FocusRequester() } else null
+    val keyboard = LocalSoftwareKeyboardController.current
     val target = remember { BringIntoViewRequester() }
     val preview = with(LocalDensity.current) { 220.dp.toPx() }
     var height by remember { mutableIntStateOf(0) }
     Column(
         Modifier.fillMaxWidth().bringIntoViewRequester(target).onSizeChanged { height = it.height },
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        content = content,
-    )
+    ) {
+        if (focusHeading != null && headingFocus != null) {
+            Box(
+                Modifier.focusRequester(headingFocus)
+                    .semantics(mergeDescendants = true) { heading() }
+                    .focusable()
+            ) {
+                Kicker(focusHeading)
+            }
+        }
+        content()
+    }
     if (!busy && focusRequest == name) {
         LaunchedEffect(route, name) {
             withFrameNanos {}
             if (!busy && focusRequest == name) {
+                // On Android 8 clearing focus alone can reopen the keyboard
+                // on the first input as the previous form returns.
+                if (headingFocus != null) {
+                    headingFocus.requestFocus()
+                    keyboard?.hide()
+                }
                 // For a long disclosure show its heading and first control.
                 if (height > preview)
                     target.bringIntoView(androidx.compose.ui.geometry.Rect(0f, 0f, 1f, preview))

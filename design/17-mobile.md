@@ -212,8 +212,9 @@ source paths, schema and web checks describe the earlier client.
   assignment removes access to the report and the saved site.
 - Inside New job, give the site picker the full form area. Back or Cancel
   search returns to the original issue and site. On return, dismiss the
-  search keyboard and show the chosen address above the footer. Focus a
-  new site's name only when requested. While typing, put matching
+  search keyboard and show the chosen address above the footer. Direct
+  Android focus to the Site heading so the original issue stays closed.
+  Focus a new site's name only when requested. While typing, put matching
   addresses ahead of New site and Cancel search. Changing a site name,
   manufacturer or model clears the earlier identification results.
 - On New job, keep the relevant action above the keyboard. Search sites

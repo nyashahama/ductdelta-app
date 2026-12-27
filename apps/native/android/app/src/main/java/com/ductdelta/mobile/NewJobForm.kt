@@ -69,10 +69,7 @@ fun FieldModel.NewJobForm() {
             }
         }
     }
-    ReportGroup("section-selected-site") {
-        Kicker("Site · optional")
-        JobSiteChoice()
-    }
+    ReportGroup("section-selected-site", focusHeading = "Site · optional") { JobSiteChoice() }
     if (saved.isNotEmpty()) RestartNewJob()
 }
 
