@@ -72,13 +72,45 @@ private func saveTime(_ row: Record) -> Date? {
     return Date(timeIntervalSince1970: Double(ms) / 1000)
 }
 
+private func saveClock(_ zone: TimeZone) -> DateFormatter {
+    let clock = DateFormatter()
+    clock.locale = Locale(identifier: "en_US_POSIX")
+    clock.timeZone = zone
+    clock.dateFormat = "d MMM yyyy · HH:mm:ss z"
+    return clock
+}
+
+struct UpdateWork: Equatable {
+    let pending: Int
+    let drafts: Int
+    let latest: Date?
+
+    var description: String {
+        if pending == 0 && drafts == 0 { return "No waiting changes or drafts." }
+        let changes = pending == 1 ? "1 change" : "\(pending) changes"
+        let edits = drafts == 1 ? "1 saved draft" : "\(drafts) saved drafts"
+        return "\(changes) waiting to sync · \(edits)"
+    }
+
+    func savedAt(_ zone: TimeZone) -> String {
+        latest.map { saveClock(zone).string(from: $0) } ?? ""
+    }
+}
+
+// Never present an in-memory count as proof of what survived on disk.
+func verifiedUpdateWork(_ state: Record, _ queue: [Record], _ drafts: Record) -> UpdateWork? {
+    if state.isEmpty && queue.isEmpty && drafts.isEmpty { return UpdateWork(pending: 0, drafts: 0, latest: nil) }
+    guard let rows = state["queue"] as? [Record], let edits = state["drafts"] as? [String: Record],
+        rows.map(\.id) == queue.map(\.id), Set(edits.keys) == Set(drafts.keys)
+    else { return nil }
+    let times = rows.compactMap(saveTime) + edits.values.compactMap { timestamp($0.str("_saved_at")) }
+    return UpdateWork(pending: rows.count, drafts: edits.count, latest: times.max())
+}
+
 extension Workspace {
     func queueLabels(_ zone: TimeZone) -> [String: QueueLabel] {
         let matches = queuedAssignments()
-        let clock = DateFormatter()
-        clock.locale = Locale(identifier: "en_US_POSIX")
-        clock.timeZone = zone
-        clock.dateFormat = "d MMM yyyy · HH:mm:ss z"
+        let clock = saveClock(zone)
         let rows = queue.map { row -> (String, QueueLabel, String) in
             let id = row.str("resource_id")
             let path = row.str("path")

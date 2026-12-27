@@ -346,15 +346,18 @@ private fun FieldModel.FieldApp() {
                     workspace.updateRequired -> {
                         Heading("Update DuctDelta")
                         Copy(
-                            "Install the latest version to continue. Keep this app installed to protect saved work."
+                            "Install the latest version to continue. Uninstalling the app or clearing its data deletes unsent work."
                         )
                         if (signedIn) {
-                            Copy(
-                                workspace.queue.size.toString() + " waiting to sync",
-                                Ink,
-                                17,
-                                true,
-                            )
+                            val work = workspace.updateWork
+                            if (work == null)
+                                Alert("Couldn’t check saved work. Keep this app installed.")
+                            else {
+                                Copy(work.description, Ink, 17, true)
+                                val saved = work.savedAt(zone)
+                                if (saved.isNotEmpty())
+                                    Copy("Latest recorded save · $saved", Muted, 15)
+                            }
                             Action("Check access again", enabled = !busy) { perform { refresh() } }
                         }
                     }

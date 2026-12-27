@@ -53,6 +53,9 @@ class Workspace(
     var offline by mutableStateOf(false)
         private set
 
+    var updateWork by mutableStateOf<UpdateWork?>(null)
+        private set
+
     var updateRequired by mutableStateOf(false)
         private set
 
@@ -230,6 +233,7 @@ class Workspace(
         reads = ReadCache(storage, cache, account.obj("user").id)
         manuals = ManualShelf(ManualStore(storage, "$cache\nlibrary"))
         updateRequired = account.str("retired_version") == BuildConfig.VERSION_NAME
+        updateWork = if (updateRequired) verifiedUpdateWork(state, queue, drafts) else null
         offline = false
     }
 
@@ -244,6 +248,7 @@ class Workspace(
         manuals = ManualShelf()
         profile = obj()
         updateRequired = false
+        updateWork = null
         replay.reset()
         lastSync = ""
         queue = emptyList()
@@ -358,7 +363,10 @@ class Workspace(
     private fun requireUpdate() {
         epoch++
         updateRequired = true
+        updateWork = null
         if (signedIn) {
+            updateWork =
+                runCatching { verifiedUpdateWork(storage.record(work), queue, drafts) }.getOrNull()
             profile = profile.adding(obj("retired_version" to BuildConfig.VERSION_NAME))
             storage.save("credentials", profile)
         }
@@ -477,6 +485,7 @@ class Workspace(
         storage.save("credentials", updated)
         profile = updated
         updateRequired = false
+        updateWork = null
         checkEarlier()
     }
 

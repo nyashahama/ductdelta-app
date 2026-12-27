@@ -96,9 +96,46 @@ private fun saveTime(row: Record): Instant? {
     return Instant.ofEpochMilli(uuid.mostSignificantBits ushr 16)
 }
 
+private fun saveClock(zone: ZoneId) =
+    DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm:ss z", Locale.US).withZone(zone)
+
+data class UpdateWork(val pending: Int, val drafts: Int, val latest: Instant?) {
+    val description: String
+        get() {
+            if (pending == 0 && drafts == 0) return "No waiting changes or drafts."
+            val changes = if (pending == 1) "1 change" else "$pending changes"
+            val edits = if (drafts == 1) "1 saved draft" else "$drafts saved drafts"
+            return "$changes waiting to sync · $edits"
+        }
+
+    fun savedAt(zone: ZoneId) = latest?.let { saveClock(zone).format(it) }.orEmpty()
+}
+
+// Do not present an in-memory count as proof of what survived on disk.
+fun verifiedUpdateWork(state: Record, queue: List<Record>, drafts: Record): UpdateWork? {
+    if (state.length() == 0 && queue.isEmpty() && drafts.length() == 0)
+        return UpdateWork(0, 0, null)
+    val rows = state.rows("queue")
+    val edits = state.optJSONObject("drafts") ?: return null
+    val keys = edits.keys().asSequence().toSet()
+    if (
+        state.optJSONArray("queue")?.length() != rows.size ||
+            rows.map { it.id } != queue.map { it.id } ||
+            keys != drafts.keys().asSequence().toSet() ||
+            keys.any { edits.optJSONObject(it) == null }
+    )
+        return null
+    val times =
+        rows.mapNotNull(::saveTime) +
+            keys.mapNotNull { key ->
+                runCatching { Instant.parse(edits.obj(key).str("_saved_at")) }.getOrNull()
+            }
+    return UpdateWork(rows.size, keys.size, times.maxOrNull())
+}
+
 fun Workspace.queueLabels(zone: ZoneId): Map<String, QueueLabel> {
     val matches = queuedAssignments()
-    val clock = DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm:ss z", Locale.US).withZone(zone)
+    val clock = saveClock(zone)
     val rows =
         queue.map { row ->
             val id = row.str("resource_id")

@@ -103,10 +103,16 @@ struct FieldScreen: View {
                             } else if workspace.updateRequired {
                                 heading("Update DuctDelta")
                                 copy(
-                                    "Install the latest version to continue. Keep this app installed to protect saved work."
+                                    "Install the latest version to continue. Uninstalling the app or clearing its data deletes unsent work."
                                 )
                                 if m.signedIn {
-                                    copy(String(workspace.queue.count) + " waiting to sync", .ink, 17, true)
+                                    if let work = workspace.updateWork {
+                                        copy(work.description, .ink, 17, true)
+                                        let saved = work.savedAt(m.zone)
+                                        if !saved.isEmpty { copy("Latest recorded save · " + saved, .muted, 15) }
+                                    } else {
+                                        warning("Couldn’t check saved work. Keep this app installed.")
+                                    }
                                     action("Check access again") { m.resume() }
                                 }
                             } else if m.locked {

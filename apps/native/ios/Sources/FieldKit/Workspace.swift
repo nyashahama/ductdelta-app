@@ -28,6 +28,7 @@ final class Workspace {
     private(set) var drafts: Record = [:]
     private(set) var offline = false
     private(set) var updateRequired = false
+    private(set) var updateWork: UpdateWork?
     private var replay = ReplaySchedule()
     private var nowMs: Int { Int(Date().timeIntervalSince1970 * 1000) }
     private(set) var lastSync = ""
@@ -177,6 +178,7 @@ final class Workspace {
         manuals = ManualShelf(ManualStore(storage, directory + "\ncache\nlibrary"))
         profile = account
         updateRequired = account.str("retired_version") == appVersion
+        updateWork = updateRequired ? verifiedUpdateWork(state, queue, drafts) : nil
         offline = false
     }
 
@@ -191,6 +193,7 @@ final class Workspace {
         manuals = ManualShelf()
         profile = [:]
         updateRequired = false
+        updateWork = nil
         replay.reset()
         lastSync = ""
         queue = []
@@ -281,7 +284,9 @@ final class Workspace {
     private func requireUpdate() throws {
         epoch += 1
         updateRequired = true
+        updateWork = nil
         if signedIn {
+            updateWork = (try? storage.record(work)).flatMap { verifiedUpdateWork($0, queue, drafts) }
             profile["retired_version"] = appVersion
             try storage.save("credentials", profile)
         }
@@ -375,6 +380,7 @@ final class Workspace {
         try storage.save("credentials", updated)
         profile = updated
         updateRequired = false
+        updateWork = nil
         try await checkEarlier()
     }
 
