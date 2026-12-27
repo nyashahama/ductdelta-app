@@ -71,15 +71,31 @@ class CaptureRecoveryTests {
         work.sync()
         assertEquals("remote", captureKey(work.queue.single()))
         assertEquals("", work.queueReview("visit")?.retryID)
+        val saved = work.queue.single()
+        assertNull(work.capture(saved))
         work.store("/jobs/job", job)
         work.store("/sessions/visit", visit)
         val review = requireNotNull(work.queueReview("visit"))
         assertEquals(row.id, review.retryID)
+        assertArrayEquals(byteArrayOf(2), work.capture(saved))
+        assertNull(work.capture(replacingCaptureKey(saved, "different")))
+        assertNull(
+            work.capture(
+                saved.adding(obj("body" to saved.obj("body").adding(obj("id" to uuid7()))))
+            )
+        )
         work.store("/jobs/job", job.adding(obj("assigned_to" to "other", "version" to 4)))
         assertThrows(ServiceError::class.java) { work.retry(row.id, review) }
+        assertNull(work.capture(saved))
         assertEquals(409, work.queue.single().int("status"))
         work.store("/jobs/job", job.adding(obj("version" to 5)))
-        work.retry(row.id)
+        val requests = mutableListOf<String>()
+        service.request = { path, _ ->
+            requests.add(path)
+            if (path == "/jobs/job") job.adding(obj("version" to 5)) else visit
+        }
+        work.retryCapture(requireNotNull(work.queueReview("visit")))
+        assertEquals(listOf("/jobs/job", "/sessions/visit"), requests)
         assertEquals(listOf(row.id), sendable(work.queue).map { it.id })
         assertEquals("remote", captureKey(work.queue.single()))
     }

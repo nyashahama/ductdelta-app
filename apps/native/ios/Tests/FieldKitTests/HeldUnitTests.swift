@@ -57,7 +57,12 @@ final class HeldUnitTests: XCTestCase {
         service.storage.write(path, Data([1, 2]))
         XCTAssertThrowsError(try work.retry(id, shown, withoutPhoto: true))
         service.storage.write(path, nil)
-        try work.retry(id, shown, withoutPhoto: true)
+        let job = order
+        service.request = { path, _ in
+            XCTAssertEqual(path, "/jobs/job")
+            return job
+        }
+        try await work.retryCapture(shown, withoutPhoto: true)
         let restored = try service.restore()
         let ready = sendable(restored.queue)
         XCTAssertEqual(ready.map(\.id), items.map(\.id))

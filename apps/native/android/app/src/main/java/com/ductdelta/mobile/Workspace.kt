@@ -1102,9 +1102,33 @@ class Workspace(
     }
 
     fun capture(row: Record): ByteArray? {
-        if (!signedIn || updateRequired || queue.none { it.id == row.id && it.has("blob") })
-            return null
+        if (!signedIn || updateRequired || !validSession(origin, profile)) return null
+        val saved = queue.singleOrNull { it.id == row.id && it.has("blob") } ?: return null
+        if (saved.has("capture_issue") && captureRecovery(row) == null) return null
         return storage.read("$scope\nfiles\n" + row.id)
+    }
+
+    // Looking at a local file never needs the network. Sending it again
+    // requires a current assignment, including any intervening visit change.
+    suspend fun retryCapture(review: QueueReview, withoutPhoto: Boolean = false) {
+        val changed = ServiceError(0, "The assignment or photo changed. Review Sync again.")
+        val cache = reads ?: throw changed
+        val row = queue.singleOrNull { it.id == review.retryID } ?: throw changed
+        val recovery = captureRecovery(row) ?: throw changed
+        if (offline || queueReview(review.resource) != review || !recovery.canRetry) throw changed
+        val start = cache.begin()
+        val visit = "/sessions/" + review.resource
+        val job =
+            if (recovery.target == CaptureTarget.PLATE) review.resource
+            else cached(visit).str("job_id")
+        if (!validEditID(job)) throw changed
+        val latest = get("/jobs/$job") { it.id == job }
+        if (latest.flag("saved") || queueReview(review.resource) != review) throw changed
+        if (recovery.target != CaptureTarget.PLATE) {
+            val live = get(visit) { it.id == review.resource && it.str("job_id") == job }
+            if (live.flag("saved")) throw changed
+        }
+        cache.withCurrentAccess(start) { retry(row.id, review, withoutPhoto) }
     }
 
     fun enqueueWithCapture(

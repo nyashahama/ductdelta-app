@@ -798,10 +798,33 @@ final class Workspace {
     }
 
     func capture(_ row: Record) throws -> Data? {
-        guard signedIn, !updateRequired, queue.contains(where: { $0.id == row.id && $0["blob"] != nil }) else {
-            return nil
-        }
+        guard signedIn, !updateRequired, validSession(origin, profile),
+            let saved = queue.first(where: { $0.id == row.id && $0["blob"] != nil }),
+            saved["capture_issue"] == nil || captureRecovery(row) != nil
+        else { return nil }
         return try storage.read(scope + "\nfiles\n" + row.id)
+    }
+
+    // Looking at a local file never needs the network. Sending it again
+    // requires a current assignment, including any intervening visit change.
+    func retryCapture(_ review: QueueReview, withoutPhoto: Bool = false) async throws {
+        let changed = ServiceError("The assignment or photo changed. Review Sync again.")
+        guard !offline, let cache = reads, let row = queue.first(where: { $0.id == review.retryID }),
+            queueReview(review.resource) == review, let recovery = captureRecovery(row), recovery.canRetry
+        else { throw changed }
+        let start = cache.begin()
+        let visit = "/sessions/" + review.resource
+        let job = recovery.target == .plate ? review.resource : try cached(visit).str("job_id")
+        guard validEditID(job) else { throw changed }
+        let latest = try await get("/jobs/" + job, validating: { $0.id == job })
+        guard !latest.flag("saved"), queueReview(review.resource) == review else { throw changed }
+        if recovery.target != .plate {
+            let live = try await get(visit, validating: { $0.id == review.resource && $0.str("job_id") == job })
+            guard !live.flag("saved") else { throw changed }
+        }
+        try cache.withCurrentAccess(start) {
+            try retry(row.id, review, withoutPhoto: withoutPhoto)
+        }
     }
 
     func enqueueWithCapture(

@@ -44,15 +44,27 @@ final class CaptureRecoveryTests: XCTestCase {
         try await work.sync()
         XCTAssertEqual(captureKey(try XCTUnwrap(work.queue.first)), "remote")
         XCTAssertEqual(work.queueReview("visit")?.retryID, "")
+        let saved = try XCTUnwrap(work.queue.first)
+        XCTAssertNil(try work.capture(saved))
         try work.store("/jobs/job", job)
         try work.store("/sessions/visit", visit)
         let review = try XCTUnwrap(work.queueReview("visit"))
         XCTAssertEqual(review.retryID, row.id)
+        XCTAssertEqual(try work.capture(saved), Data([2]))
+        XCTAssertNil(try work.capture(replacingCaptureKey(saved, "different")))
+        XCTAssertNil(try work.capture(saved.adding(["body": saved.obj("body").adding(["id": uuid7()])])))
         try work.store("/jobs/job", job.adding(["assigned_to": "other", "version": 4]))
         XCTAssertThrowsError(try work.retry(row.id, review))
+        XCTAssertNil(try work.capture(saved))
         XCTAssertEqual(work.queue.first?.int("status"), 409)
         try work.store("/jobs/job", job.adding(["version": 5]))
-        try work.retry(row.id)
+        var requests = [String]()
+        service.request = { path, _ in
+            requests.append(path)
+            return path == "/jobs/job" ? job.adding(["version": 5]) : visit
+        }
+        try await work.retryCapture(try XCTUnwrap(work.queueReview("visit")))
+        XCTAssertEqual(requests, ["/jobs/job", "/sessions/visit"])
         XCTAssertEqual(sendable(work.queue).map(\.id), [row.id])
         XCTAssertEqual(captureKey(try XCTUnwrap(work.queue.first)), "remote")
     }

@@ -1,5 +1,6 @@
 package com.ductdelta.mobile
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -73,7 +74,11 @@ class HeldUnitTests {
         service.storage.write(path, byteArrayOf(1, 2))
         assertThrows(ServiceError::class.java) { work.retry(id, shown, withoutPhoto = true) }
         service.storage.write(path, null)
-        work.retry(id, shown, withoutPhoto = true)
+        service.request = { path, _ ->
+            assertEquals("/jobs/job", path)
+            order
+        }
+        runBlocking { work.retryCapture(shown, withoutPhoto = true) }
         val restored = service.restore()
         val ready = sendable(restored.queue)
         assertEquals(items.map { it.id }, ready.map { it.id })
