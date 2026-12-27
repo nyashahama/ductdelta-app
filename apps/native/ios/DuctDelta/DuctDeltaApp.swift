@@ -78,6 +78,196 @@ struct FieldScreen: View {
         [(.day, "calendar"), (.library, "book"), (.profile, "person"), (.new, "plus")]
     }
 
+    private func fieldPage(_ size: CGSize, inList: Bool) -> some View {
+        let compact = size.width < 360
+        let spacing: CGFloat = !m.signedIn && focus != nil ? 8 : route.page == .reading ? 7 : compact ? 12 : 16
+        let inset: CGFloat = !m.signedIn && (textSize >= .xxLarge || compact) ? 10 : compact ? 14 : 20
+        return VStack(alignment: .leading, spacing: spacing) {
+            Color.clear.frame(height: 0).id("start")
+            if !m.error.isEmpty && !(workspace.updateRequired && m.error == refusal(426, [:]))
+                && (m.signedIn || m.locked || workspace.updateRequired || workspace.origin.isEmpty)
+            {
+                warning(m.error, danger: true)
+            }
+            if !workspace.updateRequired && !m.notice.isEmpty
+                && !(route.page == .visit && m.notice == "Saved")
+            {
+                panel(.sky) { copy(m.notice, .onSecondary, 15, true) }
+            }
+            if workspace.origin.isEmpty {
+                heading("Setup incomplete")
+                copy(
+                    "This build needs a valid DuctDelta server address. Contact your administrator."
+                )
+            } else if workspace.updateRequired {
+                updateGate()
+            } else if m.opening {
+                VStack(spacing: 18) {
+                    logo
+                    ProgressView().accessibilityHidden(true)
+                    Text("Checking access and saved work…")
+                        .font(.custom("Geist-Regular", size: 16, relativeTo: .body))
+                        .foregroundStyle(Color.muted).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, minHeight: size.height * 0.72)
+            } else if m.locked {
+                action("Retry") { m.start() }
+            } else if !m.signedIn {
+                login(size.height)
+            } else {
+                if inList { DayDock(model: m, inList: true) }
+                content.id(route)
+            }
+        }
+        .padding(.horizontal, inset)
+        .padding(.bottom, 24).frame(maxWidth: 680)
+    }
+
+    private func fieldScroll(_ size: CGSize, inList: Bool, proxy: ScrollViewProxy) -> some View {
+        ScrollView {
+            fieldPage(size, inList: inList)
+        }.scrollDismissesKeyboard(.interactively)
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.height
+            } action: { height in
+                reportHeight = height
+            }
+            .onChange(of: route.page == .start ? issuePhotos(m.fields).count : 0) { old, count in
+                guard count > old else { return }
+                issueImage = count - 1
+                proxy.scrollTo("issue-photos", anchor: .center)
+            }
+            .onChange(of: route.page == .new && field("siteMode") == "find") { _, searching in
+                guard route.page == .new else { return }
+                focus = nil
+                if searching { proxy.scrollTo("start", anchor: .top) }
+            }
+            .onChange(of: m.devices.review) { _, _ in proxy.scrollTo("start", anchor: .top) }
+            .onChange(of: m.error) { _, value in
+                if route.canReviewFailedDraft && m.draftWriteFailed && focus != nil { return }
+                if !value.isEmpty && m.focusRequest.isEmpty { proxy.scrollTo("start", anchor: .top) }
+            }
+            .onChange(of: m.notice) { _, value in
+                if !value.isEmpty { proxy.scrollTo("start", anchor: .top) }
+            }
+            .onChange(of: m.editFailure) { _, value in
+                if !value.isEmpty {
+                    focus = nil
+                    proxy.scrollTo("start", anchor: .top)
+                }
+            }
+            .onChange(of: visibleCheck) { _, check in
+                guard check > 0 else { return }
+                focus = nil
+                showSkip = false
+                showCauses = false
+                proxy.scrollTo("start", anchor: .top)
+            }
+            .onChange(of: route) { _, _ in
+                focus = nil
+                showSkip = false
+                showCauses = false
+                gallery = nil
+                issueImage = 0
+                proxy.scrollTo("start", anchor: .top)
+            }
+            .onChange(of: m.signedIn) { _, _ in proxy.scrollTo("start", anchor: .top) }
+            .onPreferenceChange(ManualRowTarget.self) { target in
+                guard let target else { return }
+                // Wait until the route's initial scroll has completed.
+                Task { @MainActor in
+                    guard m.route.page == .library, m.field("manualResult") == target.key else {
+                        return
+                    }
+                    proxy.scrollTo(target.index, anchor: .center)
+                    m.set("manualResult", "")
+                }
+            }
+    }
+
+    private func scrollingContent(_ size: CGSize, inList: Bool) -> some View {
+        ScrollViewReader { proxy in
+            fieldScroll(size, inList: inList, proxy: proxy)
+                .task(id: [Page.find, .history].contains(route.page) ? m.lookup : nil) {
+                    guard [Page.find, .history].contains(route.page) else { return }
+                    let query = m.lookup
+                    proxy.scrollTo("start", anchor: .top)
+                    await m.findJobs(query)
+                }
+                .task(id: m.signedIn ? m.dayCheck : nil) {
+                    if m.signedIn, let key = m.dayCheck { await m.checkSavedDay(key) }
+                }
+                .task(id: m.busy ? "" : m.focusRequest) {
+                    let request = m.focusRequest
+                    guard !m.busy, !request.isEmpty else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled, m.focusRequest == request else { return }
+                    if request.hasPrefix("section-") {
+                        focus = nil
+                        m.focusRequest = ""
+                        proxy.scrollTo(request, anchor: .top)
+                        return
+                    }
+                    let group =
+                        ["result", "parts", "gas"].contains(request)
+                        || (request == "after" && m.evidence == nil)
+                    focus = group ? nil : request
+                    m.focusRequest = ""
+                    proxy.scrollTo(request, anchor: .center)
+                }
+                .task(id: focusTarget) {
+                    guard let value = focus else { return }
+                    try? await Task.sleep(for: .milliseconds(280))
+                    guard !Task.isCancelled, focus == value else { return }
+                    // Center the group including its correction. The system's
+                    // minimum scroll only guarantees visibility of the caret.
+                    proxy.scrollTo(value, anchor: .center)
+                    guard isReport else { return }
+                    // UIKit can finish its caret scroll after the requested scroll.
+                    // Recheck the measured group once, only during this focus change.
+                    try? await Task.sleep(for: .milliseconds(280))
+                    guard !Task.isCancelled, focus == value, coveredCorrection == value else { return }
+                    proxy.scrollTo(value, anchor: .center)
+                }
+        }
+    }
+
+    @ViewBuilder private func fieldFooter(_ size: CGSize) -> some View {
+        if m.signedIn && !workspace.updateRequired && !m.locked && route.page != .new
+            && route.canReviewFailedDraft && m.draftWriteFailed
+        {
+            Divider()
+            HStack(spacing: 8) {
+                action("Retry saving draft") { m.flush() }
+                formKeyboardButton
+            }.padding(.horizontal, 12).padding(.vertical, 6)
+        } else if m.signedIn && !workspace.updateRequired && !m.locked
+            && (route.page == .repair || route.page == .edit)
+        {
+            reportFooter(
+                brief: compactReport(
+                    focus != nil, size.width - 104, size.height, fieldSize))
+        } else if m.signedIn && !workspace.updateRequired && !m.locked && route.page == .new {
+            newJobFooter
+        } else if m.signedIn && !workspace.updateRequired && !m.locked && route.page == .start
+            && diagnosisAction != .hidden
+        {
+            startFooter
+        } else if focus != nil {
+            HStack {
+                Spacer()
+                Button {
+                    focus = nil
+                } label: {
+                    Text("Done").frame(minWidth: 70, minHeight: 48).contentShape(Rectangle())
+                }.accessibilityIdentifier("dismiss-keyboard")
+            }.background(Color.mist)
+        } else if m.signedIn && !nested && !workspace.updateRequired {
+            tabBar
+        }
+    }
+
     var body: some View {
         let _ = m.revision
         GeometryReader { geometry in
@@ -88,187 +278,9 @@ struct FieldScreen: View {
                 if m.busy && (!m.opening || workspace.updateRequired) {
                     ProgressView().controlSize(.small).accessibilityLabel("Loading")
                 }
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(
-                            alignment: .leading,
-                            spacing: !m.signedIn && focus != nil
-                                ? 8 : route.page == .reading ? 7 : geometry.size.width < 360 ? 12 : 16
-                        ) {
-                            Color.clear.frame(height: 0).id("start")
-                            if !m.error.isEmpty && !(workspace.updateRequired && m.error == refusal(426, [:]))
-                                && (m.signedIn || m.locked || workspace.updateRequired || workspace.origin.isEmpty)
-                            {
-                                warning(m.error, danger: true)
-                            }
-                            if !workspace.updateRequired && !m.notice.isEmpty
-                                && !(route.page == .visit && m.notice == "Saved")
-                            {
-                                panel(.sky) { copy(m.notice, .onSecondary, 15, true) }
-                            }
-                            if workspace.origin.isEmpty {
-                                heading("Setup incomplete")
-                                copy(
-                                    "This build needs a valid DuctDelta server address. Contact your administrator."
-                                )
-                            } else if workspace.updateRequired {
-                                updateGate()
-                            } else if m.opening {
-                                VStack(spacing: 18) {
-                                    logo
-                                    ProgressView().accessibilityHidden(true)
-                                    Text("Checking access and saved work…")
-                                        .font(.custom("Geist-Regular", size: 16, relativeTo: .body))
-                                        .foregroundStyle(Color.muted).multilineTextAlignment(.center)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                .frame(maxWidth: .infinity, minHeight: geometry.size.height * 0.72)
-                            } else if m.locked {
-                                action("Retry") { m.start() }
-                            } else if !m.signedIn {
-                                login(geometry.size.height)
-                            } else {
-                                if inList { DayDock(model: m, inList: true) }
-                                content.id(route)
-                            }
-                        }.padding(
-                            .horizontal,
-                            !m.signedIn && (textSize >= .xxLarge || geometry.size.width < 360)
-                                ? 10 : geometry.size.width < 360 ? 14 : 20
-                        )
-                        .padding(.bottom, 24).frame(maxWidth: 680)
-                    }.scrollDismissesKeyboard(.interactively)
-                        .onGeometryChange(for: CGFloat.self) {
-                            $0.size.height
-                        } action: { height in
-                            reportHeight = height
-                        }
-                        .onChange(of: route.page == .start ? issuePhotos(m.fields).count : 0) { old, count in
-                            guard count > old else { return }
-                            issueImage = count - 1
-                            proxy.scrollTo("issue-photos", anchor: .center)
-                        }
-                        .onChange(of: route.page == .new && field("siteMode") == "find") { _, searching in
-                            guard route.page == .new else { return }
-                            focus = nil
-                            if searching { proxy.scrollTo("start", anchor: .top) }
-                        }
-                        .onChange(of: m.devices.review) { _, _ in proxy.scrollTo("start", anchor: .top) }
-                        .onChange(of: m.error) { _, value in
-                            if route.canReviewFailedDraft && m.draftWriteFailed && focus != nil { return }
-                            if !value.isEmpty && m.focusRequest.isEmpty { proxy.scrollTo("start", anchor: .top) }
-                        }
-                        .onChange(of: m.notice) { _, value in
-                            if !value.isEmpty { proxy.scrollTo("start", anchor: .top) }
-                        }
-                        .onChange(of: m.editFailure) { _, value in
-                            if !value.isEmpty {
-                                focus = nil
-                                proxy.scrollTo("start", anchor: .top)
-                            }
-                        }
-                        .onChange(of: visibleCheck) { _, check in
-                            guard check > 0 else { return }
-                            focus = nil
-                            showSkip = false
-                            showCauses = false
-                            proxy.scrollTo("start", anchor: .top)
-                        }
-                        .onChange(of: route) { _, _ in
-                            focus = nil
-                            showSkip = false
-                            showCauses = false
-                            gallery = nil
-                            issueImage = 0
-                            proxy.scrollTo("start", anchor: .top)
-                        }
-                        .onChange(of: m.signedIn) { _, _ in proxy.scrollTo("start", anchor: .top) }
-                        .onPreferenceChange(ManualRowTarget.self) { target in
-                            guard let target else { return }
-                            // Wait until the route's initial scroll has completed.
-                            Task { @MainActor in
-                                guard m.route.page == .library, m.field("manualResult") == target.key else {
-                                    return
-                                }
-                                proxy.scrollTo(target.index, anchor: .center)
-                                m.set("manualResult", "")
-                            }
-                        }
-                        .task(id: [Page.find, .history].contains(route.page) ? m.lookup : nil) {
-                            guard [Page.find, .history].contains(route.page) else { return }
-                            let query = m.lookup
-                            proxy.scrollTo("start", anchor: .top)
-                            await m.findJobs(query)
-                        }
-                        .task(id: m.signedIn ? m.dayCheck : nil) {
-                            if m.signedIn, let key = m.dayCheck { await m.checkSavedDay(key) }
-                        }
-                        .task(id: m.busy ? "" : m.focusRequest) {
-                            let request = m.focusRequest
-                            guard !m.busy, !request.isEmpty else { return }
-                            await Task.yield()
-                            guard !Task.isCancelled, m.focusRequest == request else { return }
-                            if request.hasPrefix("section-") {
-                                focus = nil
-                                m.focusRequest = ""
-                                proxy.scrollTo(request, anchor: .top)
-                                return
-                            }
-                            let group =
-                                ["result", "parts", "gas"].contains(request)
-                                || (request == "after" && m.evidence == nil)
-                            focus = group ? nil : request
-                            m.focusRequest = ""
-                            proxy.scrollTo(request, anchor: .center)
-                        }
-                        .task(id: focusTarget) {
-                            guard let value = focus else { return }
-                            try? await Task.sleep(for: .milliseconds(280))
-                            guard !Task.isCancelled, focus == value else { return }
-                            // Center the group including its correction. The system's
-                            // minimum scroll only guarantees visibility of the caret.
-                            proxy.scrollTo(value, anchor: .center)
-                            guard isReport else { return }
-                            // UIKit can finish its caret scroll after the requested scroll.
-                            // Recheck the measured group once, only during this focus change.
-                            try? await Task.sleep(for: .milliseconds(280))
-                            guard !Task.isCancelled, focus == value, coveredCorrection == value else { return }
-                            proxy.scrollTo(value, anchor: .center)
-                        }
-                }
+                scrollingContent(geometry.size, inList: inList)
                 if showsTabs && focus == nil && !inList { DayDock(model: m) }
-                if m.signedIn && !workspace.updateRequired && !m.locked && route.page != .new
-                    && route.canReviewFailedDraft && m.draftWriteFailed
-                {
-                    Divider()
-                    HStack(spacing: 8) {
-                        action("Retry saving draft") { m.flush() }
-                        formKeyboardButton
-                    }.padding(.horizontal, 12).padding(.vertical, 6)
-                } else if m.signedIn && !workspace.updateRequired && !m.locked
-                    && (route.page == .repair || route.page == .edit)
-                {
-                    reportFooter(
-                        brief: compactReport(
-                            focus != nil, geometry.size.width - 104, geometry.size.height, fieldSize))
-                } else if m.signedIn && !workspace.updateRequired && !m.locked && route.page == .new {
-                    newJobFooter
-                } else if m.signedIn && !workspace.updateRequired && !m.locked && route.page == .start
-                    && diagnosisAction != .hidden
-                {
-                    startFooter
-                } else if focus != nil {
-                    HStack {
-                        Spacer()
-                        Button {
-                            focus = nil
-                        } label: {
-                            Text("Done").frame(minWidth: 70, minHeight: 48).contentShape(Rectangle())
-                        }.accessibilityIdentifier("dismiss-keyboard")
-                    }.background(Color.mist)
-                } else if m.signedIn && !nested && !workspace.updateRequired {
-                    tabBar
-                }
+                fieldFooter(geometry.size)
             }.background(Color.white).disabled(m.busy)
         }.overlay {
             if !m.transferProgress.isEmpty && !m.photo.hasPreview {
