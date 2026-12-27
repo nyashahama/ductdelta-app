@@ -90,6 +90,30 @@ final class FieldUITests: XCTestCase {
         tap("dismiss-keyboard")
     }
 
+    private func checkMicrophoneDenial(_ symptom: XCUIElement) {
+        tap("Record symptom")
+        // Go through the system prompt on a fresh simulator and only tap the denial.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let prompt = springboard.alerts.firstMatch
+        XCTAssertTrue(prompt.waitForExistence(timeout: 20))
+        let message = ([prompt.label] + prompt.staticTexts.allElementsBoundByIndex.map(\.label))
+            .joined(separator: " ").lowercased()
+        XCTAssertTrue(message.contains("ductdelta") && message.contains("microphone"))
+        let deny = prompt.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH[c] 'Don' AND label ENDSWITH[c] 'Allow'")
+        ).firstMatch
+        XCTAssertTrue(deny.waitForExistence(timeout: 10))
+        deny.tap()
+        let warning = app.staticTexts["Microphone access is off. You can type instead."].firstMatch
+        XCTAssertTrue(warning.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Open Settings"].firstMatch.exists)
+        ready(app.buttons["Continue without voice"].firstMatch, "Continue without voice")
+        capture("84-voice-denied")
+        tap("Continue without voice")
+        XCTAssertTrue(app.buttons["Record symptom"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(symptom.value as? String, "Freezer temperature rising")
+    }
+
     private func checkFaultCodes() {
         let disclosure = reveal("Fault codes")
         ready(disclosure, "Fault codes")
@@ -270,6 +294,7 @@ final class FieldUITests: XCTestCase {
 
     func testFieldScreens() throws {
         continueAfterFailure = false
+        app.resetAuthorizationStatus(for: .microphone)
         app.launch()
         let login = app.buttons["Send code"].firstMatch.waitForExistence(timeout: 20)
         capture("01-login")
@@ -517,6 +542,7 @@ final class FieldUITests: XCTestCase {
         capture("21-issue")
         tap("Use reported issue")
         let symptom = app.descendants(matching: .any).matching(identifier: "symptom").firstMatch
+        checkMicrophoneDenial(symptom)
         focus(symptom, "Confirm the symptom")
         XCTAssertTrue(app.buttons["Start diagnosis"].firstMatch.isHittable)
         capture("49-issue-keyboard")

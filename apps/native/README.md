@@ -147,7 +147,9 @@ fixture. Run them separately on disposable devices.
   to test three attachments, zoom and removal at 320 × 568 dp. API 36+
   runs the earlier database check.
 
-On both platforms the walkthrough saves a visit note, loses the server reply
+On both platforms the walkthrough declines the system microphone prompt,
+checks that the reported problem remains in the text field and continues
+with a typed symptom. It saves a visit note, loses the server reply
 and relaunches offline. It opens a saved manual, restores connectivity and
 checks for one saved note after retry. The signed-in device check distinguishes
 two similar sessions and retries a rate-limited sign-out. The tour also

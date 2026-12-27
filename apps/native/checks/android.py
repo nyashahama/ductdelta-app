@@ -7,7 +7,7 @@ import time
 from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
-from android_controls import app_nodes, package
+from android_controls import app_nodes, decline_microphone, package
 
 out = pathlib.Path("android-shots")
 out.mkdir(exist_ok=True)
@@ -413,6 +413,30 @@ def find_job():
             time.sleep(2)
 
 
+def check_microphone_denial():
+    # A fresh app has no microphone permission. Never select an allow action.
+    tap("Record symptom",True)
+    for _ in range(10):
+        try:
+            button = decline_microphone(screen().iter("node"))
+        except (ET.ParseError,subprocess.CalledProcessError):
+            button = None
+        if button is not None:
+            tap_node(button)
+            break
+        time.sleep(0.5)
+    else:
+        shot("failed")
+        raise AssertionError("Missing system microphone permission prompt")
+    find("Microphone access is off. You can type instead.",True)
+    find("Open Settings",True,action=True)
+    find("Continue without voice",True,action=True)
+    shot("84-voice-denied")
+    tap("Continue without voice")
+    find("Record symptom")
+    assert find("android.widget.EditText").get("text") == "Freezer temperature rising"
+
+
 def compact_issue_photos():
     import picker
     picker.album(adb,shell)
@@ -800,6 +824,7 @@ tap("Start diagnosis",True)
 find("Confirm the symptom",True)
 shot("21-issue")
 tap("Use reported issue",True)
+check_microphone_denial()
 if os.getenv("GITHUB_ACTIONS") == "true" and int(shell("getprop ro.build.version.sdk").strip()) == 35:
     compact_issue_photos()
 previous = shell("settings get secure show_ime_with_hard_keyboard").strip()

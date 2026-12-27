@@ -21,6 +21,28 @@ class FieldSelectorTests(unittest.TestCase):
         self.assertEqual(app_nodes(tree[:4]), [])
         self.assertEqual(app_nodes(tree), tree[4:])
 
+    def test_microphone_prompt_only_offers_the_system_denial(self):
+        from android_controls import decline_microphone
+        tree = fromstring("""<hierarchy>
+            <node package="com.ductdelta.mobile.nativepreview" text="Record symptom"/>
+            <node package="com.android.launcher3" resource-id="com.android.launcher3:id/permission_deny_button"/>
+            <node package="com.android.permissioncontroller" text="Allow Other to record audio?"/>
+            <node package="com.android.permissioncontroller"
+                  resource-id="com.android.permissioncontroller:id/permission_allow_foreground_only_button"/>
+            <node package="com.android.permissioncontroller"
+                  resource-id="com.android.permissioncontroller:id/permission_deny_button"/>
+        </hierarchy>""")
+        self.assertIsNone(decline_microphone(tree))
+        tree[2].set("text", "Allow DuctDelta to take pictures?")
+        self.assertIsNone(decline_microphone(tree))
+        tree[2].set("text", "Allow DuctDelta to record audio?")
+        self.assertIsNone(decline_microphone(tree[:4]))
+        self.assertIs(decline_microphone(tree), tree[4])
+        for node in tree[2:]:
+            node.set("package", "com.android.packageinstaller")
+            node.set("resource-id", node.get("resource-id", "").replace("permissioncontroller", "packageinstaller"))
+        self.assertIs(decline_microphone(tree), tree[4])
+
     def test_each_ios_work_order_target_is_present_in_the_sample_data(self):
         source = Path(__file__).resolve().parents[1] / "ios/UITests/FieldUITests.swift"
         targets = set(re.findall(r'"((?:job|match)-[a-z0-9-]+)"', source.read_text()))
