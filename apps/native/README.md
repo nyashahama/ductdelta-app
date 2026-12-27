@@ -153,6 +153,12 @@ order. It holds the detail request too, checks that only the saved
 summary appears without a diagnosis action, then releases both requests.
 The current job must replace that summary before the technician continues.
 
+After an offline restart, check that the job and visit status strips each
+provide one Sync button at least 48 points or dp tall. Both tours tap the
+center of the visit strip, read the waiting count and return to the same
+question. On these two screens XCTest also audits hit regions, accessible
+descriptions and text clipping.
+
 During the offline restart both walkthroughs open the saved Specifications
 and Fault codes rows, follow Next page between the two warnings, and
 check that Back restores the selected row without scrolling. At 320 × 568 dp

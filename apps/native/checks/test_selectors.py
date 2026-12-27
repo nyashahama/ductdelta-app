@@ -5,10 +5,34 @@ from pathlib import Path
 from xml.etree.ElementTree import fromstring
 
 import fixture
-from android_controls import app_nodes
+from android_controls import app_nodes, package
 
 
 class FieldSelectorTests(unittest.TestCase):
+    def test_sync_strip_is_one_tappable_button_including_both_lines(self):
+        from android_controls import saved_sync_button
+        root = fromstring(f"""<node>
+            <node package="{package}" enabled="true" clickable="true" bounds="[0,256][1080,388]">
+                <node package="{package}" text="Offline · 1 waiting"/>
+                <node package="{package}" text="Saved visit · 08:05 CST"/>
+            </node>
+            <node package="{package}" text="Unrelated"/>
+        </node>""")
+        def button():
+            return saved_sync_button(root.iter("node"), "Offline · 1 waiting", "Saved visit · 08:05 CST", 440)
+        self.assertIs(button(), root[0])
+        for field,wrong in [("package", "another.app"), ("clickable", "false"),
+                            ("enabled", "false"), ("bounds", "[0,256][1080,320]")]:
+            old = root[0].get(field)
+            root[0].set(field, wrong)
+            with self.assertRaises(AssertionError):
+                button()
+            root[0].set(field, old)
+        root.append(root[0][1])
+        root[0].remove(root[0][1])
+        with self.assertRaises(AssertionError):
+            button()
+
     def test_library_swipe_stays_inside_the_visible_list(self):
         from android_controls import library_swipe
         shortcut = {"text": "Continue visit", "bounds": "[32,564][608,850]"}

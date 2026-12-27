@@ -416,7 +416,12 @@ struct FieldScreen: View {
                 }
                 .padding(.horizontal, 8).padding(.vertical, 3)
                 .foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 48).background(Color.navy)
-            }.accessibilityLabel(status).accessibilityValue(saved)
+                // The middle of the two-line banner can land between the text runs.
+                .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityLabel(status).accessibilityValue(saved)
+                .accessibilityHint("Opens Sync to review changes")
+                .id(route)
         } else if !saved.isEmpty {
             Text(saved).font(.custom("Geist-Medium", size: 15))
                 .padding(.horizontal, 8).padding(.vertical, 7).frame(maxWidth: .infinity)

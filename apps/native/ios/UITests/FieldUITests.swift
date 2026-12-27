@@ -248,17 +248,21 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(reveal("Start diagnosis").waitForExistence(timeout: 30))
     }
 
-    private func checkSavedDetail(_ title: String, banner: String, image: String) {
+    private func checkSavedDetail(_ title: String, banner: String, image: String) throws {
         let status = app.buttons[banner].firstMatch
         let value = NSPredicate { element, _ in
-            guard let button = element as? XCUIElement, button.exists, button.isHittable,
+            guard let button = element as? XCUIElement, button.exists, button.isEnabled,
                 let stamp = button.value as? String
             else { return false }
-            return stamp.hasPrefix(title + " · ") && stamp.contains(":")
+            return stamp.hasPrefix(title + " · ")
+                && stamp.range(of: #"\d{2}:\d{2}"#, options: .regularExpression) != nil
         }
         let ready = XCTNSPredicateExpectation(predicate: value, object: status)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, title)
+        XCTAssertTrue(status.isHittable, "Open Sync from " + title)
+        XCTAssertGreaterThanOrEqual(status.frame.height, 48)
         capture(image)
+        try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .textClipped])
     }
 
     private func checkRestoredDay() throws {
@@ -344,9 +348,15 @@ final class FieldUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Review earlier work"].firstMatch.exists)
         capture("33-offline-day")
         tap(currentJobButton)
-        checkSavedDetail("Saved job", banner: banner, image: "87-saved-job")
+        try checkSavedDetail("Saved job", banner: banner, image: "87-saved-job")
         tap("Continue diagnosis")
-        checkSavedDetail("Saved visit", banner: banner, image: "88-saved-visit")
+        try checkSavedDetail("Saved visit", banner: banner, image: "88-saved-visit")
+        // The gap between the two lines must open Sync as well.
+        let status = app.buttons[banner].firstMatch
+        status.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["1 waiting"].firstMatch.waitForExistence(timeout: 15))
+        tap("Back")
+        XCTAssertTrue(app.staticTexts["Is the fan running?"].firstMatch.waitForExistence(timeout: 15))
         tap("Back")
         XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 15))
         tap("Back")

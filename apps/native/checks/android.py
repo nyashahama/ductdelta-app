@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 
 from android_controls import (
     app_nodes, append_report_cause, decline_microphone, launch_timings, library_swipe,
-    move_to_end, package, saved_heading,
+    move_to_end, package, saved_heading, saved_sync_button,
 )
 
 out = pathlib.Path("android-shots")
@@ -422,6 +422,13 @@ def lost_note_receipt():
         stamp = find(label + " · ", contains=True).get("text")
         assert re.search(r"\d\d:\d\d", stamp), stamp
         shot(name)
+        density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
+        button = saved_sync_button(find(banner, action=True, snapshot=True), banner, stamp, density)
+    # Tap the center of the actual control, between the two text runs.
+    tap_node(button)
+    find("1 waiting", True)
+    tap("Back")
+    find("Is the fan running?", True)
     tap("Back")
     find("Continue diagnosis", True)
     tap("Back")

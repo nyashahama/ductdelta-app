@@ -1233,7 +1233,10 @@ the button that reopens it, including when offline. Use the same
 comparison and unit as the dial. Spell out the direction and a
 difference displayed as less than 0.001 in the visit summary.
 On the active visit, show offline storage and the count waiting once in the
-header. Keep safety warnings above the step and within view on small phones.
+header. The status and the saved time share one full-width button to
+review changes in Sync. Tapping between the two lines must work too.
+Back returns to the same check. Keep safety warnings above the step
+and within view on small phones.
 Start each new card or conclusion at the top, even if the previous answer
 was at the bottom. Keep the technician’s place when refreshing the same card.
 If another phone advances the visit, close answer controls for the earlier

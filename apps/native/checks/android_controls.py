@@ -51,6 +51,19 @@ def append_report_cause(read, send, previous, suffix):
         raise AssertionError("Check the complete Confirmed cause before submitting the edit")
 
 
+def saved_sync_button(nodes, status, saved, density):
+    """The message and the time belong to one full-height Sync action."""
+    for node in app_nodes(nodes):
+        if node.get("clickable") != "true" or node.get("enabled") != "true":
+            continue
+        labels = {child.get("text") for child in node.iter("node")}
+        if {status, saved} <= labels:
+            left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
+            assert right > left and bottom - top >= round(48 * density / 160)
+            return node
+    raise AssertionError("The status and saved time must share a Sync action")
+
+
 def library_swipe(nodes):
     """Use the tallest scrollable region, excluding nested text editors."""
     regions = []

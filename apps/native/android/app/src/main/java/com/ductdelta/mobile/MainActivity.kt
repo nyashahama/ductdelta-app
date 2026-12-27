@@ -287,7 +287,9 @@ private fun FieldModel.FieldApp() {
                 Column(
                     Modifier.fillMaxWidth()
                         .background(Navy)
-                        .clickable { go(Page.SYNC) }
+                        .clickable(role = Role.Button, onClickLabel = "Review changes in Sync") {
+                            go(Page.SYNC)
+                        }
                         .heightIn(min = 48.dp)
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
