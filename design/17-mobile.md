@@ -241,6 +241,8 @@ source paths, schema and web checks describe the earlier client.
   and confirmation. Reserve room for the field label and correction.
   On fault codes, Add and Return use the same validation, including the
   uppercase character limit. Keep invalid input available for editing.
+  Inside Fault codes prompt for the code on the display. Switch to
+  Next code only after the list has an entry.
   Fold fault codes, parts and refrigerant separately, showing a short
   value, count or correction on each closed section. Leave private notes
   visible. Open an unfinished code with a restored draft, and reveal all

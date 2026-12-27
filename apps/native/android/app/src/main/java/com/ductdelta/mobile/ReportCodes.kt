@@ -7,6 +7,9 @@ class ReportCodes(fields: Map<String, String>) {
         text.orEmpty().split(',').map { it.trim().uppercase() }.filter { it.isNotEmpty() }
 
     val codes = parse(fields["codes"])
+    val entryLabel
+        get() = if (codes.isEmpty()) "Code on display" else "Next code"
+
     private val pending = parse(fields["pendingCode"])
 
     // Preserve repeats in an earlier report. Only suppress new duplicates.

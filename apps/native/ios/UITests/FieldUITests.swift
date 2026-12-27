@@ -95,7 +95,7 @@ final class FieldUITests: XCTestCase {
         ready(disclosure, "Fault codes")
         disclosure.tap()
         let input = reveal(app.descendants(matching: .any).matching(identifier: "pendingCode").firstMatch)
-        focus(input, "Fault codes")
+        focus(input, "Code on display")
         let code = String(repeating: "w", count: 40)
         let warning = app.staticTexts["Use up to 40 characters per uppercase code."].firstMatch
         input.typeText(code + "e")
@@ -104,7 +104,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(warning.exists)
         XCTAssertEqual(input.value as? String, code + "e")
         capture("74-code-limit")
-        if !keyboardDone.exists { focus(input, "Fault codes", at: true) }
+        if !keyboardDone.exists { focus(input, "Code on display", at: true) }
         input.typeText(XCUIKeyboardKey.delete.rawValue)
         XCTAssertEqual(input.value as? String, code)
         XCTAssertFalse(warning.exists)

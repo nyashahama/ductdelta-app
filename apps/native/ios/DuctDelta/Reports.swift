@@ -248,7 +248,8 @@ extension FieldScreen {
             }
         }
         input(
-            "pendingCode", "Fault codes", "Separate codes with commas", inlineWarning: codes.warning, done: addCodes
+            "pendingCode", codes.entryLabel, "Separate codes with commas", inlineWarning: codes.warning,
+            done: addCodes
         )
         if !field("pendingCode").isEmpty {
             action("Add code", primary: false, symbol: "plus", enabled: codes.canAdd, addCodes)

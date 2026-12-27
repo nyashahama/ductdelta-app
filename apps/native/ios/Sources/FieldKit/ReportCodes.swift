@@ -7,6 +7,7 @@ struct ReportCodes {
     let values: [String]
     let warning: String?
     let canAdd: Bool
+    var entryLabel: String { codes.isEmpty ? "Code on display" : "Next code" }
 
     init(_ fields: [String: String]) {
         func parse(_ key: String) -> [String] {

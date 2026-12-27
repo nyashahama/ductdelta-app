@@ -5,6 +5,14 @@ import org.junit.Test
 
 class ReportCodesTests {
     @Test
+    fun promptFollowsOnlyAddedCodes() {
+        val draft = ReportCodes(mapOf("pendingCode" to "E1, E2"))
+        assertEquals("Code on display", draft.entryLabel)
+        assertEquals("Next code", ReportCodes(draft.add()).entryLabel)
+        assertEquals("Code on display", ReportCodes(mapOf("codes" to ", , ")).entryLabel)
+    }
+
+    @Test
     fun explainAnOverlongCodeAfterChangingCase() {
         val code = "r".repeat(39) + "ß"
         val entry = ReportCodes(mapOf("pendingCode" to code))

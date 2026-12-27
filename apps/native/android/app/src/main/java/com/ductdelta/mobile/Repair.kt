@@ -472,7 +472,7 @@ private fun FieldModel.FaultCodes() {
     }
     Input(
         "pendingCode",
-        "Fault codes",
+        codes.entryLabel,
         "Separate codes with commas",
         inlineWarning = codes.warning,
         onDone = ::addCodes,

@@ -3,6 +3,13 @@ import XCTest
 @testable import FieldKit
 
 final class ReportCodesTests: XCTestCase {
+    func testPromptFollowsOnlyAddedCodes() {
+        let draft = ReportCodes(["pendingCode": "E1, E2"])
+        XCTAssertEqual(draft.entryLabel, "Code on display")
+        XCTAssertEqual(ReportCodes(draft.add()).entryLabel, "Next code")
+        XCTAssertEqual(ReportCodes(["codes": ", , "]).entryLabel, "Code on display")
+    }
+
     func testSaveIncludesLastInputAndMatchesAddEvenWithPastedCodes() {
         let draft = ["codes": " e1, , E2, ", "pendingCode": " e2, e3, E3, e4 ", "notes": "Keep"]
         let entry = ReportCodes(draft)
