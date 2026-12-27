@@ -2,6 +2,9 @@ import XCTest
 
 final class FieldUITests: XCTestCase {
     let app = XCUIApplication()
+    private let currentJobButton = "job-0199d809-a273-7d9d-84f7-110e64672001"
+    private let previousVisitButton = "match-0199d809-a273-7d9d-84f7-110e64672004"
+    private let bakeryMatchButton = "match-0199d809-a273-7d9d-84f7-110e64672010"
 
     private func capture(_ name: String) {
         let image = XCTAttachment(
@@ -134,7 +137,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 15))
         XCTAssertTrue(keyboardDone.waitForExistence(timeout: 10))
         field.typeText("A1850")
-        let match = app.buttons["match-0199d809-a273-7d9d-84f7-110e64672010"].firstMatch
+        let match = app.buttons[bakeryMatchButton].firstMatch
         XCTAssertTrue(match.waitForExistence(timeout: 30))
         XCTAssertTrue(match.label.contains("Opened 1 Jul 2026, 07:00"))
         capture("57-find-job")
@@ -145,7 +148,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertFalse(match.exists)
         capture("58-clear-search")
         field.typeText("A1850")
-        tap("match-0199d809-a273-7d9d-84f7-110e64672010")
+        tap(bakeryMatchButton)
         XCTAssertTrue(app.buttons["Manage job"].firstMatch.waitForExistence(timeout: 30))
         tap("Back")
         XCTAssertTrue(match.waitForExistence(timeout: 30))
@@ -204,7 +207,7 @@ final class FieldUITests: XCTestCase {
         capture("36-replayed")
         tap("Back")
         tap("Day")
-        tap("job-job")
+        tap(currentJobButton)
         XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 30))
     }
 
@@ -278,7 +281,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Issue photo 1 of 2"].waitForExistence(timeout: 30))
         tap("Done")
         tap("Back")
-        tap("job-job")
+        tap(currentJobButton)
         XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Open in Maps"].firstMatch.exists)
         capture("03-job")
@@ -589,7 +592,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
         capture("15-large-type")
         tap("History")
-        let earlier = app.buttons["match-prior"].firstMatch
+        let earlier = app.buttons[previousVisitButton].firstMatch
         ready(earlier, "History")
         XCTAssertTrue(earlier.label.contains("Closed 16 Apr 2026, 09:15"))
         XCTAssertTrue(earlier.label.contains("A1452"))
