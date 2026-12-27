@@ -18,13 +18,14 @@ preferred = "iPhone SE (3rd generation)" if platform.machine() == "x86_64" else 
 print(next((d["udid"] for d in phones if d["name"] == preferred), phones[0]["udid"]))')
 # Let Xcode use simulator ad-hoc signing. Unsigned apps cannot reliably
 # access their own Keychain on recent simulator runtimes.
-# Fail with a useful diagnostic when a hosted simulator never finishes booting.
+# A cold hosted device can take six minutes to reach SpringBoard.
+# Include simctl setup and teardown in the bound, separate from the UI test.
 python3 - "$device" <<'PY'
 import subprocess, sys
 try:
-    subprocess.run(["xcrun","simctl","bootstatus",sys.argv[1],"-b"],check=True,timeout=360)
+    subprocess.run(["xcrun","simctl","bootstatus",sys.argv[1],"-b"],check=True,timeout=600)
 except subprocess.TimeoutExpired:
-    raise SystemExit("error: Simulator did not boot within six minutes")
+    raise SystemExit("error: Simulator boot did not complete within ten minutes")
 PY
 echo "Simulator ready for the field walkthrough"
 python3 ../checks/ios_fixture.py "$device" > ../fixture.log 2>&1 &
