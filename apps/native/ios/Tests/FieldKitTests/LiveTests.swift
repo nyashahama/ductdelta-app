@@ -29,7 +29,7 @@ private struct Disconnected: Transport {
 // Exercise the same queue and retry deadline as the foreground timer.
 // A busy API may throttle two phones with the same technician account.
 extension Workspace {
-    fileprivate func syncFieldChanges() async throws {
+    func syncFieldChanges() async throws {
         for attempt in 0...2 {
             let pending = queue.map(\.id)
             do {

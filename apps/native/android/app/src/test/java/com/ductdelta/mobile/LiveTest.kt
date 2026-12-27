@@ -33,7 +33,7 @@ private class Disconnected : Transport {
 
 // Exercise the same queue and retry deadline as the foreground timer.
 // A busy API may throttle two phones with the same technician account.
-private suspend fun Workspace.syncFieldChanges() {
+internal suspend fun Workspace.syncFieldChanges() {
     for (attempt in 0..2) {
         val pending = queue.map { it.id }
         try {
