@@ -7,7 +7,7 @@ import time
 from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
-from android_controls import app_nodes, decline_microphone, package
+from android_controls import app_nodes, decline_microphone, move_to_end, package
 
 out = pathlib.Path("android-shots")
 out.mkdir(exist_ok=True)
@@ -108,9 +108,11 @@ def shot(name):
 
 
 def type_field(value, *, append=False):
-    tap("android.widget.EditText")
+    field = "android.widget.EditText"
+    editor = find(field,action=True)
+    tap_node(editor)
     if append:
-        shell("input keyevent KEYCODE_MOVE_END")
+        move_to_end(lambda: find(field,action=True), shell, editor.get("text"))
     shell("input text",value)
     time.sleep(0.6)
     if keyboard_shown():
@@ -420,7 +422,9 @@ def check_reported_issue():
     assert find(field).get("text") == reported
     type_field("%sfast", append=True)
     edited = find(field).get("text")
-    assert edited == reported + " fast", edited
+    if edited != reported + " fast":
+        shot("failed-symptom")
+        raise AssertionError(edited)
     tap(use,True)
     find(use + "?")
     find(reported,contains=True)

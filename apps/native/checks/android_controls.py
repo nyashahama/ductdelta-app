@@ -17,3 +17,14 @@ def decline_microphone(nodes):
         return None
     return next((n for n in controls if n.get("resource-id", "").endswith(":id/permission_deny_button")
                  and n.get("enabled") != "false"), None)
+
+
+def move_to_end(read, send, expected):
+    """Wait for the tap to set the caret before sending End on an older emulator."""
+    for _ in range(4):
+        editor = read()
+        if (editor.get("package") == package and editor.get("focused") == "true"
+                and editor.get("text") == expected):
+            send("input keyevent KEYCODE_MOVE_END")
+            return
+    raise AssertionError("Expected the same prefilled editor to have focus")

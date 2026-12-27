@@ -21,6 +21,27 @@ class FieldSelectorTests(unittest.TestCase):
         self.assertEqual(app_nodes(tree[:4]), [])
         self.assertEqual(app_nodes(tree), tree[4:])
 
+    def test_move_end_waits_for_the_prefilled_editor_to_receive_the_tap(self):
+        from android_controls import move_to_end
+        tree = fromstring("""<hierarchy>
+            <node package="com.ductdelta.mobile.nativepreview" text="Reported" focused="false"/>
+            <node package="com.ductdelta.mobile.nativepreview" text="Reported" focused="true"/>
+        </hierarchy>""")
+        events = []
+        frames = iter(tree)
+
+        def read():
+            events.append("read")
+            return next(frames)
+
+        move_to_end(read, events.append, "Reported")
+        self.assertEqual(events, ["read", "read", "input keyevent KEYCODE_MOVE_END"])
+        events.clear()
+        for node, expected in [(tree[0], "Reported"), (tree[1], "Changed")]:
+            with self.assertRaises(AssertionError):
+                move_to_end(lambda: node, events.append, expected)
+        self.assertEqual(events, [])
+
     def test_microphone_prompt_only_offers_the_system_denial(self):
         from android_controls import decline_microphone
         tree = fromstring("""<hierarchy>
