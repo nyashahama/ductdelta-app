@@ -1,6 +1,6 @@
 import Foundation
 
-private func firstRepairHistory(_ job: Record) -> Bool {
+func firstRepairHistory(_ job: Record) -> Bool {
     let session = job.obj("session")
     return (job["fix_record_id"] == nil || job["fix_record_id"] is NSNull)
         && (job["fix_record_ids"] == nil || job["fix_record_ids"] is NSNull

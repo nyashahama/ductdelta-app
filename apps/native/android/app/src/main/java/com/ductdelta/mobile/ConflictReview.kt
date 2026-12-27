@@ -116,7 +116,7 @@ fun conflictReview(row: Record): ConflictReview? {
     )
 }
 
-private fun repairFields(fix: Record, edit: Boolean): Map<String, String>? {
+internal fun repairFields(fix: Record, edit: Boolean): Map<String, String>? {
     val keys =
         setOf(
             "root_cause",

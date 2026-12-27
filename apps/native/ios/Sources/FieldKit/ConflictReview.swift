@@ -97,7 +97,7 @@ func conflictReview(_ row: Record) -> ConflictReview? {
         canRecover: candidate && !target.isEmpty && row["blob"] == nil && captureKey(row).isEmpty)
 }
 
-private func repairFields(_ fix: Record, edit: Bool) -> [String: String]? {
+func repairFields(_ fix: Record, edit: Bool) -> [String: String]? {
     let keys = ["root_cause", "action", "notes", "service_result", "fault_codes", "parts_used", "refrigerant"]
     guard Set(fix.keys).isSubset(of: keys + (edit ? [] : ["id", "accepted_brain_conclusion", "symptom"])),
         edit || (localID(fix.id) && fix.bool("accepted_brain_conclusion") == false),

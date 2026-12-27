@@ -1,6 +1,6 @@
 package com.ductdelta.mobile
 
-private fun firstRepairHistory(job: Record): Boolean {
+internal fun firstRepairHistory(job: Record): Boolean {
     val session = job.obj("session")
     return job.isNull("fix_record_id") &&
         (job.isNull("fix_record_ids") || job.optJSONArray("fix_record_ids")?.length() == 0) &&

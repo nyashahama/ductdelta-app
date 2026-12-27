@@ -165,6 +165,9 @@ source paths, schema and web checks describe the earlier client.
 - For a refused new unit, keep the returned site and equipment details
   only for a different unit with the same manufacturer and exact serial.
   Apply the same check to a conflict imported from the earlier phone app.
+  Compare the original selection, job version and assignment. Only a
+  single dependent first manual report or its matching unfinished draft
+  can move with a reviewed replacement. Keep all other work separate.
 - Inside New job, give the site picker the full form area. Back or Cancel
   search returns to the original issue and site. On return, dismiss the
   search keyboard and show the chosen address above the footer. Focus a
