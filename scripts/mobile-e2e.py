@@ -3038,10 +3038,31 @@ def field_day(page, context):
     shot(page, "07-unit-label-retry")
     reply = open_private_photo(page, page.get_by_role("button", name="Retry photo", exact=True), src)
     assert page.request.get(reply.url).status == 401
-    scan = Image.open(BytesIO(reply.body()))
+    assert reply.headers["content-type"] == "image/jpeg"
+    # Chromium can report an empty DevTools body for a successful blob
+    # download. Inspect the original viewer bytes without re-encoding them
+    # or making a second authenticated request for the nameplate.
+    nameplate = page.get_by_role("img", name="Nameplate", exact=True)
+    expect(nameplate).to_be_visible(timeout=WAIT)
+    original = nameplate.evaluate("""async img => {
+        await img.decode();
+        const url = new URL(img.currentSrc);
+        if (url.protocol !== "blob:" || url.origin !== location.origin) {
+            throw new Error("Expected the private nameplate preview");
+        }
+        const blob = await (await fetch(url)).blob();
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(blob);
+        });
+    }""")
+    prefix, encoded = original.split(",", 1)
+    assert prefix == "data:image/jpeg;base64"
+    scan = Image.open(BytesIO(base64.b64decode(encoded, validate=True)))
     scan.load()
-    assert not scan.getexif()
-    expect(page.get_by_role("img", name="Nameplate", exact=True)).to_be_visible(timeout=WAIT)
+    assert scan.format == "JPEG" and not scan.getexif()
     expect(page.get_by_role("button", name="Fit photo", exact=True)).to_be_visible(timeout=WAIT)
     shot(page, "07-unit-nameplate")
     audit(page, "confirmed nameplate viewer")
