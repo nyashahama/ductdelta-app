@@ -563,24 +563,39 @@ final class Workspace {
         if row["blob"] != nil { try storage.write(scope + "\nfiles\n" + row.id, nil) }
     }
 
+    func discardHeldReport(_ review: QueueReview) throws {
+        try expireIfNeeded()
+        guard !syncing, !review.heldReport.isEmpty, queueReview(review.resource) == review,
+            queue.filter({ $0.id == review.heldReport }).count == 1
+        else { throw ServiceError("The saved changes have moved. Review Sync again.") }
+        try persist(queue.filter { $0.id != review.heldReport }, drafts)
+    }
+
     func discard(_ resource: String) throws {
         guard !syncing else { throw ServiceError("Please wait for sync to finish.") }
         let removed = queue.filter { $0.str("resource_id") == resource }
+        guard heldUnitReport(removed).isEmpty else { throw ServiceError("Review the waiting repair report first.") }
         let edits = try restoringReadings(removed, discardingJobSite(removed, drafts))
         try persist(queue.filter { $0.str("resource_id") != resource }, edits)
         for row in removed where row["blob"] != nil { try storage.write(scope + "\nfiles\n" + row.id, nil) }
     }
 
-    func retry(_ id: String, _ expected: QueueReview? = nil) throws {
+    func retry(_ id: String, _ expected: QueueReview? = nil, withoutPhoto: Bool = false) throws {
         try expireIfNeeded()
         let current = queue.first(where: { $0.id == id })
         guard !syncing, !id.isEmpty, let current, let review = queueReview(current.str("resource_id")),
             expected == nil || expected == review, review.retryID == id
         else {
-            if expected == nil { return }
+            if expected == nil && !withoutPhoto { return }
             throw ServiceError("The saved changes have moved. Review Sync again.")
         }
-        if current["capture_issue"] != nil {
+        var link = ""
+        if withoutPhoto {
+            guard expected != nil, !offline, let recovery = captureRecovery(current), recovery.target == .plate,
+                !recovery.link.isEmpty, recovery.report == review.heldReport, try capture(current) == nil
+            else { throw ServiceError("The unit or photo changed. Review Sync again.") }
+            link = recovery.link
+        } else if current["capture_issue"] != nil {
             guard !offline else { throw ServiceError("Connect before trying this upload again.") }
             guard let bytes = try capture(current), !bytes.isEmpty else {
                 throw ServiceError("The original file is missing from this phone.")
@@ -589,6 +604,14 @@ final class Workspace {
         try persist(
             queue.map { item in
                 var row = item
+                if withoutPhoto && row.id == id {
+                    row = replacingCaptureKey(row, nil)
+                    row.removeValue(forKey: "blob")
+                }
+                if withoutPhoto && row.id == link, var preview = row["unit_preview"] as? Record {
+                    preview.removeValue(forKey: "nameplate_photo_key")
+                    row["unit_preview"] = preview
+                }
                 if review.releases.contains(row.id) {
                     row.removeValue(forKey: "capture_issue")
                     row.removeValue(forKey: "error")

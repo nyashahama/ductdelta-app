@@ -817,15 +817,29 @@ class Workspace(
         if (row.has("blob")) storage.write("$scope\nfiles\n${row.id}", null)
     }
 
+    fun discardHeldReport(review: QueueReview) {
+        expireIfNeeded()
+        if (
+            syncLock.isLocked ||
+                review.heldReport.isEmpty() ||
+                queueReview(review.resource) != review ||
+                queue.count { it.id == review.heldReport } != 1
+        )
+            throw ServiceError(0, "The saved changes have moved. Review Sync again.")
+        persist(queue.filterNot { it.id == review.heldReport }, drafts)
+    }
+
     fun discard(resource: String) {
         check(!syncLock.isLocked)
         val removed = queue.filter { it.str("resource_id") == resource }
+        if (heldUnitReport(removed).isNotEmpty())
+            throw ServiceError(0, "Review the waiting repair report first.")
         val edits = restoringReadings(removed, discardingJobSite(removed, drafts))
         persist(queue - removed.toSet(), edits)
         removed.filter { it.has("blob") }.forEach { storage.write("$scope\nfiles\n${it.id}", null) }
     }
 
-    fun retry(id: String, expected: QueueReview? = null) {
+    fun retry(id: String, expected: QueueReview? = null, withoutPhoto: Boolean = false) {
         expireIfNeeded()
         val review = queue.firstOrNull { it.id == id }?.let { queueReview(it.str("resource_id")) }
         if (
@@ -835,25 +849,45 @@ class Workspace(
                 (expected != null && expected != review) ||
                 review.retryID != id
         ) {
-            if (expected == null) return
+            if (expected == null && !withoutPhoto) return
             throw ServiceError(0, "The saved changes have moved. Review Sync again.")
         }
         val current = queue.first { it.id == id }
-        if (current.has("capture_issue")) {
+        var link = ""
+        if (withoutPhoto) {
+            val recovery = captureRecovery(current)
+            if (
+                expected == null ||
+                    offline ||
+                    recovery?.target != CaptureTarget.PLATE ||
+                    recovery.link.isEmpty() ||
+                    recovery.report != review.heldReport ||
+                    capture(current) != null
+            )
+                throw ServiceError(0, "The unit or photo changed. Review Sync again.")
+            link = recovery.link
+        } else if (current.has("capture_issue")) {
             if (offline) throw ServiceError(0, "Connect before trying this upload again.")
             if (capture(current)?.isNotEmpty() != true)
                 throw ServiceError(0, "The original file is missing from this phone.")
         }
         persist(
             queue.map {
-                if (it.id in review.releases)
-                    json(it.toString()).apply {
-                        remove("capture_issue")
-                        remove("error")
-                        remove("status")
-                        remove("speech_after")
-                    }
-                else it
+                if (it.id !in review.releases && (!withoutPhoto || it.id != link)) return@map it
+                val row = json(it.toString())
+                if (withoutPhoto && it.id == id) {
+                    row.obj("body").remove("nameplate_photo_key")
+                    row.remove("blob")
+                }
+                if (withoutPhoto && it.id == link)
+                    row.obj("unit_preview").remove("nameplate_photo_key")
+                if (it.id in review.releases) {
+                    row.remove("capture_issue")
+                    row.remove("error")
+                    row.remove("status")
+                    row.remove("speech_after")
+                }
+                row
             },
             drafts,
         )

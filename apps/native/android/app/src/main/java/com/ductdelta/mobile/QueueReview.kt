@@ -6,6 +6,7 @@ import org.json.JSONArray
 data class QueueReview(
     val resource: String,
     val retryID: String,
+    val heldReport: String,
     val releases: Set<String>,
     val hasSite: Boolean,
     val unconfirmed: Boolean,
@@ -36,6 +37,22 @@ data class QueueReview(
     override fun toString() = "QueueReview"
 }
 
+// A unit must never take a waiting repair report with it. Require a
+// separate review of that report, even if access to the job has changed.
+fun heldUnitReport(group: List<Record>): String {
+    val plate = group.firstOrNull { it.str("path") == "/v1/assets" && it.has("error") } ?: return ""
+    return group
+        .firstOrNull {
+            it.str("path") == "/v1/jobs/" + plate.str("resource_id") + "/close" &&
+                it.str("method") == "POST" &&
+                !it.has("blob") &&
+                (!it.has("error") || it.int("status") == 424) &&
+                it.obj("body").obj("fix_record").length() > 0
+        }
+        ?.id
+        .orEmpty()
+}
+
 fun Workspace.queueReview(resource: String): QueueReview? {
     if (resource.isEmpty() || !signedIn || updateRequired || !validSession(origin, profile))
         return null
@@ -63,6 +80,7 @@ fun Workspace.queueReview(resource: String): QueueReview? {
     return QueueReview(
         resource,
         retry,
+        heldUnitReport(group),
         releases,
         site != null || sitePreview,
         group.any { it.flag("awaiting_confirmation") },

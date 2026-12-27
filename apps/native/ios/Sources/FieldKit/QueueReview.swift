@@ -5,6 +5,7 @@ import Foundation
 struct QueueReview: Hashable {
     let resource: String
     let retryID: String
+    let heldReport: String
     let releases: Set<String>
     let hasSite, unconfirmed: Bool
     let count: Int
@@ -25,6 +26,22 @@ struct QueueReview: Hashable {
             hasSite ? "The new job’s saved site choice will also be removed." : "", warning,
         ].joinedNonEmpty("\n")
     }
+}
+
+// A unit must never take a waiting repair report with it. Require a
+// separate review of that report, even if access to the job has changed.
+func heldUnitReport(_ group: [Record]) -> String {
+    guard
+        let plate = group.first(where: {
+            $0.str("path") == "/v1/assets" && $0["error"] != nil
+        })
+    else { return "" }
+    return group.first {
+        $0.str("path") == "/v1/jobs/" + plate.str("resource_id") + "/close"
+            && $0.str("method") == "POST" && $0["blob"] == nil
+            && ($0["error"] == nil || $0.int("status") == 424)
+            && !$0.obj("body").obj("fix_record").isEmpty
+    }?.id ?? ""
 }
 
 extension Workspace {
@@ -54,7 +71,8 @@ extension Workspace {
             releases.insert(row.id)
         }
         return QueueReview(
-            resource: resource, retryID: retry, releases: releases, hasSite: site != nil || sitePreview,
+            resource: resource, retryID: retry, heldReport: heldUnitReport(group), releases: releases,
+            hasSite: site != nil || sitePreview,
             unconfirmed: group.contains { $0.flag("awaiting_confirmation") }, count: group.count,
             owner: owner, snapshot: localStamp(bytes), epoch: epoch, site: site)
     }
