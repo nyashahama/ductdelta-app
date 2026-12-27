@@ -39,3 +39,13 @@ def move_to_end(read, send, expected):
             send("input keyevent KEYCODE_MOVE_END")
             return
     raise AssertionError("Expected the same prefilled editor to have focus")
+
+
+def append_report_cause(read, send, previous, suffix):
+    """A visible keyboard can precede the selection change from the tap."""
+    move_to_end(read, send, previous)
+    send("input text %s" + suffix.replace(" ", "%s"))
+    editor = read()
+    if (editor.get("package") != package or editor.get("focused") != "true"
+            or editor.get("text") != previous + " " + suffix):
+        raise AssertionError("Check the complete Confirmed cause before submitting the edit")

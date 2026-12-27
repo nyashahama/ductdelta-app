@@ -8,7 +8,9 @@ import time
 from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
-from android_controls import app_nodes, decline_microphone, launch_timings, move_to_end, package
+from android_controls import (
+    app_nodes, append_report_cause, decline_microphone, launch_timings, move_to_end, package,
+)
 
 out = pathlib.Path("android-shots")
 out.mkdir(exist_ok=True)
@@ -644,8 +646,8 @@ def save_report_edit(suffix):
             time.sleep(2)
         tap("android.widget.EditText",True)
         wait_keyboard(True)
-        shell("input keyevent KEYCODE_MOVE_END")
-        shell("input text","%s" + suffix.replace(" ","%s"))
+        cause = "Restricted airflow" if suffix == "at filter" else "Restricted airflow at filter"
+        append_report_cause(lambda: find("android.widget.EditText", action=True), shell, cause, suffix)
         find("Save edits",action=True)
         if suffix == "at filter":
             shot("45-typing-report")

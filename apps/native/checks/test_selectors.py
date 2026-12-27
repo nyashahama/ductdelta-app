@@ -56,6 +56,21 @@ class FieldSelectorTests(unittest.TestCase):
                 move_to_end(lambda: node, events.append, expected)
         self.assertEqual(events, [])
 
+    def test_report_edit_checks_the_caret_and_exact_value_before_saving(self):
+        from android_controls import append_report_cause
+        def field(text, focused="true"):
+            return {"package": "com.ductdelta.mobile.nativepreview", "focused": focused, "text": text}
+
+        first = "Restricted airflow"
+        events = []
+        frames = iter([field(first, "false"), field(first), field(first + " at filter")])
+        append_report_cause(lambda: next(frames), events.append, first, "at filter")
+        self.assertEqual(events, ["input keyevent KEYCODE_MOVE_END", "input text %sat%sfilter"])
+
+        frames = iter([field(first), field("Restricted a at filterirflow")])
+        with self.assertRaisesRegex(AssertionError, "Confirmed cause"):
+            append_report_cause(lambda: next(frames), events.append, first, "at filter")
+
     def test_microphone_prompt_only_offers_the_system_denial(self):
         from android_controls import decline_microphone
         tree = fromstring("""<hierarchy>
