@@ -257,7 +257,9 @@ source paths, schema and web checks describe the earlier client.
   On fault codes, Add and Return use the same validation, including the
   uppercase character limit. Keep invalid input available for editing.
   Inside Fault codes prompt for the code on the display. Switch to
-  Next code only after the list has an entry.
+  Next code only after the list has an entry. After Return on Android,
+  keep the next entry visible even if the submitted code wraps and a
+  hardware keyboard is in use.
   Fold fault codes, parts and refrigerant separately, showing a short
   value, count or correction on each closed section. Leave private notes
   visible. Open an unfinished code with a restored draft, and reveal all

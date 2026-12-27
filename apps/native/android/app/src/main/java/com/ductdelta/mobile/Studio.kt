@@ -253,6 +253,7 @@ fun FieldModel.Input(
 ) {
     val focus = LocalFocusManager.current
     val target = remember { androidx.compose.ui.focus.FocusRequester() }
+    val requester = remember { BringIntoViewRequester() }
     val problem = inlineWarning ?: reportWarnings.firstOrNull { it.field == name }?.message
     val controller = LocalSoftwareKeyboardController.current
     if (!busy && focusRequest == name) {
@@ -264,7 +265,13 @@ fun FieldModel.Input(
                 // A direct tap already reopens the IME. A clear or retry
                 // can request focus on a field that kept focus after Back.
                 if (!visible && (onSearch != null || name == "code")) controller?.show()
-                focusRequest = ""
+                // Adding a long code pushes the already focused field down.
+                // Hardware Return changes neither focus nor keyboard insets.
+                try {
+                    requester.bringIntoView()
+                } finally {
+                    if (focusRequest == name) focusRequest = ""
+                }
             }
         }
     }
@@ -304,7 +311,6 @@ fun FieldModel.Input(
     var correction by remember(problem) { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val viewport = if (focused) LocalTypingHeight.current else 0
-    val requester = remember { BringIntoViewRequester() }
     val rows =
         with(LocalDensity.current) {
             // 32dp of text field padding, a 6dp label gap and 2dp for rounding.

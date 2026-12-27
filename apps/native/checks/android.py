@@ -489,6 +489,8 @@ def check_fault_codes():
         wait_keyboard(False)
     find("Remove code 1",action=True)
     find(code.upper())
+    find("Next code")
+    find("input-pendingCode")
     shot("75-code-added")
     tap("Remove code 1")
     find("input-pendingCode",True)
