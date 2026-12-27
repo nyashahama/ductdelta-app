@@ -73,6 +73,7 @@ extension LiveTests {
         XCTAssertEqual(Array(image.suffix(2)), [0xff, 0xd9])
         let refreshed = try await field.image("/v1/sessions/\(visit)/events/\(eventID)/photos/1")
         XCTAssertEqual(refreshed, image)
+        try await expiredPhotos(field, visit, photo)
     }
 
     @MainActor private func directReportEdits(_ field: Workspace, _ report: Record) async throws {

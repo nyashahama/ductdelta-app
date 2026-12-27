@@ -104,6 +104,7 @@ internal suspend fun manualReport(field: Workspace, asset: String) {
     )
     assertEquals(listOf(-1, -39), image.takeLast(2).map { it.toInt() })
     assertArrayEquals(image, field.image("/v1/sessions/$visit/events/$eventID/photos/1"))
+    expiredPhotos(field, visit, photo)
 }
 
 private suspend fun directReportEdits(field: Workspace, report: Record) {
