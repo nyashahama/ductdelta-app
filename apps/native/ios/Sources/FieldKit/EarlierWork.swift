@@ -96,6 +96,26 @@ struct EarlierWork {
                 let code = Int(item.str("last_status_code")) ?? 0
                 row["status"] = code
                 row["error"] = refusal(code, [:])
+                // Expo used the mutation ID as the event ID. Read the exact
+                // machine code only, never put the old server message in Sync.
+                let reason = item.str("last_error")
+                if path == "/v1/assets" || body.id == item.id {
+                    if code == 410, reason.hasPrefix("file_missing:"), path == "/v1/assets",
+                        row.str("blob") == "photo" || !captureKey(row).trimmed.isEmpty
+                    {
+                        row["blob"] = "photo"
+                        if CaptureTarget(row) == .plate {
+                            row["capture_issue"] = captureStamp(row)
+                            row["error"] = "The earlier nameplate photo is missing."
+                        }
+                    } else if let match = ["upload_not_found", "invalid_transition"].first(where: {
+                        reason.hasPrefix($0 + ":")
+                    }),
+                        let held = refusedCapture(row, ["code": match], restored: true)
+                    {
+                        row = held
+                    }
+                }
                 if code == 409, let value = item["server_current"] as? String,
                     let current = try? JSONSerialization.jsonObject(with: Data(value.utf8)) as? Record,
                     let confirmed = repairConflict(row, current)

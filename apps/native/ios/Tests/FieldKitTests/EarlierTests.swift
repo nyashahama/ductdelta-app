@@ -33,6 +33,36 @@ final class EarlierTests: XCTestCase {
         }
     }
 
+    func testReadOnlySpecificUploadRefusalsFromTheEarlierOutbox() throws {
+        let expired = row.adding([
+            "status": "needs_attention", "last_status_code": "404", "last_error": "upload_not_found: private",
+        ])
+        func imported(_ item: Record) throws -> Record {
+            try XCTUnwrap(EarlierWork([item], []).changes.first)
+        }
+        let held = try imported(expired)
+        XCTAssertFalse(held.str("capture_issue").isEmpty)
+        XCTAssertFalse(held.str("error").contains("private"))
+        XCTAssertNil(held["last_error"])
+        XCTAssertNil(try imported(expired.adding(["last_error": "not_found: upload_not_found:"]))["capture_issue"])
+        let missing: Record = [
+            "id": changeID, "resource_id": job, "method": "POST", "path": "/v1/assets",
+            "status": "needs_attention", "last_status_code": "410", "last_error": "file_missing: file",
+            "body_json": #"{"id":"\#(uuid7())","nameplate_photo_key":"unclaimed"}"#,
+        ]
+        let lost = try imported(missing)
+        XCTAssertFalse(lost.str("capture_issue").isEmpty)
+        XCTAssertEqual(captureKey(lost), "unclaimed")
+        XCTAssertNil(try imported(missing.adding(["last_error": "file_missing-ish: file"]))["capture_issue"])
+        let refused = expired.adding([
+            "path": "/v1/sessions/" + job + "/events", "last_status_code": "409",
+            "last_error": "invalid_transition: private", "uploaded_key": "remote",
+            "body_json": #"{"id":"\#(changeID)","kind":"photo","payload":{"v":1,"key":"remote"}}"#,
+        ])
+        XCTAssertFalse(try imported(refused).str("capture_issue").isEmpty)
+        XCTAssertNil(try imported(refused.adding(["id": uuid7()]))["capture_issue"])
+    }
+
     func testScopedOwnerAndIdentity() throws {
         XCTAssertEqual(earlierOwner("https://field.example.test", "tech"), owner)
         let work = try EarlierWork([row], [])

@@ -173,7 +173,7 @@ class EarlierDatabase(private val directory: File) : EarlierSource {
         val schema = supportedSchema()
         val columns = rows("PRAGMA table_info(outbox_mutations)").map { it.str("name") }
         val optional =
-            listOf("server_current", "created_at", "attempts").joinToString(",") {
+            listOf("server_current", "created_at", "attempts", "last_error").joinToString(",") {
                 if (it in columns) "m.$it" else "NULL AS $it"
             }
         val preview = if (schema >= 4) "m.unit_preview_json" else "NULL AS unit_preview_json"

@@ -185,7 +185,7 @@ private final class EarlierConnection {
     func read(_ owner: String) throws -> EarlierWork {
         let schema = try supportedSchema()
         let columns = Set(try run("PRAGMA table_info(outbox_mutations)").map { $0.str("name") })
-        let optional = ["server_current", "created_at", "attempts"].map {
+        let optional = ["server_current", "created_at", "attempts", "last_error"].map {
             columns.contains($0) ? "m." + $0 : "NULL AS " + $0
         }.joined(separator: ",")
         let preview = schema >= 4 ? "m.unit_preview_json" : "NULL AS unit_preview_json"

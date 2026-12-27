@@ -94,6 +94,32 @@ class EarlierWork(val rows: List<Record>, val notes: List<Record>, val owner: St
                 if (item.str("status") == "needs_attention") {
                     val code = item.str("last_status_code").toIntOrNull() ?: 0
                     row.put("status", code).put("error", refusal(code, obj()))
+                    // Expo used the mutation ID as the event ID. Read the exact
+                    // machine code only, never put the old server message in Sync.
+                    val reason = item.str("last_error")
+                    if (item.str("path") == "/v1/assets" || row.obj("body").id == item.id) {
+                        if (
+                            code == 410 &&
+                                reason.startsWith("file_missing:") &&
+                                item.str("path") == "/v1/assets" &&
+                                (row.str("blob") == "photo" || captureKey(row).isNotBlank())
+                        ) {
+                            row.put("blob", "photo")
+                            if (captureTarget(row) == CaptureTarget.PLATE) {
+                                row.put("capture_issue", captureStamp(row))
+                                row.put("error", "The earlier nameplate photo is missing.")
+                            }
+                        } else {
+                            val match =
+                                listOf("upload_not_found", "invalid_transition").firstOrNull {
+                                    reason.startsWith("$it:")
+                                }
+                            if (match != null)
+                                row =
+                                    refusedCapture(row, obj("code" to match), restored = true)
+                                        ?: row
+                        }
+                    }
                     if (code == 409 && item.has("server_current")) {
                         runCatching { json(item.str("server_current")) }
                             .getOrNull()

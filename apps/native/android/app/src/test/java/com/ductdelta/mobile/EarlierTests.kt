@@ -60,6 +60,59 @@ class EarlierTests {
     }
 
     @Test
+    fun readOnlySpecificUploadRefusalsFromTheEarlierOutbox() {
+        val expired =
+            row.put("status", "needs_attention")
+                .put("last_status_code", "404")
+                .put("last_error", "upload_not_found: private")
+        fun imported(item: Record) = EarlierWork(listOf(item), emptyList()).changes.single()
+        val held = imported(expired)
+        assertFalse(held.str("capture_issue").isEmpty())
+        assertFalse(held.str("error").contains("private"))
+        assertFalse(held.has("last_error"))
+        assertFalse(
+            imported(expired.adding(obj("last_error" to "not_found: upload_not_found:")))
+                .has("capture_issue")
+        )
+        val missing =
+            obj(
+                "id" to changeID,
+                "resource_id" to job,
+                "method" to "POST",
+                "path" to "/v1/assets",
+                "status" to "needs_attention",
+                "last_status_code" to "410",
+                "last_error" to "file_missing: file",
+                "body_json" to obj("id" to uuid7(), "nameplate_photo_key" to "unclaimed").toString(),
+            )
+        val lost = imported(missing)
+        assertFalse(lost.str("capture_issue").isEmpty())
+        assertEquals("unclaimed", captureKey(lost))
+        assertFalse(
+            imported(missing.adding(obj("last_error" to "file_missing-ish: file")))
+                .has("capture_issue")
+        )
+        val refused =
+            expired.adding(
+                obj(
+                    "path" to "/v1/sessions/$job/events",
+                    "last_status_code" to "409",
+                    "last_error" to "invalid_transition: private",
+                    "uploaded_key" to "remote",
+                    "body_json" to
+                        obj(
+                                "id" to changeID,
+                                "kind" to "photo",
+                                "payload" to obj("v" to 1, "key" to "remote"),
+                            )
+                            .toString(),
+                )
+            )
+        assertFalse(imported(refused).str("capture_issue").isEmpty())
+        assertFalse(imported(refused.adding(obj("id" to uuid7()))).has("capture_issue"))
+    }
+
+    @Test
     fun scopedOwnerAndIdentity() {
         assertEquals(owner, earlierOwner("https://field.example.test", "tech"))
         val work = EarlierWork(listOf(row), emptyList())
