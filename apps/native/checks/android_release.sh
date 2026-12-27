@@ -20,7 +20,10 @@ reject_release() {
 reject_release 'Supply -PductDeltaOrigin=' "$@" -PductDeltaOrigin=
 DUCTDELTA_BUILD_NUMBER=invalid reject_release 'DUCTDELTA_BUILD_NUMBER must be' "$@" -PductDeltaOrigin="$origin"
 reject_release 'ductDeltaPlayStore must be' "$@" -PductDeltaOrigin="$origin" -PductDeltaPlayStore=invalid
-./gradlew "$@" -PductDeltaOrigin="$origin" -PductDeltaPlayStore=true :app:assembleRelease :app:bundleRelease
+# Exercise the default private channel before opting into the store.
+./gradlew "$@" -PductDeltaOrigin="$origin" :app:testReleaseUnitTest --tests '*UpdateLinkTests'
+./gradlew "$@" -PductDeltaOrigin="$origin" -PductDeltaPlayStore=true \
+    :app:testReleaseUnitTest :app:assembleRelease :app:bundleRelease
 
 PYTHONPATH=../checks python3 - "$origin" <<'PY'
 import os, re, subprocess, sys

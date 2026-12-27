@@ -8,7 +8,8 @@ plugins {
 
 val buildNumber = providers.environmentVariable("DUCTDELTA_BUILD_NUMBER").orElse("2").get()
 val configuredOrigin = providers.gradleProperty("ductDeltaOrigin").orElse("").get().lowercase()
-val playStore = providers.gradleProperty("ductDeltaPlayStore").orElse("false").get()
+val requestedListing = providers.gradleProperty("ductDeltaPlayStore")
+val playStore = requestedListing.orElse("false").get()
 require(playStore == "true" || playStore == "false") { "ductDeltaPlayStore must be true or false." }
 val origin = configuredOrigin.removeSuffix("/")
 if (configuredOrigin.isNotEmpty()) {
@@ -94,6 +95,11 @@ val brand = tasks.register<Sync>("prepareBrand") {
 }
 android.sourceSets["main"].res.srcDir(layout.buildDirectory.dir("generated/brand"))
 tasks.named("preBuild") { dependsOn(brand) }
+
+// Compare the requested channel with the generated BuildConfig in each variant.
+tasks.withType<Test>().configureEach {
+    requestedListing.orNull?.let { systemProperty("ductDeltaPlayStore", it) }
+}
 
 // JVM integration tests use java.net.http for PATCH on OpenJDK.
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile>().configureEach {
