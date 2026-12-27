@@ -50,7 +50,8 @@ fun Workspace.queueReview(resource: String): QueueReview? {
         if (!row.has("error")) continue
         if (releases.isEmpty()) {
             if (
-                row.int("status") in listOf(401, 403, 404, 409, 410, 412, 424, 426) ||
+                captureRecovery(row)?.canRetry != true &&
+                    row.int("status") in listOf(401, 403, 404, 409, 410, 412, 424, 426) ||
                     refusedCancellation(row, resource) ||
                     refusedCheck(row)
             )

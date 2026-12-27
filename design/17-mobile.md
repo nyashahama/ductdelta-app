@@ -68,6 +68,11 @@ source paths, schema and web checks describe the earlier client.
   cannot undo a change the server may have received. Retry only the
   first eligible refusal and its held dependants, stopping at the next
   independent refusal.
+- An expired upload needs a specific, per-change server receipt. Keep
+  the attachment on this phone, clear only the expired key and wait
+  for the technician. Check the saved assignment, job version and
+  unit selection again before re-upload. A refused visit photo keeps
+  its original key. Never move a step photo to a later check.
 - Label a saved form from the current assignment or a pending new job.
   Use site and work order, then serial and company-local opening time to
   distinguish similar visits. A changed unit or assignment removes these

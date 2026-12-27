@@ -42,7 +42,9 @@ extension Workspace {
         var releases = Set<String>()
         for row in group where row["error"] != nil {
             if releases.isEmpty {
-                guard ![401, 403, 404, 409, 410, 412, 424, 426].contains(row.int("status")),
+                guard
+                    captureRecovery(row)?.canRetry == true
+                        || ![401, 403, 404, 409, 410, 412, 424, 426].contains(row.int("status")),
                     !refusedCancellation(row, resource), !refusedCheck(row)
                 else { break }
                 retry = row.id

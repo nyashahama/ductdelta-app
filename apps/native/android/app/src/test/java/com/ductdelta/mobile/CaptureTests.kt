@@ -38,21 +38,26 @@ class CaptureTests {
         val job = uuid7()
         val asset = uuid7()
         val work = service.restore()
+        val base = obj("id" to job, "version" to 2, "assigned_to" to "tech", "status" to "open")
+        work.store("/jobs/" + job, base)
         val original =
             change(
                     job,
                     "/assets",
                     obj(
                         "id" to asset,
+                        "manufacturer_text" to "Blue",
                         "model_text" to "FX",
                         "site_id" to "s",
                         "nameplate_photo_key" to "old",
                     ),
                 )
-                .put("unit_preview", obj("id" to asset))
                 .put("input", obj("secret" to "local"))
         val bytes = "new capture".toByteArray()
-        work.enqueueWithCapture(listOf(original), original.id, bytes, "photo")
+        val link =
+            change(job, "/jobs/" + job, obj("asset_id" to asset), "PATCH", 2)
+                .put("unit_preview", original.obj("body"))
+        work.enqueueWithCapture(listOf(original, link), original.id, bytes, "photo")
         var calls = 0
         service.put = { data, slot ->
             assertArrayEquals(bytes, data)
@@ -66,7 +71,9 @@ class CaptureTests {
             } else {
                 assertEquals("/sync", path)
                 calls++
-                val sent = body!!.rows("mutations").single()
+                val sent = body!!.rows("mutations").first()
+                assertEquals(listOf(original.id, link.id), body.rows("mutations").map { it.id })
+                assertEquals(link.str("if_match"), body.rows("mutations").last().str("if_match"))
                 assertEquals(original.id, sent.id)
                 assertEquals(original.str("idempotency_key"), sent.str("idempotency_key"))
                 assertEquals(
@@ -74,9 +81,8 @@ class CaptureTests {
                     sent.obj("body").str("nameplate_photo_key"),
                 )
                 assertFalse(sent.obj("body").has("payload"))
-                listOf("blob", "input", "unit_preview", "status", "error").forEach {
-                    assertFalse(sent.has(it))
-                }
+                listOf("blob", "input", "unit_preview", "status", "error", "capture_issue")
+                    .forEach { assertFalse(sent.has(it)) }
                 val receipt =
                     if (calls == 1)
                         obj(
@@ -90,13 +96,25 @@ class CaptureTests {
                             "status" to 201,
                             "body" to sent.obj("body").put("version", 1),
                         )
-                obj("results" to JSONArray().put(receipt))
+                val selection =
+                    if (calls == 1) obj("id" to link.id, "status" to 424)
+                    else
+                        obj(
+                            "id" to link.id,
+                            "status" to 200,
+                            "body" to base.adding(obj("asset_id" to asset, "version" to 3)),
+                        )
+                obj("results" to JSONArray().put(receipt).put(selection))
             }
         }
         work.sync()
-        assertFalse(work.queue.single().obj("body").has("nameplate_photo_key"))
+        assertFalse(work.queue.first().obj("body").has("nameplate_photo_key"))
         val restored = service.restore()
         assertArrayEquals(bytes, restored.capture(original))
+        restored.sync()
+        assertEquals("Automatic replay must wait for review", 1, calls)
+        assertEquals(404, restored.queue.first().int("status"))
+        restored.retry(original.id)
         restored.sync()
         assertEquals(2, calls)
         assertTrue(restored.queue.isEmpty())

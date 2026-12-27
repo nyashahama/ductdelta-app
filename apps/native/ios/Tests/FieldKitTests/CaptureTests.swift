@@ -33,12 +33,17 @@ final class CaptureTests: XCTestCase {
         let job = uuid7()
         let asset = uuid7()
         let work = try service.restore()
-        let original = change(
-            job, "/assets", ["id": asset, "model_text": "FX", "site_id": "s", "nameplate_photo_key": "old"]
-        )
-        .adding(["unit_preview": ["id": asset], "input": ["secret": "local"]])
+        let base: Record = ["id": job, "version": 2, "assigned_to": "tech", "status": "open"]
+        try work.store("/jobs/" + job, base)
+        let unit: Record = [
+            "id": asset, "manufacturer_text": "Blue", "model_text": "FX", "site_id": "s",
+            "nameplate_photo_key": "old",
+        ]
+        let original = change(job, "/assets", unit).adding(["input": ["secret": "local"]])
+        let link = change(job, "/jobs/" + job, ["asset_id": asset], method: "PATCH", version: 2)
+            .adding(["unit_preview": unit])
         let bytes = Data("new capture".utf8)
-        try work.enqueueWithCapture([original], row: original.id, bytes: bytes, kind: "photo")
+        try work.enqueueWithCapture([original, link], row: original.id, bytes: bytes, kind: "photo")
         var calls = 0
         service.put = { data, slot in
             XCTAssertEqual(data, bytes)
@@ -53,21 +58,28 @@ final class CaptureTests: XCTestCase {
             XCTAssertEqual(path, "/sync")
             calls += 1
             let sent = try XCTUnwrap(body?.rows("mutations").first)
+            XCTAssertEqual(body?.rows("mutations").map(\.id), [original.id, link.id])
+            XCTAssertEqual(body?.rows("mutations").last?.str("if_match"), link.str("if_match"))
             XCTAssertEqual(sent.id, original.id)
             XCTAssertEqual(sent.str("idempotency_key"), original.str("idempotency_key"))
             XCTAssertEqual(sent.obj("body").str("nameplate_photo_key"), calls == 1 ? "old" : "new")
             XCTAssertNil(sent.obj("body")["payload"])
-            for key in ["blob", "input", "unit_preview", "status", "error"] { XCTAssertNil(sent[key]) }
+            for key in ["blob", "input", "unit_preview", "status", "error", "capture_issue"] {
+                XCTAssertNil(sent[key])
+            }
             if calls == 1 {
                 return [
                     "results": [
-                        ["id": original.id, "status": 404, "problem": ["code": "upload_not_found"]] as Record
+                        ["id": original.id, "status": 404, "problem": ["code": "upload_not_found"]] as Record,
+                        ["id": link.id, "status": 424] as Record,
                     ]
                 ]
             }
             return [
                 "results": [
-                    ["id": original.id, "status": 201, "body": sent.obj("body").adding(["version": 1])] as Record
+                    ["id": original.id, "status": 201, "body": sent.obj("body").adding(["version": 1])] as Record,
+                    ["id": link.id, "status": 200, "body": base.adding(["asset_id": asset, "version": 3])]
+                        as Record,
                 ]
             ]
         }
@@ -75,6 +87,10 @@ final class CaptureTests: XCTestCase {
         XCTAssertNil(work.queue.first?.obj("body")["nameplate_photo_key"])
         let restored = try service.restore()
         XCTAssertEqual(try restored.capture(original), bytes)
+        try await restored.sync()
+        XCTAssertEqual(calls, 1, "A restart or automatic replay must wait for review")
+        XCTAssertEqual(restored.queue.first?.int("status"), 404)
+        try restored.retry(original.id)
         try await restored.sync()
         XCTAssertEqual(calls, 2)
         XCTAssertTrue(restored.queue.isEmpty)

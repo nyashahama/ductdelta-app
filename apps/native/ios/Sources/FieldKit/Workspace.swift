@@ -580,10 +580,17 @@ final class Workspace {
             if expected == nil { return }
             throw ServiceError("The saved changes have moved. Review Sync again.")
         }
+        if current["capture_issue"] != nil {
+            guard !offline else { throw ServiceError("Connect before trying this upload again.") }
+            guard let bytes = try capture(current), !bytes.isEmpty else {
+                throw ServiceError("The original file is missing from this phone.")
+            }
+        }
         try persist(
             queue.map { item in
                 var row = item
                 if review.releases.contains(row.id) {
+                    row.removeValue(forKey: "capture_issue")
                     row.removeValue(forKey: "error")
                     row.removeValue(forKey: "status")
                     row.removeValue(forKey: "speech_after")
@@ -917,18 +924,7 @@ final class Workspace {
             else { return false }
             return try rememberReceipt(row, receipt.obj("body"))
         }
-        let remaining: [Record] = reconcile(queue, confirmed).map { row in
-            let receipts = results.filter { $0.id == row.id }
-            if row["blob"] != nil, receipts.count == 1, let receipt = receipts.first,
-                receipt.int("status") == 404, receipt.obj("problem").str("code") == "upload_not_found"
-            {
-                var copy = replacingCaptureKey(row, nil)
-                copy.removeValue(forKey: "error")
-                copy.removeValue(forKey: "status")
-                return copy
-            }
-            return row
-        }
+        let remaining = reconcile(queue, confirmed)
         if remaining.count < queue.count { lastSync = ISO8601DateFormatter().string(from: Date()) }
         try persist(remaining, confirmedDrafts(drafts, sending, confirmed))
         for row in batch where !remaining.contains(where: { $0.id == row.id }) {

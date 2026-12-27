@@ -112,6 +112,8 @@ fun reconcile(queue: List<Record>, results: List<Record>): List<Record> {
                     row.adding(obj("error" to refusal(status, problem), "status" to status))
                 failed.remove("awaiting_confirmation")
                 failed.remove("confirmed_repair")
+                failed.remove("capture_issue")
+                refusedCapture(failed, problem)?.let { return@mapNotNull it }
                 if (problem.str("code") == "conflict" && problem.int("status") == 409)
                     repairConflict(failed, problem.obj("current"))?.let {
                         failed.put("confirmed_repair", it.summary)

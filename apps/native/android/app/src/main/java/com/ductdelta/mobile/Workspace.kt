@@ -838,10 +838,17 @@ class Workspace(
             if (expected == null) return
             throw ServiceError(0, "The saved changes have moved. Review Sync again.")
         }
+        val current = queue.first { it.id == id }
+        if (current.has("capture_issue")) {
+            if (offline) throw ServiceError(0, "Connect before trying this upload again.")
+            if (capture(current)?.isNotEmpty() != true)
+                throw ServiceError(0, "The original file is missing from this phone.")
+        }
         persist(
             queue.map {
                 if (it.id in review.releases)
                     json(it.toString()).apply {
+                        remove("capture_issue")
                         remove("error")
                         remove("status")
                         remove("speech_after")
@@ -1240,20 +1247,7 @@ class Workspace(
                     confirmsReadingDraft(row, receipt.obj("body")) &&
                     rememberReceipt(row, receipt.obj("body"))
             }
-        val remaining =
-            reconcile(queue, confirmed).map { row ->
-                val result = results.singleOrNull { it.id == row.id }
-                if (
-                    row.has("blob") &&
-                        result?.int("status") == 404 &&
-                        result.obj("problem").str("code") == "upload_not_found"
-                ) {
-                    replacingCaptureKey(row, null).apply {
-                        remove("error")
-                        remove("status")
-                    }
-                } else row
-            }
+        val remaining = reconcile(queue, confirmed)
         if (remaining.size < queue.size) lastSync = java.time.Instant.now().toString()
         persist(remaining, confirmedDrafts(drafts, sending, confirmed))
         for (row in batch) {
