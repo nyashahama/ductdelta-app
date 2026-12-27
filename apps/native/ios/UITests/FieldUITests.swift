@@ -86,6 +86,21 @@ final class FieldUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [usable], timeout: 30), .completed, "Unavailable " + label)
     }
 
+    // typeText can return while accessibility still exposes a prefix of the
+    // input. Wait for the exact value before the next edit or dismissal.
+    private func expectText(
+        _ input: XCUIElement, _ expected: String, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let complete = XCTNSPredicateExpectation(
+            predicate: NSPredicate { object, _ in
+                guard let field = object as? XCUIElement else { return false }
+                return (field.value as? String) == expected
+            }, object: input)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [complete], timeout: 30), .completed,
+            "Expected \(expected), found \(input.value as? String ?? "no text")", file: file, line: line)
+    }
+
     // Older simulators can ignore a tap while the app finishes launching.
     // This control is present for a focused field even with a hardware keyboard.
     private var keyboardDone: XCUIElement { app.buttons["dismiss-keyboard"].firstMatch }
@@ -209,10 +224,10 @@ final class FieldUITests: XCTestCase {
         input.typeText("\n")
         checkReportCorrection("Code on display", input, warning)
         XCTAssertTrue(warning.exists)
-        XCTAssertEqual(input.value as? String, code + "e")
+        expectText(input, code + "e")
         capture("74-code-limit")
         input.typeText(XCUIKeyboardKey.delete.rawValue)
-        XCTAssertEqual(input.value as? String, code)
+        expectText(input, code)
         XCTAssertFalse(warning.exists)
         input.typeText("\n")
         let remove = app.buttons["Remove code 1"].firstMatch
@@ -364,7 +379,7 @@ final class FieldUITests: XCTestCase {
         ready(draft, "Observation")
         XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 10))
         draft.typeText("Vent")
-        XCTAssertEqual(draft.value as? String, "Vent")
+        expectText(draft, "Vent")
         tap("Close note")
         tap("More actions")
         XCTAssertTrue(app.buttons["Close actions"].waitForExistence(timeout: 10))
@@ -374,9 +389,9 @@ final class FieldUITests: XCTestCase {
         let observation = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
         ready(observation, "Observation")
         XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 10))
-        XCTAssertEqual(observation.value as? String, "Vent")
+        expectText(observation, "Vent")
         observation.typeText(" checked")
-        XCTAssertEqual(observation.value as? String, "Vent checked")
+        expectText(observation, "Vent checked")
         tap("Hide keyboard")
         capture("39-visit-note")
         let directSave = app.buttons["visit-note-save"]
@@ -662,6 +677,7 @@ final class FieldUITests: XCTestCase {
         let fault = app.descendants(matching: .any).matching(identifier: "fault").firstMatch
         focus(fault, "Reported issue")
         fault.typeText("Check fan coil")
+        expectText(fault, "Check fan coil")
         XCTAssertTrue(app.buttons["Create job"].isHittable)
         capture("48-job-keyboard")
         tap("dismiss-keyboard")
@@ -753,7 +769,7 @@ final class FieldUITests: XCTestCase {
         checkReportCorrection("Confirmed cause", cause, correction)
         capture("71-repair-errors")
         cause.typeText("Loose wire")
-        XCTAssertEqual(cause.value as? String, "Loose wire")
+        expectText(cause, "Loose wire")
         XCTAssertFalse(correction.exists)
         tap("dismiss-keyboard")
         checkFaultCodes()
