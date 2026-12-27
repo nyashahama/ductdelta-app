@@ -48,6 +48,20 @@ class FieldSelectorTests(unittest.TestCase):
             self.assertGreater(start - end, (bottom - 256) // 3)
             self.assertLess(start - end, (bottom - 256) * 0.55)
 
+    def test_return_to_saved_row_keeps_both_lines_clear_of_the_bars(self):
+        from android_controls import restored_manual_row
+        listing = {"scrollable": "true", "bounds": "[0,260][640,862]"}
+        heading = {"text": "Fault codes", "bounds": "[64,480][534,564]"}
+        page = {"text": "PAGE 4 · TEXT SAVED", "bounds": "[64,580][529,716]"}
+        def visible(title=heading, status=page):
+            return restored_manual_row([listing, title, status], "Fault codes", 4, True)
+        self.assertTrue(visible())
+        # A partly visible last line still exposes its complete text in the node.
+        self.assertFalse(visible(status=dict(page, bounds="[64,761][529,862]")))
+        self.assertFalse(visible(title=dict(heading, bounds="[64,260][534,316]")))
+        self.assertFalse(visible(status=dict(page, bounds="[64,642][529,642]")))
+        self.assertFalse(visible(status=dict(page, text="PAGE 3 · TEXT SAVED")))
+
     def test_saved_manual_heading_fits_one_line_above_its_page(self):
         from android_controls import saved_heading
         title = {"text": "Specifications", "bounds": "[64,340][534,424]"}

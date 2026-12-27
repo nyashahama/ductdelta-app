@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 
 from android_controls import (
     app_nodes, append_report_cause, decline_microphone, launch_timings, library_swipe,
-    move_to_end, package, saved_heading, saved_sync_button,
+    move_to_end, package, restored_manual_row, saved_heading, saved_sync_button,
 )
 
 out = pathlib.Path("android-shots")
@@ -334,7 +334,6 @@ def check_saved_pages():
             else:
                 shot("failed")
                 raise AssertionError(f"Missing {title} or page {number}")
-            shot(image)
             tap_node(header)
             find("Manual page")
             if number == 3:
@@ -342,8 +341,16 @@ def check_saved_pages():
                 tap("Next page", True)
             find("Check the unit model before using this table.", True)
             shell("input keyevent KEYCODE_BACK")
-            # No swipe on return. Next page still belongs to the original row.
-            find(title, action=True)
+            # Allow the list to settle, without swiping. Even after Next page,
+            # Back should reveal the original heading and its whole page label.
+            for _ in range(5):
+                restored = find(title, action=True, snapshot=True)
+                if restored_manual_row(restored, title, number, compact):
+                    break
+            else:
+                shot("failed")
+                raise AssertionError(f"Clipped {title} or saved status for page {number} after Back")
+            shot(image)
     finally:
         if compact:
             shell("wm size reset")

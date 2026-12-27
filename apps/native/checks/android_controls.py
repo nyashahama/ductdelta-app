@@ -64,7 +64,7 @@ def saved_sync_button(nodes, status, saved, density):
     raise AssertionError("The status and saved time must share a Sync action")
 
 
-def library_swipe(nodes):
+def library_viewport(nodes):
     """Use the tallest scrollable region, excluding nested text editors."""
     regions = []
     for node in nodes:
@@ -79,6 +79,15 @@ def library_swipe(nodes):
     if not regions:
         return None
     height, top, x = max(regions)
+    return x, top, top + height
+
+
+def library_swipe(nodes):
+    viewport = library_viewport(nodes)
+    if viewport is None:
+        return None
+    x, top, bottom = viewport
+    height = bottom - top
     return x, top + height * 74 // 100, top + height * 29 // 100, height
 
 
@@ -100,3 +109,22 @@ def saved_heading(nodes, title, number, compact):
         if bottom - top < 46:
             return None
     return header
+
+
+def restored_manual_row(nodes, title, number, compact):
+    """The full heading and saved status must be inside the list after Back."""
+    header = saved_heading(nodes, title, number, compact)
+    if header is None:
+        return False
+    status = next(n for n in nodes if n.get("text") == f"PAGE {number} · TEXT SAVED")
+    top = int(re.findall(r"-?\d+", header.get("bounds"))[1])
+    left, start, right, bottom = map(int, re.findall(r"-?\d+", status.get("bounds")))
+    if right <= left or bottom <= start:
+        return False
+    viewport = library_viewport(nodes)
+    if viewport is None:
+        # A short list can fit without a scrollable region on a larger phone.
+        return not compact
+    # UI Automator clips bounds at the list edges but still returns all the text.
+    _, first, last = viewport
+    return first < top and bottom < last

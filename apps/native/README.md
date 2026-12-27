@@ -164,7 +164,9 @@ check for the copy confirmation and the return to the unit.
 
 During the offline restart both walkthroughs open the saved Specifications
 and Fault codes rows, follow Next page between the two warnings, and
-check that Back restores the selected row without scrolling. At 320 × 568 dp
+check that Back restores the selected row without scrolling. Android takes
+captures 90 and 91 after Back, once the heading and saved status are both
+inside the visible list. At 320 × 568 dp
 with 200% system text, the API 35 emulator checks that each heading fits
 on one line above its page number. With an active visit and the offline
 banner visible, the list must have at least 228 dp of room to scroll.
