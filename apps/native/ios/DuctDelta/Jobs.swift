@@ -138,7 +138,7 @@ extension FieldScreen {
         let active = ["active", "concluded"].contains(session.str("status"))
         let mine = assignedWork(data, m.user.id)
         let menu = workspace.jobActions(data)
-        kicker([data.str("external_ref"), menu.status].joinedNonEmpty())
+        WorkOrderReference(text: [data.str("external_ref"), menu.status].joinedNonEmpty())
         heading(unit.site, 29)
         if let site = SiteAddress(unit.str("site_address")) { SiteAddressRow(site: site).id(site.text) }
         panel {
@@ -433,6 +433,27 @@ extension FieldScreen {
                 action("Close without diagnosis", primary: false) { m.closeWithoutDiagnosis() }
             }
         }
+    }
+}
+
+// The identifier and status belong together, even when they wrap.
+// Use the font's own spacing and expose the whole padded row to VoiceOver.
+private struct WorkOrderReference: View {
+    let text: String
+
+    var body: some View {
+        let value = text.uppercased()
+        Text(verbatim: value)
+            .font(.custom("GeistMono-Medium", size: 13, relativeTo: .footnote))
+            .foregroundStyle(Color.onSecondary)
+            .lineSpacing(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 3)
+            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .contentShape(.accessibility, Rectangle())
+            .accessibilityLabel(Text(verbatim: value))
+            .accessibilityIdentifier("work-order-reference")
     }
 }
 

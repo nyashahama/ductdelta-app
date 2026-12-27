@@ -1,4 +1,27 @@
 import SwiftUI
+import UIKit
+
+// A short, selectable Text can expose a one-line hit area. Keep the
+// symptom readable as ordinary text and give copying its own full target.
+private struct ShortVisitSymptom: View {
+    let text: String
+    @State private var feedback = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                copy(text, .muted, 15)
+                Button {
+                    feedback = copyLocally(text) ? "Symptom copied" : "Couldn’t copy the symptom. Try again."
+                    UIAccessibility.post(notification: .announcement, argument: feedback)
+                } label: {
+                    Image(systemName: "doc.on.doc").foregroundStyle(Color.onSecondary).fieldTapTarget()
+                }.buttonStyle(.plain).accessibilityLabel("Copy symptom")
+            }
+            if !feedback.isEmpty { copy(feedback, .ink, 15, true) }
+        }
+    }
+}
 
 struct VisitSymptom: View {
     let text: String
@@ -16,6 +39,8 @@ struct VisitSymptom: View {
                     Image(systemName: "chevron.down").accessibilityHidden(true)
                 }.frame(minHeight: 48).contentShape(Rectangle())
             }.accessibilityLabel("Show full symptom").accessibilityValue(preview)
+        } else if !inLog && !expanded {
+            ShortVisitSymptom(text: text).id(text)
         } else {
             copy(expanded ? text : preview, inLog ? .ink : .muted, inLog ? 16 : 15).textSelection(.enabled)
             if expanded || text != preview {

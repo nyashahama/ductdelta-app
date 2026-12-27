@@ -88,6 +88,8 @@ source paths, schema and web checks describe the earlier client.
   invalid timestamp. Keep the status with the queue count. Both lines
   form one full-width Sync button, including the space between the lines.
   Let the work order number and status grow vertically with the text.
+  On iPhone keep the reference and status in one full-width accessible
+  row. Use the monospaced font’s natural spacing so the last letter fits.
   When coverage drops, keep the copy marked until that record is confirmed again. Never
   mark a different record, pending job, unsent form or refused change.
 - In Sync distinguish Waiting to send, Awaiting confirmation and Needs
@@ -1089,6 +1091,9 @@ Show the symptom that actually started the diagnosis, including the
 technician’s edits, with the unit and serial in the visit log. Display the
 serial on its own line and let technicians select the number separately.
 Long symptoms can expand in place. Keep this available before the first answer.
+On iPhone give short symptoms outside the log a separate 48-point Copy
+symptom action. Copy only after a tap, locally for five minutes, and announce
+whether it succeeded. Keep expanded symptoms and log text selectable.
 Open the log at the latest checks, including on a phone with a long list of
 selectable notes. Let the technician scroll back through the rest.
 Open a fault, visit or step photo from its own entry. Let technicians zoom

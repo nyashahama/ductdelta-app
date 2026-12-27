@@ -379,8 +379,18 @@ final class FieldUITests: XCTestCase {
         capture("33-offline-day")
         tap(currentJobButton)
         try checkSavedDetail("Saved job", banner: banner, image: "87-saved-job")
+        let reference = app.descendants(matching: .any).matching(identifier: "work-order-reference").firstMatch
+        XCTAssertTrue(reference.exists)
+        XCTAssertEqual(reference.label, "WO-1042 · IN PROGRESS")
+        XCTAssertGreaterThanOrEqual(reference.frame.height, 20)
+        XCTAssertGreaterThanOrEqual(reference.frame.width, app.frame.width - 48)
         tap("Continue diagnosis")
         try checkSavedDetail("Saved visit", banner: banner, image: "88-saved-visit")
+        let copySymptom = touchTarget("Copy symptom")
+        XCTAssertTrue(app.staticTexts["No cooling in the west lobby"].firstMatch.exists)
+        copySymptom.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.88)).tap()
+        XCTAssertTrue(app.staticTexts["Symptom copied"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons[banner].firstMatch.isHittable)
         // The gap between the two lines must open Sync as well.
         let status = app.buttons[banner].firstMatch
         status.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
