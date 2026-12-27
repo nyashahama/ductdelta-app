@@ -25,6 +25,53 @@ class DayActivityTests {
         )
 
     @Test
+    fun detailUsesCopyTimeOnlyForTheCurrentSavedRecord() {
+        val api = ServiceStub()
+        val work = api.restore()
+        api.storage.save(
+            "credentials",
+            work.profile.adding(
+                obj("tenant" to obj("id" to "team", "time_zone" to "America/Los_Angeles"))
+            ),
+        )
+        work.restore()
+        val fetched =
+            obj(
+                "id" to "a",
+                "job_id" to "j",
+                "_saved_at" to "2026-11-01T07:30:00.120Z",
+                "confirmed_at" to "2025-01-02T12:00:00Z",
+            )
+        val midnight = Instant.parse("2026-11-02T08:00:00Z")
+        for ((page, title) in
+            listOf(
+                Page.JOB to "Saved job",
+                Page.REPORT to "Saved report",
+                Page.UNIT to "Saved unit",
+                Page.VISIT to "Saved visit",
+                Page.LOG to "Saved log",
+            )) {
+            val route = Route(page, "a", "j")
+            val saved = route.markSaved(fetched)
+            assertTrue(work.savedDetail(route, fetched).isEmpty())
+            assertTrue(
+                work.savedDetail(route, saved, midnight).startsWith("$title · 1 Nov 2026, 00:30 ")
+            )
+            assertTrue(
+                work
+                    .savedDetail(route, saved, midnight.minusSeconds(1))
+                    .startsWith("$title · 00:30 ")
+            )
+            assertEquals(title, work.savedDetail(route, saved.adding(obj("_saved_at" to "bad"))))
+            assertTrue(work.savedDetail(Route(page, "other"), saved).isEmpty())
+            assertTrue(work.savedDetail(route, saved.adding(obj("pending" to true))).isEmpty())
+            assertTrue(work.savedDetail(Route(Page.EDIT, "a"), saved).isEmpty())
+        }
+        assertFalse(Route(Page.VISIT, "a", "other").markSaved(fetched).flag("saved"))
+        assertFalse(Route(Page.READING, "a", "j").markSaved(fetched).flag("saved"))
+    }
+
+    @Test
     fun companyMidnightAfterA25HourDay() {
         val api = ServiceStub()
         val work = api.restore()

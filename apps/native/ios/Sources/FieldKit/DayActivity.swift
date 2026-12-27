@@ -22,6 +22,18 @@ func dayActivity(_ visit: Record, _ drafts: Record) -> Date? {
 extension Workspace {
     func daySavedTime(_ resume: DayResume, now: Date = Date()) -> String {
         guard let saved = dayActivity(resume.visit, drafts) else { return "" }
+        return localSavedTime(saved, now)
+    }
+
+    func savedDetail(_ route: Route, _ record: Record, now: Date = Date()) -> String {
+        guard signedIn, !updateRequired, offline || record.flag("saved"),
+            let title = route.savedTitle(record)
+        else { return "" }
+        guard let saved = timestamp(record.str("_saved_at")) else { return title }
+        return [title, localSavedTime(saved, now)].joinedNonEmpty()
+    }
+
+    private func localSavedTime(_ saved: Date, _ now: Date) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: profile.obj("tenant").str("time_zone")) ?? .gmt
         let date = calendar.isDate(saved, inSameDayAs: now) ? "" : "d MMM yyyy, "
@@ -30,5 +42,26 @@ extension Workspace {
         formatter.timeZone = calendar.timeZone
         formatter.dateFormat = date + (calendar.timeZone == .gmt ? "HH:mm 'UTC'" : "HH:mm z")
         return formatter.string(from: saved)
+    }
+}
+
+extension Route {
+    fileprivate func savedTitle(_ row: Record) -> String? {
+        guard !id.isEmpty, id == row.id, !row.flag("pending"), !row.flag("refused") else { return nil }
+        switch page {
+        case .job: return "Saved job"
+        case .unit: return "Saved unit"
+        case .report: return context.isEmpty || context == row.str("job_id") ? "Saved report" : nil
+        case .visit, .log:
+            guard !context.isEmpty, context == row.str("job_id") else { return nil }
+            return page == .visit ? "Saved visit" : "Saved log"
+        default: return nil
+        }
+    }
+
+    // A different request succeeding does not refresh the record on screen.
+    func markSaved(_ row: Record) -> Record {
+        guard !row.flag("saved"), savedTitle(row) != nil else { return row }
+        return row.adding(["saved": true])
     }
 }

@@ -27,10 +27,43 @@ fun dayActivity(visit: Record, drafts: Record): Instant? {
 
 fun Workspace.daySavedTime(resume: DayResume, now: Instant = Instant.now()): String {
     val saved = dayActivity(resume.visit, drafts) ?: return ""
+    return localSavedTime(saved, now)
+}
+
+fun Workspace.savedDetail(route: Route, record: Record, now: Instant = Instant.now()): String {
+    if (!signedIn || updateRequired || (!offline && !record.flag("saved"))) return ""
+    val title = route.savedTitle(record) ?: return ""
+    val saved = runCatching { Instant.parse(record.str("_saved_at")) }.getOrNull() ?: return title
+    return joined(title, localSavedTime(saved, now))
+}
+
+private fun Workspace.localSavedTime(saved: Instant, now: Instant): String {
     val zone =
         runCatching { ZoneId.of(profile.obj("tenant").str("time_zone")) }
             .getOrDefault(ZoneId.of("UTC"))
     val local = saved.atZone(zone)
     val date = if (local.toLocalDate() == now.atZone(zone).toLocalDate()) "" else "d MMM yyyy, "
     return DateTimeFormatter.ofPattern(date + "HH:mm z", Locale.ENGLISH).format(local)
+}
+
+private fun Route.savedTitle(row: Record): String? {
+    if (id.isEmpty() || id != row.id || row.flag("pending") || row.flag("refused")) return null
+    return when (page) {
+        Page.JOB -> "Saved job"
+        Page.UNIT -> "Saved unit"
+        Page.REPORT ->
+            if (context.isEmpty() || context == row.str("job_id")) "Saved report" else null
+        Page.VISIT,
+        Page.LOG -> {
+            if (context.isEmpty() || context != row.str("job_id")) return null
+            if (page == Page.VISIT) "Saved visit" else "Saved log"
+        }
+        else -> null
+    }
+}
+
+// A different request succeeding does not refresh the record on screen.
+fun Route.markSaved(row: Record): Record {
+    if (row.flag("saved") || savedTitle(row) == null) return row
+    return row.adding(obj("saved" to true))
 }

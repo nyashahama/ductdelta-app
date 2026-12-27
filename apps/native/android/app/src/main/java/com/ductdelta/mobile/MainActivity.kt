@@ -271,15 +271,31 @@ private fun FieldModel.FieldApp() {
                         }
                 }
             }
+            val saved = workspace.savedDetail(route, record)
             if (page != Page.SYNC && (workspace.offline || workspace.queue.isNotEmpty())) {
-                Box(
+                val status =
+                    if (workspace.queue.isEmpty() && saved.isNotEmpty()) "Offline"
+                    else workspace.counts.status(workspace.offline)
+                Column(
                     Modifier.fillMaxWidth()
                         .background(Navy)
                         .clickable { go(Page.SYNC) }
-                        .heightIn(min = 48.dp),
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Copy(status, White, 15, true)
+                    if (saved.isNotEmpty()) Copy(saved, White, 14)
+                }
+            } else if (saved.isNotEmpty()) {
+                Box(
+                    Modifier.fillMaxWidth()
+                        .background(Sky)
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Copy(workspace.counts.status(workspace.offline), White, 15, true)
+                    Copy(saved, OnSecondary, 15)
                 }
             }
         }

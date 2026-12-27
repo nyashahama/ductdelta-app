@@ -76,6 +76,12 @@ source paths, schema and web checks describe the earlier client.
   requires a second choice between Keep draft and Discard draft.
   Show a native alert on iPhone so Keep draft and Keep editing remain
   explicit choices even where the system hides a popover’s cancel button.
+- On an open job, unit, visit, log or service report, mark a saved copy
+  above the details. Use the copy’s own save time in the company time
+  zone, adding the full date outside the current day. Omit a missing or
+  invalid timestamp. Keep the status with the queue count. When coverage
+  drops, keep the copy marked until that record is confirmed again. Never
+  mark a different record, pending job, unsent form or refused change.
 - In Sync distinguish Waiting to send, Awaiting confirmation and Needs
   attention. Save the attempt on the phone before sending a batch, without
   changing the API body. An interrupted send stays unconfirmed after

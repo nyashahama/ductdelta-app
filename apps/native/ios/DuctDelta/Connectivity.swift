@@ -28,11 +28,15 @@ struct Connectivity: ViewModifier {
                     DispatchQueue.main.async { [weak next] in
                         // Cancellation can race with an already delivered path.
                         guard let next, monitor === next else { return }
+                        if !online, activeEpoch == epoch { model.record = model.route.markSaved(model.record) }
                         recovery?.observe(online: online)
                         recover()
                     }
                 }
                 next.start(queue: .main)
+            }
+            .onChange(of: model.workspace.offline) { _, offline in
+                if offline, activeEpoch != nil { model.record = model.route.markSaved(model.record) }
             }
             .onChange(of: model.busy) { _, busy in if !busy { recover() } }
             .onDisappear { stop() }

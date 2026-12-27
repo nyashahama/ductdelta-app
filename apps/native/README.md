@@ -164,7 +164,8 @@ On each phone, edit the prefilled symptom. The walkthrough cancels a
 replacement, checks the edited words, then confirms restoring the original.
 It declines the system microphone prompt, checks that the reported
 problem remains in the text field and continues with a typed symptom. It saves a visit note, loses the server reply
-and relaunches offline. It opens a saved manual, restores connectivity and
+and relaunches offline. It checks the saved times on the job and visit
+alongside the pending note, opens a saved manual, restores connectivity and
 checks for one saved note after retry. The signed-in device check distinguishes
 two similar sessions and retries a rate-limited sign-out. The tour also
 compares same-name sites by street address, searches earlier work, reviews

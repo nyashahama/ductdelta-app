@@ -14,6 +14,36 @@ final class DayActivityTests: XCTestCase {
         "seq": 1, "kind": "symptom", "id": "first", "created_at": "2026-11-01T07:30:00.120Z",
     ]
 
+    @MainActor func testDetailUsesCopyTimeOnlyForTheCurrentSavedRecord() throws {
+        let api = ServiceStub()
+        let work = try api.restore()
+        try api.storage.save(
+            "credentials", work.profile.adding(["tenant": ["id": "team", "time_zone": "America/Los_Angeles"]]))
+        try work.restore()
+        let fetched: Record = [
+            "id": "a", "job_id": "j", "_saved_at": "2026-11-01T07:30:00.120Z",
+            "confirmed_at": "2025-01-02T12:00:00Z",
+        ]
+        let midnight = timestamp("2026-11-02T08:00:00Z")!
+        for (page, title) in [
+            (Page.job, "Saved job"), (.report, "Saved report"), (.unit, "Saved unit"),
+            (.visit, "Saved visit"), (.log, "Saved log"),
+        ] {
+            let route = Route(page, "a", "j")
+            let saved = route.markSaved(fetched)
+            XCTAssertTrue(work.savedDetail(route, fetched).isEmpty)
+            XCTAssertTrue(work.savedDetail(route, saved, now: midnight).hasPrefix(title + " · 1 Nov 2026, 00:30 "))
+            XCTAssertTrue(
+                work.savedDetail(route, saved, now: midnight.addingTimeInterval(-1)).hasPrefix(title + " · 00:30 "))
+            XCTAssertEqual(work.savedDetail(route, saved.adding(["_saved_at": "bad"])), title)
+            XCTAssertTrue(work.savedDetail(Route(page, "other"), saved).isEmpty)
+            XCTAssertTrue(work.savedDetail(route, saved.adding(["pending": true])).isEmpty)
+            XCTAssertTrue(work.savedDetail(Route(.edit, "a"), saved).isEmpty)
+        }
+        XCTAssertFalse(Route(.visit, "a", "other").markSaved(fetched).flag("saved"))
+        XCTAssertFalse(Route(.reading, "a", "j").markSaved(fetched).flag("saved"))
+    }
+
     @MainActor func testCompanyMidnightAfterA25HourDay() async throws {
         let api = ServiceStub()
         let work = try api.restore()

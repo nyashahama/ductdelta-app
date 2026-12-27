@@ -383,14 +383,24 @@ struct FieldScreen: View {
                 }.accessibilityLabel("Refresh")
             }
         }.padding(.horizontal, 8).frame(minHeight: 54)
+        let saved = workspace.savedDetail(route, data)
         if route.page != .sync && (workspace.offline || !workspace.queue.isEmpty) {
+            let status =
+                workspace.queue.isEmpty && !saved.isEmpty ? "Offline" : workspace.counts.status(workspace.offline)
             Button {
                 m.go(.sync)
             } label: {
-                Text(workspace.counts.status(workspace.offline)).foregroundStyle(.white)
-                    .font(.custom("Geist-SemiBold", size: 15)).frame(maxWidth: .infinity, minHeight: 48).background(
-                        Color.navy)
-            }
+                VStack(spacing: 1) {
+                    Text(status).font(.custom("Geist-SemiBold", size: 15))
+                    if !saved.isEmpty { Text(saved).font(.custom("Geist-Medium", size: 14)) }
+                }
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 48).background(Color.navy)
+            }.accessibilityLabel(status).accessibilityValue(saved)
+        } else if !saved.isEmpty {
+            Text(saved).font(.custom("Geist-Medium", size: 15))
+                .padding(.horizontal, 8).padding(.vertical, 7).frame(maxWidth: .infinity)
+                .foregroundStyle(Color.onSecondary).background(Color.sky)
         }
     }
 

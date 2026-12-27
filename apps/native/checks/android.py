@@ -347,6 +347,17 @@ def lost_note_receipt():
     find(banner)
     assert all(n.get("text") != "Review earlier work" for n in screen().iter("node"))
     shot("33-offline-day")
+    tap("Civic Center")
+    for label, name in (("Saved job", "87-saved-job"), ("Saved visit", "88-saved-visit")):
+        if label == "Saved visit":
+            tap("Continue diagnosis", True)
+        find(banner, action=True)
+        stamp = find(label + " · ", contains=True).get("text")
+        assert re.search(r"\d\d:\d\d", stamp), stamp
+        shot(name)
+    tap("Back")
+    find("Continue diagnosis", True)
+    tap("Back")
     tap("Library")
     tap("Open manual",True)
     find("Showing the last saved copy. Reconnect to check for updates.",True)

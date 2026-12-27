@@ -247,6 +247,19 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(reveal("Start diagnosis").waitForExistence(timeout: 30))
     }
 
+    private func checkSavedDetail(_ title: String, banner: String, image: String) {
+        let status = app.buttons[banner].firstMatch
+        let value = NSPredicate { element, _ in
+            guard let button = element as? XCUIElement, button.exists, button.isHittable,
+                let stamp = button.value as? String
+            else { return false }
+            return stamp.hasPrefix(title + " · ") && stamp.contains(":")
+        }
+        let ready = XCTNSPredicateExpectation(predicate: value, object: status)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, title)
+        capture(image)
+    }
+
     private func checkRestoredDay() throws {
         app.terminate()
         let host = URL(string: "http://127.0.0.1:8787/__field/")!
@@ -319,6 +332,13 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["Review earlier work"].firstMatch.exists)
         capture("33-offline-day")
+        tap(currentJobButton)
+        checkSavedDetail("Saved job", banner: banner, image: "87-saved-job")
+        tap("Continue diagnosis")
+        checkSavedDetail("Saved visit", banner: banner, image: "88-saved-visit")
+        tap("Back")
+        XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 15))
+        tap("Back")
         tap("Library")
         tap("Open manual")
         let saved = "Showing the last saved copy. Reconnect to check for updates."

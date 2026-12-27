@@ -21,6 +21,9 @@ internal fun Connectivity(model: FieldModel) {
     val manager = LocalContext.current.getSystemService(ConnectivityManager::class.java) ?: return
     val owner = LocalLifecycleOwner.current
     val epoch = workspace.epoch
+    LaunchedEffect(workspace.offline) {
+        if (workspace.offline) model.record = model.route.markSaved(model.record)
+    }
     LaunchedEffect(owner, model, epoch) {
         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             val recovery = NetworkRecovery(epoch)
@@ -42,9 +45,16 @@ internal fun Connectivity(model: FieldModel) {
                     model.perform { refresh() }
             }
 
+            fun observe(online: Boolean) {
+                if (!online && isActive && workspace.epoch == epoch) {
+                    model.record = model.route.markSaved(model.record)
+                }
+                recovery.observe(online)
+            }
+
             // No initial onLost is sent when the phone starts without a network.
             var current = manager.activeNetwork
-            if (current == null) recovery.observe(false)
+            if (current == null) observe(false)
             val callback =
                 object : ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: Network) {
@@ -56,7 +66,7 @@ internal fun Connectivity(model: FieldModel) {
                         capabilities: NetworkCapabilities,
                     ) {
                         if (network != current) return
-                        recovery.observe(
+                        observe(
                             capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                         )
                         recover()
@@ -65,7 +75,7 @@ internal fun Connectivity(model: FieldModel) {
                     override fun onLost(network: Network) {
                         if (network != current) return
                         current = null
-                        recovery.observe(false)
+                        observe(false)
                     }
                 }
             try {
