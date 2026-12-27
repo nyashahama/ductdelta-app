@@ -36,3 +36,12 @@ func manualResultIndex(_ rows: [Record], _ selection: String) -> Int? {
     guard !selection.isEmpty else { return nil }
     return rows.firstIndex { manualResultKey($0) == selection }
 }
+
+extension FieldModel {
+    // The selected row can arrive on a later layout pass, after navigation or another search.
+    func revealManualResult(_ key: String, scroll: () -> Void) {
+        guard route.page == .library, !key.isEmpty, field("manualResult") == key else { return }
+        scroll()
+        set("manualResult", "")
+    }
+}

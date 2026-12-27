@@ -234,8 +234,10 @@ source paths, schema and web checks describe the earlier client.
   search results. At larger text sizes stack the two page controls.
   Return to the chosen result, including after turning a page. Match the
   exact part, fault or page when it still exists. Forget the selection
-  when a filter or the query changes. Clear search resets the manual and
-  page type and keeps the chosen equipment model.
+  when a filter or the query changes. On iPhone, when the list lays out,
+  scroll to that result once and only if the same selection is still
+  active in Library. Clear search resets the manual and page type and
+  keeps the chosen equipment model.
 - For a refused new unit, keep the returned site and equipment details
   only for a different unit with the same manufacturer and exact serial.
   Apply the same check to a conflict imported from the earlier phone app.

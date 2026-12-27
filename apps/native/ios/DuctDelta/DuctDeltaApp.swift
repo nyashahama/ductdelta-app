@@ -124,7 +124,7 @@ struct FieldScreen: View {
         .padding(.bottom, 24).frame(maxWidth: 680)
     }
 
-    private func fieldScroll(_ size: CGSize, inList: Bool, proxy: ScrollViewProxy) -> some View {
+    private func formScroll(_ size: CGSize, inList: Bool, proxy: ScrollViewProxy) -> some View {
         ScrollView {
             fieldPage(size, inList: inList)
         }.scrollDismissesKeyboard(.interactively)
@@ -143,6 +143,10 @@ struct FieldScreen: View {
                 focus = nil
                 if searching { proxy.scrollTo("start", anchor: .top) }
             }
+    }
+
+    private func feedbackScroll(_ size: CGSize, inList: Bool, proxy: ScrollViewProxy) -> some View {
+        formScroll(size, inList: inList, proxy: proxy)
             .onChange(of: m.devices.review) { _, _ in proxy.scrollTo("start", anchor: .top) }
             .onChange(of: m.error) { _, value in
                 if route.canReviewFailedDraft && m.draftWriteFailed && focus != nil { return }
@@ -157,6 +161,10 @@ struct FieldScreen: View {
                     proxy.scrollTo("start", anchor: .top)
                 }
             }
+    }
+
+    private func fieldScroll(_ size: CGSize, inList: Bool, proxy: ScrollViewProxy) -> some View {
+        feedbackScroll(size, inList: inList, proxy: proxy)
             .onChange(of: visibleCheck) { _, check in
                 guard check > 0 else { return }
                 focus = nil
@@ -173,17 +181,17 @@ struct FieldScreen: View {
                 proxy.scrollTo("start", anchor: .top)
             }
             .onChange(of: m.signedIn) { _, _ in proxy.scrollTo("start", anchor: .top) }
-            .onPreferenceChange(ManualRowTarget.self) { target in
+            .onPreferenceChange(ManualRowTarget.self) { (target: ManualRowTarget?) in
                 guard let target else { return }
-                // Wait until the route's initial scroll has completed.
-                Task { @MainActor in
-                    guard m.route.page == .library, m.field("manualResult") == target.key else {
-                        return
-                    }
-                    proxy.scrollTo(target.index, anchor: .center)
-                    m.set("manualResult", "")
-                }
+                // Defer until the route's initial scroll has completed.
+                Task { @MainActor in restoreManualRow(target, proxy: proxy) }
             }
+    }
+
+    private func restoreManualRow(_ target: ManualRowTarget, proxy: ScrollViewProxy) {
+        m.revealManualResult(target.key) {
+            proxy.scrollTo(target.index, anchor: .center)
+        }
     }
 
     private func scrollingContent(_ size: CGSize, inList: Bool) -> some View {

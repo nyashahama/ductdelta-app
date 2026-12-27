@@ -22,6 +22,30 @@ final class ManualTests: XCTestCase {
             "fault_codes": pages.isEmpty ? [] : [code],
         ]
     }
+    @MainActor func testDelayedReturnOnlyRevealsTheCurrentLibraryResultOnce() async throws {
+        let state = FieldModel(workspace: try ServiceStub().restore(), specs: [:])
+        let selected = manualResultKey(part)
+        var scrolls = 0
+        state.set("manualResult", selected)
+        state.revealManualResult(selected) { scrolls += 1 }
+        XCTAssertEqual(scrolls, 0)
+        XCTAssertEqual(state.field("manualResult"), selected)
+
+        try await state.open(Route(.library))
+        state.set("manualResult", selected)
+        state.revealManualResult(manualResultKey(code)) { scrolls += 1 }
+        XCTAssertEqual(scrolls, 0)
+        XCTAssertEqual(state.field("manualResult"), selected)
+
+        state.revealManualResult(selected) {
+            XCTAssertEqual(state.field("manualResult"), selected)
+            scrolls += 1
+        }
+        XCTAssertTrue(state.field("manualResult").isEmpty)
+        state.revealManualResult(selected) { scrolls += 1 }
+        XCTAssertEqual(scrolls, 1)
+    }
+
     func testReturnToTheSelectedManualResultOnASharedPage() {
         let rows = [page, part, code]
         let selected = manualResultKey(part)
