@@ -239,13 +239,14 @@ private fun FieldModel.SignedInDevices() {
 }
 
 @Composable
-private fun FieldModel.DiscardControl(name: String, earlier: Boolean = false) {
+private fun FieldModel.DiscardControl(name: String, context: String, earlier: Boolean = false) {
     val review = workspace.draftRemoval(name) ?: return
-    key(review) {
+    key(review, context) {
         Confirm(
             if (earlier) "Discard earlier draft" else "Discard draft",
             "Remove this draft from this phone?",
             true,
+            removalContext = context,
         ) {
             perform { workspace.discardDraft(review) }
         }
@@ -359,7 +360,7 @@ fun FieldModel.Profile() {
                                     }
                                 }
                             }
-                            DiscardControl(key, earlier = true)
+                            DiscardControl(key, note.title, earlier = true)
                         }
                     }
                     continue
@@ -369,7 +370,7 @@ fun FieldModel.Profile() {
                     val next = choice.route
                     if (next != null) {
                         Link(
-                            if (next.page == Page.JOB) "Repair draft" else next.page.title,
+                            choice.title,
                             if (next.page == Page.JOB) Icons.AutoMirrored.Filled.List
                             else Icons.Default.Edit,
                             choice.detail,
@@ -377,7 +378,7 @@ fun FieldModel.Profile() {
                             perform { open(next) }
                         }
                     } else Alert(choice.detail)
-                    DiscardControl(key)
+                    DiscardControl(key, choice.removalContext)
                 }
             }
         }

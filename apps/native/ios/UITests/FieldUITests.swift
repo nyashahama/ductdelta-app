@@ -440,6 +440,17 @@ final class FieldUITests: XCTestCase {
         ready(saved, "New job")
         XCTAssertEqual(saved.value as? String, "Grove Bakery")
         capture("63-draft-label")
+        let remove = "Discard draft, New job, Grove Bakery"
+        let control = reveal(remove)
+        ready(control, remove)
+        control.tap()
+        let prompt = app.alerts["Discard draft?"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            prompt.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Grove Bakery")).firstMatch.exists)
+        capture("80-draft-choice")
+        prompt.buttons["Go back"].tap()
+        ready(saved, "New job")
         tap("Edit report")
         XCTAssertTrue(app.staticTexts["Report changed"].waitForExistence(timeout: 30))
         ready(reveal("Copy edits"), "Copy edits")

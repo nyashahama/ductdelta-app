@@ -28,6 +28,9 @@ final class DraftChoiceTests: XCTestCase {
         XCTAssertEqual(choices[b.draft]?.detail, "Grove Bakery\nS/N B13\nOpened 29 Apr 2026, 09:12:20")
         XCTAssertEqual(choices[c.draft]?.detail, "Grove Bakery\nS/N B13\nOpened 29 Apr 2026, 09:12:22")
         XCTAssertEqual(choices[c.draft]?.route, c)
+        XCTAssertEqual(
+            choices[c.draft]?.removalContext, "Repair report\nGrove Bakery\nS/N B13\nOpened 29 Apr 2026, 09:12:22")
+        XCTAssertNotEqual(choices[c.draft]?.removalContext, choices[b.draft]?.removalContext)
     }
 
     @MainActor func testUnitChangeAndReassignmentHideBothLabels() async throws {
@@ -40,6 +43,7 @@ final class DraftChoiceTests: XCTestCase {
         XCTAssertEqual(work.draftChoices(zone)[route.draft]?.detail, "Unit changed")
         try work.store(route.path, job(replacement, "B13", "12").adding(["version": 4, "assigned_to": "other"]))
         XCTAssertEqual(work.draftChoices(zone)[route.draft]?.detail, "Check job")
+        XCTAssertEqual(work.draftChoices(zone)[route.draft]?.removalContext, "Repair report\nCheck job")
     }
 
     @MainActor func testEditLabelsUseMatchingJobAndLatestReportOnly() async throws {

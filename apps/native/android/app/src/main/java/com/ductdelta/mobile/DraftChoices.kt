@@ -3,7 +3,18 @@ package com.ductdelta.mobile
 import java.io.IOException
 import java.time.ZoneId
 
-data class DraftChoice(val route: Route?, val detail: String)
+data class DraftChoice(val route: Route?, val detail: String) {
+    val title
+        get() =
+            when (route?.page) {
+                null -> "Saved draft"
+                Page.JOB -> "Repair draft"
+                else -> route.page.title
+            }
+
+    val removalContext
+        get() = listOf(title, detail).filter { it.isNotBlank() }.joinToString("\n")
+}
 
 private fun draftRoute(key: String, draft: Record): Route? {
     val target = Route.fromDraft(key) ?: return null

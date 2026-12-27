@@ -60,7 +60,7 @@ class NativeThemeTests(unittest.TestCase):
                 ("ink", "white"), ("ink", "mist"), ("muted", "white"), ("muted", "mist"),
                 ("muted", "sunken"), ("white", "cobalt"), ("cobalt", "mist"), ("onSecondary", "sky"),
                 ("onSecondary", "white"), ("onSecondary", "mist"), ("ink", "sky"), ("muted", "sky"),
-                ("safetyText", "safetySurface"), ("danger", "dangerSurface"), ("white", "danger"),
+                ("safetyText", "safetySurface"), ("danger", "dangerSurface"), ("white", "danger"), ("danger", "mist"),
                 ("white", "navy"), ("accentMint", "navy"), ("sky", "navy"), ("strongBorder", "white"),
             ):
                 with self.subTest(platform=platform, foreground=foreground, background=background):

@@ -144,28 +144,50 @@ struct Confirm: View {
     let shortLabel: String?
     let danger: Bool
     let validate: () -> Bool
+    let removalContext: String?
     let confirm: () -> Void
     @State private var showing = false
     init(
         _ text: String, _ detail: String, danger: Bool = false, shortLabel: String? = nil,
         validate: @escaping () -> Bool = { true },
+        removalContext: String? = nil,
         _ confirm: @escaping () -> Void
     ) {
         self.validate = validate
+        self.removalContext = removalContext
         self.shortLabel = shortLabel
         self.text = text
         self.detail = detail
         self.danger = danger
         self.confirm = confirm
     }
+    @ViewBuilder private var trigger: some View {
+        if let removalContext {
+            Button {
+                dismissKeyboard()
+                if validate() { showing = true }
+            } label: {
+                Label(text, systemImage: "trash")
+                    .font(.custom("Geist-SemiBold", size: 16))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(Color.danger)
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityLabel(text + ", " + removalContext.replacingOccurrences(of: "\n", with: ", "))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        } else {
+            action(text, danger: danger, shortLabel: shortLabel) { if validate() { showing = true } }
+        }
+    }
     var body: some View {
-        action(text, danger: danger, shortLabel: shortLabel) { if validate() { showing = true } }
-            .alert(text + "?", isPresented: $showing) {
-                Button(text, role: danger ? .destructive : nil, action: confirm)
-                Button("Go back", role: .cancel) {}
-            } message: {
-                Text(detail)
-            }
+        trigger.alert(text + "?", isPresented: $showing) {
+            Button(text, role: danger ? .destructive : nil, action: confirm)
+            Button("Go back", role: .cancel) {}
+        } message: {
+            Text([removalContext ?? "", detail].joinedNonEmpty("\n\n"))
+        }
     }
 }
 

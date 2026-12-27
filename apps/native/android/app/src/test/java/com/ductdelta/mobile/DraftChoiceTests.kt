@@ -47,6 +47,11 @@ class DraftChoiceTests {
             choices[c.draft]?.detail,
         )
         assertEquals(c, choices[c.draft]?.route)
+        assertEquals(
+            "Repair report\nGrove Bakery\nS/N B13\nOpened 29 Apr 2026, 09:12:22",
+            choices[c.draft]?.removalContext,
+        )
+        assertNotEquals(choices[c.draft]?.removalContext, choices[b.draft]?.removalContext)
     }
 
     @Test
@@ -63,6 +68,10 @@ class DraftChoiceTests {
             job(replacement, "B13", "12").put("version", 4).put("assigned_to", "other"),
         )
         assertEquals("Check job", work.draftChoices(zone)[route.draft]?.detail)
+        assertEquals(
+            "Repair report\nCheck job",
+            work.draftChoices(zone)[route.draft]?.removalContext,
+        )
     }
 
     @Test

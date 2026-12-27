@@ -80,6 +80,9 @@ source paths, schema and web checks describe the earlier client.
   history first. Distinguish unsent edits from a report changed elsewhere.
   Keep readings, address, fault and notes inside their forms.
   Show a damaged entry without a navigation link and preserve the others.
+  Keep opening the draft visually primary. Use a separate red trash
+  icon and text with a 48-point or 48-dp target. Include only the
+  authorized row label in the spoken action and discard confirmation.
   Discard only the precise stored copy the owner reviewed, during the
   same sign-in. A changed draft, receipt or new session ends that review.
   Group draft readings by visit and order them by card sequence. Show the

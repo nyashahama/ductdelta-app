@@ -156,14 +156,14 @@ extension FieldScreen {
                                     }
                                 }
                             }
-                            discardControl(key, earlier: true)
+                            discardControl(key, note.title, earlier: true)
                         }
                     }
                 } else if let choice = choices[key] {
                     panel {
                         if let target = choice.route {
                             link(
-                                target.page == .job ? "Repair draft" : target.page.rawValue,
+                                choice.title,
                                 target.page == .job ? "doc.text" : "pencil", choice.detail
                             ) {
                                 m.perform { try await m.open(target) }
@@ -171,7 +171,7 @@ extension FieldScreen {
                         } else {
                             warning(choice.detail)
                         }
-                        discardControl(key)
+                        discardControl(key, choice.removalContext)
                     }
                 }
             }
@@ -181,14 +181,14 @@ extension FieldScreen {
         }
     }
 
-    @ViewBuilder private func discardControl(_ key: String, earlier: Bool = false) -> some View {
+    @ViewBuilder private func discardControl(_ key: String, _ context: String, earlier: Bool = false) -> some View {
         if let review = workspace.draftRemoval(key) {
             Confirm(
                 earlier ? "Discard earlier draft" : "Discard draft", "Remove this draft from this phone?",
-                danger: true
+                danger: true, removalContext: context
             ) {
                 m.perform { try workspace.discardDraft(review) }
-            }.id(review)
+            }.id(review).id(context)
         }
     }
 

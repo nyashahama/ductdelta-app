@@ -3,6 +3,11 @@ import Foundation
 struct DraftChoice: Equatable {
     let route: Route?
     let detail: String
+    var title: String {
+        guard let route else { return "Saved draft" }
+        return route.page == .job ? "Repair draft" : route.page.rawValue
+    }
+    var removalContext: String { [title, detail].joinedNonEmpty("\n") }
 }
 
 private func draftRoute(_ key: String, _ draft: Record) -> Route? {

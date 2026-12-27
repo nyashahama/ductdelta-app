@@ -475,23 +475,46 @@ fun Confirm(
     validate: () -> Boolean = { true },
     enabled: Boolean = true,
     shortLabel: String? = null,
+    removalContext: String? = null,
     confirm: () -> Unit,
 ) {
     var visible by remember { mutableStateOf(false) }
-    Action(
-        label,
-        primary = !dangerous,
-        danger = dangerous,
-        enabled = enabled,
-        shortLabel = shortLabel,
-    ) {
-        if (validate()) visible = true
-    }
+    if (removalContext != null) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            TextButton(
+                { if (validate()) visible = true },
+                enabled = enabled,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Row(
+                    Modifier.clearAndSetSemantics {
+                        contentDescription = label + ", " + removalContext.replace("\n", ", ")
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Default.Delete, null, tint = Red, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Copy(label, Red, 16, true)
+                }
+            }
+        }
+    } else
+        Action(
+            label,
+            primary = !dangerous,
+            danger = dangerous,
+            enabled = enabled,
+            shortLabel = shortLabel,
+        ) {
+            if (validate()) visible = true
+        }
     if (visible)
         AlertDialog(
             onDismissRequest = { visible = false },
             title = { Heading(label + "?") },
-            text = { Copy(detail) },
+            text = {
+                Copy(if (removalContext != null) removalContext + "\n\n" + detail else detail)
+            },
             confirmButton = {
                 TextButton({
                     visible = false
