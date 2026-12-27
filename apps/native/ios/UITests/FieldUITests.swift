@@ -408,7 +408,7 @@ final class FieldUITests: XCTestCase {
             XCTAssertTrue(row.label.contains(title))
             XCTAssertTrue(row.label.contains("Page \(number)"))
             XCTAssertTrue(row.label.contains("AR-48 Service Manual"))
-            capture(number == 3 ? "90-specifications" : "91-fault-codes")
+            XCTAssertTrue(row.label.contains("Text saved"))
             row.tap()
             XCTAssertTrue(app.staticTexts["Manual page"].firstMatch.waitForExistence(timeout: 15))
             if number == 3 {
@@ -422,12 +422,18 @@ final class FieldUITests: XCTestCase {
             XCTAssertTrue(caution.waitForExistence(timeout: 15))
             tap("Back")
             // No swipe on return. Even after Next page, restore the row originally chosen.
+            let list = app.scrollViews.firstMatch
             let returned = XCTNSPredicateExpectation(
                 predicate: NSPredicate { object, _ in
-                    guard let row = object as? XCUIElement else { return false }
-                    return row.exists && row.isHittable
+                    guard let row = object as? XCUIElement, row.exists, row.isHittable, list.exists else {
+                        return false
+                    }
+                    let frame = row.frame
+                    let viewport = list.frame
+                    return frame.minY >= viewport.minY - 1 && frame.maxY <= viewport.maxY + 1
                 }, object: app.buttons["reference-" + id].firstMatch)
             XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 15), .completed, title)
+            capture(number == 3 ? "90-specifications" : "91-fault-codes")
         }
     }
 
