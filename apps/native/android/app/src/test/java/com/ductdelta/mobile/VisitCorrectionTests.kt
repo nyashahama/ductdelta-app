@@ -189,6 +189,13 @@ class VisitCorrectionTests {
                 "correct-b" to "12",
             )
         assertEquals(listOf("Pa", "inWC"), edit.units(specs))
+        val reversed = specs.toList().reversed().toMap()
+        for (source in listOf("Pa", "inWC")) {
+            assertEquals(edit.units(specs), meterUnits(source, specs).keys.toList())
+            assertEquals(edit.units(specs), meterUnits(source, reversed).keys.toList())
+        }
+        assertEquals(listOf("kPa"), meterUnits("kPa", specs).keys.toList())
+        assertTrue(meterUnits("unknown", specs).isEmpty())
         assertNull(edit.entry(mapOf(edit.field to "42.00"), specs))
         assertNull(edit.entry(mapOf(edit.field to "43", edit.unitField to "kPa"), specs))
         assertNull(edit.entry(mapOf(edit.field to "43", edit.unitField to "unknown"), specs))

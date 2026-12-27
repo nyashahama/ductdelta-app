@@ -30,10 +30,7 @@ data class VisitCorrection(
     val unitField
         get() = "unit-$field"
 
-    fun units(specs: Map<String, UnitSpec>): List<String> {
-        val source = specs[unit]?.dimension?.takeIf { it.isNotBlank() } ?: return emptyList()
-        return specs.filterValues { it.dimension == source }.keys.sorted()
-    }
+    fun units(specs: Map<String, UnitSpec>): List<String> = meterUnits(unit, specs).keys.toList()
 
     fun selectedUnit(fields: Map<String, String>) = fields[unitField].orEmpty().ifEmpty { unit }
 

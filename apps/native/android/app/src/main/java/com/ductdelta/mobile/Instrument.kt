@@ -219,7 +219,7 @@ fun FieldModel.Reading(card: Record) {
     val expected = card.obj("expected")
     val source = expected.str("unit")
     val preferred = preferredUnit(source, company.str("unit_system"))
-    val compatible = specs.filter { it.value.dimension == specs[source]?.dimension }
+    val compatible = meterUnits(source, specs)
     val unit = field("unit").ifBlank { preferred }
     val spec = compatible[unit]
     if (spec == null) {

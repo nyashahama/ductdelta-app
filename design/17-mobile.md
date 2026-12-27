@@ -2236,7 +2236,9 @@ The keypad, instrument and correction editor require a unit compatible with
 the measurement, even when offline. A technician can add a note or skip a
 measurement with a reason. Typed answers are available on questions and inspections.
 For temperature, gauge pressure and differential pressure, start a new
-measurement in the company’s preferred system. The keypad follows the meter
+measurement in the company’s preferred system. Keep the unit controls in a
+fixed order across both phones, the keypad and the correction editor. Show
+°C before °F, kPa before psig and Pa before in. WC. The keypad follows the meter
 unit the technician selects, including when a draft resumes. Express the dial,
 expected range and difference in that unit. Convert a tolerance as a difference.
 Compare the unrounded reading against the original range with the same tolerance

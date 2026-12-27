@@ -5,6 +5,13 @@ import java.math.RoundingMode
 import kotlin.math.abs
 import kotlin.math.max
 
+// Keep the same touch targets in the entry and correction screens, independent
+// of JSON key order, the preferred system, and the selected unit.
+fun meterUnits(source: String, specs: Map<String, UnitSpec>): Map<String, UnitSpec> {
+    val dimension = specs[source]?.dimension?.takeIf { it.isNotBlank() } ?: return emptyMap()
+    return specs.filterValues { it.dimension == dimension }.toSortedMap()
+}
+
 fun preferredUnit(unit: String, system: String): String =
     when (unit) {
         "degF",

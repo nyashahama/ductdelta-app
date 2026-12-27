@@ -14,8 +14,7 @@ struct VisitCorrection: Equatable {
     var unitField: String { "unit-" + field }
 
     func units(_ specs: [String: UnitSpec]) -> [String] {
-        guard let source = specs[unit], !source.dimension.isEmpty else { return [] }
-        return specs.filter { $0.value.dimension == source.dimension }.keys.sorted()
+        meterUnits(unit, specs)
     }
 
     func selectedUnit(_ fields: [String: String]) -> String {

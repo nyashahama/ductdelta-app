@@ -57,16 +57,14 @@ struct ReadingInstrument: View {
     private var source: String { expected.str("unit") }
     private var preferred: String { preferredUnit(source, m.company.str("unit_system")) }
     private var unit: String { m.field("unit").fallback(preferred) }
-    private var compatible: [String: UnitSpec] {
-        m.specs.filter { $0.value.dimension == m.specs[source]?.dimension }
-    }
+    private var compatible: [String] { meterUnits(source, m.specs) }
     private var raw: String { m.field("reading") }
     private var compact: Bool { UIScreen.main.bounds.height < 775 || size > .xLarge }
     private var short: Bool { UIScreen.main.bounds.height < 620 }
 
     var body: some View {
         let visibleUnit = unit
-        if let spec = compatible[visibleUnit] {
+        if compatible.contains(visibleUnit), let spec = m.specs[visibleUnit] {
             let number = spec.parse(raw)
             let unusual = number.map(spec.unusual) ?? false
             display(spec, number)
@@ -156,11 +154,11 @@ struct ReadingInstrument: View {
     private var units: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 4) {
-                ForEach(compatible.keys.sorted(), id: \.self) { key in
+                ForEach(compatible, id: \.self) { key in
                     Button {
                         m.set("unit", key)
                     } label: {
-                        Text(compatible[key]?.label ?? key).font(.custom("Geist-SemiBold", size: 15))
+                        Text(m.specs[key]?.label ?? key).font(.custom("Geist-SemiBold", size: 15))
                             .padding(.horizontal, 8).frame(minWidth: 48, minHeight: 48)
                             .foregroundStyle(unit == key ? Color.white : .ink)
                             .background(unit == key ? Color.cobalt : .mist, in: Capsule())
@@ -168,23 +166,23 @@ struct ReadingInstrument: View {
                 }
             }.fixedSize()
             Menu {
-                ForEach(compatible.keys.sorted(), id: \.self) { key in
-                    Button(compatible[key]?.label ?? key) { m.set("unit", key) }
+                ForEach(compatible, id: \.self) { key in
+                    Button(m.specs[key]?.label ?? key) { m.set("unit", key) }
                 }
             } label: {
                 HStack(spacing: 3) {
-                    Text(compatible[unit]?.label ?? unit).font(.custom("Geist-SemiBold", size: 15))
+                    Text(m.specs[unit]?.label ?? unit).font(.custom("Geist-SemiBold", size: 15))
                         .lineLimit(1).minimumScaleFactor(0.8)
                     Image(systemName: "chevron.down").font(.caption)
                 }.padding(.horizontal, 6).frame(minWidth: 48, minHeight: 48)
                     .foregroundStyle(.white).background(Color.cobalt, in: Capsule())
-            }.accessibilityLabel("Change unit").accessibilityValue(compatible[unit]?.label ?? unit)
+            }.accessibilityLabel("Change unit").accessibilityValue(m.specs[unit]?.label ?? unit)
         }
     }
 
     private func controls(_ spec: UnitSpec, _ visibleUnit: String) -> some View {
         HStack(spacing: 0) {
-            if compatible.count > 1 { units } else { copy(compatible[unit]?.label ?? unit, .cobalt, 16, true) }
+            if compatible.count > 1 { units } else { copy(m.specs[unit]?.label ?? unit, .cobalt, 16, true) }
             Spacer(minLength: 0)
             ForEach([-1, 1], id: \.self) { direction in
                 let enabled = adjustReading(raw, direction, visibleUnit, spec) != nil

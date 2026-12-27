@@ -1,5 +1,11 @@
 import Foundation
 
+// Entry and correction share one stable order for the unit controls.
+func meterUnits(_ source: String, _ specs: [String: UnitSpec]) -> [String] {
+    guard let dimension = specs[source]?.dimension, !dimension.trimmed.isEmpty else { return [] }
+    return specs.filter { $0.value.dimension == dimension }.keys.sorted()
+}
+
 func preferredUnit(_ unit: String, _ system: String) -> String {
     switch unit {
     case "degF", "degC": return system == "metric" ? "degC" : "degF"

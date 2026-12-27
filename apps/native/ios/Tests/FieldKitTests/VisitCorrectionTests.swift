@@ -99,6 +99,11 @@ final class VisitCorrectionTests: XCTestCase {
         ]
         let fields = [edit.field: "42.00", edit.unitField: "inWC", "unit-correct-b": "Pa", "correct-b": "12"]
         XCTAssertEqual(edit.units(specs), ["Pa", "inWC"])
+        for source in ["Pa", "inWC"] {
+            XCTAssertEqual(meterUnits(source, specs), edit.units(specs))
+        }
+        XCTAssertEqual(meterUnits("kPa", specs), ["kPa"])
+        XCTAssertTrue(meterUnits("unknown", specs).isEmpty)
         XCTAssertNil(edit.entry([edit.field: "42.00"], specs))
         XCTAssertNil(edit.entry([edit.field: "43", edit.unitField: "kPa"], specs))
         XCTAssertNil(edit.entry([edit.field: "43", edit.unitField: "unknown"], specs))
