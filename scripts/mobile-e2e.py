@@ -1891,7 +1891,10 @@ def resume_live_day(page, session_url):
     page.route(path, lambda route: pending.append(route), times=1)
     with page.expect_request(path, timeout=WAIT):
         page.goto(base + "/")
-    saved = page.get_by_text("Saved visit", exact=True)
+    # Back can briefly leave both the visit header and the Day card mounted.
+    # Only the saved status on this work order tells us whether Day recovered.
+    card = page.get_by_test_id(f"job-{day['diagnose_job']}")
+    saved = card.get_by_text("Saved visit", exact=True)
     expect(page.get_by_test_id("visit-preview")).to_contain_text("Measure the fan side", timeout=3500)
     shot(page, "10a-checking-visit")
     expect(saved).to_be_visible()
@@ -1908,6 +1911,7 @@ def resume_live_day(page, session_url):
         before_card(pending[0])
     assert stream.value.headers.get("last-event-id") == "1"
     expect(saved).to_have_count(0, timeout=WAIT)
+    expect(card).to_be_visible(timeout=WAIT)
 
 
 def open_slow_day(page):
