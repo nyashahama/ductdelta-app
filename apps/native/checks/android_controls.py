@@ -51,8 +51,8 @@ def append_report_cause(read, send, previous, suffix):
         raise AssertionError("Check the complete Confirmed cause before submitting the edit")
 
 
-def report_save_target(read, cause, height, density):
-    """Wait for the actual Save edits button above the emulator keyboard."""
+def keyboard_target(read, action, value, height, density):
+    """Wait for a form action above the keyboard with the intended editor focused."""
     # The IME can report itself visible while the footer is still at the
     # bottom of the phone. That old position can become the space bar.
     # These portrait emulators need more than 128 dp for the open keyboard.
@@ -63,14 +63,14 @@ def report_save_target(read, cause, height, density):
         nodes = app_nodes(read())
         fields = [node for node in nodes if node.get("class") == "android.widget.EditText"
                   and node.get("focused") == "true"]
-        if len(fields) != 1 or fields[0].get("text") != cause:
+        if len(fields) != 1 or fields[0].get("text") != value:
             previous = None
             continue
         targets = []
         for node in nodes:
             if node.get("clickable") != "true" or node.get("enabled") != "true":
                 continue
-            if not any("Save edits" in (child.get("text"), child.get("content-desc"))
+            if not any(action in (child.get("text"), child.get("content-desc"))
                        for child in node.iter("node") if child.get("package") == package):
                 continue
             bounds = list(map(int, re.findall(r"-?\d+", node.get("bounds", ""))))
@@ -82,7 +82,7 @@ def report_save_target(read, cause, height, density):
         if len(targets) == 1 and targets[0][1] == previous:
             return targets[0][0]
         previous = targets[0][1] if len(targets) == 1 else None
-    raise AssertionError("Save edits must settle above the keyboard with the exact cause")
+    raise AssertionError(f"{action} must settle above the keyboard with the expected text")
 
 
 def saved_sync_button(nodes, status, saved, density):

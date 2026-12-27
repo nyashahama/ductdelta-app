@@ -9,8 +9,8 @@ from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
 from android_controls import (
-    app_nodes, append_report_cause, day_rail, decline_microphone, issue_choices, launch_timings, library_swipe,
-    move_to_end, package, report_save_target, restored_manual_row, saved_heading, saved_sync_button,
+    app_nodes, append_report_cause, day_rail, decline_microphone, issue_choices, keyboard_target, launch_timings,
+    library_swipe, move_to_end, package, restored_manual_row, saved_heading, saved_sync_button,
 )
 
 out = pathlib.Path("android-shots")
@@ -788,6 +788,21 @@ def check_fault_codes():
     assert not any(n.get("text") == "Remove code 1" for n in screen().iter("node"))
 
 
+def form_action(action, value):
+    height = int(re.findall(r"\d+x(\d+)", shell("wm size"))[-1])
+    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
+    try:
+        target = keyboard_target(
+            lambda: find(action, action=True, snapshot=True), action, value, height, density,
+        )
+    except AssertionError:
+        shot("failed-form-keyboard")
+        raise
+    wait_keyboard(True)
+    print(action, "keyboard target", target.get("bounds"), "height", height, "density", density)
+    return target
+
+
 def save_report_edit(suffix):
     tap("Edit report",True)
     find("Confirmed cause",True)
@@ -804,16 +819,7 @@ def save_report_edit(suffix):
         wait_keyboard(True)
         cause = "Restricted airflow" if suffix == "at filter" else "Restricted airflow at filter"
         append_report_cause(lambda: find("android.widget.EditText", action=True), shell, cause, suffix)
-        height = int(re.findall(r"\d+x(\d+)", shell("wm size"))[-1])
-        density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
-        try:
-            target = report_save_target(
-                lambda: find("Save edits", action=True, snapshot=True), cause + " " + suffix, height, density,
-            )
-        except AssertionError:
-            shot("failed-report-keyboard")
-            raise
-        print("Report keyboard target", target.get("bounds"), "height", height, "density", density)
+        target = form_action("Save edits", cause + " " + suffix)
         if suffix == "at filter":
             shot("45-typing-report")
             shell("input keyevent KEYCODE_BACK")
@@ -1002,7 +1008,7 @@ try:
     tap("android.widget.EditText")
     wait_keyboard(True)
     shell("input text","Check%sfan%scoil")
-    find("Create job",action=True)
+    form_action("Create job", "Check fan coil")
     shot("48-job-keyboard")
     shell("input keyevent KEYCODE_BACK")
     wait_keyboard(False)
@@ -1092,9 +1098,9 @@ try:
     shell("settings put secure show_ime_with_hard_keyboard 1")
     tap("android.widget.EditText")
     wait_keyboard(True)
-    find("Start diagnosis",action=True)
+    target = form_action("Start diagnosis", "Freezer temperature rising")
     shot("49-issue-keyboard")
-    tap("Start diagnosis")
+    tap_node(target)
     wait_keyboard(False)
 finally:
     if previous == "null":

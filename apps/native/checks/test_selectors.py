@@ -178,10 +178,37 @@ class FieldSelectorTests(unittest.TestCase):
                 move_to_end(lambda: node, events.append, expected)
         self.assertEqual(events, [])
 
-    def test_report_save_waits_for_the_keyboard_to_move_the_target(self):
-        from android_controls import report_save_target
+    def test_job_and_diagnosis_keep_their_action_above_the_keyboard(self):
+        from android_controls import keyboard_target
 
-        def frame(box, text="Restricted airflow at filter Conflict"):
+        def frame(action, words, bounds):
+            return fromstring(f"""<hierarchy>
+                <node package="{package}" text="{action}"/>
+                <node package="{package}" class="android.widget.EditText" focused="true" text="{words}"/>
+                <node package="{package}" clickable="true" enabled="true" bounds="{bounds}">
+                    <node package="{package}" text="{action}"/>
+                </node>
+            </hierarchy>""")
+
+        # These are the measured bounds before and after the Android 16 keyboard opens.
+        for action, words in (("Create job", "Check fan coil"), ("Start diagnosis", "Freezer temperature rising")):
+            with self.subTest(action=action):
+                low = frame(action, words, "[33,1966][1047,2131]")
+                high = frame(action, words, "[33,1186][1047,1351]")
+                wrong = frame("Save edits", words, "[33,1186][1047,1351]")
+                frames = iter([low, low, high, wrong, high, high])
+                self.assertIs(keyboard_target(lambda: next(frames), action, words, 2280, 440), high[2])
+                self.assertIsNone(next(frames, None))
+                for stale in (low, wrong, frame(action, words[:-1], "[33,1186][1047,1351]")):
+                    with self.assertRaisesRegex(AssertionError, action):
+                        keyboard_target(lambda: stale, action, words, 2280, 440)
+
+    def test_report_save_waits_for_the_keyboard_to_move_the_target(self):
+        from android_controls import keyboard_target
+
+        words = "Restricted airflow at filter Conflict"
+
+        def frame(box, text=words):
             tree = fromstring(f"""<hierarchy>
                 <node package="{package}" class="android.widget.EditText" focused="true" text="{text}"/>
                 <node package="{package}" clickable="true" enabled="true" bounds="{box}">
@@ -195,12 +222,12 @@ class FieldSelectorTests(unittest.TestCase):
         moving = frame("[33,1480][1047,1645]")
         settled = frame("[33,1186][1047,1351]")
         frames = iter([low, low, moving, settled, settled])
-        target = report_save_target(lambda: next(frames), "Restricted airflow at filter Conflict", 2280, 440)
+        target = keyboard_target(lambda: next(frames), "Save edits", words, 2280, 440)
         self.assertIs(target, settled[1])
 
         def blocked(nodes):
             with self.assertRaisesRegex(AssertionError, "Save edits"):
-                report_save_target(lambda: nodes, "Restricted airflow at filter Conflict", 2280, 440)
+                keyboard_target(lambda: nodes, "Save edits", words, 2280, 440)
         blocked(low)
         blocked(frame("[33,1186][1047,1351]", "Restricted airflow at filter Conflict "))
         blocked(frame("[33,1186][1047,1190]"))
@@ -211,7 +238,7 @@ class FieldSelectorTests(unittest.TestCase):
             blocked(nodes)
 
     def test_report_save_requires_two_consecutive_matching_positions(self):
-        from android_controls import report_save_target
+        from android_controls import keyboard_target
         def frame(y):
             return fromstring(f"""<hierarchy>
                 <node package="{package}" class="android.widget.EditText" focused="true" text="Cause"/>
@@ -221,7 +248,7 @@ class FieldSelectorTests(unittest.TestCase):
             </hierarchy>""")
         first, second = frame(330), frame(334)
         nodes = iter([first, [], first, second, second])
-        self.assertIs(report_save_target(lambda: next(nodes), "Cause", 1136, 320), second[1])
+        self.assertIs(keyboard_target(lambda: next(nodes), "Save edits", "Cause", 1136, 320), second[1])
         self.assertIsNone(next(nodes, None))
 
     def test_report_edit_checks_the_caret_and_exact_value_before_saving(self):
