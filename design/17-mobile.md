@@ -177,6 +177,9 @@ source paths, schema and web checks describe the earlier client.
   Offer Review matching unit on the job and in Sync. Stack the two sites
   and equipment labels, flag different sites or models, show the full
   draft, and make the reviewed nameplate available to enlarge on request.
+  In read-only draft reviews identify any text kept for the unselected
+  service result as draft text. Leave it out of the submitted report
+  and the normal copy of a service correction.
 - If a repair draft has no selected unit on its assigned job, show the
   saved site and Check unit in Drafts. Open the work order first. Put
   View repair draft above Identify unit, with the unfinished report

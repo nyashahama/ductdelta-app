@@ -4,6 +4,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CopyEditsTests {
+    @Test
+    fun earlierReviewDistinguishesDraftTextFromTheChosenServiceResult() {
+        val form =
+            mapOf(
+                "restored" to "Airflow 480",
+                "unverified" to "Power off",
+                "_previousVerification" to "Old reading",
+            )
+        val first = editSummary(form, earlier = true)
+        assertTrue(first.contains("Draft verification\nAirflow 480"))
+        assertTrue(first.contains("Draft reason\nPower off"))
+        assertTrue(first.contains("Previous check\nOld reading"))
+        assertFalse(first.contains("Service at visit"))
+        val withResult = form + ("result" to "restored")
+        val chosen = editSummary(withResult, earlier = true)
+        assertTrue(chosen.contains("Verification\nAirflow 480"))
+        assertFalse(chosen.contains("Draft verification"))
+        assertTrue(chosen.contains("Draft reason\nPower off"))
+        assertFalse(editSummary(withResult).contains("Power off"))
+    }
+
     private val source =
         RepairEvidence(
             obj("step" to 4, "seq" to 12),

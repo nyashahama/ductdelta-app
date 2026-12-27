@@ -75,6 +75,11 @@ private func repairSummary(
     case "unverified": add("Reason", value("unverified"))
     default: if confirmed != nil { add("Previous check", value("_previousVerification")) }
     }
+    if earlier {
+        if result != "restored" { add("Draft verification", value("restored")) }
+        if result != "unverified" { add("Draft reason", value("unverified")) }
+        add("Previous check", value("_previousVerification"))
+    }
     add("Fault codes", value("codes"))
     add("Pending fault codes", value("pendingCode"))
     let rows = SupplyRows(fields)

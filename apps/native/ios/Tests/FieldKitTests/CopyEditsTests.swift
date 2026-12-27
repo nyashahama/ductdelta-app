@@ -3,6 +3,21 @@ import XCTest
 @testable import FieldKit
 
 final class CopyEditsTests: XCTestCase {
+    func testEarlierReviewDistinguishesDraftTextFromTheChosenServiceResult() {
+        var form = ["restored": "Airflow 480", "unverified": "Power off", "_previousVerification": "Old reading"]
+        let first = editSummary(form, earlier: true)
+        XCTAssertTrue(first.contains("Draft verification\nAirflow 480"))
+        XCTAssertTrue(first.contains("Draft reason\nPower off"))
+        XCTAssertTrue(first.contains("Previous check\nOld reading"))
+        XCTAssertFalse(first.contains("Service at visit"))
+        form["result"] = "restored"
+        let chosen = editSummary(form, earlier: true)
+        XCTAssertTrue(chosen.contains("Verification\nAirflow 480"))
+        XCTAssertFalse(chosen.contains("Draft verification"))
+        XCTAssertTrue(chosen.contains("Draft reason\nPower off"))
+        XCTAssertFalse(editSummary(form).contains("Power off"))
+    }
+
     private let source = RepairEvidence(
         card: ["step": 4, "seq": 12], unit: "degF",
         spec: UnitSpec(label: "°F", dimension: "temperature", normal: [0, 130], hard: [-459, 2000]), before: 55.25)
