@@ -44,7 +44,10 @@ func heading(_ text: String, _ size: CGFloat = 23, _ color: Color = .ink) -> som
 
 func kicker(_ text: String, _ color: Color = .onSecondary) -> some View {
     Text(text.uppercased()).font(.custom("GeistMono-Medium", size: 12, relativeTo: .footnote))
-        .tracking(0.6).foregroundStyle(color).frame(maxWidth: .infinity, alignment: .leading)
+        .tracking(0.6).foregroundStyle(color)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 1)
+        .frame(maxWidth: .infinity, alignment: .leading)
 }
 
 func panel<Content: View>(_ color: Color = .mist, @ViewBuilder content: () -> Content) -> some View {

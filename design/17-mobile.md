@@ -85,8 +85,10 @@ source paths, schema and web checks describe the earlier client.
 - On an open job, unit, visit, log or service report, mark a saved copy
   above the details. Use the copy’s own save time in the company time
   zone, adding the full date outside the current day. Omit a missing or
-  invalid timestamp. Keep the status with the queue count. When coverage
-  drops, keep the copy marked until that record is confirmed again. Never
+  invalid timestamp. Keep the status with the queue count. Both lines
+  form one full-width Sync button, including the space between the lines.
+  Let the work order number and status grow vertically with the text.
+  When coverage drops, keep the copy marked until that record is confirmed again. Never
   mark a different record, pending job, unsent form or refused change.
 - In Sync distinguish Waiting to send, Awaiting confirmation and Needs
   attention. Save the attempt on the phone before sending a batch, without

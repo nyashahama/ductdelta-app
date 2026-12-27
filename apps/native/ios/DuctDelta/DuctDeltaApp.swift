@@ -40,6 +40,35 @@ struct DuctDeltaApp: App {
     }
 }
 
+// The count and saved time form one button even as the user opens a different
+// record. One Text keeps the line break inside the same accessibility target.
+private struct SyncStrip: View {
+    let status: String
+    let saved: String
+    let open: () -> Void
+
+    private var label: Text {
+        let count = Text(verbatim: status).font(.custom("Geist-SemiBold", size: 15))
+        guard !saved.isEmpty else { return count }
+        let stamp = Text(verbatim: saved).font(.custom("Geist-Medium", size: 14))
+        return Text("\(count)\n\(stamp)")
+    }
+
+    var body: some View {
+        Button(action: open) {
+            label.multilineTextAlignment(.center).lineSpacing(1)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .foregroundStyle(.white).background(Color.navy)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel(status)
+            .accessibilityValue(saved)
+            .accessibilityHint("Opens Sync to review changes")
+    }
+}
+
 struct FieldScreen: View {
     let m: FieldModel
     @Environment(\.scenePhase) private var phase
@@ -427,21 +456,8 @@ struct FieldScreen: View {
         if route.page != .sync && (workspace.offline || !workspace.queue.isEmpty) {
             let status =
                 workspace.queue.isEmpty && !saved.isEmpty ? "Offline" : workspace.counts.status(workspace.offline)
-            Button {
-                m.go(.sync)
-            } label: {
-                VStack(spacing: 1) {
-                    Text(status).font(.custom("Geist-SemiBold", size: 15))
-                    if !saved.isEmpty { Text(saved).font(.custom("Geist-Medium", size: 14)) }
-                }
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 48).background(Color.navy)
-                // The middle of the two-line banner can land between the text runs.
-                .contentShape(Rectangle())
-            }.buttonStyle(.plain)
-                .accessibilityLabel(status).accessibilityValue(saved)
-                .accessibilityHint("Opens Sync to review changes")
-                .id(route)
+            SyncStrip(status: status, saved: saved) { m.go(.sync) }
+                .zIndex(1)
         } else if !saved.isEmpty {
             Text(saved).font(.custom("Geist-Medium", size: 15))
                 .padding(.horizontal, 8).padding(.vertical, 7).frame(maxWidth: .infinity)

@@ -272,14 +272,24 @@ final class FieldUITests: XCTestCase {
         XCTAssertEqual(
             XCTWaiter.wait(for: [ready], timeout: 15), .completed,
             title + " expected, found " + (status.value as? String ?? "no saved time"))
-        XCTAssertTrue(status.isHittable, "Open Sync from " + title)
-        XCTAssertGreaterThanOrEqual(status.frame.height, 48)
-        capture(image)
-        // Report every issue on both screens in this run. All findings still fail the test.
+        // Keep the geometry, audit and real tap in the same run even if the
+        // simulator reports a failed hit test. Every finding still fails this test.
         let previous = continueAfterFailure
         continueAfterFailure = true
         defer { continueAfterFailure = previous }
-        try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .textClipped])
+        let hittable = XCTNSPredicateExpectation(
+            predicate: NSPredicate { element, _ in
+                guard let button = element as? XCUIElement else { return false }
+                return button.exists && button.isHittable
+            }, object: status)
+        XCTAssertEqual(XCTWaiter.wait(for: [hittable], timeout: 5), .completed, "Open Sync from " + title)
+        XCTAssertGreaterThanOrEqual(status.frame.height, 48)
+        XCTAssertEqual(status.frame.width, app.frame.width, accuracy: 1)
+        capture(image)
+        try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .textClipped]) { issue in
+            print("Accessibility issue", title, issue.compactDescription, issue.element?.debugDescription ?? "")
+            return false
+        }
     }
 
     private func checkRestoredDay() throws {
