@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -56,7 +57,18 @@ class MainActivity : ComponentActivity() {
             if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
             else window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         }
+        if (BuildConfig.DEBUG) {
+            fullyDrawnReporter.addOnReportDrawnListener {
+                val elapsed =
+                    android.os.SystemClock.uptimeMillis() -
+                        android.os.Process.getStartUptimeMillis()
+                android.util.Log.i("DuctDeltaStart", "ready-ms=$elapsed")
+            }
+        }
         setContent {
+            // The first frame can still be checking access. Wait for the
+            // user to be able to act on the restored screen.
+            ReportDrawnWhen { !model.opening && !model.busy }
             MaterialTheme(
                 colorScheme =
                     lightColorScheme(

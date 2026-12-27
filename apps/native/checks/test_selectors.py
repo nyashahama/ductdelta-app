@@ -9,6 +9,20 @@ from android_controls import app_nodes
 
 
 class FieldSelectorTests(unittest.TestCase):
+    def test_cold_launch_keeps_activity_and_interaction_times_separate(self):
+        from android_controls import launch_timings
+        old = "Starting: Intent\nStatus: ok\nThisTime: 870\nTotalTime: 995\nWaitTime: 1020\nComplete\n"
+        current = "Status: ok\nLaunchState: COLD\nTotalTime: 1150\nWaitTime: 1192\nComplete\n"
+        self.assertEqual(launch_timings(old, "ready-ms=1522\n"), (995, 1522))
+        self.assertEqual(launch_timings(current, "ready-ms=1370\r\n"), (1150, 1370))
+        for invalid in ("", "other-ms=15", "ready-ms=3\nready-ms=2", "ready-ms=-1"):
+            with self.assertRaises(AssertionError):
+                launch_timings(current, invalid)
+        for invalid in ("", "Status: ok\nWaitTime: 995", current.replace("COLD", "WARM"),
+                        current.replace("ok", "timeout")):
+            with self.assertRaises(AssertionError):
+                launch_timings(invalid, "ready-ms=1522")
+
     def test_emulator_launcher_and_keyboard_cannot_receive_field_input(self):
         tree = fromstring("""<hierarchy>
             <node package="com.android.launcher3" class="android.widget.EditText"/>

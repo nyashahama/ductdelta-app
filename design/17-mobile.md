@@ -20,6 +20,9 @@ source paths, schema and web checks describe the earlier client.
   DuctDelta mark, progress and Checking access and saved work. Keep sign-in,
   job details and navigation hidden. Offer Retry if local recovery fails.
   A mandatory update takes precedence over the progress message.
+  Android reports a fully drawn activity after access checks and blocking
+  requests finish. The preview also logs the elapsed milliseconds without
+  account or job details.
 - On iPhone keep login material in Keychain, bound to an installation marker.
   Store private files under protected Application Support, excluded from
   backup. On Android keep encrypted records in the no-backup directory with

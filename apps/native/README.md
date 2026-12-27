@@ -147,6 +147,14 @@ fixture. Run them separately on disposable devices.
   to test three attachments, zoom and removal at 320 × 568 dp. API 36+
   runs the earlier database check.
 
+On Android the tour force-stops the signed-in app once online and once
+with the fixture offline. It checks for an enabled job and records
+`online-startup.txt` and `offline-startup.txt`. Android reports the
+first frame via `am start -W`. The debug app reports elapsed uptime from
+process start to the first ready draw, after the access and loading gates.
+These measurements have different starting points. Treat each as one
+emulator sample. Repeat on the reference phone with a signed build.
+
 On each phone, edit the prefilled symptom. The walkthrough cancels a
 replacement, checks the edited words, then confirms restoring the original.
 It declines the system microphone prompt, checks that the reported

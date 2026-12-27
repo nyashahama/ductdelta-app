@@ -1,6 +1,17 @@
 """Keep walkthrough interactions inside the isolated native preview."""
 
+import re
+
 package = "com.ductdelta.mobile.nativepreview"
+
+
+def launch_timings(start, log):
+    """Compare a cold start's first frame and the new process's ready draw."""
+    fields = dict(re.findall(r"^(\w+):[ \t]+(\S+)", start, re.M))
+    ready = re.findall(r"^ready-ms=(\d+)$", log.replace("\r", ""), re.M)
+    assert fields.get("Status") == "ok" and fields.get("LaunchState", "COLD") == "COLD", fields
+    assert fields.get("TotalTime", "").isdigit() and len(ready) == 1, (fields, ready)
+    return int(fields["TotalTime"]), int(ready[0])
 
 
 def app_nodes(nodes):

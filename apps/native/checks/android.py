@@ -7,7 +7,7 @@ import time
 from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
-from android_controls import app_nodes, decline_microphone, move_to_end, package
+from android_controls import app_nodes, decline_microphone, launch_timings, move_to_end, package
 
 out = pathlib.Path("android-shots")
 out.mkdir(exist_ok=True)
@@ -88,6 +88,21 @@ def find(text, scroll=False, action=False, *, contains=False):
     print("Visible packages", sorted({n.get("package", "") for n in nodes}))
     print("Preview labels", [n.get("text") for n in app_nodes(nodes) if n.get("text") and not n.get("text").isdigit()])
     raise AssertionError(f"Missing {text}")
+
+
+def cold_day(connection):
+    """Take a single sample on a force-stopped, signed-in preview."""
+    shell("am force-stop", package)
+    start = shell("am start -W -n", package + "/com.ductdelta.mobile.MainActivity")
+    find("Your day")
+    find("Civic Center", action=True)
+    pid = shell("pidof", package).strip()
+    assert pid.isdigit(), pid
+    raw = shell("logcat", "-d", "-b", "main", "-v", "raw", "--pid=" + pid, "-s", "DuctDeltaStart:I")
+    first, ready = launch_timings(start, raw)
+    line = f"{connection} first_frame_ms={first} process_to_ready_ms={ready}"
+    print(line, flush=True)
+    (out / (connection + "-startup.txt")).write_text(line + "\n")
 
 
 def tap(text, scroll=False):
@@ -307,10 +322,8 @@ def lost_note_receipt():
             shell("settings put secure show_ime_with_hard_keyboard",previous)
     banner = "Offline · 1 waiting"
     find(banner)
-    shell("am force-stop",package)
-    shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
+    cold_day("offline")
     find(banner)
-    find("Your day")
     assert all(n.get("text") != "Review earlier work" for n in screen().iter("node"))
     shot("33-offline-day")
     tap("Library")
@@ -658,6 +671,7 @@ find("Your day")
 find("Civic Center")
 find("Open profile")
 shot("02-day")
+cold_day("online")
 find_job()
 tap("Continue visit",True)
 find("Enter reading",True)
