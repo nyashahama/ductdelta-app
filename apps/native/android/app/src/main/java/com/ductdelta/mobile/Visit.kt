@@ -187,10 +187,7 @@ fun FieldModel.Visit() {
         }
     } else {
         if (symptom.isNotBlank()) VisitSymptom(symptom, false)
-        Kicker(
-            if (route.page == Page.EVIDENCE) "Latest synced evidence · Read only"
-            else "Visit log · Read only"
-        )
+        Kicker(visitRecordLabel(status, evidence = route.page == Page.EVIDENCE))
         val identity = LogEquipment(view, currentWork, user.id)
         Copy(identity.label)
         if (identity.changed) {
@@ -230,7 +227,7 @@ fun FieldModel.Visit() {
             )
             if (events.lastOrNull()?.str("kind") == "error")
                 Action("Try guidance again", false) { observation("resumed", obj()) }
-        } else Kicker(status.words())
+        }
     }
     val proposal = if (active && !correcting) proposalFeedback(view) else null
     proposal?.let { key(it.seq) { FlagProposal(it) } }
@@ -264,7 +261,7 @@ fun FieldModel.Visit() {
     if (active && !correcting) UnsentCorrections(latest?.field)
     var gallery by remember { mutableStateOf<PhotoGallery?>(null) }
     gallery?.let { EvidenceViewer(it) { gallery = null } }
-    Heading("Visit log", 21)
+    if (route.page != Page.LOG) Heading("Visit log", 21)
     var limit by remember(route) { mutableIntStateOf(VisitLog.BATCH_SIZE) }
     val log = VisitLog(events, limit)
     for (index in log.indices) key(index) {

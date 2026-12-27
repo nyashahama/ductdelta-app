@@ -1,5 +1,18 @@
 package com.ductdelta.mobile
 
+fun visitRecordLabel(status: String, evidence: Boolean = false): String {
+    if (evidence) return "Latest synced evidence · Read only"
+    val label =
+        when (status) {
+            "active" -> "Diagnosis active"
+            "abandoned" -> "Diagnosis ended"
+            "concluded" -> "Diagnosis concluded"
+            "closed" -> "Visit closed"
+            else -> return "Read only"
+        }
+    return label + " · Read only"
+}
+
 // Only limit rendering. Safety checks and photo galleries still use the full visit.
 class VisitLog(events: List<Record>, limit: Int = BATCH_SIZE) {
     companion object {

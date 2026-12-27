@@ -3,6 +3,15 @@ import XCTest
 @testable import FieldKit
 
 final class VisitLogTests: XCTestCase {
+    func testReadOnlyHeaderDistinguishesEndingADiagnosisFromClosingAVisit() {
+        XCTAssertEqual(visitRecordLabel("active"), "Diagnosis active · Read only")
+        XCTAssertEqual(visitRecordLabel("abandoned"), "Diagnosis ended · Read only")
+        XCTAssertEqual(visitRecordLabel("concluded"), "Diagnosis concluded · Read only")
+        XCTAssertEqual(visitRecordLabel("closed"), "Visit closed · Read only")
+        XCTAssertEqual(visitRecordLabel("unknown"), "Read only")
+        XCTAssertEqual(visitRecordLabel("active", evidence: true), "Latest synced evidence · Read only")
+    }
+
     func testAnActiveLogMayNameTheLinkedUnitButNeverFillAnEndedSnapshot() {
         let visit: Record = ["id": "v", "job_id": "j", "status": "active"]
         let job: Record = [

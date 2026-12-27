@@ -150,6 +150,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue((log.value as? String)?.contains("Contacted a lead · 1 step") == true)
         capture("68-ended-job")
         log.tap()
+        XCTAssertTrue(app.staticTexts["DIAGNOSIS ENDED · READ ONLY"].firstMatch.waitForExistence(timeout: 15))
         let serial = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "A1850")).firstMatch
         XCTAssertTrue(serial.waitForExistence(timeout: 30))
         let message = reveal(app.staticTexts["Called Sam"].firstMatch)
@@ -321,7 +322,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Enter reading"].firstMatch.waitForExistence(timeout: 30))
         capture("04-visit")
         tap("Visit log")
-        XCTAssertTrue(app.staticTexts["VISIT LOG · READ ONLY"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["DIAGNOSIS ACTIVE · READ ONLY"].firstMatch.waitForExistence(timeout: 15))
         XCTAssertTrue(
             app.staticTexts["Current unit · Aero · AR-48 · A1452"].firstMatch.waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["Note"].exists)

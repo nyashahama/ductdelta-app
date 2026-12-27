@@ -1,5 +1,18 @@
 import Foundation
 
+func visitRecordLabel(_ status: String, evidence: Bool = false) -> String {
+    if evidence { return "Latest synced evidence · Read only" }
+    let label: String
+    switch status {
+    case "active": label = "Diagnosis active"
+    case "abandoned": label = "Diagnosis ended"
+    case "concluded": label = "Diagnosis concluded"
+    case "closed": label = "Visit closed"
+    default: return "Read only"
+    }
+    return label + " · Read only"
+}
+
 /// Only limit rendering. Safety checks and photo galleries still use the full visit.
 struct VisitLog {
     static let batchSize = 12

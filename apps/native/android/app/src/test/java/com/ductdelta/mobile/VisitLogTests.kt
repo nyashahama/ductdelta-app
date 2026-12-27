@@ -6,6 +6,19 @@ import org.junit.Test
 
 class VisitLogTests {
     @Test
+    fun readOnlyHeaderDistinguishesEndingADiagnosisFromClosingAVisit() {
+        assertEquals("Diagnosis active · Read only", visitRecordLabel("active"))
+        assertEquals("Diagnosis ended · Read only", visitRecordLabel("abandoned"))
+        assertEquals("Diagnosis concluded · Read only", visitRecordLabel("concluded"))
+        assertEquals("Visit closed · Read only", visitRecordLabel("closed"))
+        assertEquals("Read only", visitRecordLabel("unknown"))
+        assertEquals(
+            "Latest synced evidence · Read only",
+            visitRecordLabel("active", evidence = true),
+        )
+    }
+
+    @Test
     fun anActiveLogMayNameTheLinkedUnitButNeverFillAnEndedSnapshot() {
         val visit = obj("id" to "v", "job_id" to "j", "status" to "active")
         val job =

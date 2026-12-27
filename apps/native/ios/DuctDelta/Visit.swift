@@ -116,7 +116,7 @@ extension FieldScreen {
                 }
             } else {
                 if !symptom.isEmpty { VisitSymptom(text: symptom, inLog: false) }
-                kicker(route.page == .evidence ? "Latest synced evidence · Read only" : "Visit log · Read only")
+                kicker(visitRecordLabel(status, evidence: route.page == .evidence))
                 let identity = LogEquipment(session, m.currentWork, m.user.id)
                 copy(identity.label)
                 if identity.changed {
@@ -164,8 +164,6 @@ extension FieldScreen {
                     if events.last?.str("kind") == "error" {
                         action("Try guidance again", primary: false) { observe("resumed", [:]) }
                     }
-                } else {
-                    kicker(status.words)
                 }
             }
             let proposal = active && !correcting ? proposalFeedback(session) : nil
@@ -176,7 +174,7 @@ extension FieldScreen {
             }
             if active && !correcting { tools }
             if active && !correcting { unsentCorrections(latest?.field) }
-            heading("Visit log", 21)
+            if route.page != .log { heading("Visit log", 21) }
             VisitEntries(events: events) { row, transcript in
                 logRow(row, events: events, transcript: transcript, active: active, stopped: stopped || missing)
             }
