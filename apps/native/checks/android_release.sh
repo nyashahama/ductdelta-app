@@ -57,6 +57,8 @@ with TemporaryDirectory() as tmp:
                 if any(re.fullmatch(r"META-INF/[^/]+\.SF", name, re.I) for name in archive.namelist()):
                     sys.exit(f"{path} unexpectedly signed")
             else:
+                # Check the offsets in the installable APK. Play repackages the bundle.
+                subprocess.run([aapt.with_name("zipalign"), "-c", "-P", "16", "4", path], check=True)
                 result = subprocess.run([aapt.with_name("apksigner"), "verify", path], text=True, capture_output=True)
                 if result.returncode != 1 or "Missing META-INF/MANIFEST.MF" not in result.stderr:
                     sys.exit(f"{path} expected an unsigned APK, got {result.stderr or 'a valid signature'}")

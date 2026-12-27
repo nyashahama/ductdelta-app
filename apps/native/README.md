@@ -185,7 +185,10 @@ the offline Data & privacy explanation. Review the shared explanation
 against the current [privacy notice](../site/src/pages/privacy.astro)
 and active service providers before submitting.
 The Android script checks the APK and App Bundle, including
-rejection of missing origin and invalid build numbers. The iPhone script
+rejection of missing origin and invalid build numbers. It uses the SDK’s
+zipalign (Build Tools 35 or later) to check 16 KiB page alignment of
+uncompressed native libraries in the APK. Also verify the final Play split
+on a 16 KiB device before distribution. The iPhone script
 checks the device family, orientation, appearance, camera and microphone
 explanations, privacy manifest and transport exceptions in the compiled app. These builds are
 for verification only. The checks use no store credentials and upload nothing.
