@@ -163,11 +163,11 @@ fun Workspace.unitReplacement(id: String): UnitReplacement? {
             form.keys().asSequence().any { form.opt(it) !is String } ||
                 form.str("_fixCount") != "0" ||
                 form.str("_evidence") != "\nclear\n\n" ||
-                guidedRepair { form.str(it) } ||
-                form.has("_original")
+                guidedRepair { form.str(it) }
         )
             return null
         fields = form.keys().asSequence().associateWith { form.str(it) }
+        if (!SupplyRows(fields).reviewableManualDraft) return null
     }
     val approval = UnitApproval(snapshot, draft, target, job.str("reported_fault"))
     return UnitReplacement(approval, create, entered, existing, fields)

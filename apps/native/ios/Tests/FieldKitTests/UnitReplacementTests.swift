@@ -27,6 +27,23 @@ final class UnitReplacementTests: XCTestCase {
         XCTAssertNil(work.unitReplacement(s.job))
     }
 
+    @MainActor func testRejectsHiddenDraftFieldsAndUnrelatedWork() async throws {
+        let s = sample
+        let work = try ServiceStub().restore()
+        try work.store("/jobs/" + s.job, s.order)
+        try work.enqueue([s.refused, s.selection])
+        for extra in [
+            ["_plate": "hidden"], ["qty10": "4"], ["accepted": "yes"], ["_fixCount": "1"], ["_evidence": "another"],
+            ["unknown": "value"],
+        ] {
+            try work.saveDraft(s.source.draft, fields: s.fields.merging(extra) { _, v in v })
+            XCTAssertNil(work.unitReplacement(s.job), String(describing: extra))
+        }
+        try work.saveDraft(s.source.draft, fields: nil)
+        try work.store("/jobs/" + s.job, s.order.adding(["assigned_to": "someone-else", "version": 3]))
+        XCTAssertNil(work.unitReplacement(s.job))
+    }
+
     @MainActor func testRestoreOnlyAnExactManualFirstClose() async throws {
         let s = sample
         let work = try ServiceStub().restore()

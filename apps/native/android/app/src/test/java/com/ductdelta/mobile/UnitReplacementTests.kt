@@ -31,6 +31,32 @@ class UnitReplacementTests {
     }
 
     @Test
+    fun rejectsHiddenDraftFieldsAndUnrelatedWork() = runBlocking {
+        val s = UnitConflictTestsData()
+        val work = ServiceStub().restore()
+        work.store("/jobs/" + s.job, s.order)
+        work.enqueue(listOf(s.refused, s.selection))
+        for (extra in
+            listOf(
+                "_plate" to "hidden",
+                "qty10" to "4",
+                "accepted" to "yes",
+                "_fixCount" to "1",
+                "_evidence" to "another",
+                "unknown" to "value",
+            )) {
+            work.saveDraft(s.source.draft, Record(s.fields + extra))
+            assertNull(extra.first, work.unitReplacement(s.job))
+        }
+        work.saveDraft(s.source.draft, null)
+        work.store(
+            "/jobs/" + s.job,
+            s.order.adding(obj("assigned_to" to "someone-else", "version" to 3)),
+        )
+        assertNull(work.unitReplacement(s.job))
+    }
+
+    @Test
     fun restoreOnlyAnExactManualFirstClose() = runBlocking {
         val s = UnitConflictTestsData()
         val work = ServiceStub().restore()

@@ -32,6 +32,43 @@ class SupplyRows(private val fields: Map<String, String>) {
     private val nextGas = nextIndex("gas", GAS_LIMIT, gasKey)
     val parts = (0 until (nextPart ?: 0)).filterNot { value("removePart$it") == "yes" }
     val gas = (0 until (nextGas ?: 0)).filterNot { value("removeGas$it") == "yes" }
+    // Incomplete values are safe to preserve. Hidden or unallocated rows
+    // must stay with the original unit until reviewed separately.
+    val reviewableManualDraft: Boolean
+        get() {
+            if (
+                nextPart == null ||
+                    nextGas == null ||
+                    parts.size > PART_LIMIT ||
+                    gas.size > GAS_LIMIT
+            )
+                return false
+            val known =
+                mutableSetOf(
+                    "_fixCount",
+                    "_evidence",
+                    "symptom",
+                    "root_cause",
+                    "action",
+                    "notes",
+                    "codes",
+                    "pendingCode",
+                    "parts",
+                    "gas",
+                    "result",
+                    "restored",
+                    "unverified",
+                    "_previousVerification",
+                )
+            for (i in 0 until nextPart) for (name in
+                listOf("part", "qty", "desc", "removePart")) known.add(name + i)
+            for (i in 0 until nextGas) for (name in
+                listOf("type", "charged", "recovered", "removeGas")) known.add(name + i)
+            return fields.all { (name, value) ->
+                name in known || (name == "proposal" || name == "accepted") && value.isEmpty()
+            }
+        }
+
     val canAddPart = nextPart != null && parts.size < PART_LIMIT
     val canAddGas = nextGas != null && gas.size < GAS_LIMIT
 

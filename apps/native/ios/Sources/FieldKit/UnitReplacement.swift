@@ -117,7 +117,7 @@ extension Workspace {
             guard edits == [source.draft], let stored = draftRemoval(source.draft),
                 let form = drafts[source.draft] as? [String: String],
                 form["_fixCount"] == "0", form["_evidence"] == "\nclear\n\n", !guidedRepair(form),
-                form["_original"] == nil
+                SupplyRows(form).reviewableManualDraft
             else { return nil }
             fields = form
             draft = stored

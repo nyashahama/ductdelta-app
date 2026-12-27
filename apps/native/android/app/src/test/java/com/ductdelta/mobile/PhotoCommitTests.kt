@@ -1,6 +1,7 @@
 package com.ductdelta.mobile
 
 import java.io.IOException
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
@@ -28,6 +29,37 @@ class PhotoCommitTests {
             if (bytes != null && fail.isNotEmpty() && fail in key) throw IOException("Storage full")
             base.write(key, bytes)
         }
+    }
+
+    @Test
+    fun fullJournalDoesNotRemoveTheNameplateOrMoveTheDraft() = runBlocking {
+        val api = ServiceStub()
+        val sample = UnitConflictTestsData()
+        val initial = api.restore()
+        initial.store("/jobs/" + sample.job, sample.order)
+        val create =
+            sample.refused.adding(
+                obj("body" to sample.entered.adding(obj("nameplate_photo_key" to "uploaded")))
+            )
+        initial.enqueueWithCapture(listOf(create, sample.selection), create.id, bytes, "photo")
+        initial.saveDraft(sample.source.draft, Record(sample.fields))
+        val disk = PhotoStore(api.storage)
+        val work = Workspace(api.origin, api, disk).apply { restore() }
+        api.request = { path, _ ->
+            if (path.startsWith("/jobs/")) sample.order else sample.existing
+        }
+        val approval = requireNotNull(work.unitReplacement(sample.job)).approval
+        disk.fail = "\nwork"
+        assertEquals(
+            "Storage full",
+            runCatching { work.replaceUnit(approval) }.exceptionOrNull()?.message,
+        )
+        val copy = api.restore()
+        assertEquals(copy.queue.map { it.id }, work.queue.map { it.id })
+        val verified = requireNotNull(copy.unitReplacement(sample.job))
+        assertEquals(sample.fields, verified.fields)
+        assertArrayEquals(bytes, copy.reviewPlate(verified.approval))
+        assertFalse(copy.drafts.has(sample.target.draft))
     }
 
     @Test

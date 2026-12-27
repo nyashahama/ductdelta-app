@@ -21,6 +21,31 @@ final class PhotoCommitTests: XCTestCase {
     ]
     private let bytes = Data([5, 4, 3, 2, 1])
 
+    @MainActor func testFullJournalDoesNotRemoveTheNameplateOrMoveTheDraft() async throws {
+        let api = ServiceStub()
+        let sample = UnitConflictTestsData()
+        let initial = try api.restore()
+        try initial.store("/jobs/" + sample.job, sample.order)
+        let create = sample.refused.adding(["body": sample.entered.adding(["nameplate_photo_key": "uploaded"])])
+        try initial.enqueueWithCapture([create, sample.selection], row: create.id, bytes: bytes, kind: "photo")
+        try initial.saveDraft(sample.source.draft, fields: sample.fields)
+        let disk = PhotoStore(api.storage)
+        let work = Workspace(origin: api.origin, api: api, storage: disk)
+        try work.restore()
+        api.request = { path, _ in path.hasPrefix("/jobs/") ? sample.order : sample.existing }
+        let approval = try XCTUnwrap(work.unitReplacement(sample.job)?.approval)
+        disk.fail = "\nwork"
+        do {
+            try await work.replaceUnit(approval)
+            XCTFail("Expected storage failure")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("Storage full")) }
+        let copy = try api.restore()
+        XCTAssertEqual(copy.queue.map(\.id), work.queue.map(\.id))
+        let verified = try XCTUnwrap(copy.unitReplacement(sample.job))
+        XCTAssertEqual(verified.fields, sample.fields)
+        XCTAssertEqual(try copy.reviewPlate(verified.approval), bytes)
+        XCTAssertNil(copy.drafts[sample.target.draft])
+    }
     @MainActor func testPreviewRetriesBothMediaAndJournalWritesBeforeRelease() async throws {
         let api = ServiceStub()
         let initial = try api.restore()

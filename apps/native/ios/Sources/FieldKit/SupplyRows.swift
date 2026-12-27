@@ -40,6 +40,26 @@ struct SupplyRows {
         gas = (0..<(nextGas ?? 0)).filter { fields["removeGas\($0)"]?.trimmed != "yes" }
     }
 
+    // A reviewed draft may contain partial numbers, but every detail must
+    // belong to a known field and an allocated row.
+    var reviewableManualDraft: Bool {
+        guard let nextPart, let nextGas, parts.count <= Self.partLimit, gas.count <= Self.gasLimit else {
+            return false
+        }
+        var known: Set<String> = [
+            "_fixCount", "_evidence", "symptom", "root_cause", "action", "notes", "codes", "pendingCode", "parts",
+            "gas", "result", "restored", "unverified", "_previousVerification",
+        ]
+        for i in 0..<nextPart {
+            for name in ["part", "qty", "desc", "removePart"] { known.insert(name + String(i)) }
+        }
+        for i in 0..<nextGas {
+            for name in ["type", "charged", "recovered", "removeGas"] { known.insert(name + String(i)) }
+        }
+        return fields.allSatisfy { name, value in
+            known.contains(name) || (["proposal", "accepted"].contains(name) && value.isEmpty)
+        }
+    }
     var canAddPart: Bool { nextPart != nil && parts.count < Self.partLimit }
     var canAddGas: Bool { nextGas != nil && gas.count < Self.gasLimit }
 

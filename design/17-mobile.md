@@ -168,6 +168,8 @@ source paths, schema and web checks describe the earlier client.
   Compare the original selection, job version and assignment. Only a
   single dependent first manual report or its matching unfinished draft
   can move with a reviewed replacement. Keep all other work separate.
+  Preserve unfinished amounts. An unrecognized field, attachment or
+  reference to a missing supply row blocks the transfer.
   On confirmation recheck the equipment and assignment online. Replace
   the failed group with one new selection in the same local write that
   preserves the draft. Release the reviewed local photo after that save.
