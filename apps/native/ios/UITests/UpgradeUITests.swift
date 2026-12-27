@@ -138,7 +138,7 @@ final class UpgradeUITests: XCTestCase {
             app.launch()
             _ = ready("Check access again")
             XCTAssertTrue(app.staticTexts["Update DuctDelta"].exists)
-            XCTAssertTrue(app.staticTexts["1 change waiting to sync · 2 saved drafts"].exists)
+            XCTAssertTrue(app.staticTexts["1 change waiting to sync · 3 saved drafts"].exists)
             XCTAssertTrue(
                 app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Latest recorded save"))
                     .firstMatch.exists)
@@ -189,6 +189,10 @@ final class UpgradeUITests: XCTestCase {
         let draft = ready("New job", value: "No site selected")
         XCTAssertFalse(
             app.buttons.matching(NSPredicate(format: "value == %@", "Private unrelated note")).firstMatch.exists)
+        // The earlier conflict left an edit on this phone. The import
+        // and equipment review must preserve it alongside the two other drafts.
+        XCTAssertTrue(app.buttons["Edit report"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["Repair report"].firstMatch.exists)
         capture("20-drafts")
         draft.tap()
         let issue = app.descendants(matching: .any).matching(identifier: "fault").firstMatch

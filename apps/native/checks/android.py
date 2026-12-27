@@ -322,7 +322,7 @@ def check_update():
         shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
         find("Update DuctDelta")
         find("Check access again",action=True)
-        find("1 change waiting to sync · 2 saved drafts")
+        find("1 change waiting to sync · 3 saved drafts")
         find("Latest recorded save",contains=True)
         find("Ask your company administrator for the latest version.")
         for node in screen().iter("node"):
@@ -978,6 +978,9 @@ if int(shell("getprop ro.build.version.sdk").strip()) >= 36:
     tap("Saved drafts",True)
     find("No site selected",True)
     assert not any("Earlier compressor note" in node.get("text","") for node in screen().iter("node"))
+    # The earlier edit survives beside the new job and recovered repair.
+    find("Edit report")
+    find("Repair report")
     shot("20-drafts")
     tap("New job",True)
     find("Earlier compressor note",True)
