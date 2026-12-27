@@ -20,15 +20,30 @@ import androidx.compose.ui.unit.*
 internal fun useNavigationRail(width: Float, height: Float): Boolean =
     width >= 456f && height < 400f
 
+// Keep Review safety stop fixed. When the remaining list cannot fit the
+// warning, scroll the header with Day instead. Measure inside system bars.
+// The estimate allows for a transient progress line and rounded row heights.
+internal fun scrollDayHeader(width: Float, height: Float, line: Float): Boolean {
+    val rail = useNavigationRail(width, height)
+    val field = if (rail) width - 96f else width
+    val top = 56f + 48f + 4f
+    val tabs = if (rail) 0f else 90f
+    val action = if (field < 360f) 110f else 72f
+    val warning = (if (field < 400f) 3 else 2) * line + 24f
+    return height < top + tabs + action + warning
+}
+
 @Composable
 internal fun FieldModel.FieldFrame(
     showTabs: Boolean,
     compact: Boolean,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.(scrollHeader: Boolean) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().background(White).safeDrawingPadding().imePadding()) {
         val rail = showTabs && useNavigationRail(maxWidth.value, maxHeight.value)
         val shortRail = maxHeight < 240.dp
+        val line = with(LocalDensity.current) { 23.sp.toDp().value }
+        val short = showTabs && scrollDayHeader(maxWidth.value, maxHeight.value, line)
         Row(Modifier.fillMaxSize()) {
             if (rail) {
                 val scroll =
@@ -50,7 +65,7 @@ internal fun FieldModel.FieldFrame(
                 Modifier.weight(1f).fillMaxHeight(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                content()
+                content(short && route.page == Page.DAY)
                 if (showTabs && !rail) {
                     HorizontalDivider(color = Border)
                     Row(
@@ -63,6 +78,7 @@ internal fun FieldModel.FieldFrame(
                             Modifier.weight(1f).padding(horizontal = 2.dp),
                             rail = false,
                             compact = compact,
+                            short = short,
                         )
                     }
                 }
@@ -72,7 +88,12 @@ internal fun FieldModel.FieldFrame(
 }
 
 @Composable
-private fun FieldModel.FieldTabs(modifier: Modifier, rail: Boolean, compact: Boolean) {
+private fun FieldModel.FieldTabs(
+    modifier: Modifier,
+    rail: Boolean,
+    compact: Boolean,
+    short: Boolean = false,
+) {
     val scale = LocalDensity.current.fontScale
     val factor = minOf(scale, if (compact) 1.2f else 1.5f) / scale
     listOf(
@@ -102,7 +123,7 @@ private fun FieldModel.FieldTabs(modifier: Modifier, rail: Boolean, compact: Boo
                     fontFamily = Face,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = (13f * factor).sp,
-                    lineHeight = if (rail) (18f * factor).sp else 18.sp,
+                    lineHeight = if (rail || short) (18f * factor).sp else 18.sp,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                 )

@@ -322,6 +322,12 @@ def check_landscape_day(banner):
                 return
             time.sleep(0.5)
         shot("failed")
+        for node in app_nodes(nodes):
+            flags = ("selected", "enabled", "clickable", "scrollable")
+            if any(node.get(key) == "true" for key in ("selected", "clickable", "scrollable")):
+                print("Day layout", node.get("bounds"),
+                      {key: node.get(key) for key in flags},
+                      [n.get("text") for n in node.iter("node") if n.get("text")])
         raise AssertionError("Expected a side rail, room to read Day and a pinned visit")
     finally:
         shell("wm user-rotation", rotation)

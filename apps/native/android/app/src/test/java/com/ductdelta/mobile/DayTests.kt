@@ -18,6 +18,21 @@ class DayTests {
         )
 
     @Test
+    fun dayHeaderScrollsBeforeAStopBecomesTallerThanTheList() {
+        // Inside system bars. Keep the header fixed on the two 320 × 568 cases.
+        assertFalse(scrollDayHeader(320f, 496f, 39f))
+        assertFalse(scrollDayHeader(520f, 296f, 39f))
+        assertFalse(scrollDayHeader(320f, 408f, 23f))
+        // Small phone in both orientations and two split-screen windows.
+        assertTrue(scrollDayHeader(320f, 408f, 39f))
+        assertTrue(scrollDayHeader(432f, 296f, 39f))
+        assertTrue(scrollDayHeader(456f, 296f, 39f))
+        assertTrue(scrollDayHeader(360f, 348f, 39f))
+        assertTrue(scrollDayHeader(360f, 288f, 39f))
+        assertFalse(scrollDayHeader(781f, 369f, 39f))
+    }
+
+    @Test
     fun largeReturnCardCanScrollAwayWithoutLosingTheDayAction() {
         assertFalse(scrollDayShortcut(Page.LIBRARY, 496f, 17f))
         assertTrue(scrollDayShortcut(Page.LIBRARY, 496f, 28f))

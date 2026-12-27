@@ -177,7 +177,16 @@ source paths, schema and web checks describe the earlier client.
   Keep the active visit action pinned on Day. At 568 by 320 dp with 200%
   text, scrolling to a safety stop must reveal its whole message above
   Review safety stop while offline. Use the bottom bar at other sizes.
-  Keep the same order and accessible names in both layouts.
+  Keep the same order and accessible names in both layouts. Day is a
+  selected tab while New job remains a button.
+- On Android reserve space for the offline alert, navigation and the active
+  visit on Day. If the remaining height cannot show a complete safety
+  instruction, let the title bar and Sync message scroll with the jobs.
+  Keep Review safety stop within reach. Reserve space for the alert
+  before a loss of connectivity so a new status cannot change how
+  the list scrolls. On windows under 400 dp high abbreviate the weekday
+  and month and trim padding around History and Choose job. Keep both
+  touch targets at least 48 dp tall.
 - With the Android keyboard open, fit the focused form label and as many
   lines as the usable height allows. Respect the text setting. Longer
   entries scroll within the field until the keyboard is closed. Submitting

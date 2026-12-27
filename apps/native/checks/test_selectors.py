@@ -44,10 +44,22 @@ class FieldSelectorTests(unittest.TestCase):
             y = 56 + index * 144
             root.append(fromstring(f"""<node package="{package}" clickable="true" enabled="true"
                 bounds="[12,{y}][178,{y+136}]"><node text="{label}"/></node>"""))
+        root.append(fromstring(f"""<node package="{package}" text="Your day"
+            bounds="[232,376][512,475]"/>"""))
+        for x, label in [(616, "Choose job"), (904, "Open profile")]:
+            root.append(fromstring(f"""<node package="{package}" clickable="true" enabled="true"
+                bounds="[{x},378][{x+96},474]" content-desc="{label}"/>"""))
+        # Compose exposes a selected Tab with no click action.
+        root[2].set("clickable", "false")
+        root[2].set("selected", "true")
         self.assertTrue(day_rail(list(root), 320))
+        root[2].set("selected", "false")
+        self.assertFalse(day_rail(list(root), 320))
+        root[2].set("selected", "true")
         for i, wrong in [(0, "[192,256][1040,318]"), (1, "[212,430][1020,628]"),
                          (2, "[12,56][178,150]"), (3, "[210,200][370,336]"),
-                         (4, "[12,180][178,320]")]:
+                         (4, "[12,180][178,320]"), (6, "[232,421][512,496]"),
+                         (7, "[600,416][884,496]"), (8, "[904,422][1000,496]")]:
             old = root[i].get("bounds")
             root[i].set("bounds", wrong)
             self.assertFalse(day_rail(list(root), 320))

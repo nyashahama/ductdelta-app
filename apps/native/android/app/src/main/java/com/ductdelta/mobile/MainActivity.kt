@@ -225,7 +225,7 @@ private fun FieldModel.FieldApp() {
             },
         )
     revision // recompose the shell after a workspace transaction
-    FieldFrame(showTabs = tabs && !typing, compact = compact) {
+    val header: @Composable () -> Unit = {
         if (signedIn && !workspace.updateRequired) {
             if (meter?.inlineBack != true || record.length() == 0) {
                 Row(
@@ -308,6 +308,9 @@ private fun FieldModel.FieldApp() {
                 }
             }
         }
+    }
+    FieldFrame(showTabs = tabs && !typing, compact = compact) { scrollHeader ->
+        if (!scrollHeader) header()
         if (busy && (!opening || workspace.updateRequired))
             LinearProgressIndicator(Modifier.fillMaxWidth())
         if (checkingPlan) Copy("Checking the office plan…", size = 15)
@@ -364,74 +367,80 @@ private fun FieldModel.FieldApp() {
                     .onSizeChanged { viewport = it.height }
                     .then(measureList)
                     .verticalScroll(scroll)
-                    .padding(
-                        horizontal =
-                            if (!signedIn) signIn.page.dp else if (compact) 14.dp else 20.dp
-                    )
-                    .padding(
-                        top = if (typing || page == Page.READING) 4.dp else 12.dp,
-                        bottom = meter?.bottom?.dp ?: 24.dp,
-                    ),
-                verticalArrangement =
-                    Arrangement.spacedBy(
-                        if (!signedIn && typing) 8.dp
-                        else if (meter != null) meter.sectionGap.dp
-                        else if (compact) 12.dp else 16.dp
-                    ),
             ) {
-                if (
-                    error.isNotEmpty() &&
-                        !(workspace.updateRequired && error == refusal(426, obj())) &&
-                        (signedIn || locked || workspace.updateRequired || origin.isEmpty())
-                )
-                    Alert(error, true)
-                if (
-                    !workspace.updateRequired &&
-                        notice.isNotEmpty() &&
-                        !(page == Page.VISIT && notice == "Saved")
-                )
-                    Panel(Sky) { Copy(notice, OnSecondary, 15, true) }
-                when {
-                    origin.isEmpty() -> {
-                        Heading("Setup incomplete")
-                        Copy(
-                            "This build needs a valid DuctDelta server address. Contact your administrator."
+                if (scrollHeader) header()
+                Column(
+                    Modifier.fillMaxWidth()
+                        .padding(
+                            horizontal =
+                                if (!signedIn) signIn.page.dp else if (compact) 14.dp else 20.dp
                         )
-                    }
-                    workspace.updateRequired -> UpdateGate()
-                    opening -> {
-                        val minHeight = with(LocalDensity.current) { window.height.toDp() * 0.72f }
-                        Column(
-                            Modifier.fillMaxWidth().heightIn(min = minHeight),
-                            verticalArrangement =
-                                Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Logo()
-                            CircularProgressIndicator(
-                                Modifier.size(28.dp),
-                                color = Blue,
-                                strokeWidth = 3.dp,
-                            )
-                            Text(
-                                "Checking access and saved work…",
-                                fontFamily = Face,
-                                fontSize = 16.sp,
-                                color = Muted,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        .padding(
+                            top = if (typing || page == Page.READING) 4.dp else 12.dp,
+                            bottom = meter?.bottom?.dp ?: 24.dp,
+                        ),
+                    verticalArrangement =
+                        Arrangement.spacedBy(
+                            if (!signedIn && typing) 8.dp
+                            else if (meter != null) meter.sectionGap.dp
+                            else if (compact) 12.dp else 16.dp
+                        ),
+                ) {
+                    if (
+                        error.isNotEmpty() &&
+                            !(workspace.updateRequired && error == refusal(426, obj())) &&
+                            (signedIn || locked || workspace.updateRequired || origin.isEmpty())
+                    )
+                        Alert(error, true)
+                    if (
+                        !workspace.updateRequired &&
+                            notice.isNotEmpty() &&
+                            !(page == Page.VISIT && notice == "Saved")
+                    )
+                        Panel(Sky) { Copy(notice, OnSecondary, 15, true) }
+                    when {
+                        origin.isEmpty() -> {
+                            Heading("Setup incomplete")
+                            Copy(
+                                "This build needs a valid DuctDelta server address. Contact your administrator."
                             )
                         }
-                    }
-                    locked -> Action("Retry") { start() }
-                    !signedIn -> Login(typing, signIn)
-                    else ->
-                        CompositionLocalProvider(
-                            LocalManualViewport provides manualViewport,
-                            LocalTypingHeight provides if (typing) viewport else 0,
-                        ) {
-                            if (inList) DayDock(inList = true)
-                            Content(page, revision)
+                        workspace.updateRequired -> UpdateGate()
+                        opening -> {
+                            val minHeight =
+                                with(LocalDensity.current) { window.height.toDp() * 0.72f }
+                            Column(
+                                Modifier.fillMaxWidth().heightIn(min = minHeight),
+                                verticalArrangement =
+                                    Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Logo()
+                                CircularProgressIndicator(
+                                    Modifier.size(28.dp),
+                                    color = Blue,
+                                    strokeWidth = 3.dp,
+                                )
+                                Text(
+                                    "Checking access and saved work…",
+                                    fontFamily = Face,
+                                    fontSize = 16.sp,
+                                    color = Muted,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                )
+                            }
                         }
+                        locked -> Action("Retry") { start() }
+                        !signedIn -> Login(typing, signIn)
+                        else ->
+                            CompositionLocalProvider(
+                                LocalManualViewport provides manualViewport,
+                                LocalTypingHeight provides if (typing) viewport else 0,
+                            ) {
+                                if (inList) DayDock(inList = true)
+                                Content(page, revision)
+                            }
+                    }
                 }
             }
         if (signedIn && !workspace.updateRequired && !locked) {

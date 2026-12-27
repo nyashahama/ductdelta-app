@@ -180,8 +180,11 @@ walkthrough prints those measurements for comparison with the capture.
 
 The Android 15 emulator also turns the offline Day screen sideways at
 568 × 320 dp and 200% type. Capture 93 shows the four navigation actions
-beside the work list. The check requires at least 80 dp for scrolling,
-48 dp touch targets and a separate Continue visit action below the list.
+beside the work list. The check requires Day to be selected, the other
+three navigation actions to be available and at least 80 dp for scrolling.
+It also checks the full Your day heading, 48 dp touch targets including
+the job picker and profile, and a separate Continue visit action below
+the list.
 It restores the rotation setting before continuing in portrait.
 
 On Android the tour force-stops the signed-in app once online and once

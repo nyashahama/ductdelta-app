@@ -42,15 +42,26 @@ private fun FieldModel.DayHeader(
     val count =
         if (hasMore) "All jobs" else if (jobs.size == 1) "1 job" else jobs.size.toString() + " jobs"
     var expanded by remember { mutableStateOf(false) }
+    val short =
+        LocalWindowInfo.current.containerSize.height <
+            with(LocalDensity.current) { 400.dp.roundToPx() }
+    val datePattern = if (short) "EEE, d MMM" else "EEEE, d MMMM"
+    val buttonPadding =
+        if (short) PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+        else ButtonDefaults.TextButtonContentPadding
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 Kicker(
                     if (dayCheck != null) "Checking saved jobs"
-                    else format(Instant.now().toString(), "EEEE, d MMMM")
+                    else format(Instant.now().toString(), datePattern)
                 )
             }
-            TextButton({ go(Page.HISTORY, context = field("assigned")) }) {
+            TextButton(
+                { go(Page.HISTORY, context = field("assigned")) },
+                Modifier.heightIn(min = 48.dp),
+                contentPadding = buttonPadding,
+            ) {
                 Copy("History", Blue, 16, true)
             }
         }
@@ -67,6 +78,7 @@ private fun FieldModel.DayHeader(
                         Modifier.heightIn(min = 48.dp).semantics {
                             contentDescription = "Choose job"
                         },
+                        contentPadding = buttonPadding,
                         colors = ButtonDefaults.textButtonColors(containerColor = Sky),
                     ) {
                         Copy(count, OnSecondary, 15, true)

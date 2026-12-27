@@ -66,7 +66,9 @@ def saved_sync_button(nodes, status, saved, density):
 
 def day_rail(nodes, density):
     """Check the four actions, work list and pinned visit on a short display."""
-    names = ("Day", "Library", "Profile", "New job", "Continue visit")
+    tabs = ("Day", "Library", "Profile", "New job")
+    names = (*tabs, "Continue visit", "Choose job", "Open profile")
+    heading = None
     buttons = {}
     regions = []
     for node in app_nodes(nodes):
@@ -75,24 +77,41 @@ def day_rail(nodes, density):
             continue
         if node.get("scrollable") == "true":
             regions.append(bounds)
-        if node.get("enabled") == "true" and node.get("clickable") == "true":
-            for child in node.iter("node"):
-                if child.get("text") in names:
-                    buttons[child.get("text")] = bounds
+        if node.get("text") == "Your day":
+            heading = bounds
+        if node.get("enabled") != "true":
+            continue
+        for child in node.iter("node"):
+            name = child.get("content-desc") or child.get("text")
+            if name not in names:
+                continue
+            # Compose omits ACTION_CLICK on the currently selected tab.
+            # Require the real selected state for Day and actions on the rest.
+            if name == "Day":
+                if node.get("selected") == "true":
+                    buttons[name] = bounds
+            elif node.get("clickable") == "true":
+                buttons[name] = bounds
     if len(buttons) != len(names):
         return False
     minimum = round(48 * density / 160)
     for left, top, right, bottom in buttons.values():
         if min(right - left, bottom - top) < minimum:
             return False
-    left, top, right, _ = buttons[names[-1]]
-    rail = [buttons[label] for label in names[:-1]]
+    # At the test's 200% type setting the title itself needs at least 48 dp.
+    if heading is None or heading[3] - heading[1] < minimum:
+        return False
+    row = (heading, buttons["Choose job"], buttons["Open profile"])
+    left, top, right, _ = buttons["Continue visit"]
+    rail = [buttons[label] for label in tabs]
     if any(a[3] > b[1] for a, b in zip(rail, rail[1:])):
         return False
     edge = max(b[2] for b in rail)
     # Two lines of a 16 sp warning at 200% type need about 77 dp.
     return any(edge <= x <= left < right <= end and y < bottom <= top
-               and bottom - y >= round(80 * density / 160) for x, y, end, bottom in regions)
+               and bottom - y >= round(80 * density / 160)
+               and all(y <= box[1] < box[3] <= bottom for box in row)
+               for x, y, end, bottom in regions)
 
 
 def library_viewport(nodes):
