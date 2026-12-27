@@ -2,6 +2,9 @@ import XCTest
 
 final class FieldUITests: XCTestCase {
     let app = XCUIApplication()
+    // A 48-point view at a fractional origin measured 47.99999999999997
+    // on a 3x display. Allow floating-point noise, well below one pixel.
+    private let minimumTouchExtent: CGFloat = 48 - 0.000_001
     private let currentJobButton = "job-0199d809-a273-7d9d-84f7-110e64672001"
     private let previousVisitButton = "match-0199d809-a273-7d9d-84f7-110e64672004"
     private let bakeryMatchButton = "match-0199d809-a273-7d9d-84f7-110e64672010"
@@ -58,8 +61,8 @@ final class FieldUITests: XCTestCase {
     private func touchTarget(_ label: String) -> XCUIElement {
         let button = app.buttons[label].firstMatch
         ready(button, label)
-        XCTAssertGreaterThanOrEqual(button.frame.height, 48, label)
-        XCTAssertGreaterThanOrEqual(button.frame.width, 48, label)
+        XCTAssertGreaterThanOrEqual(button.frame.height, minimumTouchExtent, label)
+        XCTAssertGreaterThanOrEqual(button.frame.width, minimumTouchExtent, label)
         return button
     }
 
@@ -283,7 +286,7 @@ final class FieldUITests: XCTestCase {
                 return button.exists && button.isHittable
             }, object: status)
         XCTAssertEqual(XCTWaiter.wait(for: [hittable], timeout: 5), .completed, "Open Sync from " + title)
-        XCTAssertGreaterThanOrEqual(status.frame.height, 48)
+        XCTAssertGreaterThanOrEqual(status.frame.height, minimumTouchExtent, title)
         XCTAssertEqual(status.frame.width, app.frame.width, accuracy: 1)
         capture(image)
         try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .textClipped]) { issue in
