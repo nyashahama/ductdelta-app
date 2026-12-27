@@ -155,6 +155,9 @@ They then cancel one comparison, confirm the existing unit at the reviewed
 address and reopen the first repair as a draft. The server rejects an
 unexpected close or an attempt to replay the refused unit. Only the reviewed
 account's original records and photo may disappear from the old store.
+The server then retires the running version. Both clients must show the
+verified change and draft counts after an offline restart, keep job details
+private, and reopen the original queue after a successful access check.
 
 ### Validate an unsigned build
 

@@ -131,6 +131,34 @@ final class UpgradeUITests: XCTestCase {
         app.terminate()
     }
 
+    private func checkUpdate() throws {
+        let host = URL(string: "http://127.0.0.1:8787/__field/")!
+        for step in ["retire", "disconnect"] {
+            _ = try Data(contentsOf: host.appendingPathComponent(step))
+            app.launch()
+            _ = ready("Check access again")
+            XCTAssertTrue(app.staticTexts["Update DuctDelta"].exists)
+            XCTAssertTrue(app.staticTexts["1 change waiting to sync · 2 saved drafts"].exists)
+            XCTAssertTrue(
+                app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Latest recorded save"))
+                    .firstMatch.exists)
+            XCTAssertTrue(app.staticTexts["Ask your company administrator for the latest version."].exists)
+            XCTAssertFalse(app.buttons["Open App Store"].exists)
+            XCTAssertFalse(app.buttons["1 needs attention"].exists)
+            XCTAssertFalse(queueText(note).exists)
+            if step == "retire" {
+                capture("81-update")
+                app.terminate()
+            }
+        }
+        _ = try Data(contentsOf: host.appendingPathComponent("reconnect"))
+        _ = try Data(contentsOf: host.appendingPathComponent("support"))
+        ready("Check access again").tap()
+        ready("1 needs attention").tap()
+        checkQueue()
+        app.terminate()
+    }
+
     func testConfirmedMoveSurvivesRestart() throws {
         try XCTSkipUnless(
             ProcessInfo.processInfo.environment["DUCTDELTA_UPGRADE"] == "1",
@@ -167,6 +195,7 @@ final class UpgradeUITests: XCTestCase {
         XCTAssertTrue(issue.waitForExistence(timeout: 30))
         XCTAssertEqual(issue.value as? String, note)
         app.terminate()
+        try checkUpdate()
     }
 }
 #endif

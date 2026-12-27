@@ -306,6 +306,31 @@ def lost_note_receipt():
     find("Continue diagnosis",True)
 
 
+def check_update():
+    for step in ("retire", "disconnect"):
+        with urlopen("http://127.0.0.1:8787/__field/"+step, timeout=5) as response:
+            assert response.status == 200
+        shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
+        find("Update DuctDelta")
+        find("Check access again",action=True)
+        find("1 change waiting to sync · 2 saved drafts")
+        find("Latest recorded save",contains=True)
+        find("Ask your company administrator for the latest version.")
+        for node in screen().iter("node"):
+            assert node.get("text") not in ("Open Google Play","1 needs attention")
+            assert "Earlier compressor note" not in node.get("text","")
+        if step == "retire":
+            shot("81-update")
+            shell("am force-stop",package)
+    for step in ("reconnect","support"):
+        with urlopen("http://127.0.0.1:8787/__field/"+step, timeout=5) as response:
+            assert response.status == 200
+    tap("Check access again")
+    tap("1 needs attention",True)
+    find("Reported issue\nEarlier compressor note",True)
+    shell("am force-stop",package)
+
+
 def find_job():
     previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
     compact = int(shell("getprop ro.build.version.sdk").strip()) == 35
@@ -950,4 +975,5 @@ if int(shell("getprop ro.build.version.sdk").strip()) >= 36:
     tap("New job",True)
     find("Earlier compressor note",True)
     shell("am force-stop",package)
+    check_update()
     upgrade.check()

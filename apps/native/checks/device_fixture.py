@@ -19,6 +19,7 @@ class DeviceServer(ThreadingHTTPServer):
         self.log = events if log is None else log
         self.lock = Lock()
         self.offline = False
+        self.retired = False
         self.original = None
         self.receipt = None
         self.replayed = False
@@ -34,10 +35,15 @@ class DeviceHandler(Handler):
         if not super().parse_request():
             return False
         server = self.server
-        if self.command == "GET" and self.path == "/__field/reconnect":
+        if self.command == "GET" and self.path in ("/__field/disconnect", "/__field/reconnect"):
             with server.lock:
-                server.offline = False
-            self.respond({"connected": True})
+                server.offline = self.path.endswith("/disconnect")
+            self.respond({"connected": not server.offline})
+            return False
+        if self.command == "GET" and self.path in ("/__field/retire", "/__field/support"):
+            with server.lock:
+                server.retired = self.path.endswith("/retire")
+            self.respond({"retired": server.retired})
             return False
         if self.command == "GET" and self.path == "/__field/result":
             with server.lock:
@@ -59,6 +65,8 @@ class DeviceHandler(Handler):
 
     def do_GET(self):
         if self.headers.get("Authorization") == "Bearer synthetic":
+            if self.server.retired and self.path == "/v1/me":
+                return self.respond({"code":"upgrade_required"}, 426)
             if self.path == "/v1/jobs/"+upgrade.work_id:
                 return self.respond(self.upgrade_job())
             if self.path == "/v1/assets/"+upgrade.existing["id"]:

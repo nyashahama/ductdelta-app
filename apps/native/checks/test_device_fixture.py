@@ -37,6 +37,19 @@ class LostReplyTests(unittest.TestCase):
             response = connection.getresponse()
             return response.status, json.load(response)
 
+    def test_retirement_persists_through_reconnection_until_restored(self):
+        self.assertEqual(self.call("/v1/me")[0], 200)
+        self.assertEqual(self.call("/__field/retire")[0], 200)
+        self.assertEqual(self.call("/v1/me", token="wrong")[0], 401)
+        self.assertEqual(self.call("/v1/me"), (426, {"code":"upgrade_required"}))
+        self.assertEqual(self.call("/__field/disconnect")[0], 200)
+        with self.assertRaises(RemoteDisconnected):
+            self.call("/v1/me")
+        self.assertEqual(self.call("/__field/reconnect")[0], 200)
+        self.assertEqual(self.call("/v1/me")[0], 426)
+        self.assertEqual(self.call("/__field/support")[0], 200)
+        self.assertEqual(self.call("/v1/me")[0], 200)
+
     def test_matching_equipment_accepts_only_the_reviewed_patch(self):
         job = "/v1/jobs/" + upgrade.work_id
         self.assertEqual(self.call(job,token="wrong")[0],401)
