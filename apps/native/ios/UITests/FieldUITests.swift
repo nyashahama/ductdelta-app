@@ -357,6 +357,7 @@ final class FieldUITests: XCTestCase {
         capture("34-saved-page")
         tap("Back")
         XCTAssertTrue(app.buttons["Open manual"].firstMatch.waitForExistence(timeout: 30))
+        checkSavedPages()
         tap(banner)
         XCTAssertTrue(reveal(app.staticTexts["AWAITING CONFIRMATION"].firstMatch).waitForExistence(timeout: 30))
         XCTAssertTrue(reveal(app.staticTexts["Vent checked"].firstMatch).waitForExistence(timeout: 30))
@@ -373,6 +374,29 @@ final class FieldUITests: XCTestCase {
         tap("Day")
         tap(currentJobButton)
         XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 30))
+    }
+
+    private func checkSavedPages() {
+        for (id, title, number) in [("page", "Specifications", 3), ("fault", "Fault codes", 4)] {
+            let row = reveal("reference-" + id)
+            ready(row, title)
+            XCTAssertTrue(row.label.contains(title))
+            XCTAssertTrue(row.label.contains("Page \(number)"))
+            XCTAssertTrue(row.label.contains("AR-48 Service Manual"))
+            capture(number == 3 ? "90-specifications" : "91-fault-codes")
+            row.tap()
+            XCTAssertTrue(app.staticTexts["Manual page"].firstMatch.waitForExistence(timeout: 15))
+            if number == 3 {
+                let warning = app.staticTexts["Follow the manufacturer’s safety procedures."].firstMatch
+                XCTAssertTrue(warning.waitForExistence(timeout: 15))
+                let next = reveal("Next page")
+                ready(next, "Next page")
+                next.tap()
+            }
+            let caution = app.staticTexts["Check the unit model before using this table."].firstMatch
+            XCTAssertTrue(caution.waitForExistence(timeout: 15))
+            tap("Back")
+        }
     }
 
     private func saveReportEdit(_ suffix: String) {

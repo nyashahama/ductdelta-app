@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -24,20 +25,10 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-
-private val pageTypes =
-    listOf(
-        "" to "All page types",
-        "fault_table" to "Codes",
-        "wiring" to "Wiring",
-        "parts" to "Parts",
-        "procedure" to "Procedure",
-        "spec" to "Specs",
-        "other" to "Other",
-    )
 
 private data class Coverage(val summary: String, val needsDownload: Boolean)
 
@@ -106,7 +97,9 @@ fun FieldModel.Library() {
         if (route.id.isEmpty() || record.id != route.id) return
         val number = record.int("number")
         val saved = route.id in state.available
-        Kicker(joined("Page $number", record.str("kind").words(), state.pageStatus(route.id)))
+        Kicker(
+            joined("Page $number", manualPageType(record.str("kind")), state.pageStatus(route.id))
+        )
         Heading(record.str("document_title"))
         record.strings("warnings").forEach { Alert(it) }
         if (record.flag("temporary"))
@@ -119,15 +112,26 @@ fun FieldModel.Library() {
         SelectionContainer { Copy(record.str("text"), Ink, 17) }
         val previous = state.index.neighbour(route.id, -1, route.context)
         val next = state.index.neighbour(route.id, 1, route.context)
-        if (previous != null || next != null)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (previous != null)
-                    Box(Modifier.weight(1f)) {
+        if (previous != null && next != null) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // Give each label its own row when the body type outgrows two buttons.
+                if (maxWidth < with(LocalDensity.current) { 17.sp.toDp() * 18 }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Action("Previous page", false) { turnPage(previous.id) }
+                        Action("Next page", false) { turnPage(next.id) }
                     }
-                if (next != null)
-                    Box(Modifier.weight(1f)) { Action("Next page", false) { turnPage(next.id) } }
+                } else
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            Action("Previous page", false) { turnPage(previous.id) }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            Action("Next page", false) { turnPage(next.id) }
+                        }
+                    }
             }
+        } else if (previous != null) Action("Previous page", false) { turnPage(previous.id) }
+        else if (next != null) Action("Next page", false) { turnPage(next.id) }
         return
     }
     val model = libraryModel
@@ -190,7 +194,7 @@ fun FieldModel.Library() {
         } else results = obj()
     }
     Input("q", "Search manuals", "Fault code, part or keyword", onSearch = find)
-    LibraryMenu("Page type", pageTypes, field("kind")) { set("kind", it) }
+    LibraryMenu("Page type", manualPageTypes, field("kind")) { set("kind", it) }
     if (valid && document.isEmpty()) Action("Search", icon = Icons.Default.Search, onClick = find)
     if (term.isNotEmpty() && !valid) {
         Alert("Use up to 300 characters for a manual search.")
@@ -410,22 +414,19 @@ private fun FieldModel.Manuals(state: ManualState, model: String) {
         Input("jump", "Go to page", "Page number", keyboard = KeyboardType.Number, onDone = jump)
         if (field("jump").isNotEmpty()) Action("Open page", false, onClick = jump)
     }
-    ReferenceRows(rows, model)
+    ReferenceRows(rows, model, inBook = true)
 }
 
 @Composable
-private fun FieldModel.ReferenceRows(rows: List<Record>, model: String) {
+private fun FieldModel.ReferenceRows(rows: List<Record>, model: String, inBook: Boolean = false) {
     val count = field("pageCount").toIntOrNull()?.coerceIn(1, 100000) ?: 12
     for (item in rows.take(count)) {
         val page = item.str("page_id").ifEmpty { item.id }
-        val status = workspace.manuals.state.pageStatus(page)
-        val number = maxOf(item.int("number"), item.int("page_number"))
+        val label = ManualReference(item, inBook, workspace.manuals.state.pageStatus(page))
         Panel(onClick = { go(Page.DOCUMENT, page, model) }) {
-            Kicker(joined("Page $number", item.str("kind").words(), status))
-            Heading(
-                joined(item.str("code"), item.str("part_number"), item.str("document_title")),
-                18,
-            )
+            Heading(label.title, 18)
+            Kicker(label.locator)
+            if (label.source.isNotEmpty()) Copy(label.source, Ink, 16, true)
             Copy(
                 joined(
                     item.str("meaning"),

@@ -43,7 +43,7 @@ struct DuctDeltaApp: App {
 struct FieldScreen: View {
     let m: FieldModel
     @Environment(\.scenePhase) private var phase
-    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.dynamicTypeSize) var textSize
     @Environment(\.openURL) var openURL
     @FocusState var focus: String?
     @ScaledMetric(relativeTo: .body) private var fieldSize: CGFloat = 17

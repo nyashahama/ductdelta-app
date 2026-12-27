@@ -1,10 +1,5 @@
 import SwiftUI
 
-private let pageTypes = [
-    ("", "All page types"), ("fault_table", "Codes"), ("wiring", "Wiring"), ("parts", "Parts"),
-    ("procedure", "Procedure"), ("spec", "Specs"), ("other", "Other"),
-]
-
 extension ManualState {
     fileprivate func coverage(_ pages: [Record]) -> (summary: String, needsDownload: Bool) {
         let count = pages.count
@@ -89,7 +84,7 @@ extension FieldScreen {
                 }
             }
             input("q", "Search manuals", "Fault code, part or keyword", done: searchLibrary)
-            libraryMenu("Page type", pageTypes, field("kind")) { set("kind", $0) }
+            libraryMenu("Page type", manualPageTypes, field("kind")) { set("kind", $0) }
             let term = field("q")
             if validManualQuery(term) && document.isEmpty {
                 action("Search", symbol: "magnifyingglass", searchLibrary)
@@ -157,7 +152,7 @@ extension FieldScreen {
     @ViewBuilder private var manualPage: some View {
         let saved = shelf.state.available.contains(route.id)
         let page = "Page " + String(data.int("number"))
-        kicker([page, data.str("kind").words, shelf.state.pageStatus(route.id)].joinedNonEmpty())
+        kicker([page, manualPageType(data.str("kind")), shelf.state.pageStatus(route.id)].joinedNonEmpty())
         heading(data.str("document_title"))
         ForEach(Array(data.strings("warnings").enumerated()), id: \.offset) { _, text in warning(text) }
         if data.flag("temporary") {
@@ -173,7 +168,10 @@ extension FieldScreen {
         let previous = catalog.neighbour(route.id, -1, modelID: route.context)
         let next = catalog.neighbour(route.id, 1, modelID: route.context)
         if previous != nil || next != nil {
-            HStack(spacing: 8) {
+            let controls =
+                textSize >= .xLarge
+                ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            controls {
                 if let previous { action("Previous page", primary: false) { m.turnPage(previous.id) } }
                 if let next { action("Next page", primary: false) { m.turnPage(next.id) } }
             }
@@ -279,7 +277,7 @@ extension FieldScreen {
                 input("jump", "Go to page", "Page number", done: jump)
                 if !field("jump").isEmpty { action("Open page", primary: false, jump) }
             }
-            referenceRows(rows)
+            referenceRows(rows, inBook: true)
         } else if selected.isEmpty {
             kicker("Saved on this phone")
             if !model.isEmpty {
@@ -316,34 +314,36 @@ extension FieldScreen {
         }
     }
 
-    @ViewBuilder func referenceRows(_ matches: [Record]) -> some View {
+    @ViewBuilder func referenceRows(_ matches: [Record], inBook: Bool = false) -> some View {
         let count = max(1, min(Int(field("pageCount")) ?? 12, matches.count))
         LazyVStack(alignment: .leading, spacing: 12) {
             ForEach(Array(matches.prefix(count).enumerated()), id: \.offset) { _, item in
-                reference(item)
+                reference(item, inBook: inBook)
             }
         }
         if matches.count > count { action("Show more", primary: false) { set("pageCount", String(count + 12)) } }
     }
-    private func reference(_ item: Record) -> some View {
+    private func reference(_ item: Record, inBook: Bool) -> some View {
         let id = item.str("page_id").fallback(item.id)
-        let page = max(item.int("number"), item.int("page_number"))
-        let status = shelf.state.pageStatus(id)
+        let label = ManualReference(item, inBook: inBook, status: shelf.state.pageStatus(id))
+        let detail = [
+            item.str("meaning"), item.str("description"), item.str("snippet"),
+            String(item.str("text").prefix(140)),
+        ].joinedNonEmpty()
+        let causes = item.strings("probable_causes")
+        let spoken = [label.title, label.locator, item.str("document_title"), detail] + causes
         return Button {
             m.go(.document, id, modelID)
         } label: {
             panel {
-                kicker(["Page \(page)", item.str("kind").words, status].joinedNonEmpty())
-                heading(
-                    [item.str("code"), item.str("part_number"), item.str("document_title")].joinedNonEmpty(), 18)
-                copy(
-                    [
-                        item.str("meaning"), item.str("description"), item.str("snippet"),
-                        String(item.str("text").prefix(140)),
-                    ].joinedNonEmpty())
-                ForEach(item.strings("probable_causes"), id: \.self) { copy($0) }
+                heading(label.title, 18)
+                if !label.locator.isEmpty { kicker(label.locator) }
+                if !label.source.isEmpty { copy(label.source, .ink, 16, true) }
+                if !detail.isEmpty { copy(detail) }
+                ForEach(Array(causes.enumerated()), id: \.offset) { _, text in copy(text) }
             }
-        }.buttonStyle(.plain).accessibilityIdentifier("reference-" + id)
+        }.buttonStyle(.plain).accessibilityLabel(spoken.joinedNonEmpty(". ")).accessibilityIdentifier(
+            "reference-" + id)
     }
 }
 

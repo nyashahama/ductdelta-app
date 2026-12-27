@@ -46,6 +46,29 @@ class ManualTests {
         )
 
     @Test
+    fun manualLabelsKeepThePageNumberAndDistinguishAMatchFromTheIndex() {
+        val spec = page.adding(obj("kind" to "spec"))
+        val saved = ManualReference(spec, inBook = true, status = "Text saved")
+        assertEquals("Specifications", saved.title)
+        assertEquals("Page 1 · Text saved", saved.locator)
+        assertEquals("", saved.source)
+        val hit = ManualReference(spec, inBook = false, status = "")
+        assertEquals("Aero Handbook", hit.source)
+        assertEquals("Page 1", hit.locator)
+        val fault = code.adding(obj("document_title" to "Code guide", "kind" to "fault_table"))
+        val result = ManualReference(fault, inBook = false, status = "Saved")
+        assertEquals("A1", result.title)
+        assertEquals("Page 1 · Fault codes · Saved", result.locator)
+        assertEquals("Code guide", result.source)
+        val partID = part.adding(obj("part_number" to "000-4.A"))
+        assertEquals("000-4.A", ManualReference(partID, inBook = false, status = "").title)
+        val general =
+            ManualReference(page.adding(obj("kind" to "other")), inBook = true, status = "Saved")
+        assertEquals("Page 1", general.title)
+        assertEquals("Saved", general.locator)
+    }
+
+    @Test
     fun assignedUnitUsesTheLatestRevisions() {
         val asset = obj("id" to "asset", "equipment_model_id" to "A", "version" to 1)
         val job =

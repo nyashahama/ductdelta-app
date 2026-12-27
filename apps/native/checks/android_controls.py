@@ -49,3 +49,23 @@ def append_report_cause(read, send, previous, suffix):
     if (editor.get("package") != package or editor.get("focused") != "true"
             or editor.get("text") != previous + " " + suffix):
         raise AssertionError("Check the complete Confirmed cause before submitting the edit")
+
+
+def saved_heading(nodes, title, number, compact):
+    """Match the visible saved page under its heading, including enlarged type."""
+    labels = {node.get("text"): node for node in nodes}
+    header = labels.get(title)
+    page = labels.get(f"PAGE {number} · TEXT SAVED")
+    if header is None or page is None:
+        return None
+    left, top, right, bottom = map(int, re.findall(r"-?\d+", header.get("bounds")))
+    page_top = int(re.findall(r"-?\d+", page.get("bounds"))[1])
+    if bottom <= top or right <= left:
+        return None
+    assert page_top >= bottom, f"Page {number} should be below {title}"
+    if compact:
+        # 23 sp line height, 2 px per dp, at most 200% font scale, plus rounding.
+        assert bottom - top <= 94, f"{title} wraps to multiple lines"
+        if bottom - top < 46:
+            return None
+    return header

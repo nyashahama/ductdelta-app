@@ -225,7 +225,10 @@ source paths, schema and web checks describe the earlier client.
 - Bind manual references to the verified equipment model. Identify the
   selected manual when searching and preserve short codes and punctuation.
   Distinguish missing pages from unavailable scans. Local text and diagrams
-  remain usable across a restart without a connection.
+  remain usable across a restart without a connection. In a saved manual
+  lead with the page type or page number. Give the page number and local
+  status their own line below a named section. Keep the manual title in
+  search results. At larger text sizes stack the two page controls.
 - For a refused new unit, keep the returned site and equipment details
   only for a different unit with the same manufacturer and exact serial.
   Apply the same check to a conflict imported from the earlier phone app.

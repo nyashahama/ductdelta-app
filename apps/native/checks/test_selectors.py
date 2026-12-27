@@ -9,6 +9,19 @@ from android_controls import app_nodes
 
 
 class FieldSelectorTests(unittest.TestCase):
+    def test_saved_manual_heading_fits_one_line_above_its_page(self):
+        from android_controls import saved_heading
+        title = {"text": "Specifications", "bounds": "[64,340][534,424]"}
+        page = {"text": "PAGE 3 · TEXT SAVED", "bounds": "[64,440][529,502]"}
+        self.assertIs(saved_heading([title, page], "Specifications", 3, True), title)
+        self.assertIsNone(saved_heading([title], "Specifications", 3, True))
+        self.assertIsNone(saved_heading([page], "Specifications", 3, True))
+        self.assertIsNone(saved_heading([title, page], "Specifications", 4, True))
+        with self.assertRaisesRegex(AssertionError, "multiple lines"):
+            saved_heading([dict(title, bounds="[64,268][534,424]"), page], "Specifications", 3, True)
+        with self.assertRaisesRegex(AssertionError, "below"):
+            saved_heading([title, dict(page, bounds="[64,300][529,355]")], "Specifications", 3, True)
+
     def test_cold_launch_keeps_activity_and_interaction_times_separate(self):
         from android_controls import launch_timings
         old = "Starting: Intent\nStatus: ok\nThisTime: 870\nTotalTime: 995\nWaitTime: 1020\nComplete\n"

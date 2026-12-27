@@ -153,6 +153,11 @@ order. It holds the detail request too, checks that only the saved
 summary appears without a diagnosis action, then releases both requests.
 The current job must replace that summary before the technician continues.
 
+During the offline restart both walkthroughs open the saved Specifications
+and Fault codes rows and follow Next page between the two warnings. The
+API 35 emulator also checks the row headings at 320 × 568 dp with the
+system font scale set to 200%.
+
 On Android the tour force-stops the signed-in app once online and once
 with the fixture offline. It checks for an enabled job and records
 `online-startup.txt` and `offline-startup.txt`. Android reports the

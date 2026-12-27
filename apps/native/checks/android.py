@@ -9,7 +9,7 @@ from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
 from android_controls import (
-    app_nodes, append_report_cause, decline_microphone, launch_timings, move_to_end, package,
+    app_nodes, append_report_cause, decline_microphone, launch_timings, move_to_end, package, saved_heading,
 )
 
 out = pathlib.Path("android-shots")
@@ -301,6 +301,57 @@ def compact_sign_in():
         time.sleep(2)
 
 
+def check_saved_pages():
+    compact = shell("getprop ro.build.version.sdk").strip() == "35"
+    scale = shell("settings get system font_scale").strip()
+    try:
+        if compact:
+            shell("wm size 640x1136")
+            shell("wm density 320")
+            shell("settings put system font_scale 2.0")
+            time.sleep(2)
+        sizes = re.findall(r"(\d+)x(\d+)", shell("wm size"))
+        width, height = map(int, sizes[-1])
+        for title, number, image in [("Specifications", 3, "90-specifications"),
+                                     ("Fault codes", 4, "91-fault-codes")]:
+            for _ in range(18):
+                try:
+                    nodes = app_nodes(screen().iter("node"))
+                except (ET.ParseError, subprocess.CalledProcessError):
+                    continue
+                header = saved_heading(nodes, title, number, compact)
+                if header is not None:
+                    break
+                # A large-type Sync banner and the Day shortcut share this screen.
+                # Use short swipes inside the list so both labels come into view.
+                below = any(n.get("text") == f"PAGE {number} · TEXT SAVED" for n in nodes)
+                y, end = int(height * 0.57), int(height * (0.40 if compact else 0.30))
+                if below:
+                    y, end = end, y
+                shell("input swipe", width//2, y, width//2, end, 460)
+            else:
+                shot("failed")
+                raise AssertionError(f"Missing {title} or page {number}")
+            shot(image)
+            tap_node(header)
+            find("Manual page")
+            if number == 3:
+                find("Follow the manufacturer’s safety procedures.", True)
+                tap("Next page", True)
+            find("Check the unit model before using this table.", True)
+            shell("input keyevent KEYCODE_BACK")
+            find("Library")
+    finally:
+        if compact:
+            shell("wm size reset")
+            shell("wm density reset")
+            if scale == "null":
+                shell("settings delete system font_scale")
+            else:
+                shell("settings put system font_scale", scale)
+            time.sleep(2)
+
+
 def compact_meter():
     # 320 × 568 dp including the system bars. Check the actual visible
     # accessibility tree before any swipe can hide the readout.
@@ -378,6 +429,7 @@ def lost_note_receipt():
     shot("34-saved-page")
     shell("input keyevent KEYCODE_BACK")
     find("Search manuals")
+    check_saved_pages()
     tap(banner)
     find("AWAITING CONFIRMATION",True)
     find("Vent checked",True)

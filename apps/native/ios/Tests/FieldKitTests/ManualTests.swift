@@ -22,6 +22,27 @@ final class ManualTests: XCTestCase {
             "fault_codes": pages.isEmpty ? [] : [code],
         ]
     }
+    func testManualLabelsKeepThePageNumberAndDistinguishAMatchFromTheIndex() {
+        let spec = page.adding(["kind": "spec"])
+        let saved = ManualReference(spec, inBook: true, status: "Text saved")
+        XCTAssertEqual(saved.title, "Specifications")
+        XCTAssertEqual(saved.locator, "Page 1 · Text saved")
+        XCTAssertEqual(saved.source, "")
+        let hit = ManualReference(spec, inBook: false, status: "")
+        XCTAssertEqual(hit.source, "Aero Handbook")
+        XCTAssertEqual(hit.locator, "Page 1")
+        let fault = code.adding(["document_title": "Code guide", "kind": "fault_table"])
+        let result = ManualReference(fault, inBook: false, status: "Saved")
+        XCTAssertEqual(result.title, "A1")
+        XCTAssertEqual(result.locator, "Page 1 · Fault codes · Saved")
+        XCTAssertEqual(result.source, "Code guide")
+        let partID = part.adding(["part_number": "000-4.A"])
+        XCTAssertEqual(ManualReference(partID, inBook: false, status: "").title, "000-4.A")
+        let general = ManualReference(page.adding(["kind": "other"]), inBook: true, status: "Saved")
+        XCTAssertEqual(general.title, "Page 1")
+        XCTAssertEqual(general.locator, "Saved")
+    }
+
     func testAssignedUnitUsesTheLatestRevisions() {
         let asset: Record = ["id": "asset", "equipment_model_id": "A", "version": 1]
         let job: Record = [
