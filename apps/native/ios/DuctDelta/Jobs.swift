@@ -9,7 +9,7 @@ extension FieldScreen {
     private func dayHeader(_ orders: [Record], _ more: Bool) -> some View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                kicker(m.format(Date(), "EEEE, d MMMM"))
+                kicker(m.dayCheck != nil ? "Checking saved jobs" : m.format(Date(), "EEEE, d MMMM"))
                 Button("History") { m.go(.history, "", field("assigned")) }
                     .font(.custom("Geist-SemiBold", size: 16))
                     .frame(minWidth: 48, minHeight: 48)
@@ -41,7 +41,9 @@ extension FieldScreen {
                 m.search($0 == "anyone" ? teamDayPath : dayPath)
             }
         }
-        if data.flag("saved") && !orders.isEmpty { copy("Showing saved jobs.", .cobalt, 15, true) }
+        if m.dayCheck == nil && data.flag("saved") && !orders.isEmpty {
+            copy("Showing saved jobs.", .cobalt, 15, true)
+        }
         if orders.isEmpty && !m.busy {
             heading((workspace.offline || data.flag("saved")) ? "No saved jobs here" : "No visits scheduled")
             copy("Refresh to check for assignments or start a new job.")

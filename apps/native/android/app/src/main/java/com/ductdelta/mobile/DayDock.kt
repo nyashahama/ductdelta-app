@@ -24,6 +24,8 @@ import kotlinx.coroutines.CancellationException
 @Composable
 fun FieldModel.ObserveDay() {
     val owner = LocalLifecycleOwner.current
+    val check = dayCheck
+    LaunchedEffect(check) { if (check != null) checkSavedDay(check) }
     LaunchedEffect(owner, dayGeneration) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             try {

@@ -6,7 +6,7 @@ from http.client import HTTPConnection, RemoteDisconnected
 from threading import Thread
 
 import upgrade
-from device_fixture import VISIT, DeviceServer, DeviceHandler
+from device_fixture import JOB, VISIT, DeviceServer, DeviceHandler
 
 
 class LostReplyTests(unittest.TestCase):
@@ -49,6 +49,24 @@ class LostReplyTests(unittest.TestCase):
         finally:
             self.assertEqual(self.call("/__field/resume-account")[0], 200)
             pending.join(timeout=3)
+        self.assertEqual(result, [200])
+
+    def test_hold_the_personal_day_while_opening_an_authorized_job(self):
+        path = "/v1/jobs?assigned=me&view=day&include=details&limit=50"
+        self.assertEqual(self.call("/__field/hold-day")[0], 200)
+        self.assertEqual(self.call(path, token="wrong")[0], 401)
+        result = []
+        pending = Thread(target=lambda: result.append(self.call(path)[0]))
+        pending.start()
+        try:
+            self.assertTrue(self.server.checking_day.wait(timeout=2))
+            self.assertEqual(self.call("/v1/me")[0], 200)
+            self.assertEqual(self.call("/v1/jobs/" + JOB)[0], 200)
+            self.assertEqual(result, [])
+        finally:
+            status, receipt = self.call("/__field/resume-day")
+            pending.join(timeout=3)
+        self.assertEqual((status, receipt), (200, {"ready": True, "opened": True}))
         self.assertEqual(result, [200])
 
     def test_retirement_persists_through_reconnection_until_restored(self):

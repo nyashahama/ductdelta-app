@@ -35,6 +35,82 @@ final class DayScopeTests: XCTestCase {
         XCTAssertTrue(model.dayOrder.isEmpty)
     }
 
+    @MainActor func testLaunchDoesNotWaitForDayAfterAccessIsConfirmed() async throws {
+        let api = ServiceStub()
+        let work = try api.restore()
+        try work.store(dayPath, ["items": [mine]])
+        let model = FieldModel(workspace: work, specs: [:])
+        var reads = [String]()
+        api.request = { path, _ in
+            reads.append(path)
+            if path == "/me" { return work.profile }
+            return ["items": [Record]()]
+        }
+        model.start()
+        while model.busy { await Task.yield() }
+        XCTAssertEqual(reads, ["/me"])
+        XCTAssertFalse(model.opening)
+        XCTAssertTrue(model.signedIn)
+        XCTAssertTrue(model.record.flag("saved"))
+        XCTAssertEqual(model.dayOrder.id, "mine")
+        let key = try XCTUnwrap(model.dayCheck)
+        await model.checkSavedDay(key)
+        XCTAssertNil(model.dayCheck)
+        XCTAssertEqual(reads, ["/me", dayPath])
+        XCTAssertFalse(model.record.flag("saved"))
+        XCTAssertTrue(model.record.rows("items").isEmpty)
+        XCTAssertTrue(model.dayOrder.isEmpty)
+    }
+
+    @MainActor func testARefusedFirstPageRemovesThePreviewAndItsShortcut() async throws {
+        let api = ServiceStub()
+        let work = try api.restore()
+        try work.store(dayPath, ["items": [mine]])
+        let model = FieldModel(workspace: work, specs: [:])
+        api.request = { path, _ in
+            if path == "/me" { return work.profile }
+            throw ServiceError("Access changed", status: 403)
+        }
+        model.start()
+        while model.busy { await Task.yield() }
+        let key = try XCTUnwrap(model.dayCheck)
+        XCTAssertEqual(model.dayOrder.id, "mine")
+        await model.checkSavedDay(key)
+        XCTAssertNil(model.dayCheck)
+        XCTAssertEqual(model.error, "Access changed")
+        XCTAssertTrue(model.record.isEmpty)
+        XCTAssertTrue(model.dayOrder.isEmpty)
+        XCTAssertTrue(try work.cached(dayPath).isEmpty)
+    }
+
+    @MainActor func testAnOldListCannotReplaceANewScreenOrExposeAnExpiredAccount() async throws {
+        let api = ServiceStub()
+        let work = try api.restore()
+        try work.store(dayPath, ["items": [mine]])
+        let model = FieldModel(workspace: work, specs: [:])
+        api.request = { [self] path, _ in
+            if path == "/me" { return work.profile }
+            XCTAssertEqual(path, dayPath)
+            model.go(.profile)
+            while model.busy { await Task.yield() }
+            return ["items": [other]]
+        }
+        model.start()
+        while model.busy { await Task.yield() }
+        let key = try XCTUnwrap(model.dayCheck)
+        await model.checkSavedDay(key)
+        XCTAssertNil(model.dayCheck)
+        XCTAssertEqual(model.route.page, .profile)
+        XCTAssertNil(model.record["items"])
+        let restart = FieldModel(workspace: work, specs: [:])
+        api.request = { _, _ in throw ServiceError("Sign in again", status: 401) }
+        restart.start()
+        while restart.busy { await Task.yield() }
+        XCTAssertFalse(restart.signedIn)
+        XCTAssertTrue(restart.record.isEmpty)
+        XCTAssertNil(restart.dayCheck)
+    }
+
     @MainActor func testMoreRechecksPriorAssignmentsAndNeverReusesAnotherScopesCursor() async throws {
         let api = ServiceStub()
         let work = try api.restore(role: "admin")

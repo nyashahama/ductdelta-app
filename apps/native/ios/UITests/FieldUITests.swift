@@ -247,6 +247,24 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(reveal("Start diagnosis").waitForExistence(timeout: 30))
     }
 
+    private func checkRestoredDay() throws {
+        app.terminate()
+        let host = URL(string: "http://127.0.0.1:8787/__field/")!
+        _ = try Data(contentsOf: host.appendingPathComponent("hold-day"))
+        app.launch()
+        XCTAssertTrue(app.staticTexts["CHECKING SAVED JOBS"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons[currentJobButton].firstMatch.waitForExistence(timeout: 10))
+        capture("86-checking-jobs")
+        tap(currentJobButton)
+        XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 15))
+        let receipt = try Data(contentsOf: host.appendingPathComponent("resume-day"))
+        let result = try JSONDecoder().decode([String: Bool].self, from: receipt)
+        XCTAssertEqual(result["opened"], true)
+        XCTAssertTrue(app.buttons["Open in Maps"].firstMatch.waitForExistence(timeout: 10))
+        tap("Back")
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 15))
+    }
+
     private func findJob() {
         tap("Find a job")
         let field = app.textFields["q"].firstMatch
@@ -385,6 +403,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Continue visit"].waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Open profile"].firstMatch.waitForExistence(timeout: 10))
         capture("02-day")
+        try checkRestoredDay()
         findJob()
         tap("Continue visit")
         XCTAssertTrue(app.buttons["Enter reading"].waitForExistence(timeout: 30))

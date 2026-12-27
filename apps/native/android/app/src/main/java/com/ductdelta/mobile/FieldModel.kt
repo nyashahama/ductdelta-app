@@ -209,6 +209,9 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var dayStage by mutableStateOf("")
     var dayFailed by mutableStateOf(false)
     var dayGeneration by mutableIntStateOf(0)
+    var dayCheck by mutableStateOf<Int?>(null)
+        private set
+
     var originalEdit by mutableStateOf<Map<String, String>>(emptyMap())
     var competingEdit by mutableStateOf(obj())
     var editFailure by mutableStateOf("")
@@ -393,11 +396,12 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         workspace.restore()
         restored = true
         locked = false
-        if (workspace.signedIn) refresh()
+        if (workspace.signedIn) refresh(restoring = true)
     }
 
     fun perform(block: suspend FieldModel.() -> Unit) {
         if (busy) return
+        dayCheck = null
         busy = true
         error = ""
         notice = ""
@@ -440,6 +444,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun reset() {
+        dayCheck = null
         photo = PhotoReview()
         preferredDayJob = ""
         selectDay(obj())
@@ -594,7 +599,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             notice = "Signed out on this phone. Review signed-in devices when you reconnect."
     }
 
-    suspend fun refresh() {
+    suspend fun refresh(restoring: Boolean = false) {
         if (route.page == Page.REPAIR) repairReady = false
         refreshNumber++
         try {
@@ -603,8 +608,53 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         } catch (e: IOException) {
             if (!workspace.offline) throw e
         }
-        load()
+        val saved =
+            if (restoring && route == Route(Page.DAY)) {
+                try {
+                    workspace.savedPersonalDay()
+                } catch (_: IOException) {
+                    null
+                }
+            } else null
+        if (saved == null) {
+            load()
+        } else {
+            set("assigned", "me")
+            record = saved
+            selectDay(saved)
+            if (workspace.offline) prepare(saved) else dayCheck = refreshNumber
+        }
         dayGeneration++
+    }
+
+    // An interaction supersedes this read even if the technician returns
+    // to Day before the old response arrives.
+    suspend fun checkSavedDay(key: Int) {
+        val context = currentCoroutineContext()
+        fun showing() =
+            context.isActive &&
+                dayCheck == key &&
+                signedIn &&
+                !busy &&
+                route == Route(Page.DAY) &&
+                field("assigned") == "me" &&
+                !workspace.updateRequired
+        if (!showing()) return
+        try {
+            workspace.recheckPersonalDay(record, ::showing) { list ->
+                record = list
+                selectDay(list)
+            }
+            if (showing()) prepare(record)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!workspace.signedIn) streamFailed(e)
+            else if (showing())
+                error = (e as? ServiceError)?.message ?: "Couldn’t check your workday. Try again."
+        } finally {
+            if (context.isActive && dayCheck == key) dayCheck = null
+        }
     }
 
     fun pause() {

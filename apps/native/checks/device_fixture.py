@@ -8,7 +8,7 @@ from threading import Event, Lock
 from uuid import UUID
 
 import upgrade
-from fixture import VISIT, Handler, ThreadingHTTPServer, events, visit
+from fixture import JOB, VISIT, Handler, ThreadingHTTPServer, events, visit
 
 
 class DeviceServer(ThreadingHTTPServer):
@@ -23,6 +23,10 @@ class DeviceServer(ThreadingHTTPServer):
         self.checking = Event()
         self.account_ready = Event()
         self.account_ready.set()
+        self.checking_day = Event()
+        self.opened_saved = Event()
+        self.day_ready = Event()
+        self.day_ready.set()
         self.original = None
         self.receipt = None
         self.replayed = False
@@ -45,6 +49,15 @@ class DeviceHandler(Handler):
             else:
                 server.account_ready.set()
             self.respond({"ready":server.account_ready.is_set()})
+            return False
+        if self.command == "GET" and self.path in ("/__field/hold-day", "/__field/resume-day"):
+            if self.path.endswith("/hold-day"):
+                server.opened_saved.clear()
+                server.checking_day.clear()
+                server.day_ready.clear()
+            else:
+                server.day_ready.set()
+            self.respond({"ready": server.day_ready.is_set(), "opened": server.opened_saved.is_set()})
             return False
         if self.command == "GET" and self.path in ("/__field/disconnect", "/__field/reconnect"):
             with server.lock:
@@ -76,6 +89,14 @@ class DeviceHandler(Handler):
 
     def do_GET(self):
         if self.headers.get("Authorization") == "Bearer synthetic":
+            if self.path == "/v1/jobs?assigned=me&view=day&include=details&limit=50":
+                self.server.checking_day.set()
+                if not self.server.day_ready.wait(timeout=30):
+                    self.server.day_ready.set()
+                    return self.respond({}, 503)
+            if (self.path == "/v1/jobs/" + JOB and self.server.checking_day.is_set()
+                    and not self.server.day_ready.is_set()):
+                self.server.opened_saved.set()
             if self.path == "/v1/me":
                 self.server.checking.set()
                 if not self.server.account_ready.wait(timeout=25):

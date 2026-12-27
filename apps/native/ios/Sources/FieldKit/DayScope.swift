@@ -3,6 +3,21 @@ import Foundation
 let teamDayPath = "/jobs?assigned=anyone&view=day&include=details&limit=50"
 
 extension Workspace {
+    // Only a restored, checked account can show its personal first page.
+    // A missing or empty directory still needs the normal loading state.
+    func savedPersonalDay() async throws -> Record? {
+        guard signedIn, !updateRequired else { return nil }
+        let page = try await savedDirectoryPage(dayPath)
+        return page.rows("items").isEmpty ? nil : page.adding(["saved": true])
+    }
+
+    func recheckPersonalDay(_ previous: Record, showing: () -> Bool, publish: (Record) -> Void) async throws {
+        let owner = epoch
+        try await readDay("me", previous, append: false, request: "") { _, list in
+            if epoch == owner && signedIn && !updateRequired && showing() { publish(list) }
+        }
+    }
+
     // The selected scope owns the list, its cursor and the visit shortcut.
     // A refresh has no request of its own and must keep that scope.
     func readDay(

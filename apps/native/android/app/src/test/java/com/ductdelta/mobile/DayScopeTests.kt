@@ -32,6 +32,49 @@ class DayScopeTests {
     private fun page(vararg jobs: Record) = obj("items" to JSONArray(jobs.toList()))
 
     @Test
+    fun firstDayUsesPersonalAccessAndLosesThePreviewAfterRefusal() = runBlocking {
+        val api = ServiceStub()
+        val work = api.restore(role = "lead")
+        work.store(team, page(other))
+        assertNull(work.savedPersonalDay())
+        work.store(dayPath, page(mine))
+        val saved = requireNotNull(work.savedPersonalDay())
+        assertTrue(saved.flag("saved"))
+        assertEquals(listOf("mine"), saved.rows("items").map { it.id })
+        api.request = { path, _ ->
+            assertEquals(dayPath, path)
+            throw ServiceError(403, "No access")
+        }
+        record = saved
+        val refused =
+            runCatching { work.recheckPersonalDay(saved, { true }) { record = it } }
+                .exceptionOrNull()
+        assertEquals(403, (refused as ServiceError).status)
+        assertFalse(record.has("items"))
+        assertNull(work.savedPersonalDay())
+    }
+
+    @Test
+    fun staleDayCannotReplaceTheOpenJobButAnEmptyDayCanReplaceAPreview() = runBlocking {
+        val api = ServiceStub()
+        val work = api.restore()
+        work.store(dayPath, page(mine))
+        val saved = requireNotNull(work.savedPersonalDay())
+        var showing = true
+        api.request = { _, _ ->
+            showing = false
+            page()
+        }
+        work.recheckPersonalDay(saved, { showing }) { fail("Day is no longer visible") }
+        record = saved
+        work.recheckPersonalDay(saved, { true }) { record = it }
+        assertTrue(record.has("items"))
+        assertTrue(record.rows("items").isEmpty())
+        assertFalse(record.flag("saved"))
+        assertNull(work.savedPersonalDay())
+    }
+
+    @Test
     fun returningToMyWorkCannotMaskAnEmptyRefreshOrKeepItsShortcut() = runBlocking {
         val api = ServiceStub()
         val work = api.restore(role = "lead")

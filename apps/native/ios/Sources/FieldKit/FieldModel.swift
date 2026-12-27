@@ -144,6 +144,7 @@ final class FieldModel {
     var dayStage = ""
     var dayFailed = false
     var dayGeneration = 0
+    private(set) var dayCheck: Int?
     var originalEdit: [String: String] = [:]
     var competingEdit: Record = [:]
     var editFailure = ""
@@ -276,6 +277,7 @@ final class FieldModel {
 
     func perform(_ action: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }
+        dayCheck = nil
         busy = true
         error = ""
         notice = ""
@@ -316,11 +318,12 @@ final class FieldModel {
             try self.workspace.restore()
             self.restored = true
             self.locked = false
-            if self.workspace.signedIn { try await self.refresh() }
+            if self.workspace.signedIn { try await self.refresh(restoring: true) }
         }
     }
 
     private func reset() {
+        dayCheck = nil
         photo = PhotoReview()
         preferredDayJob = ""
         selectDay([:])
@@ -477,15 +480,46 @@ final class FieldModel {
         }
     }
 
-    func refresh() async throws {
+    func refresh(restoring: Bool = false) async throws {
         if route.page == .repair { repairReady = false }
         refreshNumber += 1
         do {
             try await workspace.refreshAccount()
             try await workspace.sync()
         } catch { if !workspace.offline { throw error } }
-        try await load()
+        if restoring, route == Route(.day), let saved = try? await workspace.savedPersonalDay() {
+            set("assigned", "me")
+            record = saved
+            selectDay(saved)
+            if workspace.offline { prepare(saved) } else { dayCheck = refreshNumber }
+        } else {
+            try await load()
+        }
         dayGeneration += 1
+    }
+
+    // The view owns this read. Opening a job or refreshing again supersedes
+    // it even when the new screen returns to Day before the response arrives.
+    func checkSavedDay(_ key: Int) async {
+        func showing() -> Bool {
+            !Task.isCancelled && dayCheck == key && signedIn && !busy && route == Route(.day)
+                && field("assigned") == "me" && !workspace.updateRequired
+        }
+        guard showing() else { return }
+        defer { if !Task.isCancelled && dayCheck == key { dayCheck = nil } }
+        do {
+            try await workspace.recheckPersonalDay(record, showing: showing) { list in
+                record = list
+                selectDay(list)
+            }
+            if showing() { prepare(record) }
+        } catch {
+            if !workspace.signedIn {
+                streamFailed(error)
+            } else if showing() {
+                self.error = (error as? ServiceError)?.message ?? "Couldn’t check your workday. Try again."
+            }
+        }
     }
 
     func pause() {

@@ -185,6 +185,9 @@ struct FieldScreen: View {
                             proxy.scrollTo("start", anchor: .top)
                             await m.findJobs(query)
                         }
+                        .task(id: m.signedIn ? m.dayCheck : nil) {
+                            if m.signedIn, let key = m.dayCheck { await m.checkSavedDay(key) }
+                        }
                         .task(id: m.busy ? "" : m.focusRequest) {
                             let request = m.focusRequest
                             guard !m.busy, !request.isEmpty else { return }

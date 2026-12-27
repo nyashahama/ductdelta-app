@@ -1,4 +1,5 @@
 """Exercise a fresh Android install through TalkBack-visible UI, keeping synthetic screenshots."""
+import json
 import os
 import pathlib
 import re
@@ -103,6 +104,26 @@ def cold_day(connection):
     line = f"{connection} first_frame_ms={first} process_to_ready_ms={ready}"
     print(line, flush=True)
     (out / (connection + "-startup.txt")).write_text(line + "\n")
+
+
+def cold_saved_day():
+    # The server must still be waiting for Day when the job opens.
+    control = "http://127.0.0.1:8787/__field/"
+    with urlopen(control + "hold-day", timeout=5) as response:
+        assert not json.load(response)["ready"]
+    try:
+        cold_day("online")
+        find("CHECKING SAVED JOBS")
+        shot("86-checking-jobs")
+        tap("Civic Center")
+        find("Continue diagnosis", True)
+    finally:
+        with urlopen(control + "resume-day", timeout=5) as response:
+            receipt = json.load(response)
+    assert receipt == {"ready": True, "opened": True}, receipt
+    find("Work order")
+    tap("Back")
+    find("Your day")
 
 
 def tap(text, scroll=False):
@@ -671,7 +692,7 @@ find("Your day")
 find("Civic Center")
 find("Open profile")
 shot("02-day")
-cold_day("online")
+cold_saved_day()
 find_job()
 tap("Continue visit",True)
 find("Enter reading",True)

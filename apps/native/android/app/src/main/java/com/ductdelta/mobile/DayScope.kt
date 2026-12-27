@@ -5,6 +5,25 @@ import org.json.JSONArray
 
 const val teamDayPath = "/jobs?assigned=anyone&view=day&include=details&limit=50"
 
+// Only a restored, checked account can show its personal first page.
+// A missing or empty directory still needs the normal loading state.
+internal suspend fun Workspace.savedPersonalDay(): Record? {
+    if (!signedIn || updateRequired) return null
+    val page = savedDirectoryPage(dayPath)
+    return if (page.rows("items").isEmpty()) null else page.adding(obj("saved" to true))
+}
+
+internal suspend fun Workspace.recheckPersonalDay(
+    previous: Record,
+    showing: () -> Boolean,
+    publish: (Record) -> Unit,
+) {
+    val owner = epoch
+    readDay("me", previous, false, "") { _, list ->
+        if (epoch == owner && signedIn && !updateRequired && showing()) publish(list)
+    }
+}
+
 // The selected scope owns the list, its cursor and the visit shortcut.
 // A refresh has no request of its own and must keep that scope.
 internal suspend fun Workspace.readDay(

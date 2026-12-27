@@ -44,7 +44,12 @@ private fun FieldModel.DayHeader(
     var expanded by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { Kicker(format(Instant.now().toString(), "EEEE, d MMMM")) }
+            Box(Modifier.weight(1f)) {
+                Kicker(
+                    if (dayCheck != null) "Checking saved jobs"
+                    else format(Instant.now().toString(), "EEEE, d MMMM")
+                )
+            }
             TextButton({ go(Page.HISTORY, context = field("assigned")) }) {
                 Copy("History", Blue, 16, true)
             }
@@ -117,7 +122,8 @@ fun FieldModel.Jobs() {
             search(if (it == "anyone") teamDayPath else dayPath)
         }
     }
-    if (record.flag("saved") && jobs.isNotEmpty()) Copy("Showing saved jobs.", Blue, 15, true)
+    if (dayCheck == null && record.flag("saved") && jobs.isNotEmpty())
+        Copy("Showing saved jobs.", Blue, 15, true)
     if (jobs.isEmpty() && !busy) {
         Heading(
             if (workspace.offline || record.flag("saved")) "No saved jobs here"

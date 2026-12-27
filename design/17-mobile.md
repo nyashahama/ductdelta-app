@@ -16,6 +16,14 @@ source paths, schema and web checks describe the earlier client.
   Scope work to the API origin, tenant and user. Reject callbacks from an
   earlier login. On expiry, lock local work for the same owner. Explicit
   sign-out warns about unsent work and removes it.
+- When restoring an account, finish the account check and pending replay
+  before showing work. Then let the technician select a job from a saved
+  personal Day while the current first page loads. Put Checking saved jobs
+  in the date position. Keep the ordinary offline label without attempting
+  a second list request if the account check already found no connection.
+  Replace the saved list even when the live list is empty. Clear the
+  shortcut and list on refusal. Opening a job, switching scope or starting
+  a newer request prevents a late list from replacing that screen.
 - While opening the local store or checking an existing session, show the
   DuctDelta mark, progress and Checking access and saved work. Keep sign-in,
   job details and navigation hidden. Offer Retry if local recovery fails.

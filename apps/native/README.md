@@ -147,6 +147,11 @@ fixture. Run them separately on disposable devices.
   to test three attachments, zoom and removal at 320 × 568 dp. API 36+
   runs the earlier database check.
 
+After sign-in, both walkthroughs restart with a saved workday. The fixture
+holds the personal list response while the technician opens a saved work
+order. It releases the list only after checking that the job details
+were requested during the delay.
+
 On Android the tour force-stops the signed-in app once online and once
 with the fixture offline. It checks for an enabled job and records
 `online-startup.txt` and `offline-startup.txt`. Android reports the
