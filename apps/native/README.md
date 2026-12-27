@@ -213,9 +213,10 @@ the offline Data & privacy explanation. Review the shared explanation
 against the current [privacy notice](../site/src/pages/privacy.astro)
 and active service providers before submitting.
 The Android script tests the update action in the default private build,
-then runs the release unit suite with the Play listing enabled. It checks
-the APK and App Bundle and rejects a missing origin or an invalid build
-number. It uses the SDK’s
+then runs release lint and the release unit suite with the Play listing
+enabled. It checks that both the APK and App Bundle contain a launcher icon
+for Android 8 and the monochrome layer used by themed launchers. It rejects
+a missing origin or an invalid build number. It uses the SDK’s
 zipalign (Build Tools 35 or later) to check 16 KiB page alignment of
 uncompressed native libraries in the APK. Also verify the final Play split
 on a 16 KiB device before distribution. The iPhone script

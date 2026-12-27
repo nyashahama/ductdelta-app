@@ -18,6 +18,26 @@ class ReleaseAssetTests(unittest.TestCase):
         self.explanation = (Path(__file__).resolve().parents[1] / "shared/data-use.txt").read_bytes()
         (self.root / "data-use.txt").write_bytes(self.explanation)
 
+    def test_launcher_resolves_on_android_8_after_resource_optimization(self):
+        from release_assets import android_launcher
+
+        table = """    resource 0x7f090000 mipmap/app_icon
+      (anydpi-v26) (file) res/KE.xml type=XML
+  type raw id=0a entryCount=1
+    resource 0x7f0a0000 raw/license
+      (anydpi-v21) (file) res/not-the-icon.xml type=XML"""
+        manifest = "A: android:icon(0x01010002)=@0x7f090000"
+        self.assertEqual(android_launcher(manifest, table), "res/KE.xml")
+        proto = 'A: android:icon(0x01010002)=@mipmap/app_icon (Raw: "@mipmap/app_icon")'
+        self.assertEqual(android_launcher(proto, table.replace("v26", "v21").replace("type=XML", "type=protoXML")),
+                         "res/KE.xml")
+        for xml, entries in [(manifest, table.replace("v26", "v33")),
+                             (manifest, table.replace("anydpi", "fr-anydpi")),
+                             (manifest.replace("0000", "0001"), table),
+                             (proto, table.replace("mipmap/app_icon", "mipmap/other"))]:
+            with self.subTest(xml=xml, entries=entries), self.assertRaisesRegex(ValueError, "launcher"):
+                android_launcher(xml, entries)
+
     def test_simulator_archive_is_a_local_preview_with_a_separate_identity(self):
         from release_assets import verify_preview
         name = "com.ductdelta.mobile.nativepreview"

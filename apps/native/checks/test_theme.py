@@ -91,14 +91,20 @@ class NativeThemeTests(unittest.TestCase):
         sources = NATIVE.parent / "mobile/assets"
         resources = NATIVE / "android/app/src/main/res"
         attr = "{http://schemas.android.com/apk/res/android}drawable"
-        for folder in ("mipmap-anydpi", "mipmap-anydpi-v33"):
-            icon = ElementTree.parse(resources / folder / "app_icon.xml")
-            self.assertEqual(icon.find("background").get(attr), "@drawable/android_icon_background")
-            self.assertEqual(icon.find("foreground").get(attr), "@drawable/android_icon_foreground")
+        # Android 8 ignores the monochrome layer. Check the default icon too so
+        # the themed mark survives different launcher resource selections.
+        icons = list(resources.glob("mipmap-*/app_icon.xml"))
+        self.assertIn(resources / "mipmap-anydpi/app_icon.xml", icons)
+        for path in icons:
+            with self.subTest(folder=path.parent.name):
+                icon = ElementTree.parse(path)
+                self.assertEqual(icon.find("background").get(attr), "@drawable/android_icon_background")
+                self.assertEqual(icon.find("foreground").get(attr), "@drawable/android_icon_foreground")
+                self.assertIsNotNone(icon.find("monochrome"))
+                self.assertEqual(icon.find("monochrome").get(attr), "@drawable/android_icon_foreground")
         # If the brand changes to a different mask, package that file separately.
         self.assertEqual((sources / "android-icon-monochrome.png").read_bytes(),
                          (sources / "android-icon-foreground.png").read_bytes())
-        self.assertEqual(icon.find("monochrome").get(attr), "@drawable/android_icon_foreground")
 
     def test_ios_logo_uses_original_launch_artwork(self):
         asset = IOS / "Assets.xcassets/LaunchMark.imageset"

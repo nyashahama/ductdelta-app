@@ -1,5 +1,6 @@
 """Validate the actual packaged apps, including the catalog used to interpret readings."""
 import plistlib
+import re
 from pathlib import Path
 
 
@@ -48,6 +49,27 @@ def verify_ios_assets(app, info):
         if not packaged.is_file() or packaged.read_bytes() != source.read_bytes():
             raise ValueError(f"{app} missing or mismatched {source.name}")
     verify_privacy(app)
+
+
+def android_launcher(manifest, resources):
+    """Find the packaged adaptive icon without assuming its optimized filename."""
+    lines = resources.splitlines()
+    for i, line in enumerate(lines):
+        entry = re.fullmatch(r"\s*resource (0x\w+) mipmap/app_icon\s*", line)
+        if not entry:
+            continue
+        if re.findall(r":icon\(0x\w+\)=@(\S+)", manifest) not in ([entry[1]], ["mipmap/app_icon"]):
+            raise ValueError("Unexpected launcher reference in the Android manifest")
+        # A versioned or localized icon on its own can leave older devices
+        # with the generic system icon. Only inspect this resource's rows.
+        for row in lines[i + 1:]:
+            if not row.lstrip().startswith("("):
+                break
+            icon = re.match(r"\s*\(anydpi(?:-v(\d+))?\) \(file\) (\S+\.xml)\s", row)
+            if icon and int(icon[1] or 0) <= 26:
+                return icon[2]
+        break
+    raise ValueError("No default launcher icon for Android 8")
 
 
 def verify_android_assets(archive, bundle):

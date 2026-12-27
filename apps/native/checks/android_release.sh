@@ -23,14 +23,14 @@ reject_release 'ductDeltaPlayStore must be' "$@" -PductDeltaOrigin="$origin" -Pd
 # Exercise the default private channel before opting into the store.
 ./gradlew "$@" -PductDeltaOrigin="$origin" :app:testReleaseUnitTest --tests '*UpdateLinkTests'
 ./gradlew "$@" -PductDeltaOrigin="$origin" -PductDeltaPlayStore=true \
-    :app:testReleaseUnitTest :app:assembleRelease :app:bundleRelease
+    :app:testReleaseUnitTest :app:assembleRelease :app:bundleRelease :app:lintRelease
 
 PYTHONPATH=../checks python3 - "$origin" <<'PY'
 import os, re, subprocess, sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
-from release_assets import verify_android_assets
+from release_assets import android_launcher, verify_android_assets
 
 sdk = os.getenv("ANDROID_HOME") or os.getenv("ANDROID_SDK_ROOT")
 if not sdk and Path("local.properties").exists():
@@ -57,6 +57,9 @@ with TemporaryDirectory() as tmp:
                 with ZipFile(manifest, "w") as base:
                     base.writestr("AndroidManifest.xml", archive.read("base/manifest/AndroidManifest.xml"))
                     base.writestr("resources.pb", archive.read("base/resources.pb"))
+                    for name in archive.namelist():
+                        if name.startswith("base/res/") and name.endswith(".xml"):
+                            base.writestr(name.removeprefix("base/"), archive.read(name))
                 if any(re.fullmatch(r"META-INF/[^/]+\.SF", name, re.I) for name in archive.namelist()):
                     sys.exit(f"{path} unexpectedly signed")
             else:
@@ -83,6 +86,12 @@ with TemporaryDirectory() as tmp:
         if "application-debuggable" in badge:
             sys.exit(f"{path} is debuggable")
         xml = subprocess.check_output([aapt, "dump", "xmltree", manifest, "--file", "AndroidManifest.xml"], text=True)
+        resources = subprocess.check_output([aapt, "dump", "resources", manifest], text=True)
+        icon = android_launcher(xml, resources)
+        layers = subprocess.check_output([aapt, "dump", "xmltree", manifest, "--file", icon], text=True)
+        if re.findall(r"E: (\S+)", layers) != ["adaptive-icon", "background", "foreground", "monochrome"]:
+            sys.exit(f"{path} missing a launcher layer in {icon}")
+        print(f"Android 8 and themed launcher layers present in {icon}")
         for key, value in {"scheme": '"ductdelta"', "usesCleartextTraffic": "false", "allowBackup": "false"}.items():
             actual = re.findall(rf":{key}\(0x\w+\)=(\S+)", xml)
             if actual != [value]:
