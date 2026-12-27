@@ -43,7 +43,7 @@ final class RecoverNoteTests: XCTestCase {
                 "parts": [["part_number": "X1", "description": "Seal", "quantity": "1."]],
                 "unitRefrigerant": NSNull(),
                 "refrigerant": [["refrigerant": "R32", "charged": "2.", "recovered": "0"]],
-                "fault_codes": ["A1"], "pendingCode": "B2",
+                "fault_codes": ["A1"], "pendingCode": " b2, E-",
             ] as Record,
         ]
     }
@@ -71,7 +71,9 @@ final class RecoverNoteTests: XCTestCase {
         XCTAssertEqual(fields.str("notes"), "Keep  spaces")
         XCTAssertEqual(fields.str("qty0"), "1.")
         XCTAssertEqual(fields.str("charged0"), "2.")
-        XCTAssertEqual(fields.str("codes"), "A1, B2")
+        XCTAssertEqual(fields.str("codes"), "A1")
+        XCTAssertEqual(fields.str("pendingCode"), " b2, E-")
+        XCTAssertTrue(RepairSections().open(.codes, try XCTUnwrap(fields as? [String: String])))
         XCTAssertEqual(fields.str("restored"), "Running")
         XCTAssertEqual(fields.str("unverified"), "No power")
         for name in ["id", "after", "confirmAfter", "accepted", "proposal"] { XCTAssertNil(fields[name]) }

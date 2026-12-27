@@ -72,7 +72,7 @@ private fun archivedRepair(data: Record, kind: String, id: String): Map<String, 
     val form = data.obj("form")
     val parts = form.rows("parts")
     val gases = form.rows("refrigerant")
-    val codes = form.strings("fault_codes").toMutableList()
+    val codes = form.strings("fault_codes")
     if (
         data.has("kind") && data.str("kind") != kind ||
             data.has("id") && data.id != id ||
@@ -103,7 +103,6 @@ private fun archivedRepair(data: Record, kind: String, id: String): Map<String, 
             codes.size > 20
     )
         return null
-    if (form.str("pendingCode").isNotEmpty()) codes.add(form.str("pendingCode"))
     if (codes.any { it.contains(',') }) return null
     val fields =
         mutableMapOf(
@@ -114,6 +113,7 @@ private fun archivedRepair(data: Record, kind: String, id: String): Map<String, 
             "parts" to parts.size.toString(),
             "gas" to gases.size.toString(),
             "codes" to codes.joinToString(", "),
+            "pendingCode" to form.str("pendingCode"),
         )
     parts.forEachIndexed { i, p ->
         if (listOf("part_number", "description", "quantity").any { p.opt(it) !is String })

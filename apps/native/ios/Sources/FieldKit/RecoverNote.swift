@@ -56,15 +56,14 @@ private func archivedRepair(_ data: Record, _ kind: String, _ id: String) -> [St
         form["workReviewed"] == nil || form.bool("workReviewed") != nil, form.nullableString("unitRefrigerant"),
         let parts = form["parts"] as? [Record], parts.count <= 30,
         let gases = form["refrigerant"] as? [Record], gases.count <= 5,
-        var codes = form["fault_codes"] as? [String], codes.count <= 20
+        let codes = form["fault_codes"] as? [String], codes.count <= 20
     else { return nil }
-    let pending = form.str("pendingCode")
-    if !pending.isEmpty { codes.append(pending) }
     guard !codes.contains(where: { $0.contains(",") }) else { return nil }
     var fields = [
         "symptom": form.str("symptom"), "root_cause": form.str("root_cause"), "action": form.str("action"),
         "notes": form.str("notes"), "parts": String(parts.count), "gas": String(gases.count),
         "codes": codes.joined(separator: ", "),
+        "pendingCode": form.str("pendingCode"),
     ]
     for (i, p) in parts.enumerated() {
         guard ["part_number", "description", "quantity"].allSatisfy({ p[$0] is String }) else { return nil }

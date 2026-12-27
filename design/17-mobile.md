@@ -236,7 +236,9 @@ source paths, schema and web checks describe the earlier client.
 Use the existing signing identity and application ID for an upgrade. The
 separate Debug ID allows side-by-side preview. The native readers inspect the
 earlier SQLite outbox for the signed-in owner and offer an explicit move in
-Sync. Preserve the original request IDs and attachment bytes. Remove only
+Sync. Preserve the original request IDs and attachment bytes. Keep
+unfinished fault codes, spaces and commas editable in the input. Only
+codes previously committed belong in the list. Remove only
 the matching earlier records after durable import. Leave other accounts and
 edits made after review alone. Refresh server read copies and manuals for the
 new app. Require an in-place signed device rehearsal before publishing.

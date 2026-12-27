@@ -89,7 +89,7 @@ class RecoverNoteTests {
         "service_result":"restored","verification":"Running","otherVerification":"No power",
         "parts":[{"part_number":"X1","description":"Seal","quantity":"1."}],
         "unitRefrigerant":null,"refrigerant":[{"refrigerant":"R32","charged":"2.","recovered":"0"}],
-        "fault_codes":["A1"],"pendingCode":"B2"}}"""
+        "fault_codes":["A1"],"pendingCode":" b2, E-"}}"""
         )
 
     private fun archive(work: Workspace, name: String, data: Record) {
@@ -116,7 +116,15 @@ class RecoverNoteTests {
         assertEquals("Keep  spaces", fields.str("notes"))
         assertEquals("1.", fields.str("qty0"))
         assertEquals("2.", fields.str("charged0"))
-        assertEquals("A1, B2", fields.str("codes"))
+        assertEquals("A1", fields.str("codes"))
+        assertEquals(" b2, E-", fields.str("pendingCode"))
+        assertTrue(
+            RepairSections()
+                .open(
+                    RepairSection.CODES,
+                    fields.keys().asSequence().associateWith { fields.str(it) },
+                )
+        )
         assertEquals("Running", fields.str("restored"))
         assertEquals("No power", fields.str("unverified"))
         for (name in listOf("id", "after", "confirmAfter", "accepted", "proposal")) assertFalse(
