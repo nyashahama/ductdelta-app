@@ -147,9 +147,10 @@ fixture. Run them separately on disposable devices.
   to test three attachments, zoom and removal at 320 × 568 dp. API 36+
   runs the earlier database check.
 
-On both platforms the walkthrough declines the system microphone prompt,
-checks that the reported problem remains in the text field and continues
-with a typed symptom. It saves a visit note, loses the server reply
+On each phone, edit the prefilled symptom. The walkthrough cancels a
+replacement, checks the edited words, then confirms restoring the original.
+It declines the system microphone prompt, checks that the reported
+problem remains in the text field and continues with a typed symptom. It saves a visit note, loses the server reply
 and relaunches offline. It opens a saved manual, restores connectivity and
 checks for one saved note after retry. The signed-in device check distinguishes
 two similar sessions and retries a rate-limited sign-out. The tour also
@@ -157,7 +158,10 @@ compares same-name sites by street address, searches earlier work, reviews
 a newer report after an edit conflict and ends a diagnosis. It checks the
 first invalid repair field and the Android 15 compact keyboard layout.
 Both iPhones and Android 15 and 16 also correct a 41-character fault code,
-add it with Return and remove the full-width entry.
+add it with Return and remove the full-width entry. On iPhone the test
+checks the invalid field, its message, the full report action and the
+keyboard dismissal button together, including after Return. It does not
+scroll the page or tap the field again to bring those controls back.
 
 The seeded upgrade in both iPhone simulators and on Android 16 imports
 a visit photo with an expired upload, a new job draft, a refused creation
