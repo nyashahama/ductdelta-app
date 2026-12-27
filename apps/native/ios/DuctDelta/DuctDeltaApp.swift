@@ -408,10 +408,10 @@ struct FieldScreen: View {
 
     func input(
         _ name: String, _ label: String, _ hint: String = "", lines: Int = 1,
-        next: String? = nil, inlineWarning: String? = nil, done: (() -> Void)? = nil
+        next: String? = nil, inlineWarning: String? = nil, initialValue: String = "", done: (() -> Void)? = nil
     ) -> some View {
         let value = Binding(
-            get: { m.fields[name] ?? "" },
+            get: { m.fields[name] ?? initialValue },
             set: { text in
                 if name == "code" { m.enterCode(text) } else { set(name, text) }
             })

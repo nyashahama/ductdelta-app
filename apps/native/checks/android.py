@@ -413,6 +413,26 @@ def find_job():
             time.sleep(2)
 
 
+def check_reported_issue():
+    reported = "Freezer temperature rising"
+    field = "android.widget.EditText"
+    use = "Use reported issue"
+    assert find(field).get("text") == reported
+    type_field("%sfast", append=True)
+    edited = find(field).get("text")
+    assert edited == reported + " fast", edited
+    tap(use,True)
+    find(use + "?")
+    find(reported,contains=True)
+    shot("85-restore-symptom")
+    tap("Go back")
+    assert find(field).get("text") == edited
+    tap(use,True)
+    find(use + "?")
+    tap(use)
+    assert find(field).get("text") == reported
+
+
 def check_microphone_denial():
     # A fresh app has no microphone permission. Never select an allow action.
     tap("Record symptom",True)
@@ -823,7 +843,7 @@ find("Resume repair draft",True)
 tap("Start diagnosis",True)
 find("Confirm the symptom",True)
 shot("21-issue")
-tap("Use reported issue",True)
+check_reported_issue()
 check_microphone_denial()
 if os.getenv("GITHUB_ACTIONS") == "true" and int(shell("getprop ro.build.version.sdk").strip()) == 35:
     compact_issue_photos()

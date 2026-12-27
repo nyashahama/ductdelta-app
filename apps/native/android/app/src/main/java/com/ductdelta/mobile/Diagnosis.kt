@@ -121,13 +121,13 @@ suspend fun Workspace.beginDiagnosis(body: Record): String {
 }
 
 val FieldModel.issueText
-    get() = field("symptom").ifBlank { record.str("reported_fault") }
+    get() = issueEntry.symptom
 val FieldModel.issueChanged
     get() =
         issuePhotos(fields).isNotEmpty() ||
             reviewingAudio(fields) ||
             field("issueAudio").isNotEmpty() ||
-            field("symptom").isNotEmpty() && field("symptom") != record.str("reported_fault")
+            issueEntry.changed
 val FieldModel.manualRepair
     get() = Route(Page.REPAIR, route.id, route.context, route.version)
 

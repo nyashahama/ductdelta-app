@@ -319,10 +319,14 @@ extension FieldScreen {
     }
 
     @ViewBuilder func startEvidence(_ comparing: Bool) -> some View {
+        let entry = m.issueEntry
         input(
-            "symptom", comparing ? "Your observation" : "Confirm the symptom", data.str("reported_fault"), lines: 3)
-        if !data.str("reported_fault").isEmpty {
-            action("Use reported issue", primary: false) { set("symptom", data.str("reported_fault")) }
+            "symptom", comparing ? "Your observation" : "Confirm the symptom", "Describe what you noticed",
+            lines: 3, initialValue: entry.reported)
+        if entry.needsConfirmation {
+            Confirm("Use reported issue", entry.prompt, primary: false) { set("symptom", entry.reported) }
+        } else if entry.canRestore {
+            action("Use reported issue", primary: false) { set("symptom", entry.reported) }
         }
 
         if !comparing && !reviewingAudio(m.fields) && field("issueAudio").isEmpty {
@@ -406,7 +410,8 @@ extension FieldScreen {
             if !report.isEmpty && !field("symptom").isEmpty && report != field("symptom") {
                 Confirm(
                     "Close without diagnosis",
-                    "Replace the symptom in the saved repair draft? Other report fields will stay as entered."
+                    "Replace the symptom in the saved repair draft? Other report fields will stay as entered.",
+                    primary: false
                 ) { m.closeWithoutDiagnosis() }
             } else {
                 action("Close without diagnosis", primary: false) { m.closeWithoutDiagnosis() }

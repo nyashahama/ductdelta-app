@@ -249,6 +249,7 @@ fun FieldModel.Input(
     keyboard: KeyboardType = KeyboardType.Text,
     onSearch: (() -> Unit)? = null,
     inlineWarning: String? = null,
+    initialValue: String = "",
     onDone: (() -> Unit)? = null,
 ) {
     val focus = LocalFocusManager.current
@@ -294,7 +295,7 @@ fun FieldModel.Input(
             "code" -> Modifier.semantics { contentType = ContentType.SmsOtpCode }
             else -> Modifier
         }
-    val value = fields[name].orEmpty()
+    val value = fields[name] ?: initialValue
     val clear: @Composable () -> Unit = {
         IconButton(
             {
@@ -505,6 +506,7 @@ fun Confirm(
     enabled: Boolean = true,
     shortLabel: String? = null,
     removalContext: String? = null,
+    primary: Boolean = true,
     confirm: () -> Unit,
 ) {
     var visible by remember { mutableStateOf(false) }
@@ -530,7 +532,7 @@ fun Confirm(
     } else
         Action(
             label,
-            primary = !dangerous,
+            primary = primary && !dangerous,
             danger = dangerous,
             enabled = enabled,
             shortLabel = shortLabel,

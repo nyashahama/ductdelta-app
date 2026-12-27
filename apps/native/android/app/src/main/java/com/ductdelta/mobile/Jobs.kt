@@ -431,14 +431,20 @@ private fun FieldModel.StartVisit() {
             Copy("Compare the original issue with your unsent observations below.")
         }
     }
+    val entry = issueEntry
     Input(
         "symptom",
         if (comparing) "Your observation" else "Confirm the symptom",
-        record.str("reported_fault"),
+        "Describe what you noticed",
         3,
+        initialValue = entry.reported,
     )
-    if (record.str("reported_fault").isNotBlank())
-        Action("Use reported issue", false) { set("symptom", record.str("reported_fault")) }
+    if (entry.needsConfirmation)
+        Confirm("Use reported issue", entry.prompt, primary = false) {
+            set("symptom", entry.reported)
+        }
+    else if (entry.canRestore)
+        Action("Use reported issue", false) { set("symptom", entry.reported) }
     if (!comparing && !reviewingAudio(fields) && field("issueAudio").isEmpty())
         Voice(VoicePurpose.SYMPTOM) { bytes, _ -> transcribe(bytes) }
     if (reviewingAudio(fields)) {
@@ -542,6 +548,7 @@ private fun FieldModel.StartVisit() {
             Confirm(
                 "Close without diagnosis",
                 "Replace the symptom in the saved repair draft? Other report fields will stay as entered.",
+                primary = false,
             ) {
                 closeWithoutDiagnosis()
             }

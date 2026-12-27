@@ -149,16 +149,18 @@ struct Confirm: View {
     let danger: Bool
     let validate: () -> Bool
     let removalContext: String?
+    let primary: Bool
     let confirm: () -> Void
     @State private var showing = false
     init(
         _ text: String, _ detail: String, danger: Bool = false, shortLabel: String? = nil,
         validate: @escaping () -> Bool = { true },
-        removalContext: String? = nil,
+        removalContext: String? = nil, primary: Bool = true,
         _ confirm: @escaping () -> Void
     ) {
         self.validate = validate
         self.removalContext = removalContext
+        self.primary = primary
         self.shortLabel = shortLabel
         self.text = text
         self.detail = detail
@@ -183,7 +185,9 @@ struct Confirm: View {
                 .accessibilityLabel(text + ", " + removalContext.replacingOccurrences(of: "\n", with: ", "))
                 .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
-            action(text, danger: danger, shortLabel: shortLabel, validate: validate) { showing = true }
+            action(text, primary: primary, danger: danger, shortLabel: shortLabel, validate: validate) {
+                showing = true
+            }
         }
     }
     var body: some View {

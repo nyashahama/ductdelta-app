@@ -90,6 +90,35 @@ final class FieldUITests: XCTestCase {
         tap("dismiss-keyboard")
     }
 
+    private func checkReportedIssue(_ symptom: XCUIElement) {
+        let reported = "Freezer temperature rising"
+        let use = "Use reported issue"
+        let entry = app.buttons[use].firstMatch
+        ready(symptom, "Confirm the symptom")
+        XCTAssertEqual(symptom.value as? String, reported)
+        XCTAssertFalse(entry.exists)
+        focus(symptom, "Confirm the symptom", at: true)
+        symptom.typeText(" fast")
+        tap("dismiss-keyboard")
+        let edited = symptom.value as? String
+        XCTAssertTrue(edited?.lowercased().contains("fast") == true)
+        tap(use)
+        let prompt = app.alerts[use + "?"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 15))
+        XCTAssertTrue(
+            prompt.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", reported)).firstMatch.exists)
+        capture("85-restore-symptom")
+        prompt.buttons["Go back"].tap()
+        ready(symptom, "Confirm the symptom")
+        XCTAssertEqual(symptom.value as? String, edited)
+        tap(use)
+        XCTAssertTrue(prompt.waitForExistence(timeout: 15))
+        prompt.buttons[use].tap()
+        ready(symptom, "Confirm the symptom")
+        XCTAssertEqual(symptom.value as? String, reported)
+        XCTAssertFalse(entry.exists)
+    }
+
     private func checkMicrophoneDenial(_ symptom: XCUIElement) {
         tap("Record symptom")
         // Go through the system prompt on a fresh simulator and only tap the denial.
@@ -540,8 +569,8 @@ final class FieldUITests: XCTestCase {
         tap("Start diagnosis")
         XCTAssertTrue(app.staticTexts["Confirm the symptom"].waitForExistence(timeout: 30))
         capture("21-issue")
-        tap("Use reported issue")
         let symptom = app.descendants(matching: .any).matching(identifier: "symptom").firstMatch
+        checkReportedIssue(symptom)
         checkMicrophoneDenial(symptom)
         focus(symptom, "Confirm the symptom")
         XCTAssertTrue(app.buttons["Start diagnosis"].firstMatch.isHittable)

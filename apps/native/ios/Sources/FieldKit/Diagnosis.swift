@@ -93,10 +93,10 @@ extension Workspace {
 }
 
 extension FieldModel {
-    var issueText: String { field("symptom").fallback(record.str("reported_fault")) }
+    var issueText: String { issueEntry.symptom }
     var issueChanged: Bool {
         !issuePhotos(fields).isEmpty || reviewingAudio(fields) || !field("issueAudio").isEmpty
-            || !field("symptom").isEmpty && field("symptom") != record.str("reported_fault")
+            || issueEntry.changed
     }
     var manualRepair: Route { Route(.repair, route.id, route.context, route.version) }
 

@@ -118,6 +118,13 @@ source paths, schema and web checks describe the earlier client.
   reviewing a recording, after a reassignment or when a visit already
   exists. Only an active, loaded comparison may offer Add new observations.
   Keep discarding or closing without diagnosis separate from the footer.
+  Prefill the editor with the work order issue on first entry. Use the
+  current text for diagnosis. Clearing the field disables Start diagnosis.
+  Offer Use reported issue when the text differs. Restore an empty field
+  directly. Confirm before replacing an observation and preview the
+  original issue without truncating the text to be restored. Keep photos,
+  voice, and the other repair fields. Closing without diagnosis stays
+  secondary even when it needs a separate confirmation.
 - After attaching an issue photo, show its position and bring the new
   preview into view. Open it at full size with zoom and previous / next
   controls. Read draft images from local storage only. Recheck ownership,
