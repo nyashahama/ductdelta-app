@@ -440,12 +440,14 @@ def lost_note_receipt():
         tap("More actions")
         tap("Add note")
         wait_keyboard(True)
-        assert find("android.widget.EditText").get("focused") == "true"
-        shell("input keyevent KEYCODE_MOVE_END")
+        # Continue the draft at its natural caret. Sending End here can hide an
+        # editor that opens at the beginning of the technician's observation.
+        editor = find("Vent")
+        assert editor.get("focused") == "true"
         shell("input text","%schecked")
         shell("input keyevent KEYCODE_BACK")
         wait_keyboard(False)
-        find("Vent checked",contains=True)
+        find("Vent checked")
         shot("39-visit-note")
         tap("Save note",True)
     finally:

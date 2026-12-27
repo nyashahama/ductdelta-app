@@ -1,5 +1,7 @@
 package com.ductdelta.mobile
 
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -15,6 +17,18 @@ class VisitNoteTests {
             "asset" to obj("id" to "unit"),
             "session" to visit,
         )
+
+    @Test
+    fun continueNoteAtEndAndKeepDeliberateSelections() {
+        val raw = "Vent #7\n22 °C 💧  "
+        val restored = noteEditorValue(raw, null)
+        assertEquals(raw, restored.text)
+        assertEquals(TextRange(raw.length), restored.selection)
+        val editing = TextFieldValue(raw, TextRange(4, 0), TextRange(0, 4))
+        assertEquals(editing, noteEditorValue(raw, editing))
+        assertEquals(TextFieldValue("Fan", TextRange(3)), noteEditorValue("Fan", editing))
+        assertEquals(TextFieldValue(""), noteEditorValue("", editing))
+    }
 
     @Test
     fun noToolsOnLogsOrAfterAnAssignmentChange() {

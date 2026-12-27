@@ -15,11 +15,18 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.flow.first
+
+// A reopened draft starts at the end. While typing, leave both selection and
+// composing text to the keyboard. A different draft never inherits either.
+internal fun noteEditorValue(text: String, current: TextFieldValue?): TextFieldValue =
+    current?.takeIf { it.text == text } ?: TextFieldValue(text, TextRange(text.length))
 
 /** Focus is local to this window. Closing it cancels any delayed keyboard request. */
 @Composable
@@ -28,7 +35,9 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
         val keyboard = LocalSoftwareKeyboardController.current
         val requester = remember { FocusRequester() }
         val window = LocalWindowInfo.current
-        val entry = VisitText(field("note"))
+        val text = fields["note"].orEmpty()
+        val entry = VisitText(text)
+        var editor by remember(target) { mutableStateOf<TextFieldValue?>(null) }
         LaunchedEffect(target) {
             snapshotFlow { window.isWindowFocused }.first { it }
             withFrameNanos {}
@@ -51,8 +60,13 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                 IconButton(close) { Icon(Icons.Default.Close, "Close note", tint = Ink) }
             }
             OutlinedTextField(
-                fields["note"].orEmpty(),
-                { if (visitTarget == target) set("note", it) },
+                noteEditorValue(text, editor),
+                { next ->
+                    if (visitTarget == target) {
+                        editor = next
+                        if (next.text != fields["note"].orEmpty()) set("note", next.text)
+                    }
+                },
                 Modifier.fillMaxWidth().focusRequester(requester),
                 label = { Copy("Observation") },
                 placeholder = { Copy("What did you notice?") },

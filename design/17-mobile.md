@@ -233,6 +233,9 @@ source paths, schema and web checks describe the earlier client.
 - In an active visit, give the read-only log, note entry and More actions
   separate toolbar buttons. Use the shorter Visit title when text grows.
   The site heading and unit stay together above the check.
+  On Android, opening a visit note from either entry point places the
+  cursor after the entire draft, including trailing spaces. While editing,
+  preserve the technician's selection and the keyboard's composing text.
   Name the dedicated log once in the navigation bar. Pair Read only
   with the diagnosis status. Ending a diagnosis leaves the job open,
   so distinguish it from closing the visit.
