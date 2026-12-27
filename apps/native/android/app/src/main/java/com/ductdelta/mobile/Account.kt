@@ -368,7 +368,12 @@ fun FieldModel.Profile() {
                 Panel {
                     val next = choice.route
                     if (next != null) {
-                        Link(next.page.title, Icons.Default.Edit, choice.detail) {
+                        Link(
+                            if (next.page == Page.JOB) "Repair draft" else next.page.title,
+                            if (next.page == Page.JOB) Icons.AutoMirrored.Filled.List
+                            else Icons.Default.Edit,
+                            choice.detail,
+                        ) {
                             perform { open(next) }
                         }
                     } else Alert(choice.detail)

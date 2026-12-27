@@ -177,6 +177,11 @@ source paths, schema and web checks describe the earlier client.
   Offer Review matching unit on the job and in Sync. Stack the two sites
   and equipment labels, flag different sites or models, show the full
   draft, and make the reviewed nameplate available to enlarge on request.
+- If a repair draft has no selected unit on its assigned job, show the
+  saved site and Check unit in Drafts. Open the work order first. Put
+  View repair draft above Identify unit, with the unfinished report
+  available read-only until the correct unit is selected. A changed
+  assignment removes access to the report and the saved site.
 - Inside New job, give the site picker the full form area. Back or Cancel
   search returns to the original issue and site. On return, dismiss the
   search keyboard and show the chosen address above the footer. Focus a

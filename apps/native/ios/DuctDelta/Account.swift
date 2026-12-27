@@ -162,7 +162,10 @@ extension FieldScreen {
                 } else if let choice = choices[key] {
                     panel {
                         if let target = choice.route {
-                            link(target.page.rawValue, "pencil", choice.detail) {
+                            link(
+                                target.page == .job ? "Repair draft" : target.page.rawValue,
+                                target.page == .job ? "doc.text" : "pencil", choice.detail
+                            ) {
                                 m.perform { try await m.open(target) }
                             }
                         } else {

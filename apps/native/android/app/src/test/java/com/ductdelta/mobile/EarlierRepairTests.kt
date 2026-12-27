@@ -55,6 +55,35 @@ class EarlierRepairTests {
         assertFalse(work.drafts.has(target.draft))
     }
 
+    @Test
+    fun draftWithoutAUnitOpensTheJobAndKeepsTheRepairReadOnly() = runBlocking {
+        val work = ServiceStub().restore()
+        val order = obj("id" to jobID, "assigned_to" to "tech", "status" to "open", "version" to 1)
+        work.saveDraft(source.draft, form)
+        work.saveDraft(
+            Route(Page.IDENTIFY, jobID, "", 1).draft,
+            obj("_jobSite" to jobID, "mode" to "new", "site" to "West Bakery"),
+        )
+        work.store(source.path, order)
+        work.restore()
+        val option = requireNotNull(work.draftChoices(java.time.ZoneOffset.UTC)[source.draft])
+        assertEquals("West Bakery\nCheck unit", option.detail)
+        assertEquals(Route(Page.JOB, jobID), option.route)
+        assertEquals(listOf(source), work.repairLinks(order).earlier)
+        val review = requireNotNull(work.earlierRepair(source))
+        assertTrue(review.text.contains("Quantity 1."))
+        assertTrue(review.text.contains("Compressor rattling"))
+        assertFalse(review.canMove)
+        assertTrue(runCatching { work.adoptEarlierRepair(review) }.isFailure)
+        val changed = order.put("version", 2).put("assigned_to", "other")
+        work.store(source.path, changed)
+        assertTrue(work.repairLinks(changed).earlier.isEmpty())
+        assertNull(work.earlierRepair(source))
+        assertEquals("Check job", work.draftChoices(java.time.ZoneOffset.UTC)[source.draft]?.detail)
+        assertEquals("Compressor rattling", work.drafts.obj(source.draft).str("notes"))
+        assertTrue(work.queue.isEmpty())
+    }
+
     private suspend fun stage(selected: Route = source): Workspace {
         val work = ServiceStub().restore()
         work.store(source.path, job)

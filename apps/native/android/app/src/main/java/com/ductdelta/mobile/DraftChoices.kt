@@ -43,6 +43,7 @@ private data class DraftLabel(
     val serial: String,
     val opened: String,
     val note: String,
+    val jobFirst: Boolean = false,
 ) {
     val key
         get() = route.draft
@@ -114,7 +115,18 @@ private fun Workspace.draftLabel(route: Route, draft: Record, step: Int): DraftL
         note = "Earlier repair draft"
     val heading = joined(ref, site)
     val serial = if (unit.isEmpty()) "" else singleLine(asset.str("serial"))
-    return DraftLabel(route, heading, serial, job.str("opened_at"), note)
+    return DraftLabel(
+        route,
+        heading,
+        serial,
+        job.str("opened_at"),
+        note,
+        jobFirst =
+            route.page == Page.REPAIR &&
+                unit.isEmpty() &&
+                !job.flag("pending") &&
+                earlierRepair(route) != null,
+    )
 }
 
 fun Workspace.draftChoices(zone: ZoneId): Map<String, DraftChoice> {
@@ -179,7 +191,7 @@ fun Workspace.draftChoices(zone: ZoneId): Map<String, DraftChoice> {
                     )
                 choices[row.key] =
                     DraftChoice(
-                        row.route,
+                        if (row.jobFirst) Route(Page.JOB, row.job) else row.route,
                         details
                             .filter { it.isNotBlank() }
                             .joinToString("\n")

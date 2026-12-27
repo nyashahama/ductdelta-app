@@ -39,6 +39,7 @@ private struct DraftLabel {
     let serial: String
     let opened: String
     let note: String
+    var jobFirst = false
     var job: String { [.reading, .visit].contains(route.page) ? route.context : route.id }
     var group: String { route.page.rawValue + "\n" + heading.lowercased() }
 }
@@ -95,7 +96,9 @@ extension Workspace {
         let serial = unit.isEmpty ? "" : singleLine(asset.str("serial"))
         return DraftLabel(
             key: route.draft, route: route, heading: heading, serial: serial, opened: job.str("opened_at"),
-            note: note)
+            note: note,
+            jobFirst: route.page == .repair && unit.isEmpty && !job.flag("pending")
+                && earlierRepair(route) != nil)
     }
 
     func draftChoices(_ zone: TimeZone) -> [String: DraftChoice] {
@@ -141,7 +144,8 @@ extension Workspace {
                         dates[row.job] ?? "", row.note,
                     ]
                     choices[row.key] = DraftChoice(
-                        route: row.route, detail: details.joinedNonEmpty("\n").fallback("Check job"))
+                        route: row.jobFirst ? Route(.job, row.job) : row.route,
+                        detail: details.joinedNonEmpty("\n").fallback("Check job"))
                 }
             }
         }

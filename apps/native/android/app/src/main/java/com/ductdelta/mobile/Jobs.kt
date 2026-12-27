@@ -269,9 +269,7 @@ fun FieldModel.WorkOrder() {
                 val repairs = workspace.repairLinks(job)
                 if (job.str("asset_id").isNotEmpty() && asset.id.isEmpty())
                     Alert("Unit details unavailable. Refresh before continuing.")
-                else if (asset.id.isEmpty())
-                    Action("Identify unit") { go(Page.IDENTIFY, id, version = version) }
-                else {
+                else if (asset.id.isNotEmpty()) {
                     if (active)
                         Action(
                             if (session.str("status") == "concluded") "Review diagnosis"
@@ -293,13 +291,15 @@ fun FieldModel.WorkOrder() {
                 }
                 for (source in repairs.earlier) {
                     Link(
-                        "Earlier repair draft",
+                        if (asset.id.isEmpty()) "View repair draft" else "Earlier repair draft",
                         Icons.Default.Build,
                         if (source.context == asset.id) "Review saved work" else "Check unit",
                     ) {
                         go(Page.REPAIR, source.id, source.context, source.version)
                     }
                 }
+                if (asset.id.isEmpty() && job.str("asset_id").isEmpty())
+                    Action("Identify unit") { go(Page.IDENTIFY, id, version = version) }
             }
             workspace.planRoute(job, id)?.let { target ->
                 val title =

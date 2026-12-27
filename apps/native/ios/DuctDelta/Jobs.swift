@@ -184,9 +184,7 @@ extension FieldScreen {
             let repairs = workspace.repairLinks(data)
             if !data.str("asset_id").isEmpty && unit.id.isEmpty {
                 warning("Unit details unavailable. Refresh before continuing.")
-            } else if unit.id.isEmpty {
-                action("Identify unit") { m.go(.identify, id, "", version) }
-            } else {
+            } else if !unit.id.isEmpty {
                 if active {
                     action(session.str("status") == "concluded" ? "Review diagnosis" : "Continue diagnosis") {
                         m.go(.visit, session.id, id)
@@ -202,11 +200,14 @@ extension FieldScreen {
             }
             ForEach(repairs.earlier, id: \.self) { source in
                 link(
-                    "Earlier repair draft", "doc.text",
+                    unit.id.isEmpty ? "View repair draft" : "Earlier repair draft", "doc.text",
                     source.context == unit.id ? "Review saved work" : "Check unit"
                 ) {
                     m.go(.repair, source.id, source.context, source.version)
                 }
+            }
+            if unit.id.isEmpty && data.str("asset_id").isEmpty {
+                action("Identify unit") { m.go(.identify, id, "", version) }
             }
         }
         if let target = workspace.planRoute(data, id) {

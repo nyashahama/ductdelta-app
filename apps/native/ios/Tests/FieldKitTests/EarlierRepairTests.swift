@@ -32,6 +32,35 @@ final class EarlierRepairTests: XCTestCase {
         XCTAssertNil(work.drafts[target.draft])
     }
 
+    @MainActor func testDraftWithoutAUnitOpensTheJobAndKeepsTheRepairReadOnly() async throws {
+        let work = try ServiceStub().restore()
+        let order: Record = ["id": jobID, "assigned_to": "tech", "status": "open", "version": 1]
+        try work.saveDraft(source.draft, fields: form)
+        try work.saveDraft(
+            Route(.identify, jobID, "", 1).draft,
+            fields: [
+                "_jobSite": jobID, "mode": "new", "site": "West Bakery",
+            ])
+        try work.store(source.path, order)
+        try work.restore()
+        let option = try XCTUnwrap(work.draftChoices(.gmt)[source.draft])
+        XCTAssertEqual(option.detail, "West Bakery\nCheck unit")
+        XCTAssertEqual(option.route, Route(.job, jobID))
+        XCTAssertEqual(work.repairLinks(order).earlier, [source])
+        let review = try XCTUnwrap(work.earlierRepair(source))
+        XCTAssertTrue(review.text.contains("Quantity 1."))
+        XCTAssertTrue(review.text.contains("Compressor rattling"))
+        XCTAssertFalse(review.canMove)
+        XCTAssertThrowsError(try work.adoptEarlierRepair(review))
+        let changed = order.adding(["version": 2, "assigned_to": "other"])
+        try work.store(source.path, changed)
+        XCTAssertTrue(work.repairLinks(changed).earlier.isEmpty)
+        XCTAssertNil(work.earlierRepair(source))
+        XCTAssertEqual(work.draftChoices(.gmt)[source.draft]?.detail, "Check job")
+        XCTAssertEqual(work.drafts[source.draft] as? [String: String], form)
+        XCTAssertTrue(work.queue.isEmpty)
+    }
+
     @MainActor private func stage(_ selected: Route? = nil) throws -> Workspace {
         let work = try ServiceStub().restore()
         try work.store(source.path, job)
