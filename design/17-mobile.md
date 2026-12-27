@@ -240,12 +240,15 @@ source paths, schema and web checks describe the earlier client.
   Return to the chosen result, including after turning a page. Match the
   exact part, fault or page when it still exists. Forget the selection
   when a filter or the query changes. On iPhone, when the list lays out,
-  scroll to that result once and only if the same selection is still
-  active in Library. On Android measure the list after its navigation
+  scroll to the same selection once for that layout and only while
+  it remains active in Library. On Android measure the list after its navigation
   controls and visit shortcut take their space. Center the selected row
   when it fits. For a taller row start at its heading and saved status.
   Recheck the selected row after placement in case the space changed.
-  Stop automatic positioning as soon as the technician drags the list.
+  On both platforms show the result while the current visit loads.
+  Recheck when that visit arrives or fails. A shortcut can shorten the list or
+  take space above the selected page. Stop automatic positioning as
+  soon as the technician drags the list.
   Clear search resets the manual and page type and keeps the chosen
   equipment model.
 - For a refused new unit, keep the returned site and equipment details

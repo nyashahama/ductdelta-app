@@ -4,9 +4,29 @@ import SwiftUI
 struct ManualRowTarget: PreferenceKey, Equatable {
     let index: Int
     let key: String
+    let awaitingVisit: Bool
     static let defaultValue: ManualRowTarget? = nil
     static func reduce(value: inout ManualRowTarget?, nextValue: () -> ManualRowTarget?) {
         value = nextValue() ?? value
+    }
+}
+
+// Let a technician scroll away even while the first visit request is pending.
+// Programmatic scrolling must not count as a gesture.
+struct ManualScrollObserver: ViewModifier {
+    let model: FieldModel
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollPhaseChange { _, phase in
+                if phase == .interacting { model.stopManualReturn() }
+            }
+        } else if model.route.page == .library {
+            content.simultaneousGesture(
+                DragGesture(minimumDistance: 12).onChanged { _ in model.stopManualReturn() })
+        } else {
+            content
+        }
     }
 }
 
@@ -321,7 +341,9 @@ extension FieldScreen {
         let count = max(1, min(Int(field("pageCount")) ?? 12, matches.count))
         let shown = Array(matches.prefix(count))
         let selected = field("manualResult")
-        let target = manualResultIndex(shown, selected).map { ManualRowTarget(index: $0, key: selected) }
+        let target = manualResultIndex(shown, selected).map {
+            ManualRowTarget(index: $0, key: selected, awaitingVisit: m.awaitingDayVisit)
+        }
         LazyVStack(alignment: .leading, spacing: 12) {
             ForEach(Array(shown.enumerated()), id: \.offset) { index, item in
                 reference(item, inBook: inBook).id(index)

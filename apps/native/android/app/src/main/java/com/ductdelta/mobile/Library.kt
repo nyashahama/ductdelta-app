@@ -462,7 +462,8 @@ private fun FieldModel.returningResult(key: String): Modifier {
     fun measuredOffset() = row?.scrollOffset(list.scroll.viewportSize, list.scroll.maxValue)
     val offset = measuredOffset()
     val dragged by list.scroll.interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(key, offset, dragged) {
+    val waiting = awaitingDayVisit(dayOrder, dayVisit, dayFailed)
+    LaunchedEffect(key, offset, dragged, waiting) {
         fun selected() = route.page == Page.LIBRARY && field("manualResult") == key
         if (!selected()) return@LaunchedEffect
         if (!dragged) {
@@ -475,7 +476,9 @@ private fun FieldModel.returningResult(key: String): Modifier {
             list.scroll.scrollTo(offset)
             withFrameNanos {}
             withFrameNanos {}
-            if (measuredOffset() != offset) return@LaunchedEffect
+            // The saved or live visit can arrive long after the list. Let it
+            // change the viewport without holding up the initial scroll.
+            if (waiting || measuredOffset() != offset) return@LaunchedEffect
             if (BuildConfig.DEBUG)
                 android.util.Log.i(
                     "DuctDeltaList",

@@ -5,6 +5,14 @@ package com.ductdelta.mobile
 internal fun scrollDayShortcut(page: Page, height: Float, body: Float): Boolean =
     (page == Page.LIBRARY || page == Page.PROFILE) && height < maxOf(460f, 25 * body)
 
+// Keep the list anchored until the first matching visit can show its shortcut.
+// This uses the same two identifiers as watchDay. A failed read is terminal.
+internal fun awaitingDayVisit(order: Record, visit: Record, failed: Boolean): Boolean {
+    if (failed || !validReportSession(order.id)) return false
+    val id = order.obj("session").id
+    return validReportSession(id) && (visit.id != id || visit.str("job_id") != order.id)
+}
+
 data class DayResume(
     val action: DayShortcut,
     val title: String,

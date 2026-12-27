@@ -157,6 +157,7 @@ struct FieldScreen: View {
         ScrollView {
             fieldPage(size, inList: inList)
         }.scrollDismissesKeyboard(.interactively)
+            .modifier(ManualScrollObserver(model: m))
             .onGeometryChange(for: CGFloat.self) {
                 $0.size.height
             } action: { height in
@@ -218,6 +219,7 @@ struct FieldScreen: View {
     }
 
     private func restoreManualRow(_ target: ManualRowTarget, proxy: ScrollViewProxy) {
+        guard target.awaitingVisit == m.awaitingDayVisit else { return }
         m.revealManualResult(target.key) {
             proxy.scrollTo(target.index, anchor: .center)
         }

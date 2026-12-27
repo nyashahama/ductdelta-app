@@ -46,6 +46,46 @@ final class ManualTests: XCTestCase {
         XCTAssertEqual(scrolls, 1)
     }
 
+    @MainActor func testManualResultCanFollowAVisitThatArrivesAfterTheList() async throws {
+        let state = FieldModel(workspace: try ServiceStub().restore(), specs: [:])
+        try await state.open(Route(.library))
+        state.dayOrder = ["id": "j", "session": ["id": "v"]]
+        let selected = manualResultKey(part)
+        state.set("manualResult", selected)
+        var positions = 0
+        state.revealManualResult(selected) { positions += 1 }
+        XCTAssertEqual(positions, 1)
+        XCTAssertEqual(state.field("manualResult"), selected)
+
+        state.dayVisit = ["id": "v", "job_id": "j"]
+        state.revealManualResult(selected) { positions += 1 }
+        XCTAssertEqual(positions, 2)
+        XCTAssertTrue(state.field("manualResult").isEmpty)
+    }
+
+    @MainActor func testManualDragOrFailedVisitEndsAutomaticPositioning() async throws {
+        let state = FieldModel(workspace: try ServiceStub().restore(), specs: [:])
+        try await state.open(Route(.library))
+        state.dayOrder = ["id": "j", "session": ["id": "v"]]
+        state.dayVisit = ["id": "v", "job_id": "old"]
+        let selected = manualResultKey(part)
+        state.set("manualResult", selected)
+        XCTAssertTrue(state.awaitingDayVisit)
+        state.stopManualReturn()
+        state.dayVisit = ["id": "v", "job_id": "j"]
+        state.revealManualResult(selected) { XCTFail("User scroll wins") }
+
+        state.dayVisit = [:]
+        state.set("manualResult", selected)
+        state.dayFailed = true
+        XCTAssertFalse(state.awaitingDayVisit)
+        state.revealManualResult(selected) {}
+        XCTAssertTrue(state.field("manualResult").isEmpty)
+        state.dayFailed = false
+        state.dayOrder = ["id": "j", "session": ["id": "bad/id"]]
+        XCTAssertFalse(state.awaitingDayVisit)
+    }
+
     func testReturnToTheSelectedManualResultOnASharedPage() {
         let rows = [page, part, code]
         let selected = manualResultKey(part)

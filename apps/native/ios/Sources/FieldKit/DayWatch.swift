@@ -3,6 +3,13 @@ import Foundation
 extension FieldModel {
     var dayAction: DayResume? { workspace.dayResume(dayOrder, dayVisit, dayStage) }
 
+    // The first observed visit can add a shortcut above or below Library.
+    var awaitingDayVisit: Bool {
+        let visit = dayOrder.obj("session").id
+        guard !dayFailed, validReportSession(dayOrder.id), validReportSession(visit) else { return false }
+        return dayVisit.id != visit || dayVisit.str("job_id") != dayOrder.id
+    }
+
     func selectDay(_ list: Record) {
         let next = chooseDayJob(list.rows("items"), user.id, workspace.queue, preferredDayJob) ?? [:]
         let summary = next.obj("session")

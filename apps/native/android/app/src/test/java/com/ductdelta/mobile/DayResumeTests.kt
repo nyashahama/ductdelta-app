@@ -20,6 +20,18 @@ class DayResumeTests {
         )
 
     @Test
+    fun aLateVisitCanStillTakeSpaceFromTheManualList() {
+        assertTrue(awaitingDayVisit(job, obj(), false))
+        assertTrue(awaitingDayVisit(job, visit.adding(obj("id" to "old")), false))
+        assertTrue(awaitingDayVisit(job, visit.adding(obj("job_id" to "other")), false))
+        assertFalse(awaitingDayVisit(job, visit, false))
+        assertFalse(awaitingDayVisit(job, obj(), true))
+        assertFalse(awaitingDayVisit(obj(), obj(), false))
+        assertFalse(awaitingDayVisit(job.adding(obj("session" to obj())), obj(), false))
+        assertFalse(awaitingDayVisit(job.adding(obj("id" to "bad/id")), obj(), false))
+    }
+
+    @Test
     fun overviewRequiresTheSameAccountJobUnitAndReadableVisit() = runBlocking {
         val service = ServiceStub()
         val work = service.restore()

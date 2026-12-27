@@ -42,6 +42,11 @@ extension FieldModel {
     func revealManualResult(_ key: String, scroll: () -> Void) {
         guard route.page == .library, !key.isEmpty, field("manualResult") == key else { return }
         scroll()
+        if !awaitingDayVisit { stopManualReturn() }
+    }
+
+    func stopManualReturn() {
+        guard route.page == .library, !field("manualResult").isEmpty else { return }
         set("manualResult", "")
     }
 }
