@@ -250,7 +250,12 @@ source paths, schema and web checks describe the earlier client.
   visit. An ended visit never inherits today's unit.
 - For a reading, show the expected range, unit and exact entered digits.
   On a compact screen use the linear scale and keep the sign, decimal,
-  correction and save controls in reach. A changed unusual reading requires
+  correction and save controls in reach. When the value cannot be saved,
+  show the correction beside the reading as well as above Save reading.
+  Use light red (#FFACA8) on the navy meter and keep the keys in place.
+  Show the first digit beyond the 15-digit limit so it can be deleted.
+  Reserve the empty entry prompt for a blank field or a sign alone.
+  A changed unusual reading requires
   fresh confirmation. A different step cannot consume a saved reading.
 - Offer hands-free and held recording. Explain whether the take will be
   transcribed as a symptom, submitted as an answer or saved as a visit note.

@@ -212,6 +212,10 @@ shows the live “Searching the manual…” stage. The notification carries an
 outdated title. The phone must fetch the stored visit and display its actual
 question in capture 22 without waiting for the server to close the stream.
 
+Both tours enter 5444 °F, check the correction on the meter, delete
+two digits and save 54 °F after reopening the keypad. The service
+checks the submitted value.
+
 On both phones, type the first part of a note from the toolbar, close it,
 then open it from More actions. Each walkthrough continues typing without
 moving the cursor and checks the full observation in order.

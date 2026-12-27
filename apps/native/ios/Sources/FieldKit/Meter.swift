@@ -39,6 +39,21 @@ func formatReading(_ value: Double) -> String {
     return NSDecimalNumber(decimal: rounded == 0 ? input : rounded).stringValue
 }
 
+struct MeterCorrection: Equatable {
+    let hint: String
+    let explanation: String
+}
+
+func meterCorrection(_ raw: String, _ value: Double?) -> MeterCorrection? {
+    guard value == nil, !raw.isEmpty, raw != "-" else { return nil }
+    if raw.filter(\.isNumber).count > 15 {
+        return MeterCorrection(
+            hint: "Delete extra digit",
+            explanation: "Use at most 15 digits. Delete the extra digit before saving.")
+    }
+    return MeterCorrection(hint: "Check value and unit", explanation: "Check the value and unit.")
+}
+
 func pressMeterKey(_ text: String, _ key: Character) -> String {
     switch key {
     case "±": return text.hasPrefix("-") ? String(text.dropFirst()) : "-" + text

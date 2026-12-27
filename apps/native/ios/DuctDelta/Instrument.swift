@@ -67,7 +67,8 @@ struct ReadingInstrument: View {
         if compatible.contains(visibleUnit), let spec = m.specs[visibleUnit] {
             let number = spec.parse(raw)
             let unusual = number.map(spec.unusual) ?? false
-            display(spec, number)
+            let correction = meterCorrection(raw, number)
+            display(spec, number, correction)
             if help {
                 action("Return to keypad", primary: false) { help = false }
                 ForEach(card.strings("safety"), id: \.self) { warning($0) }
@@ -84,10 +85,8 @@ struct ReadingInstrument: View {
                 keypad(visibleUnit)
                 if unusual {
                     warning("Outside the usual range. Check the meter and unit.")
-                } else if raw.filter(\.isNumber).count > 15 {
-                    warning("Use at most 15 digits. Delete the extra digit before saving.", danger: true)
-                } else if !raw.isEmpty && raw != "-" && number == nil {
-                    warning("Check the value and unit.", danger: true)
+                } else if let correction {
+                    warning(correction.explanation, danger: true)
                 }
                 if !m.draftWriteFailed { submit(spec, number, unusual) }
             }
@@ -96,7 +95,7 @@ struct ReadingInstrument: View {
         }
     }
 
-    private func display(_ spec: UnitSpec, _ number: Double?) -> some View {
+    private func display(_ spec: UnitSpec, _ number: Double?, _ correction: MeterCorrection?) -> some View {
         VStack(alignment: .leading, spacing: short ? 1 : 5) {
             HStack {
                 Text(card.str("title")).font(.custom("Geist-SemiBold", size: short ? 13 : 15))
@@ -114,17 +113,19 @@ struct ReadingInstrument: View {
                 .accessibilityLabel(raw.isEmpty ? "No reading" : raw + " " + spec.label)
             if let scale = meterScale(expected, unit, number) {
                 ScaleMarks(scale: scale, dial: !compact)
-                rangeDisplay(scale, spec.label)
+                rangeDisplay(scale, spec.label, correction)
             }
         }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .padding(.horizontal, 13).padding(.vertical, short ? 4 : compact ? 6 : 12)
             .background(Color.navy, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    @ViewBuilder private func rangeDisplay(_ scale: MeterScale, _ label: String) -> some View {
+    @ViewBuilder private func rangeDisplay(_ scale: MeterScale, _ label: String, _ correction: MeterCorrection?)
+        -> some View
+    {
         let range = "Expected " + scale.expected(label)
-        let comparison = scale.comparison(label)
-        let color = scale.outside ? Color(rgb: 0xFFCE88) : .accentMint
+        let comparison = correction?.hint ?? scale.comparison(label)
+        let color: Color = correction != nil ? .dangerOnNavy : (scale.outside ? Color(rgb: 0xFFCE88) : .accentMint)
         // Choose the number of rows before entry so a changing difference never moves the keys.
         let inline = compact && !help && size <= .xLarge && range.count <= 24
         if !inline { copy(range, .sky, 15) }
@@ -146,7 +147,7 @@ struct ReadingInstrument: View {
                         .lineLimit(1).minimumScaleFactor(0.8)
                 }
             }.font(.custom("Geist-SemiBold", size: inline ? 13 : 16))
-                .foregroundStyle(inline ? .white : color)
+                .foregroundStyle(inline && correction == nil ? .white : color)
                 .accessibilityElement(children: .ignore).accessibilityLabel(full).accessibilityHidden(full.isEmpty)
         }
     }

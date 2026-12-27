@@ -603,7 +603,21 @@ final class FieldUITests: XCTestCase {
         tap("Enter reading")
         tap("5")
         tap("4")
-        XCTAssertTrue(app.buttons["Save reading"].firstMatch.isEnabled)
+        tap("4")
+        tap("4")
+        let meterHint = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "Check value and unit")
+        ).firstMatch
+        XCTAssertTrue(meterHint.waitForExistence(timeout: 10))
+        let saveReading = app.buttons["Save reading"].firstMatch
+        XCTAssertTrue(saveReading.waitForExistence(timeout: 10))
+        XCTAssertFalse(saveReading.isEnabled)
+        capture("96-meter-correction")
+        tap("Delete last digit")
+        tap("Delete last digit")
+        XCTAssertTrue(saveReading.waitForExistence(timeout: 10))
+        XCTAssertTrue(saveReading.isEnabled)
+        XCTAssertFalse(meterHint.exists)
         capture("05-reading")
         tap("Back")
         tap("Enter reading")

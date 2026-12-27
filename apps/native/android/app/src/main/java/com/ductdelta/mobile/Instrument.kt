@@ -137,13 +137,19 @@ private fun MeterUnits(choices: Map<String, UnitSpec>, unit: String, select: (St
 private fun MeterRange(
     scale: MeterScale,
     label: String,
+    correction: MeterCorrection?,
     compact: Boolean,
     short: Boolean,
     help: Boolean,
 ) {
     val range = "Expected " + scale.expected(label)
-    val comparison = scale.comparison(label)
-    val color = if (scale.outside) Color(0xFFFFCE88) else Mint
+    val comparison = correction?.hint ?: scale.comparison(label)
+    val color =
+        when {
+            correction != null -> DangerOnNavy
+            scale.outside -> Color(0xFFFFCE88)
+            else -> Mint
+        }
     if (help) {
         Copy(range, Sky, 15)
         Copy(comparison, color, 16, true)
@@ -165,7 +171,7 @@ private fun MeterRange(
             fontFamily = Face,
             fontSize = size,
             fontWeight = FontWeight.SemiBold,
-            color = if (inline) White else color,
+            color = if (inline && correction == null) White else color,
         )
     if (!inline) {
         if (tight)
@@ -229,6 +235,7 @@ fun FieldModel.Reading(card: Record) {
     }
     val raw = field("reading")
     val number = spec.parse(raw)
+    val correction = meterCorrection(raw, number)
     val density = LocalDensity.current
     val layout = meterLayout()
     val compact = layout.compact
@@ -320,7 +327,7 @@ fun FieldModel.Reading(card: Record) {
             }
             if (scale != null) {
                 ScaleMarks(scale, !compact)
-                MeterRange(scale, spec.label, compact, short, help)
+                MeterRange(scale, spec.label, correction, compact, short, help)
             }
         }
         if (help) return@CompositionLocalProvider
@@ -397,9 +404,7 @@ fun FieldModel.Reading(card: Record) {
     }
     when {
         unusual -> Alert("Outside the usual range. Check the meter and unit.")
-        raw.count(Char::isDigit) > 15 ->
-            Alert("Use at most 15 digits. Delete the extra digit before saving.", true)
-        raw.isNotEmpty() && raw != "-" && number == null -> Alert("Check the value and unit.", true)
+        correction != null -> Alert(correction.explanation, true)
     }
     if (draftWriteFailed) return
     val saveReading = {

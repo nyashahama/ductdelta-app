@@ -44,6 +44,21 @@ fun formatReading(value: Double): String {
     return (if (rounded.signum() == 0) decimal else rounded).stripTrailingZeros().toPlainString()
 }
 
+internal enum class MeterCorrection(val hint: String, val explanation: String) {
+    EXTRA_DIGIT(
+        "Delete extra digit",
+        "Use at most 15 digits. Delete the extra digit before saving.",
+    ),
+    INVALID("Check value and unit", "Check the value and unit."),
+}
+
+internal fun meterCorrection(raw: String, value: Double?): MeterCorrection? =
+    when {
+        value != null || raw.isEmpty() || raw == "-" -> null
+        raw.count(Char::isDigit) > 15 -> MeterCorrection.EXTRA_DIGIT
+        else -> MeterCorrection.INVALID
+    }
+
 fun pressMeterKey(text: String, key: Char): String =
     when {
         key == '±' -> if (text.startsWith("-")) text.drop(1) else "-$text"

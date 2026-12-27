@@ -49,6 +49,7 @@ val SafetySurface = Color(0xFFFFF3CD)
 val SafetyText = Color(0xFF451A03)
 val DangerSurface = Color(0xFFFFE8E6)
 val Red = Color(0xFF961D21)
+val DangerOnNavy = Color(0xFFFFACA8)
 val Border = Color(0xFFDDE0E5)
 val StrongBorder = Color(0xFF707A8B)
 val White = Color.White

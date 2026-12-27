@@ -26,6 +26,7 @@ extension Color {
     static let safetyText = Color(rgb: 0x451A03)
     static let dangerSurface = Color(rgb: 0xFFE8E6)
     static let danger = Color(rgb: 0x961D21)
+    static let dangerOnNavy = Color(rgb: 0xFFACA8)
     static let strongBorder = Color(rgb: 0x707A8B)
 }
 

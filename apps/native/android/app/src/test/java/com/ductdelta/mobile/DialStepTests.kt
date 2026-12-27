@@ -11,6 +11,28 @@ class DialStepTests {
         adjustReading(text, direction, unit, specs.getValue(unit))
 
     @Test
+    fun readoutShowsTheCorrectionForTheDigitsOnScreen() {
+        val spec = specs.getValue("degF")
+        fun issue(raw: String) = meterCorrection(raw, spec.parse(raw))
+        assertNull(issue(""))
+        assertNull(issue("-"))
+        assertNull(issue("-12.3456789012345"))
+        assertNull(issue("54,1"))
+        val extra = checkNotNull(issue("-12.34567890123456"))
+        assertEquals("Delete extra digit", extra.hint)
+        assertEquals(
+            "Use at most 15 digits. Delete the extra digit before saving.",
+            extra.explanation,
+        )
+        assertEquals(extra, issue("9000000000000000"))
+        val rejected = checkNotNull(issue("99999"))
+        assertEquals("Check value and unit", rejected.hint)
+        assertEquals("Check the value and unit.", rejected.explanation)
+        assertEquals(rejected, issue("1.2.3"))
+        assertNull(issue("401")) // Unusual but allowed with confirmation.
+    }
+
+    @Test
     fun smallMeterDifferencesKeepTheirDirectionAndTheOriginalDecision() {
         val expected = obj("value" to 1, "unit" to "inWC", "tolerance" to 0)
         val above = meterScale(expected, "Pa", 249.088911)!!

@@ -15,6 +15,26 @@ final class DialStepTests: XCTestCase {
         adjustReading(text, direction, unit, specs[unit]!)
     }
 
+    func testReadoutShowsTheCorrectionForTheDigitsOnScreen() throws {
+        let spec = try XCTUnwrap(specs["degF"])
+        func issue(_ raw: String) -> MeterCorrection? {
+            meterCorrection(raw, spec.parse(raw))
+        }
+        XCTAssertNil(issue(""))
+        XCTAssertNil(issue("-"))
+        XCTAssertNil(issue("-12.3456789012345"))
+        XCTAssertNil(issue("54,1"))
+        let extra = try XCTUnwrap(issue("-12.34567890123456"))
+        XCTAssertEqual(extra.hint, "Delete extra digit")
+        XCTAssertEqual(extra.explanation, "Use at most 15 digits. Delete the extra digit before saving.")
+        XCTAssertEqual(issue("9000000000000000"), extra)
+        let rejected = try XCTUnwrap(issue("99999"))
+        XCTAssertEqual(rejected.hint, "Check value and unit")
+        XCTAssertEqual(rejected.explanation, "Check the value and unit.")
+        XCTAssertEqual(issue("1.2.3"), rejected)
+        XCTAssertNil(issue("401"))  // Unusual but allowed with confirmation.
+    }
+
     func testSmallMeterDifferencesKeepTheirDirectionAndTheOriginalDecision() throws {
         let expected: Record = ["value": 1, "unit": "inWC", "tolerance": 0]
         let above = try XCTUnwrap(meterScale(expected, "Pa", 249.088911))
