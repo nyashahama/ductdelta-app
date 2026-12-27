@@ -125,10 +125,19 @@ jobs:
           unzip -q xcodegen.zip
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Exercise field screens on iPhone
+        env:
+          PACKAGE_SIMULATOR_PREVIEW: '1'
         shell: bash
         run: |
           mkdir -p apps/native/ios/build/screens
           apps/native/checks/ios.sh 2>&1 | tee "$RUNNER_TEMP/ios.log"
+      - name: Save tested iPhone simulator build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-preview-${{ runner.arch }}
+          path: apps/native/ios/build/DuctDelta-simulator.zip
+          if-no-files-found: error
+          retention-days: 7
       - name: Collect synthetic simulator screens
         if: always()
         working-directory: apps/native/ios

@@ -18,6 +18,19 @@ def verify_privacy(app):
         raise ValueError("Mismatched iPhone privacy manifest")
 
 
+def verify_preview(info):
+    name = "com.ductdelta.mobile.nativepreview"
+    expected = {
+        "CFBundleIdentifier": name,
+        "CFBundleURLTypes": [{"CFBundleURLName": name, "CFBundleURLSchemes": ["ductdelta-preview"]}],
+        "CFBundleSupportedPlatforms": ["iPhoneSimulator"],
+        "DuctDeltaOrigin": "",
+    }
+    for key, value in expected.items():
+        if info.get(key) != value:
+            raise ValueError(f"Unexpected {key} for iPhone simulator preview")
+
+
 def verify_ios_assets(app, info):
     expected = {"NSCameraUsageDescription", "NSMicrophoneUsageDescription"}
     prompts = {key for key in info if key.endswith("UsageDescription")}

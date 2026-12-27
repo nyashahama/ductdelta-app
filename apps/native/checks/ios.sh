@@ -44,3 +44,7 @@ grep -E 'PATCH /v1/fix-records/[0-9a-f-]{36} HTTP/1.1" 200' ../fixture.log
 grep -E 'PATCH /v1/fix-records/[0-9a-f-]{36} HTTP/1.1" 412' ../fixture.log
 python3 ../checks/ios_upgrade.py "$device"
 test "$(grep -c 'PUT /__field/photo HTTP/1.1" 200' ../fixture.log)" = 1
+
+if [[ ${PACKAGE_SIMULATOR_PREVIEW:-} == 1 ]]; then
+  ../checks/ios_preview.sh "$device"
+fi

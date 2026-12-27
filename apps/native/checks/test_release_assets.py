@@ -18,6 +18,25 @@ class ReleaseAssetTests(unittest.TestCase):
         self.explanation = (Path(__file__).resolve().parents[1] / "shared/data-use.txt").read_bytes()
         (self.root / "data-use.txt").write_bytes(self.explanation)
 
+    def test_simulator_archive_is_a_local_preview_with_a_separate_identity(self):
+        from release_assets import verify_preview
+        name = "com.ductdelta.mobile.nativepreview"
+        preview = {
+            "CFBundleIdentifier": name,
+            "CFBundleURLTypes": [{"CFBundleURLName": name, "CFBundleURLSchemes": ["ductdelta-preview"]}],
+            "CFBundleSupportedPlatforms": ["iPhoneSimulator"],
+            "DuctDeltaOrigin": "",
+        }
+        verify_preview(preview)
+        for key,value in [
+            ("CFBundleIdentifier", "com.ductdelta.mobile"),
+            ("CFBundleURLTypes", [{"CFBundleURLName":name, "CFBundleURLSchemes":["ductdelta"]}]),
+            ("CFBundleSupportedPlatforms", ["iPhoneOS"]),
+            ("DuctDeltaOrigin", "https://field.example.test"),
+        ]:
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError,key):
+                verify_preview({**preview,key:value})
+
     def test_offline_explanation_is_readable_as_sections_on_both_platforms(self):
         sections = self.explanation.decode().strip().split("\n\n")
         self.assertGreater(len(sections), 1)

@@ -29,6 +29,17 @@ Regenerate after changing the spec or adding source files.
 (cd apps/native/ios && xcodegen generate && open DuctDelta.xcodeproj)
 ```
 
+To run a tested build directly, download the ios-preview-ARM64
+(Apple silicon) or ios-preview-X64 (Intel) artifact from the native workflow.
+Extract the outer archive and boot a single iPhone simulator in Xcode.
+These commands use the app that CI tested, archived, unpacked and launched.
+
+```sh
+ditto -x -k DuctDelta-simulator.zip .
+xcrun simctl install booted DuctDelta.app
+xcrun simctl launch booted com.ductdelta.mobile.nativepreview
+```
+
 **Android** — Boot one emulator with `adb` on your path. Forward the device's
 loopback port to the host, install the debug APK and launch it.
 
