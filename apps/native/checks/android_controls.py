@@ -5,6 +5,15 @@ import re
 package = "com.ductdelta.mobile.nativepreview"
 
 
+def start_after_theme_change(shell):
+    """Let Android 15 finish notifying the launcher before opening the preview."""
+    shell("am wait-for-broadcast-barrier --flush-broadcast-loopers --flush-application-threads")
+    activity = package + "/com.ductdelta.mobile.MainActivity"
+    start = shell("am start -W -n", activity)
+    lines = start.splitlines()
+    assert "Status: ok" in lines and "Activity: " + activity in lines, start
+
+
 def launch_timings(start, log):
     """Compare a cold start's first frame and the new process's ready draw."""
     fields = dict(re.findall(r"^(\w+):[ \t]+(\S+)", start, re.M))

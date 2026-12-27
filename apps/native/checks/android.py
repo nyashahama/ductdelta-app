@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 from android_controls import (
     app_nodes, append_report_cause, day_rail, decline_microphone, issue_choices, keyboard_target, launch_timings,
     library_swipe, move_to_end, package, restored_manual_row, saved_heading, saved_sync_button,
+    start_after_theme_change,
 )
 
 out = pathlib.Path("android-shots")
@@ -239,7 +240,7 @@ def dark_system_sign_in():
         time.sleep(2)
         assert shell("cmd uimode night").strip().endswith("yes")
         shell("pm clear",package)
-        shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
+        start_after_theme_change(shell)
         find("Send code")
         find("Welcome back")
         shot("83-dark-system")

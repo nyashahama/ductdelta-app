@@ -131,6 +131,28 @@ class FieldSelectorTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "below"):
             saved_heading([title, dict(page, bounds="[64,300][529,355]")], "Specifications", 3, True)
 
+    def test_first_dark_launch_waits_for_android_and_must_open_the_preview_once(self):
+        from android_controls import start_after_theme_change
+        activity = package + "/com.ductdelta.mobile.MainActivity"
+        started = f"Starting: Intent {{ cmp={activity} }}\r\nStatus: ok\r\nActivity: {activity}\r\n"
+        for result in (started, started.replace("ok", "timeout"), started.split("Activity:")[0],
+                       started.replace("Activity: " + activity, "Activity: com.android.launcher3/.Launcher")):
+            calls = []
+
+            def run(*args):
+                calls.append(args)
+                return result if args[0].startswith("am start") else ""
+
+            if result == started:
+                start_after_theme_change(run)
+            else:
+                with self.assertRaises(AssertionError):
+                    start_after_theme_change(run)
+            self.assertEqual(calls, [
+                ("am wait-for-broadcast-barrier --flush-broadcast-loopers --flush-application-threads",),
+                ("am start -W -n", activity),
+            ])
+
     def test_cold_launch_keeps_activity_and_interaction_times_separate(self):
         from android_controls import launch_timings
         old = "Starting: Intent\nStatus: ok\nThisTime: 870\nTotalTime: 995\nWaitTime: 1020\nComplete\n"
