@@ -6,6 +6,24 @@ import org.junit.Test
 
 class QueueReviewTests {
     @Test
+    fun removalNamesTheAssignmentAndSeparatesTheServerWarning() = runBlocking {
+        val work = ServiceStub().restore()
+        val note =
+            event("visit", "note", obj("text" to "Private")).put("awaiting_confirmation", true)
+        val label = QueueLabel("Note", "Market · S/N 17", "08:35")
+        work.enqueue(listOf(note))
+        val single = requireNotNull(work.queueReview("visit"))
+        assertEquals(label.summary, single.removalContext(label))
+        assertTrue(single.consequences.contains("server may already have received"))
+        work.enqueue(listOf(event("visit", "note", obj("text" to "More"))))
+        val group = requireNotNull(work.queueReview("visit"))
+        assertEquals(label.assignment, group.removalContext(label))
+        assertTrue(group.consequences.contains("all 2 listed changes"))
+        assertTrue(group.consequences.contains("server may already have received"))
+        assertFalse(group.consequences.contains("Private"))
+    }
+
+    @Test
     fun discardCannotReachNewerOrAnotherAccountsChanges() = runBlocking {
         val api = ServiceStub()
         val work = api.restore()

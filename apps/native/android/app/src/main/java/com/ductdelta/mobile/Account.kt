@@ -533,12 +533,15 @@ fun FieldModel.Profile() {
                                 } else if (review.job.isNotEmpty() && !refusedClose)
                                     Link("Review latest job") { go(Page.JOB, review.job) }
                                 if (repairConflict(row) != null)
-                                    Confirm(
-                                        "Discard unsent report",
-                                        "Remove only this unsent report? The confirmed repair and any newer work stay.",
-                                        true,
-                                    ) {
-                                        perform { workspace.discardReport(row.id, generation) }
+                                    key(row.id, label) {
+                                        Confirm(
+                                            "Discard unsent report",
+                                            "Remove only this unsent report? The confirmed repair and any newer work stay.",
+                                            true,
+                                            removalContext = label.summary,
+                                        ) {
+                                            perform { workspace.discardReport(row.id, generation) }
+                                        }
                                     }
                                 if (
                                     snapshot != null &&
@@ -563,7 +566,6 @@ fun FieldModel.Profile() {
                                             else null
                                         val detail =
                                             listOfNotNull(
-                                                    label.summary,
                                                     ending?.reason,
                                                     file,
                                                     stop,
@@ -576,6 +578,7 @@ fun FieldModel.Profile() {
                                             else "Discard end request",
                                             detail,
                                             true,
+                                            removalContext = label.summary,
                                         ) {
                                             perform {
                                                 workspace.discardRefusedEvent(discard)
@@ -640,7 +643,12 @@ fun FieldModel.Profile() {
                             }
                     ) {
                         key(snapshot, first) {
-                            Confirm(snapshot.title, snapshot.detail(first), true) {
+                            Confirm(
+                                snapshot.title,
+                                snapshot.consequences,
+                                true,
+                                removalContext = snapshot.removalContext(first),
+                            ) {
                                 perform { workspace.discard(snapshot) }
                             }
                         }

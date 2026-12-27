@@ -62,7 +62,10 @@ source paths, schema and web checks describe the earlier client.
   and serial. Use saved company time and the original queue order to
   distinguish entries. Keep voice answers separate from voice notes.
   Round clip lengths to seconds and label a shorter clip Under 1 s.
-  Leave out impossible lengths. Bind a discard or retry to the exact
+  Leave out impossible lengths. Give discard a quiet trash action. Name
+  the specific entry for a single change or the assignment for a group.
+  Repeat the group count and warn if a server receipt is still pending.
+  Bind a discard or retry to the exact
   queued work and sign-in that the technician reviewed. Mention the
   saved site choice when removing a new job. Warn that local removal
   cannot undo a change the server may have received. Retry only the

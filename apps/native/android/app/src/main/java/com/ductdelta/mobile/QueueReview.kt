@@ -19,20 +19,23 @@ data class QueueReview(
     val title
         get() = if (count == 1) "Discard this change" else "Discard all $count changes"
 
-    fun detail(label: QueueLabel): String {
-        val warning =
-            if (unconfirmed)
-                "Removing the local copy cannot undo work the server may already have received."
-            else "This cannot be undone."
-        return listOf(
-                if (count == 1) label.summary
-                else "Remove all $count listed changes for this record?",
-                if (hasSite) "The new job’s saved site choice will also be removed." else "",
-                warning,
-            )
-            .filter { it.isNotEmpty() }
-            .joinToString("\n")
-    }
+    fun removalContext(label: QueueLabel) =
+        if (count == 1) label.summary else label.assignment.ifEmpty { "Related changes" }
+
+    val consequences: String
+        get() {
+            val warning =
+                if (unconfirmed)
+                    "Removing the local copy cannot undo work the server may already have received."
+                else "This cannot be undone."
+            return listOf(
+                    if (count == 1) "" else "Remove all $count listed changes for this record?",
+                    if (hasSite) "The new job’s saved site choice will also be removed." else "",
+                    warning,
+                )
+                .filter { it.isNotEmpty() }
+                .joinToString("\n")
+        }
 
     override fun toString() = "QueueReview"
 }

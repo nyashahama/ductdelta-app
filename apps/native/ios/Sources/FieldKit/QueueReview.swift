@@ -16,13 +16,16 @@ struct QueueReview: Hashable {
     var title: String {
         count == 1 ? "Discard this change" : "Discard all \(count) changes"
     }
-    func detail(_ label: QueueLabel) -> String {
+    func removalContext(_ label: QueueLabel) -> String {
+        count == 1 ? label.summary : label.assignment.fallback("Related changes")
+    }
+    var consequences: String {
         let warning =
             unconfirmed
             ? "Removing the local copy cannot undo work the server may already have received."
             : "This cannot be undone."
         return [
-            count == 1 ? label.summary : "Remove all \(count) listed changes for this record?",
+            count == 1 ? "" : "Remove all \(count) listed changes for this record?",
             hasSite ? "The new job’s saved site choice will also be removed." : "", warning,
         ].joinedNonEmpty("\n")
     }

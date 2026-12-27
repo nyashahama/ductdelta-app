@@ -3,6 +3,22 @@ import XCTest
 @testable import FieldKit
 
 final class QueueReviewTests: XCTestCase {
+    @MainActor func testRemovalNamesTheAssignmentAndSeparatesTheServerWarning() async throws {
+        let work = try ServiceStub().restore()
+        let note = event("visit", "note", ["text": "Private"]).adding(["awaiting_confirmation": true])
+        let label = QueueLabel(title: "Note", assignment: "Market · S/N 17", saved: "08:35")
+        try work.enqueue([note])
+        let single = try XCTUnwrap(work.queueReview("visit"))
+        XCTAssertEqual(single.removalContext(label), label.summary)
+        XCTAssertTrue(single.consequences.contains("server may already have received"))
+        try work.enqueue([event("visit", "note", ["text": "More"])])
+        let group = try XCTUnwrap(work.queueReview("visit"))
+        XCTAssertEqual(group.removalContext(label), label.assignment)
+        XCTAssertTrue(group.consequences.contains("all 2 listed changes"))
+        XCTAssertTrue(group.consequences.contains("server may already have received"))
+        XCTAssertFalse(group.consequences.contains("Private"))
+    }
+
     @MainActor func testDiscardCannotReachNewerOrAnotherAccountsChanges() async throws {
         let api = ServiceStub()
         let work = try api.restore()

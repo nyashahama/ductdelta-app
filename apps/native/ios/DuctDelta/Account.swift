@@ -372,7 +372,10 @@ extension FieldScreen {
                     let label = labels[first.id],
                     !group.contains(where: { refusedCancellation($0, key) || repairConflict($0) != nil })
                 {
-                    Confirm(snapshot.title, snapshot.detail(label), danger: true) {
+                    Confirm(
+                        snapshot.title, snapshot.consequences, danger: true,
+                        removalContext: snapshot.removalContext(label)
+                    ) {
                         m.perform { try workspace.discard(snapshot) }
                     }.id(snapshot).id(label)
                 }
@@ -468,10 +471,11 @@ extension FieldScreen {
             if repairConflict(change) != nil {
                 Confirm(
                     "Discard unsent report",
-                    "Remove only this unsent report? The confirmed repair and any newer work stay.", danger: true
+                    "Remove only this unsent report? The confirmed repair and any newer work stay.", danger: true,
+                    removalContext: label.summary
                 ) {
                     m.perform { try workspace.discardReport(change.id, epoch: generation) }
-                }.id(change.id)
+                }.id(change.id).id(label)
             }
             if let snapshot, snapshot.retryID == change.id, change["capture_issue"] == nil {
                 action("Retry this change", primary: false) {
@@ -485,11 +489,11 @@ extension FieldScreen {
                 let file = change["blob"] == nil ? "" : "This also removes its file from this phone."
                 let stop = safetyStop(body) ? "Guidance stays paused for safety." : ""
                 let detail = [
-                    label.summary, ending?.reason ?? "", file, stop,
+                    ending?.reason ?? "", file, stop,
                     "Your other changes and drafts stay saved. This cannot be undone.",
                 ].joinedNonEmpty("\n")
                 let title = ending == nil ? "Discard this " + review.title.lowercased() : "Discard end request"
-                Confirm(title, detail, danger: true) {
+                Confirm(title, detail, danger: true, removalContext: label.summary) {
                     m.perform {
                         try workspace.discardRefusedEvent(discard)
                         if !workspace.offline && !sendable(workspace.queue).isEmpty { try await m.refresh() }
