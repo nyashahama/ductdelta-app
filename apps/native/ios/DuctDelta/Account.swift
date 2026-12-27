@@ -322,7 +322,8 @@ extension FieldScreen {
     @ViewBuilder var sync: some View {
         let groups = Dictionary(grouping: workspace.queue) { $0.str("resource_id") }
         let labels = workspace.queueLabels(m.zone)
-        let selected = workspace.queue.first { $0.id == route.id }?.str("resource_id")
+        let selection = workspace.syncSelection(route.id)
+        let selected = workspace.queue.first { $0.id == selection }?.str("resource_id")
         var visited = Set<String>()
         let pending = workspace.queue.map { $0.str("resource_id") }.filter { visited.insert($0).inserted }
         let keys = pending.filter { $0 == selected } + pending.filter { $0 != selected }
@@ -354,14 +355,15 @@ extension FieldScreen {
         }
         ForEach(keys, id: \.self) { key in
             let rows = groups[key] ?? []
-            let group = rows.filter { $0.id == route.id } + rows.filter { $0.id != route.id }
+            let group = rows.filter { $0.id == selection } + rows.filter { $0.id != selection }
             let snapshot = workspace.queueReview(key)
             let discard = rows.first(where: { $0["error"] != nil }).flatMap { workspace.refusedEvent($0) }
             panel {
                 ForEach(group, id: \.id) { change in
                     if let label = labels[change.id] { syncRow(change, key, discard, label, snapshot) }
                 }
-                if let snapshot, discard == nil, let first = group.first, let label = labels[first.id],
+                if let snapshot, snapshot.heldReport.isEmpty, discard == nil, let first = group.first,
+                    let label = labels[first.id],
                     !group.contains(where: { refusedCancellation($0, key) || repairConflict($0) != nil })
                 {
                     Confirm(snapshot.title, snapshot.detail(label), danger: true) {
@@ -398,11 +400,13 @@ extension FieldScreen {
                 m.perform { try workspace.dismissCancellation(change.id, resource) }
             }
         }
-        if change.str("blob") == "photo" {
-            MediaImage(workspace: workspace, id: change.id, address: "", queued: change)
+        if change.str("blob") == "photo" || change["capture_issue"] != nil {
+            SavedUpload(m: m, row: change, snapshot: snapshot).id(snapshot).id(change.id)
         }
         if change["speech_after"] != nil { copy("Saved. Waiting for a transcript. You can type instead.") }
-        if let review {
+        if let snapshot, snapshot.heldReport == change.id {
+            WaitingReport(m: m, row: change, snapshot: snapshot).id(snapshot)
+        } else if let review {
             let generation = workspace.epoch
             let refused = refusedCheck(change)
             let item = refused ? workspace.correction(change.id) : nil
@@ -422,7 +426,7 @@ extension FieldScreen {
                 warning(
                     "This repair wasn’t sent. Check the work order in Day before starting another report.",
                     danger: true)
-            } else {
+            } else if change["capture_issue"] == nil {
                 warning(change.str("error"), danger: true)
             }
             if let item {
@@ -463,7 +467,7 @@ extension FieldScreen {
                     m.perform { try workspace.discardReport(change.id, epoch: generation) }
                 }.id(change.id)
             }
-            if let snapshot, snapshot.retryID == change.id {
+            if let snapshot, snapshot.retryID == change.id, change["capture_issue"] == nil {
                 action("Retry this change", primary: false) {
                     m.perform {
                         try workspace.retry(change.id, snapshot)

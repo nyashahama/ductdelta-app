@@ -16,6 +16,21 @@ data class CaptureRecovery(
             }
 }
 
+// A held unit link cannot go anywhere until the photo is resolved.
+// Other selected changes, including a waiting report, open directly.
+fun Workspace.syncSelection(selected: String): String {
+    val link = queue.singleOrNull { it.id == selected } ?: return selected
+    if (
+        selected.isEmpty() ||
+            link.str("method") != "PATCH" ||
+            link.obj("body").str("asset_id").isEmpty()
+    )
+        return selected
+    val plate =
+        queue.firstOrNull { it.str("resource_id") == link.str("resource_id") } ?: return selected
+    return if (captureRecovery(plate)?.link == selected) plate.id else selected
+}
+
 // Compare against confirmed records. A queued unit preview is not proof
 // that the job still belongs to this technician or accepts a first unit.
 fun Workspace.captureRecovery(row: Record): CaptureRecovery? {

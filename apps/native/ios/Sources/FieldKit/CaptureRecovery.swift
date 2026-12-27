@@ -17,6 +17,17 @@ struct CaptureRecovery: Equatable {
 }
 
 extension Workspace {
+    // A held unit link cannot go anywhere until the photo is resolved.
+    // Other selected changes, including a waiting report, open directly.
+    func syncSelection(_ selected: String) -> String {
+        guard !selected.isEmpty, let link = queue.first(where: { $0.id == selected }),
+            link.str("method") == "PATCH", !link.obj("body").str("asset_id").isEmpty,
+            let plate = queue.first(where: { $0.str("resource_id") == link.str("resource_id") }),
+            captureRecovery(plate)?.link == selected
+        else { return selected }
+        return plate.id
+    }
+
     // Compare against confirmed records. A queued unit preview is not proof
     // that the job still belongs to this technician or accepts a first unit.
     func captureRecovery(_ row: Record) -> CaptureRecovery? {

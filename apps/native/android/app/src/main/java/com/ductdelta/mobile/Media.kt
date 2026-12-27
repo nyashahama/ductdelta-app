@@ -353,6 +353,7 @@ fun FieldModel.MediaImage(
     manual: Boolean = false,
     local: Boolean = false,
     queued: Record? = null,
+    queuedState: ((Boolean) -> Unit)? = null,
     draft: PhotoGallery? = null,
 ) {
     var bitmap by remember(id, address) { mutableStateOf<ImageBitmap?>(null) }
@@ -367,7 +368,13 @@ fun FieldModel.MediaImage(
                 when {
                     draft != null -> workspace.draftImage(draft.entries[draft.index])
                     local -> checkNotNull(workspace.stagedMedia(id))
-                    queued != null -> checkNotNull(workspace.capture(queued))
+                    queued != null ->
+                        workspace.capture(queued)
+                            ?: run {
+                                queuedState?.invoke(false)
+                                failed = true
+                                return@LaunchedEffect
+                            }
                     manual -> workspace.manuals.image(id, address, workspace)
                     else -> workspace.image(address)
                 }
@@ -378,6 +385,7 @@ fun FieldModel.MediaImage(
                         }
                         .asImageBitmap()
                 }
+            if (queued != null) queuedState?.invoke(true)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -388,7 +396,8 @@ fun FieldModel.MediaImage(
     if (picture == null) {
         if (failed)
             Copy(
-                if (draft == null) "Image unavailable. Reconnect and refresh."
+                if (queued != null) "This phone couldn’t open the saved photo."
+                else if (draft == null) "Image unavailable. Reconnect and refresh."
                 else "This draft photo is no longer available."
             )
         else LinearProgressIndicator()

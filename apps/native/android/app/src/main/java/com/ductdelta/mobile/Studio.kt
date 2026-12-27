@@ -422,10 +422,13 @@ fun Confirm(
     detail: String,
     dangerous: Boolean = false,
     validate: () -> Boolean = { true },
+    enabled: Boolean = true,
     confirm: () -> Unit,
 ) {
     var visible by remember { mutableStateOf(false) }
-    Action(label, primary = !dangerous, danger = dangerous) { if (validate()) visible = true }
+    Action(label, primary = !dangerous, danger = dangerous, enabled = enabled) {
+        if (validate()) visible = true
+    }
     if (visible)
         AlertDialog(
             onDismissRequest = { visible = false },

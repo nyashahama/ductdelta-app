@@ -255,9 +255,10 @@ private fun FieldModel.DiscardControl(name: String, earlier: Boolean = false) {
 @Composable
 fun FieldModel.Profile() {
     val changes =
-        if (route.page == Page.SYNC && route.id.isNotEmpty())
-            workspace.queue.sortedByDescending { it.id == route.id }
-        else workspace.queue
+        if (route.page == Page.SYNC && route.id.isNotEmpty()) {
+            val selection = workspace.syncSelection(route.id)
+            workspace.queue.sortedByDescending { it.id == selection }
+        } else workspace.queue
     val drafts = workspace.drafts.keys().asSequence().toList()
     val pending = workspace.counts.summary
     when (route.page) {
@@ -448,10 +449,13 @@ fun FieldModel.Profile() {
                                 perform { workspace.dismissCancellation(row.id, resource) }
                             }
                         }
-                        if (row.str("blob") == "photo") MediaImage(row.id, "", queued = row)
+                        if (row.str("blob") == "photo" || row.has("capture_issue"))
+                            key(row.id, snapshot) { SavedUpload(row, snapshot) }
                         if (row.has("speech_after"))
                             Copy("Saved. Waiting for a transcript. You can type instead.")
-                        if (review != null)
+                        if (snapshot != null && snapshot.heldReport == row.id)
+                            key(snapshot) { WaitingReport(row, snapshot) }
+                        else if (review != null)
                             key(row.id, review.text, workspace.epoch) {
                                 val generation = workspace.epoch
                                 val refused = refusedCheck(row)
@@ -477,7 +481,7 @@ fun FieldModel.Profile() {
                                         "This repair wasn’t sent. Check the work order in Day before starting another report.",
                                         true,
                                     )
-                                } else Alert(row.str("error"), true)
+                                } else if (!row.has("capture_issue")) Alert(row.str("error"), true)
                                 if (item != null) {
                                     Action("Correct service check", icon = Icons.Default.Edit) {
                                         go(Page.CORRECT, item.id, item.job)
@@ -524,7 +528,11 @@ fun FieldModel.Profile() {
                                     ) {
                                         perform { workspace.discardReport(row.id, generation) }
                                     }
-                                if (snapshot != null && snapshot.retryID == row.id)
+                                if (
+                                    snapshot != null &&
+                                        snapshot.retryID == row.id &&
+                                        !row.has("capture_issue")
+                                )
                                     Action("Retry this change", false) {
                                         perform {
                                             workspace.retry(row.id, snapshot)
@@ -612,6 +620,7 @@ fun FieldModel.Profile() {
                     val first = labels[group.first().id]
                     if (
                         snapshot != null &&
+                            snapshot.heldReport.isEmpty() &&
                             first != null &&
                             discard == null &&
                             group.none {

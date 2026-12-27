@@ -36,6 +36,8 @@ final class HeldUnitTests: XCTestCase {
         XCTAssertThrowsError(try work.discard(shown))
         XCTAssertEqual(work.queue.map(\.id), items.map(\.id))
         XCTAssertEqual(shown.heldReport, items[2].id)
+        XCTAssertEqual(work.syncSelection(items[1].id), items[0].id)
+        XCTAssertEqual(work.syncSelection(items[2].id), items[2].id)
         try work.discardHeldReport(shown)
         XCTAssertThrowsError(try work.discard(shown))
         XCTAssertEqual(work.queue.map(\.id), Array(items.prefix(2)).map(\.id))

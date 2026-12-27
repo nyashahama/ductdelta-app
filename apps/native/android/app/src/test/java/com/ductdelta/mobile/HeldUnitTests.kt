@@ -52,6 +52,8 @@ class HeldUnitTests {
         assertThrows(ServiceError::class.java) { work.discard(shown) }
         assertEquals(items.map { it.id }, work.queue.map { it.id })
         assertEquals(items[2].id, shown.heldReport)
+        assertEquals(items[0].id, work.syncSelection(items[1].id))
+        assertEquals(items[2].id, work.syncSelection(items[2].id))
         work.discardHeldReport(shown)
         assertThrows(ServiceError::class.java) { work.discard(shown) }
         assertEquals(items.take(2).map { it.id }, work.queue.map { it.id })

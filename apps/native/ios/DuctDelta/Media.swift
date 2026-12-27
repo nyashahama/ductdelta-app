@@ -334,6 +334,7 @@ struct MediaImage: View {
     var manual = false
     var local = false
     var queued: Record? = nil
+    var queuedState: ((Bool) -> Void)? = nil
     var draft: PhotoGallery? = nil
     @State private var selection: PhotoGallery?
     @State private var image: UIImage?
@@ -358,8 +359,11 @@ struct MediaImage: View {
                     }
             } else if failure {
                 copy(
-                    draft == nil
-                        ? "Image unavailable. Reconnect and refresh." : "This draft photo is no longer available.")
+                    queued != nil
+                        ? "This phone couldn’t open the saved photo."
+                        : draft == nil
+                            ? "Image unavailable. Reconnect and refresh."
+                            : "This draft photo is no longer available.")
             } else {
                 ProgressView()
             }
@@ -378,6 +382,7 @@ struct MediaImage: View {
                     bytes = data
                 } else if let queued {
                     guard let data = try workspace.capture(queued) else {
+                        queuedState?(false)
                         failure = true
                         return
                     }
@@ -393,7 +398,12 @@ struct MediaImage: View {
                     thumbnail(CGImageSourceCreateWithData(bytes as CFData, nil), edge: edge)
                 }.value
                 try Task.checkCancellation()
-                if let decoded { image = UIImage(cgImage: decoded) } else { failure = true }
+                if let decoded {
+                    image = UIImage(cgImage: decoded)
+                    if queued != nil { queuedState?(true) }
+                } else {
+                    failure = true
+                }
             } catch { if !Task.isCancelled { failure = true } }
         }
     }
