@@ -7,6 +7,9 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+import xml.etree.ElementTree as ET
+
+from pace import paced_queue
 
 native = Path(__file__).resolve().parent.parent
 repo = native.parent.parent
@@ -38,7 +41,32 @@ def client(origin):
     swift = ["swift-test"] if shutil.which("swift-test") else ["swift", "test"]
     command = (swift + ["--filter", "LiveTests"] if platform == "ios" else
                ["./gradlew", "testDebugUnitTest", "--tests", "*LiveTest*", "--rerun"])
-    subprocess.run(command, cwd=native / platform, check=True, env=dict(os.environ, FIELD_FIXTURE=origin, FIELD_PHOTO=PHOTO))
+    def run(endpoint):
+        subprocess.run(command, cwd=native / platform, check=True,
+                       env=dict(os.environ, FIELD_FIXTURE=endpoint, FIELD_PHOTO=PHOTO))
+
+    scenario = os.environ.get("FIELD_SCENARIO")
+    if scenario not in ("queue", "drain"):
+        return run(origin)
+    with paced_queue(origin) as (endpoint, samples):
+        run(endpoint)
+    # Exclude the single queued job that created the visit.
+    phases = ["commit", "retry"] if scenario == "queue" else ["drain"]
+    if len(samples) != len(phases) + 1:
+        raise RuntimeError(f"Unexpected number of sync calls on {platform}: {len(samples)}")
+    print(f"{platform} · 20 notes · 384 kbit/s per direction · 154 ms round trip")
+    for phase, (sent, received, status, accepted, delivered) in zip(phases, samples[1:]):
+        if status != 200:
+            raise RuntimeError(f"Unexpected sync status {status}")
+        print(f"{phase} · {sent} B up · {received} B down · API replied by {accepted:.3f} s · "
+              f"response ready for phone by {delivered:.3f} s")
+    if platform == "android":
+        # Gradle captures standard output in the test result.
+        folder = native / "android/app/build/test-results/testDebugUnitTest"
+        report = ET.parse(folder / "TEST-com.ductdelta.mobile.LiveTest.xml")
+        for line in report.findtext("system-out", "").splitlines():
+            if line.startswith("Kotlin 20-note "):
+                print(line)
 
 
 def harness(case):
@@ -67,7 +95,7 @@ if __name__ == "__main__":
     if len(sys.argv) == 2 and sys.argv[1].startswith("http://"):
         client(sys.argv[1])
     else:
-        choices = [platform + suffix for suffix in ("", "-help", "-report", "-reopen", "-devices", "-queue")
+        choices = [platform + suffix for suffix in ("", "-help", "-report", "-reopen", "-devices", "-queue", "-drain")
                    for platform in ("ios", "android")]
         for name in sys.argv[1:] or choices:
             if name not in choices:

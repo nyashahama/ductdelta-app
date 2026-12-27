@@ -96,13 +96,21 @@ on Linux). Linux excludes SwiftUI and the Apple event stream implementation.
 Android unit tests run on the JVM. Both suites skip live cases outside the harness.
 `just mobile-check` covers the separate Expo app.
 
-**API integration** — Run `python3 apps/native/checks/live.py` for all twelve
+**API integration** — Run `python3 apps/native/checks/live.py` for all fourteen
 cases or append any of `ios`, `android`, `ios-help`, `android-help`,
 `ios-report`, `android-report`, `ios-reopen`, `android-reopen`, `ios-devices`,
-`android-devices`, `ios-queue` or `android-queue`. The device cases sign the same technician in twice,
-revoke one session, then check both phones against the API. The queue cases
-save 20 observations without a connection, restart, lose one batch reply,
-restart again and verify the ordered IDs and text before and after retry.
+`android-devices`, `ios-queue`, `android-queue`, `ios-drain` or `android-drain`.
+The device cases sign the same technician in twice, revoke one session, then
+check both phones against the API. The drain cases save 20 observations offline,
+restart and send them. The queue cases also drop the first committed response
+before reconciliation, restart and retry. Both verify the original IDs,
+order and text on the server and an empty queue after another restart.
+
+For these four tests only, a local HTTP handler delays each sync request and
+response by 77 ms plus the body size at 384 kbit/s. The log includes the time
+to an API response and the client time from sync to All changes sent. A normal
+send or retry has a ten-second limit. This model excludes radio handover, TLS,
+packet loss and dynamic bandwidth.
 The report cases include an expired visit photo, an expired nameplate and
 a duplicate serial at a second site. They check that the server links the
 reviewed unit while its dependent repair stays in Drafts.
