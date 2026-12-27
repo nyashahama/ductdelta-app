@@ -16,6 +16,63 @@ final class ReportHistoryTests: XCTestCase {
         "current_for_job": true, "action": "Changed filter",
     ]
 
+    @MainActor func testSlowDetailsShowOnlyMatchingReadOnlyFacts() async throws {
+        let api = ServiceStub()
+        let work = try api.restore()
+        let unit: Record = ["id": "unit", "site_name": "Civic Center", "model_text": "AR-48"]
+        let current = job.adding(["asset": unit, "reported_fault": "Too warm"])
+        try work.store("/jobs/job", current)
+        try work.store("/fix-records/middle", report.adding(["root_cause": "Filter", "notes": "Private"]))
+        let summary = try await work.detailPreview(Route(.job, "job"))
+        XCTAssertEqual(summary?.title, "Civic Center")
+        XCTAssertEqual(summary?.text, "Too warm")
+        XCTAssertTrue(summary?.stamp.hasPrefix("Saved job · ") == true)
+        let repair = try await work.detailPreview(Route(.report, "middle", "job"))
+        XCTAssertEqual(repair?.title, "Filter")
+        XCTAssertEqual(repair?.text, "Changed filter")
+        for route in [Route(.report, "middle", "another"), Route(.edit, "middle"), Route(.repair, "job")] {
+            let hidden = try await work.detailPreview(route)
+            XCTAssertNil(hidden)
+        }
+        try work.store("/jobs/job", current.adding(["version": 9, "assigned_to": "someone"]))
+        let changed = try await work.detailPreview(Route(.job, "job"))
+        XCTAssertNil(changed)
+        let moved = try await work.detailPreview(Route(.report, "middle", "job"))
+        XCTAssertNil(moved)
+        api.request = { _, _ in throw ServiceError("Access changed", status: 403) }
+        _ = try? await work.get("/jobs/job")
+        let denied = try await work.detailPreview(Route(.job, "job"))
+        XCTAssertNil(denied)
+    }
+
+    @MainActor func testSlowVisitsNeverPreviewAnotherUnitOrCompany() async throws {
+        let work = try ServiceStub().restore()
+        let link: Record = ["id": "visit", "job_id": "job", "status": "active"]
+        let unit: Record = ["id": "unit", "site_name": "New office"]
+        let current = job.adding(["asset": unit, "status": "in_progress", "session": link])
+        let event: Record = ["kind": "symptom", "payload": ["text": "Rattle"]]
+        let visit = link.adding(["equipment_at_start": unit, "events": [event]])
+        try work.store("/jobs/job", current)
+        try work.store("/sessions/visit", visit)
+        let route = Route(.visit, "visit", "job")
+        let active = try await work.detailPreview(route)
+        XCTAssertEqual(active?.title, "New office")
+        XCTAssertEqual(active?.text, "Rattle")
+        let old: Record = ["id": "prior", "site_name": "Original site"]
+        let log = visit.adding(["equipment_at_start": old])
+        XCTAssertNil(work.previewFacts(route, log))
+        XCTAssertNil(work.previewFacts(route, visit.adding(["pending": true])))
+        XCTAssertNil(work.previewFacts(route, visit.adding(["tenant_id": "other"])))
+        XCTAssertNil(work.previewFacts(Route(.log, "visit", "other"), log))
+        let history = Route(.log, "visit", "job")
+        XCTAssertEqual(work.previewFacts(history, log)?.title, "Original site")
+        XCTAssertNil(
+            work.previewFacts(history, log.adding(["equipment_at_start": old.adding(["tenant_id": "other"])])))
+        try work.store("/jobs/job", current.adding(["version": 9, "tenant_id": "other"]))
+        XCTAssertNil(work.previewFacts(route, visit))
+        XCTAssertNil(work.previewFacts(history, log))
+    }
+
     @MainActor func testSavedLinksRecheckSourceOwnerUnitAndRefusals() async throws {
         let api = ServiceStub()
         let work = try api.restore()

@@ -684,8 +684,21 @@ final class Workspace {
     }
 
     func savedDirectoryPage(_ path: String) async throws -> Record {
+        guard ReadFilter(path).directory else { throw CancellationError() }
+        return try await savedRead(path)
+    }
+
+    func detailPreview(_ route: Route) async throws -> DetailPreview? {
+        guard signedIn, !updateRequired, validEditID(route.id),
+            [.job, .report, .visit, .log].contains(route.page)
+        else { return nil }
+        let row = try await savedRead(route.path)
+        return previewFacts(route, row)
+    }
+
+    private func savedRead(_ path: String) async throws -> Record {
         let generation = epoch
-        guard let cache = reads, signedIn, !updateRequired, ReadFilter(path).directory else {
+        guard let cache = reads, signedIn, !updateRequired else {
             throw CancellationError()
         }
         let ticket = cache.begin()

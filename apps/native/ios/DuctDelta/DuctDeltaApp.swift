@@ -591,6 +591,9 @@ struct FieldScreen: View {
 
     @ViewBuilder var content: some View {
         if !route.path.isEmpty && data.isEmpty {
+            if m.busy && [.job, .report, .visit, .log].contains(route.page) {
+                LoadingDetail(workspace: workspace, route: route)
+            }
             if route.page == .day && !m.busy {
                 link("History", "clock.arrow.circlepath") { m.go(.history, "", field("assigned")) }
             }
@@ -606,6 +609,31 @@ struct FieldScreen: View {
             case .visit, .reading, .evidence, .log: visit
             case .repair, .report, .edit: repair
             }
+        }
+    }
+}
+
+private struct LoadingDetail: View {
+    let workspace: Workspace
+    let route: Route
+    @State private var preview: DetailPreview?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            copy("Checking for updates…", .muted, 15)
+            if let preview {
+                kicker(preview.stamp)
+                heading(preview.title, 27)
+                if !preview.subtitle.isEmpty { copy(preview.subtitle, .muted, 16, true) }
+                if !preview.text.isEmpty { panel { copy(preview.text, .ink, 18) } }
+            }
+        }
+        .task(id: route) {
+            // Skip the saved copy on a quick response. Leaving this screen cancels the read.
+            do {
+                try await Task.sleep(for: .milliseconds(250))
+                preview = try await workspace.detailPreview(route)
+            } catch { return }
         }
     }
 }

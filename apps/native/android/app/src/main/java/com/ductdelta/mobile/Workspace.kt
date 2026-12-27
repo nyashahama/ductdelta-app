@@ -963,10 +963,26 @@ class Workspace(
     }
 
     suspend fun savedDirectoryPage(path: String): Record {
+        if (!ReadFilter(path).directory) throw CancellationException()
+        return savedRead(path)
+    }
+
+    suspend fun detailPreview(route: Route): DetailPreview? {
+        if (
+            !signedIn ||
+                updateRequired ||
+                !validEditID(route.id) ||
+                route.page !in listOf(Page.JOB, Page.REPORT, Page.VISIT, Page.LOG)
+        )
+            return null
+        val row = savedRead(route.path)
+        return previewFacts(route, row)
+    }
+
+    private suspend fun savedRead(path: String): Record {
         val generation = epoch
         val cache = reads ?: throw CancellationException()
-        if (!signedIn || updateRequired || !ReadFilter(path).directory)
-            throw CancellationException()
+        if (!signedIn || updateRequired) throw CancellationException()
         val ticket = cache.begin()
         val page = withContext(Dispatchers.IO) { cache.read(path) }
         expireIfNeeded()

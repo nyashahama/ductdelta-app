@@ -34,6 +34,75 @@ class ReportHistoryTests {
         )
 
     @Test
+    fun slowVisitsNeverPreviewAnotherUnitOrCompany() =
+        kotlinx.coroutines.runBlocking {
+            val work = ServiceStub().restore()
+            val link = obj("id" to "visit", "job_id" to "job", "status" to "active")
+            val unit = obj("id" to "unit", "site_name" to "New office")
+            val current =
+                job.adding(obj("asset" to unit, "status" to "in_progress", "session" to link))
+            val event = obj("kind" to "symptom", "payload" to obj("text" to "Rattle"))
+            val visit =
+                link.adding(obj("equipment_at_start" to unit, "events" to JSONArray().put(event)))
+            work.store("/jobs/job", current)
+            work.store("/sessions/visit", visit)
+            val route = Route(Page.VISIT, "visit", "job")
+            val active = work.detailPreview(route)
+            assertEquals("New office", active?.title)
+            assertEquals("Rattle", active?.text)
+            val old = obj("id" to "prior", "site_name" to "Original site")
+            val log = visit.adding(obj("equipment_at_start" to old))
+            assertNull(work.previewFacts(route, log))
+            assertNull(work.previewFacts(route, visit.adding(obj("pending" to true))))
+            assertNull(work.previewFacts(route, visit.adding(obj("tenant_id" to "other"))))
+            assertNull(work.previewFacts(Route(Page.LOG, "visit", "other"), log))
+            val history = Route(Page.LOG, "visit", "job")
+            assertEquals("Original site", work.previewFacts(history, log)?.title)
+            assertNull(
+                work.previewFacts(
+                    history,
+                    log.adding(obj("equipment_at_start" to old.adding(obj("tenant_id" to "other")))),
+                )
+            )
+            work.store("/jobs/job", current.adding(obj("version" to 9, "tenant_id" to "other")))
+            assertNull(work.previewFacts(route, visit))
+            assertNull(work.previewFacts(history, log))
+        }
+
+    @Test
+    fun slowDetailsShowOnlyMatchingReadOnlyFacts() =
+        kotlinx.coroutines.runBlocking {
+            val api = ServiceStub()
+            val work = api.restore()
+            val unit = obj("id" to "unit", "site_name" to "Civic Center", "model_text" to "AR-48")
+            val current = job.adding(obj("asset" to unit, "reported_fault" to "Too warm"))
+            work.store("/jobs/job", current)
+            work.store(
+                "/fix-records/middle",
+                report.adding(obj("root_cause" to "Filter", "notes" to "Private")),
+            )
+            val summary = work.detailPreview(Route(Page.JOB, "job"))
+            assertEquals("Civic Center", summary?.title)
+            assertEquals("Too warm", summary?.text)
+            assertTrue(summary?.stamp?.startsWith("Saved job · ") == true)
+            val repair = work.detailPreview(Route(Page.REPORT, "middle", "job"))
+            assertEquals("Filter", repair?.title)
+            assertEquals("Changed filter", repair?.text)
+            for (route in
+                listOf(
+                    Route(Page.REPORT, "middle", "another"),
+                    Route(Page.EDIT, "middle"),
+                    Route(Page.REPAIR, "job"),
+                )) assertNull(work.detailPreview(route))
+            work.store("/jobs/job", current.adding(obj("version" to 9, "assigned_to" to "someone")))
+            assertNull(work.detailPreview(Route(Page.JOB, "job")))
+            assertNull(work.detailPreview(Route(Page.REPORT, "middle", "job")))
+            api.request = { _, _ -> throw ServiceError(403, "Access changed") }
+            runCatching { work.get("/jobs/job") }
+            assertNull(work.detailPreview(Route(Page.JOB, "job")))
+        }
+
+    @Test
     fun savedLinksRecheckSourceOwnerUnitAndRefusals() =
         kotlinx.coroutines.runBlocking {
             val api = ServiceStub()

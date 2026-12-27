@@ -27,6 +27,9 @@ class DeviceServer(ThreadingHTTPServer):
         self.opened_saved = Event()
         self.day_ready = Event()
         self.day_ready.set()
+        self.checking_job = Event()
+        self.job_ready = Event()
+        self.job_ready.set()
         self.original = None
         self.receipt = None
         self.replayed = False
@@ -58,6 +61,14 @@ class DeviceHandler(Handler):
             else:
                 server.day_ready.set()
             self.respond({"ready": server.day_ready.is_set(), "opened": server.opened_saved.is_set()})
+            return False
+        if self.command == "GET" and self.path in ("/__field/hold-job", "/__field/resume-job"):
+            if self.path.endswith("/hold-job"):
+                server.checking_job.clear()
+                server.job_ready.clear()
+            else:
+                server.job_ready.set()
+            self.respond({"ready": server.job_ready.is_set(), "requested": server.checking_job.is_set()})
             return False
         if self.command == "GET" and self.path in ("/__field/disconnect", "/__field/reconnect"):
             with server.lock:
@@ -94,9 +105,13 @@ class DeviceHandler(Handler):
                 if not self.server.day_ready.wait(timeout=30):
                     self.server.day_ready.set()
                     return self.respond({}, 503)
-            if (self.path == "/v1/jobs/" + JOB and self.server.checking_day.is_set()
-                    and not self.server.day_ready.is_set()):
-                self.server.opened_saved.set()
+            if self.path == "/v1/jobs/" + JOB:
+                if self.server.checking_day.is_set() and not self.server.day_ready.is_set():
+                    self.server.opened_saved.set()
+                self.server.checking_job.set()
+                if not self.server.job_ready.wait(timeout=20):
+                    self.server.job_ready.set()
+                    return self.respond({}, 503)
             if self.path == "/v1/me":
                 self.server.checking.set()
                 if not self.server.account_ready.wait(timeout=25):

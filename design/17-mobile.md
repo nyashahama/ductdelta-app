@@ -24,6 +24,12 @@ source paths, schema and web checks describe the earlier client.
   Replace the saved list even when the live list is empty. Clear the
   shortcut and list on refusal. Opening a job, switching scope or starting
   a newer request prevents a late list from replacing that screen.
+- When a job, diagnosis, log or report takes more than 250 ms to open,
+  look for a matching copy assigned to this technician. Show a dated
+  summary under Checking for updates. Keep this separate from the live
+  record and its actions. Show the original equipment for a past log.
+  Omit check instructions, private notes, pending work and draft inputs.
+  Clear the summary when the request ends or the technician leaves.
 - While opening the local store or checking an existing session, show the
   DuctDelta mark, progress and Checking access and saved work. Keep sign-in,
   job details and navigation hidden. Offer Retry if local recovery fails.

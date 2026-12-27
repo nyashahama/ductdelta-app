@@ -46,7 +46,7 @@ private fun reportScope(profile: Record): String? {
     return runCatching { profileScope(origin, profile) }.getOrNull()
 }
 
-private fun sameCompany(row: Record, profile: Record) =
+internal fun sameCompany(row: Record, profile: Record) =
     !row.has("tenant_id") || row.str("tenant_id") == profile.obj("tenant").id
 
 // Use the complete job detail before removing inaccessible or unsaved reports.

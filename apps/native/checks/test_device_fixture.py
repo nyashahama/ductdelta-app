@@ -69,6 +69,25 @@ class LostReplyTests(unittest.TestCase):
         self.assertEqual((status, receipt), (200, {"ready": True, "opened": True}))
         self.assertEqual(result, [200])
 
+    def test_hold_only_the_signed_in_job_during_detail_preview(self):
+        path = "/v1/jobs/" + JOB
+        self.assertEqual(self.call("/__field/hold-job"), (200, {"ready": False, "requested": False}))
+        self.assertEqual(self.call(path, token="wrong")[0], 401)
+        self.assertFalse(self.server.checking_job.is_set())
+        result = []
+        pending = Thread(target=lambda: result.append(self.call(path)[0]))
+        pending.start()
+        try:
+            self.assertTrue(self.server.checking_job.wait(timeout=2))
+            self.assertEqual(self.call("/v1/jobs/" + upgrade.work_id)[0], 200)
+            self.assertEqual(self.call("/v1/me")[0], 200)
+            self.assertEqual(result, [])
+        finally:
+            status, receipt = self.call("/__field/resume-job")
+            pending.join(timeout=3)
+        self.assertEqual((status, receipt), (200, {"ready": True, "requested": True}))
+        self.assertEqual(result, [200])
+
     def test_retirement_persists_through_reconnection_until_restored(self):
         self.assertEqual(self.call("/v1/me")[0], 200)
         self.assertEqual(self.call("/__field/retire")[0], 200)

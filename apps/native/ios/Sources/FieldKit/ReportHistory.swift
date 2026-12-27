@@ -30,7 +30,7 @@ private func reportScope(_ profile: Record) -> String? {
     return profileScope(origin, profile)
 }
 
-private func sameCompany(_ row: Record, _ profile: Record) -> Bool {
+func sameCompany(_ row: Record, _ profile: Record) -> Bool {
     row["tenant_id"] == nil || row.str("tenant_id") == profile.obj("tenant").id
 }
 

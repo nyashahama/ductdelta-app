@@ -607,10 +607,38 @@ private fun FieldModel.Login(typing: Boolean, insets: SignInInsets) {
     }
 }
 
+@Composable
+private fun LoadingDetail(workspace: Workspace, route: Route) {
+    var preview by remember(workspace, route) { mutableStateOf<DetailPreview?>(null) }
+    LaunchedEffect(workspace, route) {
+        // Skip the saved copy on a quick response. Leaving this screen cancels the read.
+        delay(250)
+        preview =
+            try {
+                workspace.detailPreview(route)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Copy("Checking for updates…", Muted, 15)
+        preview?.let {
+            Kicker(it.stamp)
+            Heading(it.title, 27)
+            if (it.subtitle.isNotEmpty()) Copy(it.subtitle, Muted, 16, true)
+            if (it.text.isNotEmpty()) Panel { Copy(it.text, Ink, 18) }
+        }
+    }
+}
+
 @Suppress("UNUSED_PARAMETER")
 @Composable
 private fun FieldModel.Content(page: Page, revision: Int) {
     if (route.path.isNotEmpty() && record.length() == 0) {
+        if (busy && page in listOf(Page.JOB, Page.REPORT, Page.VISIT, Page.LOG))
+            LoadingDetail(workspace, route)
         if (page == Page.DAY && !busy)
             Link("History", Icons.Default.DateRange) {
                 go(Page.HISTORY, context = field("assigned"))

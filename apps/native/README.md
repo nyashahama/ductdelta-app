@@ -149,8 +149,9 @@ fixture. Run them separately on disposable devices.
 
 After sign-in, both walkthroughs restart with a saved workday. The fixture
 holds the personal list response while the technician opens a saved work
-order. It releases the list only after checking that the job details
-were requested during the delay.
+order. It holds the detail request too, checks that only the saved
+summary appears without a diagnosis action, then releases both requests.
+The current job must replace that summary before the technician continues.
 
 On Android the tour force-stops the signed-in app once online and once
 with the fixture offline. It checks for an enabled job and records

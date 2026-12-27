@@ -30,7 +30,7 @@ def screen():
     return ET.fromstring(adb("exec-out","cat","/sdcard/field.xml"))
 
 
-def find(text, scroll=False, action=False, *, contains=False):
+def find(text, scroll=False, action=False, *, contains=False, snapshot=False):
     nodes = []
     for attempt in range(18 if scroll else 12):
         try:
@@ -77,7 +77,7 @@ def find(text, scroll=False, action=False, *, contains=False):
                     target = parents.get(target)
                 if target is None or target.get("enabled") != "true":
                     continue
-            return node
+            return controls if snapshot else node
         # The repair editor extends past several screens of readings and parts.
         if scroll and attempt in (1,3,5,7,9,11,13):
             # Use the active display bounds, including a compact override.
@@ -115,12 +115,23 @@ def cold_saved_day():
         cold_day("online")
         find("CHECKING SAVED JOBS")
         shot("86-checking-jobs")
+        with urlopen(control + "hold-job", timeout=5) as response:
+            assert not json.load(response)["ready"]
         tap("Civic Center")
-        find("Continue diagnosis", True)
+        preview = find("No cooling in the west lobby", snapshot=True)
+        labels = {n.get("text") for n in preview}
+        assert {"Checking for updates…", "Civic Center"} <= labels, labels
+        assert "Continue diagnosis" not in labels, labels
+        shot("89-saved-preview")
     finally:
         with urlopen(control + "resume-day", timeout=5) as response:
             receipt = json.load(response)
+        with urlopen(control + "resume-job", timeout=5) as response:
+            details = json.load(response)
     assert receipt == {"ready": True, "opened": True}, receipt
+    assert details == {"ready": True, "requested": True}, details
+    current = find("Continue diagnosis", True, snapshot=True)
+    assert all(n.get("text") != "Checking for updates…" for n in current)
     find("Work order")
     tap("Back")
     find("Your day")
