@@ -382,28 +382,45 @@ private fun FieldModel.RequestAction(
     primary: Boolean = true,
     icon: ImageVector? = null,
     enabled: Boolean = true,
+    shortLabel: String? = null,
     onClick: () -> Unit,
 ) {
     val control = RetryAction(title, actionWait, enabled && !busy)
-    Action(control.label, primary, icon, enabled = control.enabled) {
+    Action(
+        control.label,
+        primary,
+        icon,
+        enabled = control.enabled,
+        shortLabel =
+            shortLabel?.let {
+                if (actionWait > 0) RetryAction(it.substringBefore(' '), actionWait).label else it
+            },
+    ) {
         if (actionWait == 0 && !busy) onClick()
     }
 }
 
 @Composable
-fun FieldModel.StartFooter() {
+fun FieldModel.StartFooter(brief: Boolean, tight: Boolean) {
     fun choice() = startAction(route, record, results, user.id, workspace.queue, fields)
     val action = choice()
     if (action == StartAction.HIDDEN) return
     androidx.compose.material3.HorizontalDivider(color = Border)
-    Box(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(12.dp, 6.dp)) {
+    Box(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(12.dp, if (tight) 2.dp else 6.dp)) {
         when (action) {
             StartAction.BEGIN ->
-                RequestAction("Start diagnosis", enabled = issueText.isNotBlank()) {
+                RequestAction(
+                    "Start diagnosis",
+                    enabled = issueText.isNotBlank(),
+                    shortLabel = if (brief) "Start diagnosis" else null,
+                ) {
                     if (choice() == StartAction.BEGIN) startDiagnosis()
                 }
             StartAction.ADD ->
-                RequestAction("Add new observations to visit") {
+                RequestAction(
+                    "Add new observations to visit",
+                    shortLabel = if (brief) "Add to visit" else null,
+                ) {
                     if (choice() == StartAction.ADD) addToCurrent()
                 }
             StartAction.HIDDEN -> Unit

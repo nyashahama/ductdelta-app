@@ -9,6 +9,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
@@ -234,8 +236,17 @@ fun FieldModel.Repair() {
     if (!edit) EarlierSafety()
     ReportUnitLabel()
     if (!edit) {
-        val status = repairPrompt.status
-        if (status.isNotEmpty()) Copy(status, if (draftWriteFailed) Red else Muted, 15)
+        val prompt = repairPrompt
+        val typing = LocalTypingHeight.current > 0
+        Copy(
+            if (typing) prompt.typingStatus else prompt.status,
+            if (draftWriteFailed) Red else Muted,
+            15,
+            modifier =
+                if (typing && prompt.status.isNotEmpty())
+                    Modifier.clearAndSetSemantics { contentDescription = prompt.status }
+                else Modifier,
+        )
         val issue = reportSymptom(record, results, fields)
         if (issue.reference.isNotEmpty()) {
             Kicker(issue.label)
@@ -316,17 +327,21 @@ fun FieldModel.Repair() {
 // Place the confirmation outside the scroll view, including while the IME
 // resizes it. The dialog must survive the keyboard closing on the first tap.
 @Composable
-fun FieldModel.ReportFooter(typing: Boolean, brief: Boolean) {
+fun FieldModel.ReportFooter(typing: Boolean, brief: Boolean, tight: Boolean) {
     val action = reportAction(route, record, repairReady, editProblem, editChanged, actionWait)
     if (action == ReportAction.HIDDEN) return
     val shown = route
     val label = if (action == ReportAction.CLOSE) repairPrompt.label else "Save edits"
+    val short =
+        if (!brief) null else if (action == ReportAction.CLOSE) repairPrompt.shortLabel else "Save"
     val confirmation =
         if (action == ReportAction.CLOSE) repairPrompt.confirmation
         else "Check the equipment, work and service result before submitting."
     HorizontalDivider(color = Border)
     Row(
-        Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.widthIn(max = 680.dp)
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = if (tight) 2.dp else 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (!typing && action in listOf(ReportAction.SAVE, ReportAction.WAITING)) {
@@ -338,19 +353,18 @@ fun FieldModel.ReportFooter(typing: Boolean, brief: Boolean) {
             when {
                 action == ReportAction.DONE && !typing ->
                     Action("Done", enabled = !busy) { leaveEditor() }
-                action == ReportAction.WAITING ->
-                    Action("Save in " + actionWait + "s", enabled = false) {}
-                busy || action == ReportAction.DONE -> Action(label, enabled = false) {}
+                action == ReportAction.WAITING -> {
+                    val wait = "Save in " + actionWait + "s"
+                    Action(wait, enabled = false, shortLabel = if (brief) wait else null) {}
+                }
+                busy || action == ReportAction.DONE ->
+                    Action(label, enabled = false, shortLabel = short) {}
                 else ->
                     key(label) {
                         Confirm(
                             label,
                             confirmation,
-                            shortLabel =
-                                if (brief) {
-                                    if (action == ReportAction.CLOSE) repairPrompt.shortLabel
-                                    else "Save"
-                                } else null,
+                            shortLabel = short,
                             validate = {
                                 route == shown &&
                                     validatedReport(shown.page == Page.EDIT).warnings.isEmpty()

@@ -40,9 +40,10 @@ internal fun compactTabLabels(width: Float): Boolean = width < 388f
 @Composable
 internal fun FieldModel.FieldFrame(
     showTabs: Boolean,
-    content: @Composable ColumnScope.(scrollHeader: Boolean) -> Unit,
+    content: @Composable ColumnScope.(scrollHeader: Boolean, available: Dp) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().background(White).safeDrawingPadding().imePadding()) {
+        val usableHeight = maxHeight
         val rail = showTabs && useNavigationRail(maxWidth.value, maxHeight.value)
         val shortRail = maxHeight < 240.dp
         val compact = compactTabLabels(maxWidth.value)
@@ -69,7 +70,7 @@ internal fun FieldModel.FieldFrame(
                 Modifier.weight(1f).fillMaxHeight(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                content(short && route.page == Page.DAY)
+                content(short && route.page == Page.DAY, usableHeight)
                 if (showTabs && !rail) {
                     HorizontalDivider(color = Border)
                     Row(

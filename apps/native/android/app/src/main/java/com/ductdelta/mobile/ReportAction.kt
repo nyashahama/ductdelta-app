@@ -60,6 +60,16 @@ class RepairPrompt(
             offline -> "Offline. Drafts stay on this phone until you save the report."
             else -> ""
         }
+
+    // Keep a single line above the fields while the keyboard is up.
+    // Autosaving must not shift the cursor behind the header.
+    val typingStatus =
+        when {
+            failed || saving -> status
+            saved -> "Saved on phone"
+            offline -> "Offline"
+            else -> "No saved draft"
+        }
 }
 
 // Size the available space and the scaled action text in the same units.

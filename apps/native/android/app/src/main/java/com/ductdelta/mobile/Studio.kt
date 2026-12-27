@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 
@@ -71,6 +72,7 @@ fun Copy(
     bold: Boolean = false,
     modifier: Modifier = Modifier,
     textAlign: TextAlign? = null,
+    lineHeight: Int = size + 6,
 ) {
     if (text.isNotBlank())
         Text(
@@ -82,7 +84,7 @@ fun Copy(
             fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
             textAlign = textAlign,
             letterSpacing = (-0.25).sp,
-            lineHeight = (size + 6).sp,
+            lineHeight = lineHeight.sp,
         )
 }
 
@@ -166,7 +168,7 @@ fun Action(
                 disabledContainerColor = Sunken,
                 disabledContentColor = Muted,
             ),
-        contentPadding = PaddingValues(14.dp, if (shortLabel == null) 12.dp else 6.dp),
+        contentPadding = PaddingValues(14.dp, if (shortLabel == null) 12.dp else 4.dp),
     ) {
         if (icon != null) {
             Icon(icon, null)
@@ -316,15 +318,28 @@ fun FieldModel.Input(
     var correction by remember(problem) { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val viewport = if (focused) LocalTypingHeight.current else 0
+    val style = TextStyle(fontFamily = Face, fontSize = 17.sp, lineHeight = 23.sp, color = Ink)
+    // At large accessibility sizes the font itself can be taller than
+    // 23 sp. Measure the row advance used by the editor before fitting it.
+    val rowHeight =
+        if (viewport > 0 && lines > 1) {
+            val measurer = rememberTextMeasurer()
+            remember(measurer, style) {
+                val sample = measurer.measure("H\nH", style)
+                kotlin.math.ceil(sample.getLineBaseline(1) - sample.getLineBaseline(0)).toInt()
+            }
+        } else 0
+    val tight =
+        viewport in 1 until with(density) { (21.sp.toDp() + 23.sp.toDp() * 2 + 48.dp).roundToPx() }
     val rows =
         with(LocalDensity.current) {
-            // 32dp of text field padding, a 6dp label gap and 2dp for rounding.
+            // Field padding, the label gap and 2 dp for rounding.
             typingRows(
                 lines,
                 viewport,
                 labelHeight,
-                23.sp.roundToPx(),
-                40.dp.roundToPx(),
+                maxOf(23.sp.roundToPx(), rowHeight),
+                (if (tight) 36.dp else 40.dp).roundToPx(),
                 correction,
             )
         }
@@ -338,10 +353,17 @@ fun FieldModel.Input(
         Modifier.fillMaxWidth().bringIntoViewRequester(requester).semantics {
             if (BuildConfig.DEBUG) testTagsAsResourceId = true
         },
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(if (tight) 2.dp else 6.dp),
     ) {
         if (route.page != Page.FIND)
-            Copy(label, Ink, 15, true, Modifier.onSizeChanged { labelHeight = it.height })
+            Copy(
+                label,
+                Ink,
+                15,
+                true,
+                Modifier.onSizeChanged { labelHeight = it.height },
+                lineHeight = if (tight) 17 else 21,
+            )
         OutlinedTextField(
             value,
             { input -> if (name == "code") enterCode(input) else set(name, input) },
@@ -359,8 +381,7 @@ fun FieldModel.Input(
             singleLine = lines == 1,
             minLines = minOf(lines, rows),
             maxLines = rows,
-            textStyle =
-                TextStyle(fontFamily = Face, fontSize = 17.sp, lineHeight = 23.sp, color = Ink),
+            textStyle = style,
             shape = RoundedCornerShape(14.dp),
             colors =
                 OutlinedTextFieldDefaults.colors(

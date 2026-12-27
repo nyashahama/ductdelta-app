@@ -198,8 +198,22 @@ source paths, schema and web checks describe the earlier client.
   the title leaves room for the entire icon and its 10 dp gap.
 - With the Android keyboard open, fit the focused form label and as many
   lines as the usable height allows. Respect the text setting. Longer
-  entries scroll within the field until the keyboard is closed. Submitting
-  a manuals search dismisses the keyboard, including after clearing and
+  entries scroll within the field until the keyboard is closed. Measure
+  the editor's line spacing with the user's font setting. Use a smaller
+  gap beside the focused label before allowing it to scroll offscreen.
+- In New job, Start diagnosis, Repair report and Edit report on Android,
+  scroll the title and Sync with the form when the software keyboard
+  leaves too little room for a label and an input. Keep the action above
+  the keyboard, including during a retry. Use “Add to visit” for “Add new
+  observations to visit” when space is short. Preserve the full action
+  name for assistive technology and restore it when the keyboard closes.
+  With 200% text and 161 dp available above the keyboard, keep Confirmed
+  cause, one input row and Save offline visible together.
+- While typing a repair, give the current draft status one line beside
+  the equipment. Keep the full explanation accessible and restore its
+  visible text when the keyboard closes. Saving the draft must not shift
+  the active field while the technician types.
+- Submitting a manuals search dismisses the keyboard, including after clearing and
   retyping a query on Android 8. Move focus to the results heading after
   an explicit search. Leave focus in the field while typing for local matches.
 - When a short Android screen has enlarged text, first reduce the sign-in

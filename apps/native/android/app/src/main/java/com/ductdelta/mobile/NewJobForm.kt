@@ -72,16 +72,30 @@ fun FieldModel.NewJobForm() {
 }
 
 @Composable
-fun FieldModel.NewJobFooter() {
+fun FieldModel.NewJobFooter(tight: Boolean) {
     val action = newWorkAction(workspace.offline, field("siteMode") == "find", draftWriteFailed)
     HorizontalDivider(color = Border)
     Box(
-        Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+        Modifier.widthIn(max = 680.dp)
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = if (tight) 2.dp else 6.dp)
     ) {
         when (action) {
-            NewWorkAction.RETRY -> Action("Retry saving draft", enabled = !busy) { flush() }
+            NewWorkAction.RETRY ->
+                Action(
+                    "Retry saving draft",
+                    enabled = !busy,
+                    shortLabel = if (tight) "Retry draft" else null,
+                ) {
+                    flush()
+                }
             NewWorkAction.SEARCH ->
-                Action("Search sites", icon = Icons.Default.Search, enabled = !busy) {
+                Action(
+                    "Search sites",
+                    icon = Icons.Default.Search,
+                    enabled = !busy,
+                    shortLabel = if (tight) "Search sites" else null,
+                ) {
                     findJobSites()
                 }
             NewWorkAction.CREATE,
@@ -89,6 +103,9 @@ fun FieldModel.NewJobFooter() {
                 Action(
                     if (action == NewWorkAction.OFFLINE) "Create job offline" else "Create job",
                     enabled = !busy,
+                    shortLabel =
+                        if (!tight) null
+                        else if (action == NewWorkAction.OFFLINE) "Create offline" else "Create job",
                 ) {
                     createNewWork()
                 }

@@ -296,7 +296,20 @@ private fun FieldModel.FieldApp() {
             }
         }
     }
-    FieldFrame(showTabs = tabs && !typing) { scrollHeader ->
+    FieldFrame(showTabs = tabs && !typing) { scrollDay, available ->
+        val line = with(LocalDensity.current) { 23.sp.toDp().value }
+        val report = page == Page.EDIT || page == Page.REPAIR
+        val scrollHeader =
+            scrollDay ||
+                (report || page == Page.NEW || page == Page.START) &&
+                    scrollFormHeader(
+                        typing,
+                        available.value,
+                        line,
+                        workspace.offline || workspace.queue.isNotEmpty(),
+                        longTitle = page == Page.START,
+                    )
+        val tight = typing && available.value < 66f + 40f + 2 * line
         if (!scrollHeader) header()
         if (busy && (!opening || workspace.updateRequired))
             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -431,24 +444,33 @@ private fun FieldModel.FieldApp() {
                 }
             }
         if (signedIn && !workspace.updateRequired && !locked) {
-            if (page == Page.NEW) NewJobFooter()
+            val brief =
+                with(LocalDensity.current) {
+                    compactReport(
+                        typing,
+                        window.width - 52.dp.roundToPx(),
+                        available.roundToPx(),
+                        17.sp.roundToPx(),
+                    )
+                }
+            if (page == Page.NEW) NewJobFooter(tight)
             else if (route.canReviewFailedDraft && draftWriteFailed) {
                 HorizontalDivider(color = Border)
-                Box(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(12.dp, 6.dp)) {
-                    Action("Retry saving draft", enabled = !busy) { flush() }
-                }
-            } else if (page == Page.EDIT || page == Page.REPAIR) {
-                val brief =
-                    with(LocalDensity.current) {
-                        compactReport(
-                            typing,
-                            window.width - 52.dp.roundToPx(),
-                            window.height - WindowInsets.ime.getBottom(this),
-                            17.sp.roundToPx(),
-                        )
+                Box(
+                    Modifier.widthIn(max = 680.dp)
+                        .fillMaxWidth()
+                        .padding(12.dp, if (tight) 2.dp else 6.dp)
+                ) {
+                    Action(
+                        "Retry saving draft",
+                        enabled = !busy,
+                        shortLabel = if (brief) "Retry draft" else null,
+                    ) {
+                        flush()
                     }
-                ReportFooter(typing, brief)
-            } else if (page == Page.START) StartFooter()
+                }
+            } else if (report) ReportFooter(typing, brief, tight)
+            else if (page == Page.START) StartFooter(brief, tight)
         }
         if (tabs && !typing && !inList) DayDock()
     }

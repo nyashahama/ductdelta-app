@@ -44,6 +44,8 @@ class ReportActionTests {
         assertEquals("Close job", live.shortLabel)
         assertEquals("Save offline", offline.shortLabel)
         assertEquals("Save report offline", offline.label)
+        assertEquals("Offline", offline.typingStatus)
+        assertEquals("No saved draft", live.typingStatus)
         assertEquals(3, typingRows(3, 155, 28, 24, 40))
         assertEquals(1, typingRows(3, 155, 28, 24, 40, 60))
     }
@@ -53,10 +55,12 @@ class ReportActionTests {
         val saving =
             RepairPrompt(data, offline = true, saved = false, saving = true, failed = false)
         assertEquals("Saving draft…", saving.status)
+        assertEquals(saving.status, saving.typingStatus)
         assertEquals("Save report offline", saving.label)
         assertTrue(saving.canKeepOpen)
         val saved = RepairPrompt(data, offline = true, saved = true, saving = false, failed = false)
         assertTrue(saved.status.contains("Nothing sent"))
+        assertEquals("Saved on phone", saved.typingStatus)
         assertTrue(saved.confirmation.contains("server confirms"))
         val live =
             RepairPrompt(
@@ -68,6 +72,7 @@ class ReportActionTests {
             )
         assertFalse(live.canKeepOpen)
         assertEquals("Draft not saved", live.status)
+        assertEquals(live.status, live.typingStatus)
         assertEquals("Confirm and close", live.label)
         assertTrue(
             emptyRepair(mapOf("_fixCount" to "0", "_evidence" to "visit", "symptom" to "   "))
