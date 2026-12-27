@@ -157,7 +157,10 @@ After an offline restart, check that the job and visit status strips each
 provide one Sync button at least 48 points or dp tall. Both tours tap the
 center of the visit strip, read the waiting count and return to the same
 question. On these two screens XCTest also audits hit regions, accessible
-descriptions and text clipping.
+descriptions and text clipping. The iPhone tests also measure the touch
+targets for History, both address actions and the photo controls. They tap
+near the lower edge of Copy address and Done in the photo viewer, then
+check for the copy confirmation and the return to the unit.
 
 During the offline restart both walkthroughs open the saved Specifications
 and Fault codes rows, follow Next page between the two warnings, and

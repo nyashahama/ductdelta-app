@@ -442,22 +442,26 @@ private struct ImageViewer: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button("Reset") { changeZoom(1) }.frame(minWidth: 64, minHeight: 48)
+                Button {
+                    changeZoom(1)
+                } label: {
+                    Text("Reset").fieldTapTarget(minWidth: 64)
+                }
                 Spacer()
                 Button {
                     changeZoom(zoom / 1.5)
                 } label: {
-                    Image(systemName: "minus.magnifyingglass").frame(width: 48, height: 48)
+                    Image(systemName: "minus.magnifyingglass").fieldTapTarget()
                 }
                 .accessibilityLabel("Zoom out")
                 Button {
                     changeZoom(zoom * 1.5)
                 } label: {
-                    Image(systemName: "plus.magnifyingglass").frame(width: 48, height: 48)
+                    Image(systemName: "plus.magnifyingglass").fieldTapTarget()
                 }
                 .accessibilityLabel("Zoom in")
                 Spacer()
-                Button("Done", action: close).frame(minWidth: 64, minHeight: 48)
+                Button(action: close) { Text("Done").fieldTapTarget(minWidth: 64) }
             }.padding(.horizontal, 12).foregroundStyle(.white)
             GeometryReader { proxy in
                 let view = proxy.size
@@ -553,7 +557,7 @@ private struct EvidencePage: View {
                 VStack(spacing: 20) {
                     HStack {
                         Spacer()
-                        Button("Done", action: close).frame(minWidth: 70, minHeight: 48)
+                        Button(action: close) { Text("Done").fieldTapTarget(minWidth: 70) }
                     }
                     Spacer()
                     if failure.isEmpty {

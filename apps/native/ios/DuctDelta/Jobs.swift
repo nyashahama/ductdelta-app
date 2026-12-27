@@ -10,9 +10,11 @@ extension FieldScreen {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 kicker(m.dayCheck != nil ? "Checking saved jobs" : m.format(Date(), "EEEE, d MMMM"))
-                Button("History") { m.go(.history, "", field("assigned")) }
-                    .font(.custom("Geist-SemiBold", size: 16))
-                    .frame(minWidth: 48, minHeight: 48)
+                Button {
+                    m.go(.history, "", field("assigned"))
+                } label: {
+                    Text("History").font(.custom("Geist-SemiBold", size: 16)).fieldTapTarget()
+                }
             }
             HStack(spacing: 10) {
                 heading("Your day", 30)
@@ -446,13 +448,17 @@ private struct SiteAddressRow: View {
                 if !opened { feedback = "Couldn’t open Maps. Copy the address and paste it into your map app." }
             }
         } label: {
-            Label("Open in Maps", systemImage: "map").frame(minHeight: 48)
-        }.accessibilityValue(site.text)
+            Label("Open in Maps", systemImage: "map")
+                .fixedSize(horizontal: false, vertical: true)
+                .fieldTapTarget()
+        }.accessibilityLabel("Open in Maps").accessibilityValue(site.text)
         Button {
             feedback = copyLocally(site.text) ? "Address copied" : "Couldn’t copy. Hold the address to select it."
         } label: {
-            Label("Copy address", systemImage: "doc.on.doc").frame(minHeight: 48)
-        }
+            Label("Copy address", systemImage: "doc.on.doc")
+                .fixedSize(horizontal: false, vertical: true)
+                .fieldTapTarget()
+        }.accessibilityLabel("Copy address")
     }
 
     var body: some View {

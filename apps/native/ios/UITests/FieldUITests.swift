@@ -52,6 +52,14 @@ final class FieldUITests: XCTestCase {
         button.tap()
     }
 
+    private func touchTarget(_ label: String) -> XCUIElement {
+        let button = app.buttons[label].firstMatch
+        ready(button, label)
+        XCTAssertGreaterThanOrEqual(button.frame.height, 48, label)
+        XCTAssertGreaterThanOrEqual(button.frame.width, 48, label)
+        return button
+    }
+
     private func ready(_ element: XCUIElement, _ label: String) {
         XCTAssertTrue(element.waitForExistence(timeout: 30), "Missing " + label)
         for _ in 0..<6 {
@@ -258,10 +266,16 @@ final class FieldUITests: XCTestCase {
                 && stamp.range(of: #"\d{2}:\d{2}"#, options: .regularExpression) != nil
         }
         let ready = XCTNSPredicateExpectation(predicate: value, object: status)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, title)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [ready], timeout: 15), .completed,
+            title + " expected, found " + (status.value as? String ?? "no saved time"))
         XCTAssertTrue(status.isHittable, "Open Sync from " + title)
         XCTAssertGreaterThanOrEqual(status.frame.height, 48)
         capture(image)
+        // Report every issue on both screens in this run. All findings still fail the test.
+        let previous = continueAfterFailure
+        continueAfterFailure = true
+        defer { continueAfterFailure = previous }
         try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .textClipped])
     }
 
@@ -474,6 +488,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Continue visit"].waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Open profile"].firstMatch.waitForExistence(timeout: 10))
+        _ = touchTarget("History")
         capture("02-day")
         try checkRestoredDay()
         findJob()
@@ -491,9 +506,11 @@ final class FieldUITests: XCTestCase {
         tap("Back")
         tap(currentJobButton)
         XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 30))
-        XCTAssertTrue(app.buttons["Open in Maps"].firstMatch.exists)
+        XCTAssertEqual(touchTarget("Open in Maps").value as? String, "120 Market Street")
+        let copyAddress = touchTarget("Copy address")
         capture("03-job")
-        tap("Copy address")
+        // Hit the padding below the lettering. A tall layout alone may only expose the label.
+        copyAddress.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.88)).tap()
         XCTAssertTrue(app.staticTexts["Address copied"].waitForExistence(timeout: 10))
         tap("Continue diagnosis")
         XCTAssertTrue(app.buttons["Enter reading"].firstMatch.waitForExistence(timeout: 30))
@@ -529,10 +546,11 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["View report"].waitForExistence(timeout: 30))
         capture("09-equipment")
         tap("View nameplate")
-        tap("Zoom in")
+        touchTarget("Zoom in").tap()
         capture("23-zoom")
-        tap("Reset")
-        tap("Done")
+        _ = touchTarget("Zoom out")
+        touchTarget("Reset").tap()
+        touchTarget("Done").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.88)).tap()
         tap("Unit manuals")
         XCTAssertTrue(app.staticTexts["Aero AR-48"].firstMatch.waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Open manual"].firstMatch.waitForExistence(timeout: 30))

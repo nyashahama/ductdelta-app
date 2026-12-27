@@ -195,6 +195,9 @@ source paths, schema and web checks describe the earlier client.
   Distinguish similar calls with equipment, serial, site and precise opening
   time. Keep the continuation action available from the top-level screens.
   Maps and Copy address act on the displayed site only after a tap.
+  On iPhone give History, both address actions and the photo controls
+  at least 48 points of touch height. Include the space above and below
+  the lettering in the button.
 - In an active visit, give the read-only log, note entry and More actions
   separate toolbar buttons. Use the shorter Visit title when text grows.
   The site heading and unit stay together above the check.

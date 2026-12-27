@@ -1,5 +1,12 @@
 import SwiftUI
 
+extension View {
+    // Apply this to the label so the button also responds in the space around the text or icon.
+    func fieldTapTarget(minWidth: CGFloat = 48) -> some View {
+        frame(minWidth: minWidth, minHeight: 48).contentShape(Rectangle())
+    }
+}
+
 extension Color {
     init(rgb: Int) {
         self.init(
