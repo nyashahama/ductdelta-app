@@ -33,6 +33,28 @@ class FieldSelectorTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             button()
 
+    def test_rotated_day_keeps_actions_and_the_work_list_in_separate_columns(self):
+        from android_controls import day_rail
+        root = fromstring(f"""<node>
+            <node package="{package}" scrollable="true" bounds="[192,256][1040,496]"/>
+            <node package="{package}" clickable="true" enabled="true" bounds="[212,508][1020,628]">
+                <node text="Continue visit"/>
+            </node></node>""")
+        for index, label in enumerate(("Day", "Library", "Profile", "New job")):
+            y = 56 + index * 144
+            root.append(fromstring(f"""<node package="{package}" clickable="true" enabled="true"
+                bounds="[12,{y}][178,{y+136}]"><node text="{label}"/></node>"""))
+        self.assertTrue(day_rail(list(root), 320))
+        for i, wrong in [(0, "[192,256][1040,318]"), (1, "[212,430][1020,628]"),
+                         (2, "[12,56][178,150]"), (3, "[210,200][370,336]"),
+                         (4, "[12,180][178,320]")]:
+            old = root[i].get("bounds")
+            root[i].set("bounds", wrong)
+            self.assertFalse(day_rail(list(root), 320))
+            root[i].set("bounds", old)
+        root[5].set("enabled", "false")
+        self.assertFalse(day_rail(list(root), 320))
+
     def test_library_swipe_stays_inside_the_visible_list(self):
         from android_controls import library_swipe
         shortcut = {"text": "Continue visit", "bounds": "[32,564][608,850]"}

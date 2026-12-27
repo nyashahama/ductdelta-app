@@ -1,0 +1,111 @@
+package com.ductdelta.mobile
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.*
+
+// The rail and divider occupy 96 dp. Leave at least 360 dp for the work,
+// including a complete safety warning above the pinned review action.
+internal fun useNavigationRail(width: Float, height: Float): Boolean =
+    width >= 456f && height < 400f
+
+@Composable
+internal fun FieldModel.FieldFrame(
+    showTabs: Boolean,
+    compact: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(White).safeDrawingPadding().imePadding()) {
+        val rail = showTabs && useNavigationRail(maxWidth.value, maxHeight.value)
+        val shortRail = maxHeight < 240.dp
+        Row(Modifier.fillMaxSize()) {
+            if (rail) {
+                val scroll =
+                    if (shortRail) {
+                        Modifier.verticalScroll(rememberScrollState()).height(240.dp)
+                    } else Modifier
+                Column(
+                    Modifier.width(95.dp)
+                        .fillMaxHeight()
+                        .then(scroll)
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    FieldTabs(Modifier.weight(1f).fillMaxWidth(), rail = true, compact = true)
+                }
+                VerticalDivider(color = Border)
+            }
+            Column(
+                Modifier.weight(1f).fillMaxHeight(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                content()
+                if (showTabs && !rail) {
+                    HorizontalDivider(color = Border)
+                    Row(
+                        Modifier.widthIn(max = 680.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 5.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FieldTabs(
+                            Modifier.weight(1f).padding(horizontal = 2.dp),
+                            rail = false,
+                            compact = compact,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FieldModel.FieldTabs(modifier: Modifier, rail: Boolean, compact: Boolean) {
+    val scale = LocalDensity.current.fontScale
+    val factor = minOf(scale, if (compact) 1.2f else 1.5f) / scale
+    listOf(
+            Triple(Page.DAY, "Day", Icons.Default.DateRange),
+            Triple(Page.LIBRARY, "Library", Icons.AutoMirrored.Filled.List),
+            Triple(Page.PROFILE, "Profile", Icons.Default.Person),
+            Triple(Page.NEW, "New job", Icons.Default.Add),
+        )
+        .forEach { (target, title, icon) ->
+            val active = route.page == target
+            val newJob = target == Page.NEW
+            val color = if (newJob) White else if (active) OnSecondary else Muted
+            Column(
+                modifier
+                    .background(if (newJob) Blue else if (active) Sky else White, rounded)
+                    .clickable(role = if (newJob) Role.Button else Role.Tab) { go(target) }
+                    .semantics { if (!newJob) selected = active }
+                    .heightIn(min = if (rail) 48.dp else 60.dp)
+                    .padding(vertical = if (rail) 4.dp else 8.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(icon, null, tint = color)
+                Text(
+                    title,
+                    color = color,
+                    fontFamily = Face,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = (13f * factor).sp,
+                    lineHeight = if (rail) (18f * factor).sp else 18.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
+            }
+        }
+}

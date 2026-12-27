@@ -64,6 +64,37 @@ def saved_sync_button(nodes, status, saved, density):
     raise AssertionError("The status and saved time must share a Sync action")
 
 
+def day_rail(nodes, density):
+    """Check the four actions, work list and pinned visit on a short display."""
+    names = ("Day", "Library", "Profile", "New job", "Continue visit")
+    buttons = {}
+    regions = []
+    for node in app_nodes(nodes):
+        bounds = list(map(int, re.findall(r"-?\d+", node.get("bounds", ""))))
+        if len(bounds) != 4:
+            continue
+        if node.get("scrollable") == "true":
+            regions.append(bounds)
+        if node.get("enabled") == "true" and node.get("clickable") == "true":
+            for child in node.iter("node"):
+                if child.get("text") in names:
+                    buttons[child.get("text")] = bounds
+    if len(buttons) != len(names):
+        return False
+    minimum = round(48 * density / 160)
+    for left, top, right, bottom in buttons.values():
+        if min(right - left, bottom - top) < minimum:
+            return False
+    left, top, right, _ = buttons[names[-1]]
+    rail = [buttons[label] for label in names[:-1]]
+    if any(a[3] > b[1] for a, b in zip(rail, rail[1:])):
+        return False
+    edge = max(b[2] for b in rail)
+    # Two lines of a 16 sp warning at 200% type need about 77 dp.
+    return any(edge <= x <= left < right <= end and y < bottom <= top
+               and bottom - y >= round(80 * density / 160) for x, y, end, bottom in regions)
+
+
 def library_viewport(nodes):
     """Use the tallest scrollable region, excluding nested text editors."""
     regions = []

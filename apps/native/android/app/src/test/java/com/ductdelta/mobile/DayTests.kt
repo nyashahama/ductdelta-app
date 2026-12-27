@@ -28,6 +28,21 @@ class DayTests {
     }
 
     @Test
+    fun keepTheSafetyActionAndFreeEnoughSpaceForTheWarningWhenRotated() {
+        // Available width and height after system bars.
+        assertTrue(useNavigationRail(520f, 296f))
+        assertTrue(useNavigationRail(592f, 336f))
+        assertTrue(useNavigationRail(781f, 369f))
+        // The rail needs room for 360 dp of field content beside it.
+        assertFalse(useNavigationRail(455f, 296f))
+        assertTrue(useNavigationRail(456f, 399f))
+        assertFalse(useNavigationRail(456f, 400f))
+        assertFalse(useNavigationRail(320f, 496f))
+        assertFalse(useNavigationRail(393f, 757f))
+        assertFalse(scrollDayShortcut(Page.DAY, 296f, 34f))
+    }
+
+    @Test
     fun shortcutChecksCurrentAssignmentAndPendingWork() {
         assertNull(dayShortcut(job, visit, "other", obj(), emptyList()))
         assertNull(

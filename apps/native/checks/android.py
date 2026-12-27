@@ -9,7 +9,7 @@ from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
 from android_controls import (
-    app_nodes, append_report_cause, decline_microphone, launch_timings, library_swipe,
+    app_nodes, append_report_cause, day_rail, decline_microphone, launch_timings, library_swipe,
     move_to_end, package, restored_manual_row, saved_heading, saved_sync_button,
 )
 
@@ -302,6 +302,38 @@ def compact_sign_in():
         time.sleep(2)
 
 
+def check_landscape_day(banner):
+    if shell("getprop ro.build.version.sdk").strip() != "35":
+        return
+    scale = shell("settings get system font_scale").strip()
+    rotation = shell("wm user-rotation").strip()
+    assert re.fullmatch(r"free|lock [0-3]", rotation), rotation
+    try:
+        shell("wm size 640x1136")
+        shell("wm density 320")
+        shell("settings put system font_scale 2.0")
+        shell("wm user-rotation lock 1")
+        time.sleep(2)
+        find(banner, action=True)
+        for _ in range(6):
+            nodes = find("Continue visit", action=True, snapshot=True)
+            if day_rail(nodes, 320):
+                shot("93-landscape-day")
+                return
+            time.sleep(0.5)
+        shot("failed")
+        raise AssertionError("Expected a side rail, room to read Day and a pinned visit")
+    finally:
+        shell("wm user-rotation", rotation)
+        shell("wm size reset")
+        shell("wm density reset")
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale", scale)
+        time.sleep(2)
+
+
 def check_saved_pages():
     compact = shell("getprop ro.build.version.sdk").strip() == "35"
     scale = shell("settings get system font_scale").strip()
@@ -421,6 +453,7 @@ def lost_note_receipt():
     find(banner)
     assert all(n.get("text") != "Review earlier work" for n in screen().iter("node"))
     shot("33-offline-day")
+    check_landscape_day(banner)
     tap("Civic Center")
     for label, name in (("Saved job", "87-saved-job"), ("Saved visit", "88-saved-visit")):
         if label == "Saved visit":

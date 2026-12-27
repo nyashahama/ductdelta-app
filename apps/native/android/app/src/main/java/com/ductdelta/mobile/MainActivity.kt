@@ -14,7 +14,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -226,10 +225,7 @@ private fun FieldModel.FieldApp() {
             },
         )
     revision // recompose the shell after a workspace transaction
-    Column(
-        Modifier.fillMaxSize().background(White).safeDrawingPadding().imePadding(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    FieldFrame(showTabs = tabs && !typing, compact = compact) {
         if (signedIn && !workspace.updateRequired) {
             if (meter?.inlineBack != true || record.length() == 0) {
                 Row(
@@ -458,55 +454,7 @@ private fun FieldModel.FieldApp() {
                 ReportFooter(typing, brief)
             } else if (page == Page.START) StartFooter()
         }
-        if (tabs && !typing) {
-            if (!inList) DayDock()
-            HorizontalDivider(color = Border)
-            Row(
-                Modifier.widthIn(max = 680.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 5.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                listOf(
-                        Triple(Page.DAY, "Day", Icons.Default.DateRange),
-                        Triple(Page.LIBRARY, "Library", Icons.AutoMirrored.Filled.List),
-                        Triple(Page.PROFILE, "Profile", Icons.Default.Person),
-                        Triple(Page.NEW, "New job", Icons.Default.Add),
-                    )
-                    .forEach { (target, title, icon) ->
-                        val active = page == target
-                        val color =
-                            if (target == Page.NEW) White else if (active) OnSecondary else Muted
-                        Column(
-                            Modifier.weight(1f)
-                                .padding(horizontal = 2.dp)
-                                .background(
-                                    if (target == Page.NEW) Blue else if (active) Sky else White,
-                                    rounded,
-                                )
-                                .clickable { go(target) }
-                                .heightIn(min = 60.dp)
-                                .padding(vertical = 8.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Icon(icon, null, tint = color)
-                            val scale = LocalDensity.current.fontScale
-                            val cap = if (compact) 1.2f else 1.5f
-                            Text(
-                                title,
-                                color = color,
-                                fontFamily = Face,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = (13f * minOf(scale, cap) / scale).sp,
-                                lineHeight = 18.sp,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-            }
-        }
+        if (tabs && !typing && !inList) DayDock()
     }
 }
 

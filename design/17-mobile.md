@@ -171,6 +171,13 @@ source paths, schema and web checks describe the earlier client.
   system indicators over the navy full-screen photo viewer. Restore dark
   indicators on white when the viewer closes. Cover the standalone photo
   and the gallery when the scene becomes inactive.
+- Move Day, Library, Profile and New job into a leading navigation rail
+  on Android when the space inside the system bars is at least 456 dp wide
+  and less than 400 dp tall. Leave at least 360 dp for the field content.
+  Keep the active visit action pinned on Day. At 568 by 320 dp with 200%
+  text, scrolling to a safety stop must reveal its whole message above
+  Review safety stop while offline. Use the bottom bar at other sizes.
+  Keep the same order and accessible names in both layouts.
 - With the Android keyboard open, fit the focused form label and as many
   lines as the usable height allows. Respect the text setting. Longer
   entries scroll within the field until the keyboard is closed. Submitting
