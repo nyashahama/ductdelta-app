@@ -10,7 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import java.io.IOException
 
 // The same bundled text is available before sign-in and from App details.
@@ -35,7 +34,7 @@ fun DataUse() {
                 emptyList()
             }
         }
-    Dialog(onDismissRequest = { reading = false }) {
+    FieldDialog(onDismissRequest = { reading = false }) {
         Column(
             Modifier.fillMaxWidth().background(White, rounded).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

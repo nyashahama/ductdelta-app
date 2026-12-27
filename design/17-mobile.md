@@ -171,7 +171,10 @@ source paths, schema and web checks describe the earlier client.
 ### Field interactions
 
 - Keep Android status and navigation icons dark on the white field
-  workspace, including when the phone uses its dark theme. The keyboard
+  workspace, including when the phone uses its dark theme. On Android 15
+  dim only the workspace behind a dialog. Keep the status and navigation
+  bars on their original background. Leave the dialog in its own window
+  so Back, the keyboard and screen reader focus work as usual. The keyboard
   and photo picker follow the phone's own settings. On iPhone use light
   system indicators over the navy full-screen photo viewer. Restore dark
   indicators on white when the viewer closes. Cover the standalone photo

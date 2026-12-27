@@ -20,7 +20,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.flow.first
 
 // A reopened draft starts at the end. While typing, leave both selection and
@@ -31,7 +30,7 @@ internal fun noteEditorValue(text: String, current: TextFieldValue?): TextFieldV
 /** Focus is local to this window. Closing it cancels any delayed keyboard request. */
 @Composable
 private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
-    Dialog(onDismissRequest = close) {
+    FieldDialog(onDismissRequest = close) {
         val keyboard = LocalSoftwareKeyboardController.current
         val requester = remember { FocusRequester() }
         val window = LocalWindowInfo.current

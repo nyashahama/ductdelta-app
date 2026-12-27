@@ -23,3 +23,12 @@ grep -E 'PATCH /v1/fix-records/[0-9a-f-]{36} HTTP/1.1" 412' fixture.log
 if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') -ge 36 ]]; then
     test "$(grep -c 'PUT /__field/photo HTTP/1.1" 200' fixture.log)" = 1
 fi
+
+# CI uses the three-button Pixel 4 emulator. A local device may use gestures.
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+    shots=(android-shots/{03,23,24,28,39,51,59,67,80,85}-*.png)
+    if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') == 35 ]]; then
+        shots+=(android-shots/{94,95}-*.png)
+    fi
+    java -Djava.awt.headless=true checks/AndroidBars.java "${shots[@]}"
+fi

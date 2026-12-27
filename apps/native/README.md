@@ -139,6 +139,10 @@ fixture. Run them separately on disposable devices.
 - `apps/native/checks/android.sh` needs the debug APK from `assembleDebug`.
   CI builds a single debug APK and installs that same artifact on Pixel 4
   emulators running API 26, 35 and 36 with animations disabled.
+  On those three-button emulators the JDK 17 check in
+  [AndroidBars.java](checks/AndroidBars.java) reads the original PNGs
+  for a work order, photos, menus and warnings. Each navigation icon
+  must retain a solid area with at least 3:1 contrast against its bar.
   The script clears the preview app, changes display and font settings and
   saves screenshots in `apps/native/android-shots/`. On the disposable
   API 35 emulator the tour also captures the sign-in screen with system

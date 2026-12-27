@@ -13,7 +13,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 
 // Keep the confirmed identity independent of later changes to the live record.
 @Composable
@@ -23,7 +22,7 @@ fun FieldModel.JobMenu() {
         Icon(Icons.Default.MoreVert, "Manage job", tint = Ink)
     }
     val item = review ?: return
-    Dialog({ review = null }) {
+    FieldDialog({ review = null }) {
         Column(
             Modifier.fillMaxWidth()
                 .background(White, rounded)

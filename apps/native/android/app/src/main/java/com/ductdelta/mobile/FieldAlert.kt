@@ -29,6 +29,7 @@ internal fun FieldAlert(
     dismissButton: (@Composable () -> Unit)? = null,
 ) {
     BasicAlertDialog(onDismissRequest = onDismissRequest) {
+        DimWorkspace()
         Column(
             Modifier.fillMaxWidth()
                 .clip(AlertDialogDefaults.shape)

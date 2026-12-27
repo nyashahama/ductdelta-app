@@ -85,8 +85,10 @@ class MainActivity : ComponentActivity() {
                 Connectivity(model)
                 if (model.signedIn && !model.workspace.updateRequired) model.ObserveDay()
                 // A new screen owns its scroll, text input, focus and layout nodes.
-                model.PhotoHost {
-                    key(model.signedIn, model.codeSent, model.route) { model.FieldApp() }
+                DialogHost {
+                    model.PhotoHost {
+                        key(model.signedIn, model.codeSent, model.route) { model.FieldApp() }
+                    }
                 }
             }
         }

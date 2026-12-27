@@ -27,7 +27,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
@@ -268,14 +267,14 @@ private fun FieldModel.PhotoDialog(review: PhotoReview, token: UUID, scope: Phot
     }
     val picture = image
     if (zoom && picture != null) {
-        Dialog({ zoom = false }, properties = viewerProperties) {
+        FieldDialog({ zoom = false }, properties = viewerProperties) {
             PhotoViewer(picture) { zoom = false }
         }
         return
     }
     // Dismissing the system picker cancels its request. Once the image
     // arrives, keep it available until the technician explicitly decides.
-    Dialog(
+    FieldDialog(
         onDismissRequest = {},
         properties = DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = false),
     ) {
@@ -416,7 +415,7 @@ fun FieldModel.MediaImage(
     )
     gallery?.let { source -> EvidenceViewer(source) { gallery = null } }
     if (zoom)
-        Dialog({ zoom = false }, properties = viewerProperties) {
+        FieldDialog({ zoom = false }, properties = viewerProperties) {
             PhotoViewer(picture) { zoom = false }
         }
 }
@@ -496,7 +495,7 @@ private val viewerProperties = DialogProperties(usePlatformDefaultWidth = false)
 fun FieldModel.EvidenceViewer(source: PhotoGallery, close: () -> Unit) {
     var selection by remember(source) { mutableStateOf(source) }
     val entry = selection.entries[selection.index]
-    Dialog(close, properties = viewerProperties) {
+    FieldDialog(close, properties = viewerProperties) {
         Column(Modifier.fillMaxSize().background(Navy).safeDrawingPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 key(entry.key) { EvidencePage(entry, close) }
