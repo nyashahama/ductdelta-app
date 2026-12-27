@@ -212,6 +212,12 @@ extension FieldScreen {
         }
     }
 
+    private func addCodes() {
+        guard !field("pendingCode").isEmpty else { return }
+        for (name, value) in ReportCodes(m.fields).add() { set(name, value) }
+        m.focusRequest = "pendingCode"
+    }
+
     @ViewBuilder var faultCodes: some View {
         let codes = ReportCodes(m.fields)
         ForEach(Array(codes.codes.enumerated()), id: \.offset) { index, code in
@@ -222,15 +228,11 @@ extension FieldScreen {
                 }
             }
         }
-        input("pendingCode", "Fault codes", "Separate codes with commas")
-        if let warningText = codes.warning, !m.reportWarnings.contains(where: { $0.field == "pendingCode" }) {
-            warning(warningText, danger: true)
-        }
+        input(
+            "pendingCode", "Fault codes", "Separate codes with commas", inlineWarning: codes.warning, done: addCodes
+        )
         if !field("pendingCode").isEmpty {
-            action("Add code", primary: false, symbol: "plus", enabled: codes.canAdd) {
-                for (name, value) in ReportCodes(m.fields).add() { set(name, value) }
-                m.focusRequest = "pendingCode"
-            }
+            action("Add code", primary: false, symbol: "plus", enabled: codes.canAdd, addCodes)
         }
     }
 

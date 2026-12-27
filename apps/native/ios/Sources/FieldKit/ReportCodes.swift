@@ -21,7 +21,7 @@ struct ReportCodes {
         if values.count > 20 {
             warning = "Remove a code before adding another. You can save up to 20 fault codes."
         } else if values.contains(where: { $0.unicodeScalars.count > 40 }) {
-            warning = "Use at most 40 characters per fault code."
+            warning = "Use up to 40 characters per uppercase code."
         } else if values.contains(where: { $0.utf8.contains(0) }) {
             warning = "Re-enter the fault code."
         } else {

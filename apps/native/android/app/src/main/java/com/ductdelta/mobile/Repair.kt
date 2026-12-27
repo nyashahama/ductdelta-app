@@ -436,13 +436,20 @@ private fun FieldModel.FaultCodes() {
             }
         }
     }
-    Input("pendingCode", "Fault codes", "Separate codes with commas")
-    if (reportWarnings.none { it.field == "pendingCode" }) codes.warning?.let { Alert(it, true) }
+    fun addCodes() {
+        if (field("pendingCode").isEmpty()) return
+        ReportCodes(fields).add().forEach { (name, value) -> set(name, value) }
+        focusRequest = "pendingCode"
+    }
+    Input(
+        "pendingCode",
+        "Fault codes",
+        "Separate codes with commas",
+        inlineWarning = codes.warning,
+        onDone = ::addCodes,
+    )
     if (field("pendingCode").isNotEmpty()) {
-        Action("Add code", false, Icons.Default.Add, enabled = codes.canAdd) {
-            ReportCodes(fields).add().forEach { (name, value) -> set(name, value) }
-            focusRequest = "pendingCode"
-        }
+        Action("Add code", false, Icons.Default.Add, enabled = codes.canAdd, onClick = ::addCodes)
     }
 }
 

@@ -44,6 +44,14 @@ final class ReportCodesTests: XCTestCase {
         }
     }
 
+    func testExplainAnOverlongCodeAfterChangingCase() {
+        let code = String(repeating: "r", count: 39) + "ß"
+        let entry = ReportCodes(["pendingCode": code])
+        XCTAssertTrue(entry.warning?.contains("uppercase") == true)
+        XCTAssertEqual(entry.add(), [:])
+        XCTAssertNil(ReportCodes(["pendingCode": String(code.dropFirst())]).warning)
+    }
+
     func testCountLimitAppliesAfterDeduplicatingOnlyNewInput() {
         let full = (0..<20).map { "E\($0)" }.joined(separator: ", ")
         let duplicate = ReportCodes(["codes": full, "pendingCode": " e9 "])

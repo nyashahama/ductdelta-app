@@ -16,7 +16,7 @@ class ReportCodes(fields: Map<String, String>) {
             values.size > 20 ->
                 "Remove a code before adding another. You can save up to 20 fault codes."
             values.any { it.codePointCount(0, it.length) > 40 } ->
-                "Use at most 40 characters per fault code."
+                "Use up to 40 characters per uppercase code."
             values.any { '\u0000' in it } -> "Re-enter the fault code."
             else -> null
         }

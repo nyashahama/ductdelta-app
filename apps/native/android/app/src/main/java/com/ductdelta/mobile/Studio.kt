@@ -227,11 +227,12 @@ fun FieldModel.Input(
     lines: Int = 1,
     keyboard: KeyboardType = KeyboardType.Text,
     onSearch: (() -> Unit)? = null,
+    inlineWarning: String? = null,
     onDone: (() -> Unit)? = null,
 ) {
     val focus = LocalFocusManager.current
     val target = remember { androidx.compose.ui.focus.FocusRequester() }
-    val problem = reportWarnings.firstOrNull { it.field == name }?.message
+    val problem = inlineWarning ?: reportWarnings.firstOrNull { it.field == name }?.message
     val controller = LocalSoftwareKeyboardController.current
     if (!busy && focusRequest == name) {
         val visible = WindowInsets.isImeVisible
@@ -340,8 +341,10 @@ fun FieldModel.Input(
             keyboardActions =
                 KeyboardActions(
                     onDone = {
-                        controller?.hide()
-                        focus.clearFocus()
+                        if (name != "pendingCode" || value.isBlank()) {
+                            controller?.hide()
+                            focus.clearFocus()
+                        }
                         onDone?.invoke()
                     },
                     onSearch = {

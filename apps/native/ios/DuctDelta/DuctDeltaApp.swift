@@ -370,14 +370,14 @@ struct FieldScreen: View {
 
     func input(
         _ name: String, _ label: String, _ hint: String = "", lines: Int = 1,
-        next: String? = nil, done: (() -> Void)? = nil
+        next: String? = nil, inlineWarning: String? = nil, done: (() -> Void)? = nil
     ) -> some View {
         let value = Binding(
             get: { m.fields[name] ?? "" },
             set: { text in
                 if name == "code" { m.enterCode(text) } else { set(name, text) }
             })
-        let problem = m.reportWarnings.first(where: { $0.field == name })?.message
+        let problem = inlineWarning ?? m.reportWarnings.first(where: { $0.field == name })?.message
         return VStack(alignment: .leading, spacing: 6) {
             if route.page != .find { copy(label, .ink, 15, true) }
             HStack(spacing: 0) {
@@ -399,7 +399,7 @@ struct FieldScreen: View {
                 .autocorrectionDisabled(lines == 1).focused($focus, equals: name)
                 .submitLabel(route.searchInput(name) ? .search : next == nil ? .done : .next)
                 .onSubmit {
-                    focus = next
+                    if name != "pendingCode" || value.wrappedValue.isEmpty { focus = next }
                     done?()
                 }
                 .font(.custom("Geist-Regular", size: 17)).foregroundStyle(Color.ink)

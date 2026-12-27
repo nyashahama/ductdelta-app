@@ -5,6 +5,15 @@ import org.junit.Test
 
 class ReportCodesTests {
     @Test
+    fun explainAnOverlongCodeAfterChangingCase() {
+        val code = "r".repeat(39) + "ß"
+        val entry = ReportCodes(mapOf("pendingCode" to code))
+        assertTrue(entry.warning?.contains("uppercase") == true)
+        assertTrue(entry.add().isEmpty())
+        assertNull(ReportCodes(mapOf("pendingCode" to code.drop(1))).warning)
+    }
+
+    @Test
     fun saveIncludesLastInputAndMatchesAddEvenWithPastedCodes() {
         val draft =
             mapOf("codes" to " e1, , E2, ", "pendingCode" to " e2, e3, E3, e4 ", "notes" to "Keep")
