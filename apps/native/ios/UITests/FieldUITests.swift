@@ -493,8 +493,17 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(correction.waitForExistence(timeout: 10))
         XCTAssertTrue(keyboardDone.waitForExistence(timeout: 10))
         let cause = app.descendants(matching: .any).matching(identifier: "root_cause").firstMatch
-        ready(cause, "Confirmed cause")
-        XCTAssertTrue(correction.isHittable)
+        // No scrolling here. Both the input and its warning must move
+        // above the footer as the keyboard finishes changing focus.
+        let submit = app.buttons["Confirm and close"].firstMatch
+        let visible = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                guard cause.exists, correction.exists, submit.exists,
+                    cause.isHittable, correction.isHittable
+                else { return false }
+                return correction.frame.maxY < submit.frame.minY && cause.frame.maxY <= correction.frame.minY
+            }, object: correction)
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 10), .completed)
         capture("71-repair-errors")
         cause.typeText("Loose wire")
         XCTAssertEqual(cause.value as? String, "Loose wire")

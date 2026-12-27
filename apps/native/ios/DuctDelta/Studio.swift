@@ -68,9 +68,13 @@ private struct ActionButtonStyle: ButtonStyle {
 
 func action(
     _ label: String, primary: Bool = true, symbol: String? = nil, danger: Bool = false,
-    enabled: Bool = true, shortLabel: String? = nil, _ callback: @escaping () -> Void
+    enabled: Bool = true, shortLabel: String? = nil, validate: @escaping () -> Bool = { true },
+    _ callback: @escaping () -> Void
 ) -> some View {
     Button {
+        // Keep the current keyboard while a validation failure moves
+        // focus. Resigning first makes iOS scroll back to the old field.
+        guard validate() else { return }
         dismissKeyboard()
         callback()
     } label: {
@@ -164,8 +168,9 @@ struct Confirm: View {
     @ViewBuilder private var trigger: some View {
         if let removalContext {
             Button {
+                guard validate() else { return }
                 dismissKeyboard()
-                if validate() { showing = true }
+                showing = true
             } label: {
                 Label(text, systemImage: "trash")
                     .font(.custom("Geist-SemiBold", size: 16))
@@ -178,7 +183,7 @@ struct Confirm: View {
                 .accessibilityLabel(text + ", " + removalContext.replacingOccurrences(of: "\n", with: ", "))
                 .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
-            action(text, danger: danger, shortLabel: shortLabel) { if validate() { showing = true } }
+            action(text, danger: danger, shortLabel: shortLabel, validate: validate) { showing = true }
         }
     }
     var body: some View {

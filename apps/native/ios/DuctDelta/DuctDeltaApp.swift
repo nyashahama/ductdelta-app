@@ -203,7 +203,9 @@ struct FieldScreen: View {
                             guard let value = focus else { return }
                             try? await Task.sleep(for: .milliseconds(280))
                             guard !Task.isCancelled, focus == value else { return }
-                            if isReport { proxy.scrollTo(value) } else { proxy.scrollTo(value, anchor: .center) }
+                            // Center the group including its correction. The system's
+                            // minimum scroll only guarantees visibility of the caret.
+                            proxy.scrollTo(value, anchor: .center)
                         }
                 }
                 if m.signedIn && !nested && !workspace.updateRequired { DayDock(model: m, hidden: focus != nil) }

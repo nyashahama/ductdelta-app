@@ -258,6 +258,9 @@ source paths, schema and web checks describe the earlier client.
   When large text and the keyboard leave too little space, use Close job,
   Save offline or Save in the footer. Keep the full screen reader label
   and confirmation. Reserve room for the field label and correction.
+  On iPhone validate before dismissing the keyboard. When the input
+  needs correction keep the keyboard open and center the field together
+  with its message above the fixed action.
   On fault codes, Add and Return use the same validation, including the
   uppercase character limit. Keep invalid input available for editing.
   Inside Fault codes prompt for the code on the display. Switch to
