@@ -23,10 +23,11 @@ func emptyRepair(_ fields: [String: String]) -> Bool {
 }
 
 struct RepairPrompt {
-    let label: String, confirmation: String, status: String
+    let label: String, shortLabel: String, confirmation: String, status: String
     let canKeepOpen: Bool
     init(_ job: Record, offline: Bool, saved: Bool, saving: Bool, failed: Bool) {
         label = offline ? "Save report offline" : "Confirm and close"
+        shortLabel = offline ? "Save offline" : "Close job"
         confirmation =
             offline
             ? "This report will send when you reconnect. The job stays open until the server confirms the repair."
@@ -42,4 +43,17 @@ struct RepairPrompt {
             status = offline ? "Offline. Drafts stay on this phone until you save the report." : ""
         }
     }
+}
+
+// Measure the space beside the keyboard control, after padding, in the
+// user's own text size. The full action stays in the confirmation dialog.
+func compactReport(_ typing: Bool, _ availableWidth: Double, _ height: Double, _ size: Double) -> Bool {
+    typing && (availableWidth < 10 * size || height < 18 * size)
+}
+
+func repairLines(_ lines: Int, _ viewport: Double, _ line: Double, _ warning: Double) -> Int {
+    if lines == 1 { return 1 }
+    if viewport <= 0 { return 8 }
+    // One label, the vertical padding, and the gap before the correction.
+    return min(8, max(1, Int((viewport - line - 34 - warning - (warning > 0 ? 6 : 0)) / max(1, line))))
 }

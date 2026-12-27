@@ -43,6 +43,22 @@ final class ReportActionTests: XCTestCase {
         XCTAssertTrue(work.queue.isEmpty)
     }
 
+    func testKeepTheFullConfirmationEvenWhenTheFooterMustFitBesideTheKeyboard() {
+        let live = RepairPrompt(data, offline: false, saved: false, saving: false, failed: false)
+        let offline = RepairPrompt(data, offline: true, saved: false, saving: false, failed: false)
+        XCTAssertFalse(compactReport(false, 220, 220, 28))
+        XCTAssertFalse(compactReport(true, 340, 460, 17))
+        XCTAssertTrue(compactReport(true, 200, 480, 25))
+        XCTAssertTrue(compactReport(true, 360, 275, 17))
+        XCTAssertEqual(live.shortLabel, "Close job")
+        XCTAssertEqual(offline.shortLabel, "Save offline")
+        XCTAssertEqual(offline.label, "Save report offline")
+        XCTAssertEqual(repairLines(3, 0, 22, 0), 8)
+        XCTAssertEqual(repairLines(1, 400, 22, 0), 1)
+        XCTAssertEqual(repairLines(3, 155, 24, 0), 4)
+        XCTAssertEqual(repairLines(3, 155, 24, 60), 1)
+    }
+
     func testReportActionsDistinguishDraftFromQueuedClose() {
         let saving = RepairPrompt(data, offline: true, saved: false, saving: true, failed: false)
         XCTAssertEqual(saving.status, "Saving draft…")

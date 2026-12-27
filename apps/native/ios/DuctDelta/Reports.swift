@@ -151,7 +151,7 @@ extension FieldScreen {
         }
     }
 
-    @ViewBuilder var reportFooter: some View {
+    @ViewBuilder func reportFooter(brief: Bool) -> some View {
         let shown = route
         let choice = reportAction(
             route, data, ready: m.repairReady, issue: m.editProblem, changed: m.editChanged, wait: m.actionWait)
@@ -174,6 +174,7 @@ extension FieldScreen {
                 } else {
                     Confirm(
                         label, confirmation,
+                        shortLabel: brief ? (choice == .close ? m.repairPrompt.shortLabel : "Save") : nil,
                         validate: {
                             guard route == shown else { return false }
                             return m.validatedReport(edit: shown.page == .edit).warnings.isEmpty

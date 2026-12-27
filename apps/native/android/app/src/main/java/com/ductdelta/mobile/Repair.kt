@@ -315,7 +315,7 @@ fun FieldModel.Repair() {
 // Place the confirmation outside the scroll view, including while the IME
 // resizes it. The dialog must survive the keyboard closing on the first tap.
 @Composable
-fun FieldModel.ReportFooter(typing: Boolean) {
+fun FieldModel.ReportFooter(typing: Boolean, brief: Boolean) {
     val action = reportAction(route, record, repairReady, editProblem, editChanged, actionWait)
     if (action == ReportAction.HIDDEN) return
     val shown = route
@@ -345,6 +345,11 @@ fun FieldModel.ReportFooter(typing: Boolean) {
                         Confirm(
                             label,
                             confirmation,
+                            shortLabel =
+                                if (brief) {
+                                    if (action == ReportAction.CLOSE) repairPrompt.shortLabel
+                                    else "Save"
+                                } else null,
                             validate = {
                                 route == shown &&
                                     validatedReport(shown.page == Page.EDIT).warnings.isEmpty()

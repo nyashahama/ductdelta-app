@@ -200,6 +200,11 @@ source paths, schema and web checks describe the earlier client.
   edits after dismissing the keyboard. Cancelling changed work still asks
   before discarding. A report in conflict or a change of equipment or
   revision removes the action until the technician reviews it.
+  When large text and the keyboard leave too little space, use Close job,
+  Save offline or Save in the footer. Keep the full screen reader label
+  and confirmation. Reserve room for the field label and correction.
+  On fault codes, Add and Return use the same validation, including the
+  uppercase character limit. Keep invalid input available for editing.
 - Keep customer commitments separate from internal service notes. Recheck
   the current job and plan before copying. An authorized technician can
   copy a clearly marked pending office report in Sync. A refused change

@@ -136,6 +136,7 @@ fun Action(
     icon: ImageVector? = null,
     danger: Boolean = false,
     enabled: Boolean = true,
+    shortLabel: String? = null,
     onClick: () -> Unit,
 ) {
     val focus = LocalFocusManager.current
@@ -148,7 +149,10 @@ fun Action(
             focus.clearFocus()
             onClick()
         },
-        Modifier.fillMaxWidth().heightIn(min = if (primary || danger) 60.dp else 50.dp),
+        Modifier.fillMaxWidth()
+            .heightIn(
+                min = if (shortLabel != null) 48.dp else if (primary || danger) 60.dp else 50.dp
+            ),
         shape = rounded,
         enabled = enabled,
         colors =
@@ -158,13 +162,21 @@ fun Action(
                 disabledContainerColor = Sunken,
                 disabledContentColor = Muted,
             ),
-        contentPadding = PaddingValues(14.dp, 12.dp),
+        contentPadding = PaddingValues(14.dp, if (shortLabel == null) 12.dp else 6.dp),
     ) {
         if (icon != null) {
             Icon(icon, null)
             Spacer(Modifier.width(9.dp))
         }
-        Copy(label, LocalContentColor.current, 17, true)
+        if (shortLabel == null) Copy(label, LocalContentColor.current, 17, true)
+        else
+            Copy(
+                shortLabel,
+                LocalContentColor.current,
+                17,
+                true,
+                Modifier.clearAndSetSemantics { contentDescription = label },
+            )
     }
 }
 
@@ -280,14 +292,23 @@ fun FieldModel.Input(
     }
     var focused by remember { mutableStateOf(false) }
     var labelHeight by remember { mutableIntStateOf(0) }
+    var correction by remember(problem) { mutableIntStateOf(0) }
+    val density = LocalDensity.current
     val viewport = if (focused) LocalTypingHeight.current else 0
     val requester = remember { BringIntoViewRequester() }
     val rows =
         with(LocalDensity.current) {
             // 32dp of text field padding, a 6dp label gap and 2dp for rounding.
-            typingRows(lines, viewport, labelHeight, 23.sp.roundToPx(), 40.dp.roundToPx())
+            typingRows(
+                lines,
+                viewport,
+                labelHeight,
+                23.sp.roundToPx(),
+                40.dp.roundToPx(),
+                correction,
+            )
         }
-    LaunchedEffect(viewport, labelHeight) {
+    LaunchedEffect(viewport, labelHeight, correction) {
         if (viewport > 0 && labelHeight > 0) {
             withFrameNanos {}
             if (focused) requester.bringIntoView()
@@ -354,7 +375,17 @@ fun FieldModel.Input(
                     },
                 ),
         )
-        if (problem != null) Alert(problem, true)
+        if (problem != null)
+            Copy(
+                problem,
+                Red,
+                15,
+                true,
+                Modifier.onSizeChanged {
+                        correction = it.height + with(density) { 6.dp.roundToPx() }
+                    }
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
     }
 }
 
@@ -426,10 +457,17 @@ fun Confirm(
     dangerous: Boolean = false,
     validate: () -> Boolean = { true },
     enabled: Boolean = true,
+    shortLabel: String? = null,
     confirm: () -> Unit,
 ) {
     var visible by remember { mutableStateOf(false) }
-    Action(label, primary = !dangerous, danger = dangerous, enabled = enabled) {
+    Action(
+        label,
+        primary = !dangerous,
+        danger = dangerous,
+        enabled = enabled,
+        shortLabel = shortLabel,
+    ) {
         if (validate()) visible = true
     }
     if (visible)

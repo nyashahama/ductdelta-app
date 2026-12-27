@@ -34,6 +34,21 @@ class ReportActionTests {
     }
 
     @Test
+    fun keepTheFullConfirmationEvenWhenTheFooterMustFitBesideTheKeyboard() {
+        val live = RepairPrompt(data, false, false, false, false)
+        val offline = RepairPrompt(data, true, false, false, false)
+        assertFalse(compactReport(false, 220, 220, 28))
+        assertFalse(compactReport(true, 340, 460, 17))
+        assertTrue(compactReport(true, 200, 480, 25))
+        assertTrue(compactReport(true, 360, 275, 17))
+        assertEquals("Close job", live.shortLabel)
+        assertEquals("Save offline", offline.shortLabel)
+        assertEquals("Save report offline", offline.label)
+        assertEquals(3, typingRows(3, 155, 28, 24, 40))
+        assertEquals(1, typingRows(3, 155, 28, 24, 40, 60))
+    }
+
+    @Test
     fun reportActionsDistinguishDraftFromQueuedClose() {
         val saving =
             RepairPrompt(data, offline = true, saved = false, saving = true, failed = false)

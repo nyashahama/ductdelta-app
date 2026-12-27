@@ -43,6 +43,16 @@ struct FieldScreen: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.openURL) var openURL
     @FocusState var focus: String?
+    @ScaledMetric(relativeTo: .body) private var fieldSize: CGFloat = 17
+    @State private var reportHeight: CGFloat = 0
+    @State private var warningHeights = [String: CGFloat]()
+    private var isReport: Bool { route.page == .repair || route.page == .edit }
+    private var focusTarget: String {
+        guard let focus else { return "" }
+        guard isReport else { return focus }
+        return [route.draft, focus, String(Int(reportHeight)), String(Int(warningHeights[focus] ?? 0))].joined(
+            separator: "|")
+    }
     @State private var signInHelp = false
     @State var showSkip = false
     @State var showCauses = false
@@ -113,6 +123,11 @@ struct FieldScreen: View {
                         )
                         .padding(.bottom, 24).frame(maxWidth: 680)
                     }.scrollDismissesKeyboard(.interactively)
+                        .onGeometryChange(for: CGFloat.self) {
+                            $0.size.height
+                        } action: { height in
+                            reportHeight = height
+                        }
                         .onChange(of: route.page == .start ? issuePhotos(m.fields).count : 0) { old, count in
                             guard count > old else { return }
                             issueImage = count - 1
@@ -169,10 +184,11 @@ struct FieldScreen: View {
                             m.focusRequest = ""
                             proxy.scrollTo(request, anchor: .center)
                         }
-                        .task(id: focus) {
+                        .task(id: focusTarget) {
                             guard let value = focus else { return }
                             try? await Task.sleep(for: .milliseconds(280))
-                            if !Task.isCancelled, focus == value { proxy.scrollTo(value, anchor: .center) }
+                            guard !Task.isCancelled, focus == value else { return }
+                            if isReport { proxy.scrollTo(value) } else { proxy.scrollTo(value, anchor: .center) }
                         }
                 }
                 if m.signedIn && !nested && !workspace.updateRequired { DayDock(model: m, hidden: focus != nil) }
@@ -187,7 +203,9 @@ struct FieldScreen: View {
                 } else if m.signedIn && !workspace.updateRequired && !m.locked
                     && (route.page == .repair || route.page == .edit)
                 {
-                    reportFooter
+                    reportFooter(
+                        brief: compactReport(
+                            focus != nil, geometry.size.width - 104, geometry.size.height, fieldSize))
                 } else if m.signedIn && !workspace.updateRequired && !m.locked && route.page == .new {
                     newJobFooter
                 } else if m.signedIn && !workspace.updateRequired && !m.locked && route.page == .start
@@ -378,6 +396,9 @@ struct FieldScreen: View {
                 if name == "code" { m.enterCode(text) } else { set(name, text) }
             })
         let problem = inlineWarning ?? m.reportWarnings.first(where: { $0.field == name })?.message
+        let viewport = isReport && focus == name ? reportHeight : 0
+        let correction = problem == nil ? 0 : warningHeights[name, default: 0]
+        let rows = repairLines(lines, viewport, fieldSize * 1.3, correction)
         return VStack(alignment: .leading, spacing: 6) {
             if route.page != .find { copy(label, .ink, 15, true) }
             HStack(spacing: 0) {
@@ -385,7 +406,7 @@ struct FieldScreen: View {
                     label, text: value, prompt: Text(hint).foregroundColor(.muted),
                     axis: lines > 1 ? .vertical : .horizontal
                 )
-                .lineLimit(lines...max(lines, lines > 1 ? 8 : 1))
+                .lineLimit(min(lines, rows)...rows)
                 .keyboardType(
                     name == "email"
                         ? .emailAddress
@@ -421,7 +442,14 @@ struct FieldScreen: View {
                 RoundedRectangle(cornerRadius: 14).stroke(
                     problem != nil ? Color.red : focus == name ? Color.cobalt : .strongBorder,
                     lineWidth: focus == name ? 2 : 1))
-            if let problem { warning(problem, danger: true) }
+            if let problem {
+                copy(problem, .danger, 15, true)
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.size.height
+                    } action: { height in
+                        warningHeights[name] = height
+                    }
+            }
         }.id(name)
     }
 

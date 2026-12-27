@@ -49,12 +49,13 @@ private struct ActionButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     let primary: Bool
     let danger: Bool
+    let compact: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         let foreground: Color = primary || danger ? .white : .onSecondary
         let fill: Color = danger ? .danger : primary ? .cobalt : .sky
         return configuration.label
-            .frame(maxWidth: .infinity, minHeight: primary || danger ? 60 : 50)
+            .frame(maxWidth: .infinity, minHeight: compact ? 48 : primary || danger ? 60 : 50)
             .foregroundStyle(enabled ? foreground : .muted)
             .background(enabled ? fill : .sunken, in: RoundedRectangle(cornerRadius: 16))
             .overlay {
@@ -67,7 +68,7 @@ private struct ActionButtonStyle: ButtonStyle {
 
 func action(
     _ label: String, primary: Bool = true, symbol: String? = nil, danger: Bool = false,
-    enabled: Bool = true, _ callback: @escaping () -> Void
+    enabled: Bool = true, shortLabel: String? = nil, _ callback: @escaping () -> Void
 ) -> some View {
     Button {
         dismissKeyboard()
@@ -75,9 +76,13 @@ func action(
     } label: {
         HStack(spacing: 9) {
             if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
-            Text(label).font(.custom("Geist-SemiBold", size: 17)).fixedSize(horizontal: false, vertical: true)
-        }.padding(.horizontal, 12).padding(.vertical, 10)
-    }.buttonStyle(ActionButtonStyle(primary: primary, danger: danger)).disabled(!enabled)
+            Text(shortLabel ?? label).font(.custom("Geist-SemiBold", size: 17)).fixedSize(
+                horizontal: false, vertical: true
+            )
+            .accessibilityLabel(label)
+        }.padding(.horizontal, 12).padding(.vertical, shortLabel == nil ? 10 : 6)
+    }.buttonStyle(ActionButtonStyle(primary: primary, danger: danger, compact: shortLabel != nil)).disabled(
+        !enabled)
 }
 
 func link(
@@ -134,22 +139,25 @@ func dismissKeyboard() {
 struct Confirm: View {
     let text: String
     let detail: String
+    let shortLabel: String?
     let danger: Bool
     let validate: () -> Bool
     let confirm: () -> Void
     @State private var showing = false
     init(
-        _ text: String, _ detail: String, danger: Bool = false, validate: @escaping () -> Bool = { true },
+        _ text: String, _ detail: String, danger: Bool = false, shortLabel: String? = nil,
+        validate: @escaping () -> Bool = { true },
         _ confirm: @escaping () -> Void
     ) {
         self.validate = validate
+        self.shortLabel = shortLabel
         self.text = text
         self.detail = detail
         self.danger = danger
         self.confirm = confirm
     }
     var body: some View {
-        action(text, danger: danger) { if validate() { showing = true } }
+        action(text, danger: danger, shortLabel: shortLabel) { if validate() { showing = true } }
             .alert(text + "?", isPresented: $showing) {
                 Button(text, role: danger ? .destructive : nil, action: confirm)
                 Button("Go back", role: .cancel) {}

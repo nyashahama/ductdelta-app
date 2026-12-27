@@ -45,6 +45,7 @@ class RepairPrompt(
     failed: Boolean,
 ) {
     val label = if (offline) "Save report offline" else "Confirm and close"
+    val shortLabel = if (offline) "Save offline" else "Close job"
     val confirmation =
         if (offline)
             "This report will send when you reconnect. The job stays open until the server confirms the repair."
@@ -60,3 +61,8 @@ class RepairPrompt(
             else -> ""
         }
 }
+
+// Size the available space and the scaled action text in the same units.
+// The full action stays in the confirmation dialog.
+fun compactReport(typing: Boolean, availableWidth: Int, height: Int, size: Int) =
+    typing && (availableWidth < 10 * size || height < 18 * size)

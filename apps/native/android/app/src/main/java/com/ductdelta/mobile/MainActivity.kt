@@ -369,8 +369,18 @@ private fun FieldModel.FieldApp() {
                 Box(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(12.dp, 6.dp)) {
                     Action("Retry saving draft", enabled = !busy) { flush() }
                 }
-            } else if (page == Page.EDIT || page == Page.REPAIR) ReportFooter(typing)
-            else if (page == Page.START) StartFooter()
+            } else if (page == Page.EDIT || page == Page.REPAIR) {
+                val brief =
+                    with(LocalDensity.current) {
+                        compactReport(
+                            typing,
+                            window.width - 52.dp.roundToPx(),
+                            window.height - WindowInsets.ime.getBottom(this),
+                            17.sp.roundToPx(),
+                        )
+                    }
+                ReportFooter(typing, brief)
+            } else if (page == Page.START) StartFooter()
         }
         if (tabs) DayDock(typing)
         if (tabs && !typing) {
