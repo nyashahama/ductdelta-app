@@ -280,7 +280,9 @@ source paths, schema and web checks describe the earlier client.
   and confirmation. Reserve room for the field label and correction.
   On iPhone validate before dismissing the keyboard. When the input
   needs correction keep the keyboard open and center the field together
-  with its message above the fixed action.
+  with its message above the fixed action. If the system finishes
+  scrolling to the caret and obscures a label or warning that fits,
+  bring the group back into view once. Allow free scrolling afterwards.
   On fault codes, Add and Return use the same validation, including the
   uppercase character limit. Keep invalid input available for editing.
   Inside Fault codes prompt for the code on the display. Switch to

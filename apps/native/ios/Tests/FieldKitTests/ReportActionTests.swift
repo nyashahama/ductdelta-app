@@ -59,6 +59,18 @@ final class ReportActionTests: XCTestCase {
         XCTAssertEqual(repairLines(3, 155, 24, 60), 1)
     }
 
+    func testReportCorrectionVisibilityIncludesTheWholeGroup() {
+        // The SE keyboard can leave the caret visible with the warning
+        // underneath the action. Values are points in the scrolling form.
+        XCTAssertTrue(clippedCorrection(top: 188.2, height: 123.2, viewport: 260.5))
+        XCTAssertTrue(clippedCorrection(top: -5, height: 123.2, viewport: 260.5))
+        XCTAssertFalse(clippedCorrection(top: 68.5, height: 123.2, viewport: 260.5))
+        XCTAssertFalse(clippedCorrection(top: 0, height: 260.5, viewport: 260.5))
+        // A second centering cannot fit an oversized group or a pending layout.
+        XCTAssertFalse(clippedCorrection(top: -15, height: 292, viewport: 260.5))
+        XCTAssertFalse(clippedCorrection(top: 188, height: 123, viewport: 0))
+    }
+
     func testReportActionsDistinguishDraftFromQueuedClose() {
         let saving = RepairPrompt(data, offline: true, saved: false, saving: true, failed: false)
         XCTAssertEqual(saving.status, "Saving draft…")

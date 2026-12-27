@@ -57,3 +57,10 @@ func repairLines(_ lines: Int, _ viewport: Double, _ line: Double, _ warning: Do
     // One label, the vertical padding, and the gap before the correction.
     return min(8, max(1, Int((viewport - line - 34 - warning - (warning > 0 ? 6 : 0)) / max(1, line))))
 }
+
+// Coordinates in the space between the header and the fixed report action.
+// A group taller than the available space still scrolls freely by hand.
+func clippedCorrection(top: Double, height: Double, viewport: Double) -> Bool {
+    guard height > 0, height <= viewport else { return false }
+    return top < 0 || top + height > viewport
+}

@@ -48,6 +48,7 @@ struct FieldScreen: View {
     @FocusState var focus: String?
     @ScaledMetric(relativeTo: .body) private var fieldSize: CGFloat = 17
     @State private var reportHeight: CGFloat = 0
+    @State private var coveredCorrection: String?
     @State private var warningHeights = [String: CGFloat]()
     private var isReport: Bool { route.page == .repair || route.page == .edit }
     private var focusTarget: String {
@@ -208,6 +209,12 @@ struct FieldScreen: View {
                             guard !Task.isCancelled, focus == value else { return }
                             // Center the group including its correction. The system's
                             // minimum scroll only guarantees visibility of the caret.
+                            proxy.scrollTo(value, anchor: .center)
+                            guard isReport else { return }
+                            // UIKit can finish its caret scroll after the requested scroll.
+                            // Recheck the measured group once, only during this focus change.
+                            try? await Task.sleep(for: .milliseconds(280))
+                            guard !Task.isCancelled, focus == value, coveredCorrection == value else { return }
                             proxy.scrollTo(value, anchor: .center)
                         }
                 }
@@ -469,8 +476,21 @@ struct FieldScreen: View {
                     } action: { height in
                         warningHeights[name] = height
                     }
+                    .onDisappear { warningHeights[name] = nil }
             }
-        }.id(name)
+        }
+        .onGeometryChange(for: Bool.self) { geometry in
+            guard viewport > 0, problem != nil else { return false }
+            let frame = geometry.frame(in: .scrollView)
+            return clippedCorrection(top: frame.minY, height: frame.height, viewport: viewport)
+        } action: { covered in
+            if covered {
+                coveredCorrection = name
+            } else if coveredCorrection == name {
+                coveredCorrection = nil
+            }
+        }
+        .id(name)
     }
 
     @ViewBuilder func login(_ height: CGFloat) -> some View {

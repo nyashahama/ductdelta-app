@@ -146,7 +146,9 @@ final class FieldUITests: XCTestCase {
     // Return can change the keyboard frame while the input stays focused.
     // Check the complete controls in the settled viewport without scrolling,
     // tapping the field again or hiding the keyboard to rescue the layout.
-    private func checkReportCorrection(_ input: XCUIElement, _ message: XCUIElement) {
+    private func checkReportCorrection(_ title: String, _ input: XCUIElement, _ message: XCUIElement) {
+        let label = app.staticTexts[title].firstMatch
+        let body = app.scrollViews.firstMatch
         let submit = app.buttons["Confirm and close"].firstMatch
         let hide = keyboardDone
         let keyboard = app.keyboards.firstMatch
@@ -155,16 +157,21 @@ final class FieldUITests: XCTestCase {
         let visible = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in
                 guard ProcessInfo.processInfo.systemUptime >= stableAfter,
-                    [input, message, submit, hide].allSatisfy({ $0.exists && $0.isHittable })
+                    [label, input, message, submit, hide].allSatisfy({ $0.exists && $0.isHittable })
                 else { return false }
                 // A simulator with a hardware keyboard may have no software keyboard.
                 let panel = keyboard.exists ? window.intersection(keyboard.frame) : .null
                 let bottom = panel.isEmpty ? window.maxY : panel.minY
-                return input.frame.maxY <= message.frame.minY && message.frame.maxY < submit.frame.minY
+                let heading = label.frame
+                let field = input.frame
+                let warning = message.frame
+                return heading.minY >= body.frame.minY && heading.maxY <= field.minY
+                    && field.maxY <= warning.minY && warning.maxY <= body.frame.maxY
+                    && warning.maxY < submit.frame.minY
                     && max(submit.frame.maxY, hide.frame.maxY) <= bottom + 0.5
                     && abs(submit.frame.midY - hide.frame.midY) <= 2
             }, object: input)
-        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 12), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 12), .completed, "Obscured correction for " + title)
     }
 
     private func checkFaultCodes() {
@@ -177,9 +184,9 @@ final class FieldUITests: XCTestCase {
         let warning = app.staticTexts["Use up to 40 characters per uppercase code."].firstMatch
         input.typeText(code + "e")
         XCTAssertTrue(warning.waitForExistence(timeout: 10))
-        checkReportCorrection(input, warning)
+        checkReportCorrection("Code on display", input, warning)
         input.typeText("\n")
-        checkReportCorrection(input, warning)
+        checkReportCorrection("Code on display", input, warning)
         XCTAssertTrue(warning.exists)
         XCTAssertEqual(input.value as? String, code + "e")
         capture("74-code-limit")
@@ -572,7 +579,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(correction.waitForExistence(timeout: 10))
         XCTAssertTrue(keyboardDone.waitForExistence(timeout: 10))
         let cause = app.descendants(matching: .any).matching(identifier: "root_cause").firstMatch
-        checkReportCorrection(cause, correction)
+        checkReportCorrection("Confirmed cause", cause, correction)
         capture("71-repair-errors")
         cause.typeText("Loose wire")
         XCTAssertEqual(cause.value as? String, "Loose wire")
