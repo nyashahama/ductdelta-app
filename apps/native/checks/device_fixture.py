@@ -19,6 +19,7 @@ class DeviceServer(ThreadingHTTPServer):
         self.log = events if log is None else log
         self.lock = Lock()
         self.offline = False
+        self.sync_on_refresh = False
         self.retired = False
         self.checking = Event()
         self.account_ready = Event()
@@ -78,6 +79,7 @@ class DeviceHandler(Handler):
         if self.command == "GET" and self.path in ("/__field/disconnect", "/__field/reconnect"):
             with server.lock:
                 server.offline = self.path.endswith("/disconnect")
+                server.sync_on_refresh = False
             self.respond({"connected": not server.offline})
             return False
         if self.command == "GET" and self.path in ("/__field/retire", "/__field/support"):
@@ -92,15 +94,30 @@ class DeviceHandler(Handler):
                 server.release_check.set()
                 self.respond({"streaming": True})
             return False
+        if self.command == "GET" and self.path == "/__field/sync-on-refresh":
+            with server.lock:
+                ready = server.offline and server.original is not None and not server.replayed
+                server.sync_on_refresh = ready
+            self.respond({"ready": ready}, 200 if ready else 409)
+            return False
         if self.command == "GET" and self.path == "/__field/result":
             with server.lock:
                 notes = [e for e in server.log if e["kind"] == "note"]
                 ok = server.replayed and len(notes) == 1
             self.respond({"replayed": ok}, 200 if ok else 409)
             return False
-        if self.path.startswith("/v1/") and server.offline:
-            self.close_connection = True
-            return False
+        if self.path.startswith("/v1/"):
+            with server.lock:
+                # Sync now refreshes the account before sending the queue.
+                # A scheduled retry goes straight to /sync. Keep it offline
+                # until the tap, so it cannot remove the button first.
+                if (server.sync_on_refresh and self.command == "GET" and self.path == "/v1/me"
+                        and self.headers.get("Authorization") == "Bearer synthetic"):
+                    server.offline = False
+                    server.sync_on_refresh = False
+                if server.offline:
+                    self.close_connection = True
+                    return False
         return True
 
     def upgrade_job(self):

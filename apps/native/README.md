@@ -153,6 +153,12 @@ order. It holds the detail request too, checks that only the saved
 summary appears without a diagnosis action, then releases both requests.
 The current job must replace that summary before the technician continues.
 
+The device fixture drops the first reply after storing a visit note.
+After the offline restart it keeps background retries disconnected
+until the account refresh from Sync now. The walkthroughs require All
+changes sent and the server verifies one note, the original request
+and a replayed receipt. Only the test server controls the connection.
+
 After an offline restart, check that the job and visit status strips each
 provide one Sync button at least 48 points or dp tall. Both tours tap the
 center of the visit strip, read the waiting count and return to the same

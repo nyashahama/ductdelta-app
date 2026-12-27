@@ -216,6 +216,28 @@ class LostReplyTests(unittest.TestCase):
         self.assertEqual([row["id"] for row in self.call(path)[1]["items"]], [current,twin])
         self.assertEqual(self.remove(other)[0], 404)
 
+    def test_pending_note_cannot_win_the_race_with_the_sync_button(self):
+        self.assertEqual(self.call("/__field/sync-on-refresh")[0], 409)
+        with self.assertRaises(RemoteDisconnected):
+            self.call("/v1/sync", self.row)
+        self.assertEqual(self.call("/__field/sync-on-refresh"), (200, {"ready": True}))
+        for path, row, token in [
+            ("/v1/sync", self.row, "synthetic"),
+            ("/v1/me", None, "other"),
+            ("/v1/jobs", None, "synthetic"),
+            ("/v1/sync", self.row, "synthetic"),
+        ]:
+            with self.assertRaises(RemoteDisconnected):
+                self.call(path, row, token)
+        self.assertEqual(self.call("/__field/result")[0], 409)
+        self.assertEqual(self.call("/v1/me")[0], 200)
+        self.assertEqual(self.call("/v1/sync", self.row)[0], 200)
+        self.assertEqual(self.call("/__field/result"), (200, {"replayed": True}))
+        self.assertEqual(len(self.server.log), 1)
+        self.assertEqual(self.call("/__field/disconnect")[0], 200)
+        with self.assertRaises(RemoteDisconnected):
+            self.call("/v1/me")
+
     def test_same_mutation_after_network_recovery_returns_the_original_note(self):
         self.assertEqual(self.call("/v1/sync",self.row,"unrecognized")[0],401)
         self.assertEqual(self.call("/__field/result")[0],409)

@@ -444,7 +444,8 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(reveal(app.staticTexts["Vent checked"].firstMatch).waitForExistence(timeout: 30))
         capture("35-pending-note")
         let host = URL(string: "http://127.0.0.1:8787/__field/")!
-        _ = try Data(contentsOf: host.appendingPathComponent("reconnect"))
+        let ready = try Data(contentsOf: host.appendingPathComponent("sync-on-refresh"))
+        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: ready)["ready"], true)
         tap("Sync now")
         XCTAssertTrue(app.staticTexts["All changes sent"].firstMatch.waitForExistence(timeout: 30))
         let data = try Data(contentsOf: host.appendingPathComponent("result"))

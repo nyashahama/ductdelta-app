@@ -492,7 +492,7 @@ def lost_note_receipt():
     find("AWAITING CONFIRMATION",True)
     find("Vent checked",True)
     shot("35-pending-note")
-    with urlopen("http://127.0.0.1:8787/__field/reconnect",timeout=5) as response:
+    with urlopen("http://127.0.0.1:8787/__field/sync-on-refresh",timeout=5) as response:
         assert response.status == 200
     tap("Sync now")
     find("All changes sent")
