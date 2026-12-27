@@ -12,6 +12,7 @@ final class FieldUITests: XCTestCase {
         image.name = name
         image.lifetime = .keepAlways
         add(image)
+        print("DuctDelta captured", name)
     }
 
     override func tearDown() {

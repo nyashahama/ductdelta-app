@@ -138,6 +138,11 @@ jobs:
           path: apps/native/ios/build/DuctDelta-simulator.zip
           if-no-files-found: error
           retention-days: 7
+      - name: Check the unsigned iPhone device release
+        if: "!cancelled() && matrix.device == 'apple'"
+        shell: bash
+        run: |
+          apps/native/checks/ios_release.sh 2>&1 | tee "$RUNNER_TEMP/ios-release.log"
       - name: Collect synthetic simulator screens
         if: always()
         working-directory: apps/native/ios
@@ -152,6 +157,14 @@ jobs:
           tail -n 80 "$RUNNER_TEMP/ios.log" | cut -c 1-500 >build/screens/latest.log || true
           grep -Ei 'error:|warning:|failure|test case|test suite|driver exited|destination|Xcode [0-9]' "$RUNNER_TEMP/ios.log" \
             | cut -c 1-500 >build/screens/diagnostics.log || true
+          # The fixture writes its full HTTP history at shutdown. Keep the
+          # last XCTest interactions even if the simulator exits before teardown.
+          grep -E '^[[:space:]]*t =|DuctDelta captured ' "$RUNNER_TEMP/ios.log" \
+            | tail -n 60 | cut -c 1-500 >build/screens/interactions.log || true
+          if [ -f "$RUNNER_TEMP/ios-release.log" ]; then
+            grep -Ei 'error:|warning:|failed|^Verified ' "$RUNNER_TEMP/ios-release.log" \
+              | sed -n '1,60p' | cut -c 1-500 >build/screens/release.log || true
+          fi
           if [ -d build/Field.xcresult ]; then
             xcrun xcresulttool export attachments --path build/Field.xcresult --output-path build/FieldAttachments
             python3 ../checks/screens.py build/FieldAttachments build/screens/attachments
@@ -166,6 +179,3 @@ jobs:
           name: ${{ matrix.artifact }}
           path: apps/native/ios/build/screens/
           retention-days: 7
-      - name: Check the unsigned iPhone device release
-        if: "!cancelled() && matrix.device == 'apple'"
-        run: apps/native/checks/ios_release.sh
