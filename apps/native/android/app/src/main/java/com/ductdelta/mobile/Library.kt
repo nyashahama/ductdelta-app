@@ -4,6 +4,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -458,12 +459,30 @@ internal val LocalManualViewport = compositionLocalOf<ManualViewport?> { null }
 private fun FieldModel.returningResult(key: String): Modifier {
     val list = LocalManualViewport.current ?: return Modifier
     var row by remember(key) { mutableStateOf<ManualRowPosition?>(null) }
-    val offset = row?.scrollOffset(list.scroll.viewportSize, list.scroll.maxValue)
-    LaunchedEffect(key, offset) {
-        if (offset != null && route.page == Page.LIBRARY && field("manualResult") == key) {
+    fun measuredOffset() = row?.scrollOffset(list.scroll.viewportSize, list.scroll.maxValue)
+    val offset = measuredOffset()
+    val dragged by list.scroll.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(key, offset, dragged) {
+        fun selected() = route.page == Page.LIBRARY && field("manualResult") == key
+        if (!selected()) return@LaunchedEffect
+        if (!dragged) {
+            if (offset == null) return@LaunchedEffect
+            // The first measure may precede the visit shortcut or new text metrics.
+            // Keep the row attached through placement and the following frame.
+            // A changed offset restarts this effect. A drag always takes priority.
+            withFrameNanos {}
+            if (!selected() || measuredOffset() != offset) return@LaunchedEffect
             list.scroll.scrollTo(offset)
-            if (route.page == Page.LIBRARY && field("manualResult") == key) set("manualResult", "")
+            withFrameNanos {}
+            withFrameNanos {}
+            if (measuredOffset() != offset) return@LaunchedEffect
+            if (BuildConfig.DEBUG)
+                android.util.Log.i(
+                    "DuctDeltaList",
+                    "row=${row?.top} height=${row?.height} view=${list.scroll.viewportSize} max=${list.scroll.maxValue} target=$offset scroll=${list.scroll.value}",
+                )
         }
+        if (selected()) set("manualResult", "")
     }
     return Modifier.onGloballyPositioned {
         val top = it.positionInRoot().y.roundToInt() - list.top + list.scroll.value

@@ -174,6 +174,9 @@ description runs past the bottom of a compact screen. At 320 × 568 dp
 with 200% system text, the API 35 emulator checks that each heading fits
 on one line above its page number. With an active visit and the offline
 banner visible, the list must have at least 228 dp of room to scroll.
+The Android preview logs the restored row position, list dimensions
+and scroll distances in pixels under DuctDeltaList. On failure the
+walkthrough prints those measurements for comparison with the capture.
 
 On Android the tour force-stops the signed-in app once online and once
 with the fixture offline. It checks for an enabled job and records

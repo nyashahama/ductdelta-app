@@ -244,6 +244,8 @@ source paths, schema and web checks describe the earlier client.
   active in Library. On Android measure the list after its navigation
   controls and visit shortcut take their space. Center the selected row
   when it fits. For a taller row start at its heading and saved status.
+  Recheck the selected row after placement in case the space changed.
+  Stop automatic positioning as soon as the technician drags the list.
   Clear search resets the manual and page type and keeps the chosen
   equipment model.
 - For a refused new unit, keep the returned site and equipment details
