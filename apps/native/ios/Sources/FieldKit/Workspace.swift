@@ -537,7 +537,7 @@ final class Workspace {
                 samePreview(review.existing, verified)
             else { throw changed }
             var edits = drafts
-            if let source = confirmation.draft { edits.removeValue(forKey: source.key) }
+            if let source = confirmation.draft, !review.earlierCopy { edits.removeValue(forKey: source.key) }
             if let fields = review.fields { edits[review.target.draft] = fields }
             let other = queue.filter { $0.str("resource_id") != id }
             try persist(other + [patch], edits)

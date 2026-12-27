@@ -19,6 +19,7 @@ struct UnitReplacement {
     var modelChanged: Bool {
         entered.str("model_text").trimmed.lowercased() != existing.str("model_text").trimmed.lowercased()
     }
+    var earlierCopy: Bool { approval.draft?.key.hasPrefix("earlier:") == true }
     var hasPhoto: Bool { creation.str("blob") == "photo" }
 }
 
@@ -108,9 +109,18 @@ extension Workspace {
             let route = Route(draft: $0)
             return route?.page == .repair && route?.id == id
         }
+        let archives = drafts.keys.filter { key in
+            key.hasPrefix("earlier:") && drafts.obj(key).str("name").lowercased() == "repair:job:" + id.lowercased()
+        }
         var fields: [String: String]?
         var draft: DraftRemoval?
-        if group.count == 3 {
+        if let archived = archives.first {
+            guard archives.count == 1, group.count == 2, edits.isEmpty, let stamp = draftRemoval(archived),
+                let form = recovery(archived)?.firstManualCopy(id, body.id)
+            else { return nil }
+            fields = form
+            draft = stamp
+        } else if group.count == 3 {
             guard edits.isEmpty, let form = heldManualFields(group[2], id, body.id) else { return nil }
             fields = form
         } else if !edits.isEmpty {

@@ -48,7 +48,11 @@ struct MatchingUnit: View {
                 }
                 if let fields = review.fields {
                     kicker("Repair to review")
-                    copy("This report will stay on this phone as a draft. Check it before sending.", .ink, 16, true)
+                    copy(
+                        review.earlierCopy
+                            ? "Copy this earlier repair into a draft for the matched unit. The original stays in Saved drafts. Check the copy before sending."
+                            : "This report will stay on this phone as a draft. Check it before sending.", .ink, 16,
+                        true)
                     copy(editSummary(fields, earlier: true), .ink).textSelection(.enabled)
                 }
                 if m.workspace.offline || m.retrySeconds > 0 {

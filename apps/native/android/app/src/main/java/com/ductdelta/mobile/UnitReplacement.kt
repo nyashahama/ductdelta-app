@@ -28,6 +28,9 @@ class UnitReplacement(
             entered.str("model_text").trim().lowercase() !=
                 existing.str("model_text").trim().lowercase()
 
+    val earlierCopy
+        get() = approval.draft?.key?.startsWith("earlier:") == true
+
     val hasPhoto
         get() = creation.str("blob") == "photo"
 }
@@ -152,7 +155,21 @@ fun Workspace.unitReplacement(id: String): UnitReplacement? {
             .toList()
     var fields: Map<String, String>? = null
     var draft: DraftRemoval? = null
-    if (group.size == 3) {
+    val archives =
+        drafts
+            .keys()
+            .asSequence()
+            .filter {
+                it.startsWith("earlier:") &&
+                    drafts.obj(it).str("name").equals("repair:job:" + id, ignoreCase = true)
+            }
+            .toList()
+    if (archives.isNotEmpty()) {
+        val key = archives.singleOrNull() ?: return null
+        if (group.size != 2 || edits.isNotEmpty()) return null
+        draft = draftRemoval(key) ?: return null
+        fields = recovery(key)?.firstManualCopy(id, body.id) ?: return null
+    } else if (group.size == 3) {
         if (edits.isNotEmpty()) return null
         fields = heldManualFields(group[2], id, body.id) ?: return null
     } else if (edits.isNotEmpty()) {

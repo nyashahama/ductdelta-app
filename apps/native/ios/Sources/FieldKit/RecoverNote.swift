@@ -87,6 +87,40 @@ private func archivedRepair(_ data: Record, _ kind: String, _ id: String) -> [St
     return fields
 }
 
+// Linking another unit changes the editor's equipment context. Only copy a
+// recognized manual draft for this exact job and locally entered unit.
+extension NoteRecovery {
+    func firstManualCopy(_ job: String, _ unit: String) -> [String: String]? {
+        let form = data.obj("form")
+        guard kind == .job, id == job, data.str("assetId") == unit, data.int("fixCount") == 0,
+            !data.flag("technicianStopped"), !form.flag("workReviewed"),
+            Set(data.keys).isSubset(of: [
+                "kind", "id", "assetId", "fixCount", "proposal", "evidence", "after", "technicianStopped", "form",
+            ]),
+            Set(form.keys).isSubset(of: [
+                "symptom", "root_cause", "action", "notes", "service_result", "verificationFor", "verification",
+                "otherVerification", "pendingCode", "fault_codes", "parts", "refrigerant", "unitRefrigerant",
+                "workReviewed",
+            ]),
+            form.rows("parts").allSatisfy({ row in
+                Set(row.keys).isSubset(of: ["key", "part_number", "description", "quantity"])
+                    && (row["key"] == nil || row["key"] is String)
+            }),
+            form.rows("refrigerant").allSatisfy({ row in
+                Set(row.keys).isSubset(of: ["key", "refrigerant", "charged", "recovered"])
+                    && (row["key"] == nil || row["key"] is String)
+            }),
+            form["service_result"] != nil || form["verificationFor"] != nil
+                || form.str("verification").isEmpty && form.str("otherVerification").isEmpty
+        else { return nil }
+        var copy = fields
+        copy["_fixCount"] = "0"
+        copy["_evidence"] = "\nclear\n\n"
+        copy["result"] = form["service_result"] as? String
+        return SupplyRows(copy).reviewableManualDraft ? copy : nil
+    }
+}
+
 private func sameReading(_ saved: Record, _ current: Record, _ specs: [String: UnitSpec]) -> Bool {
     guard current.str("status") == "active", let card = currentCard(current), card.str("kind") == "test",
         saved.int("cardSeq") == card.int("seq"),

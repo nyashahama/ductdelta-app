@@ -139,6 +139,62 @@ private fun archivedRepair(data: Record, kind: String, id: String): Map<String, 
     return fields
 }
 
+// A change of unit must not give an unknown field or attachment a new meaning.
+internal fun NoteRecovery.firstManualCopy(job: String, unit: String): Map<String, String>? {
+    val record = data
+    val form = record.obj("form")
+    fun Record.only(vararg known: String) = keys().asSequence().all { it in known }
+    fun Record.row(vararg names: String) =
+        only("key", *names) && (!has("key") || opt("key") is String)
+    if (
+        kind != NoteKind.JOB ||
+            id != job ||
+            record.str("assetId") != unit ||
+            record.int("fixCount") != 0 ||
+            record.flag("technicianStopped") ||
+            form.flag("workReviewed") ||
+            !record.only(
+                "kind",
+                "id",
+                "assetId",
+                "fixCount",
+                "proposal",
+                "evidence",
+                "after",
+                "technicianStopped",
+                "form",
+            ) ||
+            !form.only(
+                "symptom",
+                "root_cause",
+                "action",
+                "notes",
+                "service_result",
+                "verificationFor",
+                "verification",
+                "otherVerification",
+                "pendingCode",
+                "fault_codes",
+                "parts",
+                "refrigerant",
+                "unitRefrigerant",
+                "workReviewed",
+            ) ||
+            form.rows("parts").any { !it.row("part_number", "description", "quantity") } ||
+            form.rows("refrigerant").any { !it.row("refrigerant", "charged", "recovered") } ||
+            !form.has("service_result") &&
+                !form.has("verificationFor") &&
+                (form.str("verification").isNotEmpty() ||
+                    form.str("otherVerification").isNotEmpty())
+    )
+        return null
+    val copy = fields.toMutableMap()
+    copy["_fixCount"] = "0"
+    copy["_evidence"] = "\nclear\n\n"
+    if (form.has("service_result")) copy["result"] = form.str("service_result")
+    return copy.takeIf { SupplyRows(it).reviewableManualDraft }
+}
+
 private fun sameReading(saved: Record, current: Record, specs: Map<String, UnitSpec>): Boolean {
     val card = currentCard(current) ?: return false
     if (

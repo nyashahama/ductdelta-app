@@ -170,6 +170,10 @@ source paths, schema and web checks describe the earlier client.
   can move with a reviewed replacement. Keep all other work separate.
   Preserve unfinished amounts. An unrecognized field, attachment or
   reference to a missing supply row blocks the transfer.
+  A single manual draft from the earlier SQLite store can be copied
+  after the same review if its job and original unit still match.
+  Show the copied fields, recheck the exact source and leave its original
+  in Saved drafts. A second draft or queued report blocks the copy.
   On confirmation recheck the equipment and assignment online. Replace
   the failed group with one new selection in the same local write that
   preserves the draft. Release the reviewed local photo after that save.

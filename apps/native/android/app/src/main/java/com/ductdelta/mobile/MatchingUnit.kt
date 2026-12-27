@@ -60,7 +60,9 @@ fun FieldModel.MatchingUnit(review: UnitReplacement) {
     review.fields?.let {
         Kicker("Repair to review")
         Copy(
-            "This report will stay on this phone as a draft. Check it before sending.",
+            if (review.earlierCopy)
+                "Copy this earlier repair into a draft for the matched unit. The original stays in Saved drafts. Check the copy before sending."
+            else "This report will stay on this phone as a draft. Check it before sending.",
             Ink,
             16,
             true,

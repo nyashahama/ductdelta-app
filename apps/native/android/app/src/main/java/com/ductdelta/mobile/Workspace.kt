@@ -782,7 +782,7 @@ class Workspace(
             )
                 changed()
             val edits = json(drafts.toString())
-            confirmation.draft?.let { edits.remove(it.key) }
+            if (!review.earlierCopy) confirmation.draft?.let { edits.remove(it.key) }
             review.fields?.let { edits.put(review.target.draft, Record(it)) }
             val other = queue.filterNot { it.str("resource_id") == id }
             persist(other + patch, edits)
