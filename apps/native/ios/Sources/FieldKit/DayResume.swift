@@ -1,5 +1,11 @@
 import Foundation
 
+// Keep the full label, including safety actions. A pinned card should still
+// leave a list to swipe after the tabs, network status and header are drawn.
+func scrollDayShortcut(_ page: Page, _ height: CGFloat, _ body: CGFloat) -> Bool {
+    (page == .library || page == .profile) && height < max(460, 25 * body)
+}
+
 struct DayResume {
     let action: DayShortcut
     let title, preview: String

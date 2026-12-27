@@ -9,6 +9,15 @@ final class DayTests: XCTestCase {
     ]
     private let visit: Record = ["id": "v", "job_id": "j", "status": "active"]
 
+    func testLargeReturnCardCanScrollAwayWithoutLosingTheDayAction() {
+        XCTAssertFalse(scrollDayShortcut(.library, 496, 17))
+        XCTAssertTrue(scrollDayShortcut(.library, 496, 28))
+        XCTAssertTrue(scrollDayShortcut(.profile, 320, 17))
+        XCTAssertFalse(scrollDayShortcut(.profile, 842, 28))
+        XCTAssertFalse(scrollDayShortcut(.day, 320, 34))
+        XCTAssertFalse(scrollDayShortcut(.document, 320, 34))
+    }
+
     func testShortcutChecksCurrentAssignmentAndPendingWork() {
         XCTAssertNil(dayShortcut(job, visit, "other", [:], []))
         XCTAssertNil(dayShortcut(job, visit.adding(["job_id": "other"]), "u", [:], []))

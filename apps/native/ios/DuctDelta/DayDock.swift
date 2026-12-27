@@ -1,15 +1,12 @@
 import SwiftUI
 
-/// One observer follows the selected work order, even as the user switches tabs.
 struct DayDock: View {
     let model: FieldModel
-    let hidden: Bool
-    @Environment(\.scenePhase) private var phase
+    var inList = false
 
     var body: some View {
-        let key = String(model.dayGeneration) + (phase == .active ? "/open" : "/paused")
         VStack(spacing: 0) {
-            if !hidden, let resume = model.dayAction {
+            if let resume = model.dayAction {
                 let next = resume.action
                 let draft = model.dayDetails(next, resume.visit)
                 if model.route.page == .day {
@@ -35,16 +32,12 @@ struct DayDock: View {
                     }.buttonStyle(.plain).accessibilityValue([resume.preview, draft].joinedNonEmpty()).padding(
                         .vertical, 5)
                 }
-            } else if !hidden, let receipt = model.dayReceipt {
+            } else if let receipt = model.dayReceipt {
                 link(receipt.title, "checkmark.circle", "Today’s report") {
                     model.go(.report, receipt.link.id, receipt.link.job)
                 }.padding(.vertical, 5)
             }
-        }.padding(.horizontal, 16).frame(maxWidth: 680)
-            .task(id: key) {
-                guard phase == .active else { return }
-                do { try await model.watchDay() } catch { if !Task.isCancelled { model.streamFailed(error) } }
-            }
+        }.padding(.horizontal, inList ? 0 : 16).frame(maxWidth: 680)
     }
 }
 

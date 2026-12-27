@@ -18,6 +18,16 @@ class DayTests {
         )
 
     @Test
+    fun largeReturnCardCanScrollAwayWithoutLosingTheDayAction() {
+        assertFalse(scrollDayShortcut(Page.LIBRARY, 496f, 17f))
+        assertTrue(scrollDayShortcut(Page.LIBRARY, 496f, 28f))
+        assertTrue(scrollDayShortcut(Page.PROFILE, 320f, 17f))
+        assertFalse(scrollDayShortcut(Page.PROFILE, 842f, 28f))
+        assertFalse(scrollDayShortcut(Page.DAY, 320f, 34f))
+        assertFalse(scrollDayShortcut(Page.DOCUMENT, 320f, 34f))
+    }
+
+    @Test
     fun shortcutChecksCurrentAssignmentAndPendingWork() {
         assertNull(dayShortcut(job, visit, "other", obj(), emptyList()))
         assertNull(

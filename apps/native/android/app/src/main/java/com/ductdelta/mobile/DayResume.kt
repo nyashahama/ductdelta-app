@@ -1,5 +1,10 @@
 package com.ductdelta.mobile
 
+// Keep the full label, including safety actions. A pinned card should still
+// leave a list to swipe after the tabs, network status and header are drawn.
+internal fun scrollDayShortcut(page: Page, height: Float, body: Float): Boolean =
+    (page == Page.LIBRARY || page == Page.PROFILE) && height < maxOf(460f, 25 * body)
+
 data class DayResume(
     val action: DayShortcut,
     val title: String,

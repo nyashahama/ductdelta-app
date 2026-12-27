@@ -134,6 +134,14 @@ private fun FieldModel.FieldApp() {
             with(LocalDensity.current) { 360.dp.roundToPx() }
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val window = LocalWindowInfo.current.containerSize
+    val bars = WindowInsets.systemBars
+    val inList =
+        tabs &&
+            !typing &&
+            with(LocalDensity.current) {
+                val available = window.height - bars.getTop(this) - bars.getBottom(this)
+                scrollDayShortcut(page, available.toDp().value, 17.sp.toDp().value)
+            }
     val signIn =
         with(LocalDensity.current) {
             SignInInsets(
@@ -411,6 +419,7 @@ private fun FieldModel.FieldApp() {
                         CompositionLocalProvider(
                             LocalTypingHeight provides if (typing) viewport else 0
                         ) {
+                            if (inList) DayDock(inList = true)
                             Content(page, revision)
                         }
                 }
@@ -435,8 +444,8 @@ private fun FieldModel.FieldApp() {
                 ReportFooter(typing, brief)
             } else if (page == Page.START) StartFooter()
         }
-        if (tabs) DayDock(typing)
         if (tabs && !typing) {
+            if (!inList) DayDock()
             HorizontalDivider(color = Border)
             Row(
                 Modifier.widthIn(max = 680.dp)

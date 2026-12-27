@@ -51,6 +51,24 @@ def append_report_cause(read, send, previous, suffix):
         raise AssertionError("Check the complete Confirmed cause before submitting the edit")
 
 
+def library_swipe(nodes):
+    """Use the tallest scrollable region, excluding nested text editors."""
+    regions = []
+    for node in nodes:
+        if node.get("scrollable") != "true" or node.get("class") == "android.widget.EditText":
+            continue
+        bounds = list(map(int, re.findall(r"-?\d+", node.get("bounds", ""))))
+        if len(bounds) != 4:
+            continue
+        left, top, right, bottom = bounds
+        if bottom > top and right > left:
+            regions.append((bottom - top, top, (left + right) // 2))
+    if not regions:
+        return None
+    height, top, x = max(regions)
+    return x, top + height * 74 // 100, top + height * 29 // 100, height
+
+
 def saved_heading(nodes, title, number, compact):
     """Match the visible saved page under its heading, including enlarged type."""
     labels = {node.get("text"): node for node in nodes}

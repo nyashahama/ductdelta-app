@@ -155,8 +155,10 @@ The current job must replace that summary before the technician continues.
 
 During the offline restart both walkthroughs open the saved Specifications
 and Fault codes rows, follow Next page between the two warnings, and
-check that Back restores the selected row without scrolling. The API 35 emulator also checks the row headings at 320 × 568 dp with the
-system font scale set to 200%.
+check that Back restores the selected row without scrolling. At 320 × 568 dp
+with 200% system text, the API 35 emulator checks that each heading fits
+on one line above its page number. With an active visit and the offline
+banner visible, the list must have at least 228 dp of room to scroll.
 
 On Android the tour force-stops the signed-in app once online and once
 with the fixture offline. It checks for an enabled job and records

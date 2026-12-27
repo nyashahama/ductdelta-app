@@ -9,7 +9,8 @@ from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
 from android_controls import (
-    app_nodes, append_report_cause, decline_microphone, launch_timings, move_to_end, package, saved_heading,
+    app_nodes, append_report_cause, decline_microphone, launch_timings, library_swipe,
+    move_to_end, package, saved_heading,
 )
 
 out = pathlib.Path("android-shots")
@@ -310,8 +311,6 @@ def check_saved_pages():
             shell("wm density 320")
             shell("settings put system font_scale 2.0")
             time.sleep(2)
-        sizes = re.findall(r"(\d+)x(\d+)", shell("wm size"))
-        width, height = map(int, sizes[-1])
         for title, number, image in [("Specifications", 3, "90-specifications"),
                                      ("Fault codes", 4, "91-fault-codes")]:
             for _ in range(18):
@@ -320,15 +319,18 @@ def check_saved_pages():
                 except (ET.ParseError, subprocess.CalledProcessError):
                     continue
                 header = saved_heading(nodes, title, number, compact)
+                swipe = library_swipe(nodes)
                 if header is not None:
+                    if compact:
+                        # The pinned shortcut used to leave only about 148 dp.
+                        assert swipe and swipe[3] >= 2 * 228, f"Short list at 200% type: {swipe}"
                     break
-                # A large-type Sync banner and the Day shortcut share this screen.
-                # Use short swipes inside the list so both labels come into view.
-                below = any(n.get("text") == f"PAGE {number} · TEXT SAVED" for n in nodes)
-                y, end = int(height * 0.57), int(height * (0.40 if compact else 0.30))
-                if below:
+                if swipe is None:
+                    continue
+                x, y, end, _ = swipe
+                if any(n.get("text") == f"PAGE {number} · TEXT SAVED" for n in nodes):
                     y, end = end, y
-                shell("input swipe", width//2, y, width//2, end, 460)
+                shell("input swipe", x, y, x, end, 460)
             else:
                 shot("failed")
                 raise AssertionError(f"Missing {title} or page {number}")

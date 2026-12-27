@@ -72,6 +72,8 @@ struct FieldScreen: View {
     var field: (String) -> String { m.field }
     var set: (String, String) -> Void { m.set }
     var nested: Bool { m.canBack || ![Page.day, .library, .profile].contains(route.page) }
+    private var showsTabs: Bool { m.signedIn && !nested && !workspace.updateRequired }
+    private var dayWatch: Int? { showsTabs && phase == .active ? m.dayGeneration : nil }
     private var tabs: [(Page, String)] {
         [(.day, "calendar"), (.library, "book"), (.profile, "person"), (.new, "plus")]
     }
@@ -79,6 +81,7 @@ struct FieldScreen: View {
     var body: some View {
         let _ = m.revision
         GeometryReader { geometry in
+            let inList = showsTabs && focus == nil && scrollDayShortcut(route.page, geometry.size.height, fieldSize)
             VStack(spacing: 0) {
                 if m.signedIn && !workspace.updateRequired { topBar }
                 if m.checkingPlan { copy("Checking the office plan…", .muted, 15) }
@@ -125,6 +128,7 @@ struct FieldScreen: View {
                             } else if !m.signedIn {
                                 login(geometry.size.height)
                             } else {
+                                if inList { DayDock(model: m, inList: true) }
                                 content.id(route)
                             }
                         }.padding(
@@ -232,7 +236,7 @@ struct FieldScreen: View {
                             proxy.scrollTo(value, anchor: .center)
                         }
                 }
-                if m.signedIn && !nested && !workspace.updateRequired { DayDock(model: m, hidden: focus != nil) }
+                if showsTabs && focus == nil && !inList { DayDock(model: m) }
                 if m.signedIn && !workspace.updateRequired && !m.locked && route.page != .new
                     && route.canReviewFailedDraft && m.draftWriteFailed
                 {
@@ -322,6 +326,11 @@ struct FieldScreen: View {
             if phase == .active { m.resume() } else { m.pause() }
         }
         .task { m.start() }
+        // Keep a single observer as the shortcut moves during resizing and typing.
+        .task(id: dayWatch) {
+            guard dayWatch != nil else { return }
+            do { try await m.watchDay() } catch { if !Task.isCancelled { m.streamFailed(error) } }
+        }
         // A cold launch can create this view while the scene is inactive.
         // Bind the clock to the scene, and restore the account only once.
         .task(id: phase) {

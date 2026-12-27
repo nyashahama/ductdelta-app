@@ -1386,6 +1386,10 @@ workday as a list and keep the currently open visit up to date. Do this
 even when there is nothing to send. A network event takes precedence
 over an older connection check that finishes later.
 The other tabs keep a shortcut to the active visit or today’s latest report.
+On short screens or at enlarged text sizes, put it at the start of the
+scrolling page when the available height falls below 460 points or dp,
+or 25 times the scaled body text size. Keep Day’s own action pinned.
+Moving the card must not restart the visit stream.
 Show the site and the next action, including a conclusion still to review.
 Start the shortcut title with the work order when available. Use that same
 title for Day’s closed report so an open return to the same site is distinct.

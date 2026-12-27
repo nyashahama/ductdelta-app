@@ -9,6 +9,21 @@ from android_controls import app_nodes
 
 
 class FieldSelectorTests(unittest.TestCase):
+    def test_library_swipe_stays_inside_the_visible_list(self):
+        from android_controls import library_swipe
+        shortcut = {"text": "Continue visit", "bounds": "[32,564][608,850]"}
+        search = {"scrollable": "true", "bounds": "[64,295][570,409]"}
+        content = {"scrollable": "true", "bounds": "[0,256][640,551]"}
+        self.assertIsNone(library_swipe([shortcut]))
+        for bottom in [551, 850]:
+            view = dict(content, bounds=f"[0,256][640,{bottom}]")
+            x, start, end, space = library_swipe([search, view, shortcut])
+            self.assertEqual(space, bottom - 256)
+            self.assertEqual(x, 320)
+            self.assertTrue(256 < end < start < bottom)
+            self.assertGreater(start - end, (bottom - 256) // 3)
+            self.assertLess(start - end, (bottom - 256) * 0.55)
+
     def test_saved_manual_heading_fits_one_line_above_its_page(self):
         from android_controls import saved_heading
         title = {"text": "Specifications", "bounds": "[64,340][534,424]"}

@@ -40,15 +40,15 @@ fun FieldModel.ObserveDay() {
 }
 
 @Composable
-fun FieldModel.DayDock(hidden: Boolean) {
-    if (hidden) return
+fun FieldModel.DayDock(inList: Boolean = false) {
+    val margin = if (inList) 0.dp else 16.dp
     val resume = dayAction
     if (resume == null) {
         dayReceipt?.let { receipt ->
             Box(
                 Modifier.widthIn(max = 680.dp)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 5.dp)
+                    .padding(horizontal = margin, vertical = 5.dp)
             ) {
                 Link(receipt.title, Icons.Default.CheckCircle, "Today’s report") {
                     go(Page.REPORT, receipt.link.id, receipt.link.job)
@@ -62,7 +62,7 @@ fun FieldModel.DayDock(hidden: Boolean) {
     val context = joined(resume.preview, draft)
     val forward = Icons.AutoMirrored.Filled.ArrowForward
     Box(
-        Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+        Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = margin, vertical = 6.dp)
     ) {
         if (route.page == Page.DAY) {
             Button(
