@@ -212,8 +212,8 @@ shows the live “Searching the manual…” stage. The notification carries an
 outdated title. The phone must fetch the stored visit and display its actual
 question in capture 22 without waiting for the server to close the stream.
 
-On Android, type the first part of the note from the toolbar, close it,
-then open it from More actions. The walkthrough continues typing without
+On both phones, type the first part of a note from the toolbar, close it,
+then open it from More actions. Each walkthrough continues typing without
 moving the cursor and checks the full observation in order.
 
 The walkthrough also saves a visit note, loses the server reply

@@ -360,6 +360,11 @@ final class FieldUITests: XCTestCase {
         // Simulate a lost acknowledgement and an offline cold start.
         tap("Note")
         XCTAssertTrue(app.buttons["Close note"].waitForExistence(timeout: 15))
+        let draft = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
+        ready(draft, "Observation")
+        XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 10))
+        draft.typeText("Vent")
+        XCTAssertEqual(draft.value as? String, "Vent")
         tap("Close note")
         tap("More actions")
         XCTAssertTrue(app.buttons["Close actions"].waitForExistence(timeout: 10))
@@ -369,7 +374,9 @@ final class FieldUITests: XCTestCase {
         let observation = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
         ready(observation, "Observation")
         XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 10))
-        observation.typeText("Vent checked")
+        XCTAssertEqual(observation.value as? String, "Vent")
+        observation.typeText(" checked")
+        XCTAssertEqual(observation.value as? String, "Vent checked")
         tap("Hide keyboard")
         capture("39-visit-note")
         let directSave = app.buttons["visit-note-save"]
