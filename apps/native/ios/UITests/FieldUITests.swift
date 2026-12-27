@@ -61,8 +61,9 @@ final class FieldUITests: XCTestCase {
     private func touchTarget(_ label: String) -> XCUIElement {
         let button = app.buttons[label].firstMatch
         ready(button, label)
-        XCTAssertGreaterThanOrEqual(button.frame.height, minimumTouchExtent, label)
-        XCTAssertGreaterThanOrEqual(button.frame.width, minimumTouchExtent, label)
+        let frame = button.frame
+        XCTAssertGreaterThanOrEqual(frame.height, minimumTouchExtent, label)
+        XCTAssertGreaterThanOrEqual(frame.width, minimumTouchExtent, label)
         return button
     }
 
@@ -180,13 +181,18 @@ final class FieldUITests: XCTestCase {
                 let heading = label.frame
                 let field = input.frame
                 let warning = message.frame
-                return heading.minY >= body.frame.minY && heading.maxY <= field.minY
-                    && field.maxY <= warning.minY && warning.maxY <= body.frame.maxY
-                    && warning.maxY < submit.frame.minY
-                    && max(submit.frame.maxY, hide.frame.maxY) <= bottom + 0.5
-                    && abs(submit.frame.midY - hide.frame.midY) <= 2
+                // Each frame read queries the simulator. Use one measurement
+                // per control for every comparison in this sample.
+                let viewport = body.frame
+                let action = submit.frame
+                let dismiss = hide.frame
+                return heading.minY >= viewport.minY && heading.maxY <= field.minY
+                    && field.maxY <= warning.minY && warning.maxY <= viewport.maxY
+                    && warning.maxY < action.minY
+                    && max(action.maxY, dismiss.maxY) <= bottom + 0.5
+                    && abs(action.midY - dismiss.midY) <= 2
             }, object: input)
-        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 12), .completed, "Obscured correction for " + title)
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 30), .completed, "Obscured correction for " + title)
     }
 
     private func checkFaultCodes() {
@@ -286,8 +292,9 @@ final class FieldUITests: XCTestCase {
                 return button.exists && button.isHittable
             }, object: status)
         XCTAssertEqual(XCTWaiter.wait(for: [hittable], timeout: 5), .completed, "Open Sync from " + title)
-        XCTAssertGreaterThanOrEqual(status.frame.height, minimumTouchExtent, title)
-        XCTAssertEqual(status.frame.width, app.frame.width, accuracy: 1)
+        let frame = status.frame
+        XCTAssertGreaterThanOrEqual(frame.height, minimumTouchExtent, title)
+        XCTAssertEqual(frame.width, app.frame.width, accuracy: 1)
         capture(image)
         try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .textClipped]) { issue in
             print("Accessibility issue", title, issue.compactDescription, issue.element?.debugDescription ?? "")
@@ -382,8 +389,9 @@ final class FieldUITests: XCTestCase {
         let reference = app.descendants(matching: .any).matching(identifier: "work-order-reference").firstMatch
         XCTAssertTrue(reference.exists)
         XCTAssertEqual(reference.label, "WO-1042 · IN PROGRESS")
-        XCTAssertGreaterThanOrEqual(reference.frame.height, 20)
-        XCTAssertGreaterThanOrEqual(reference.frame.width, app.frame.width - 48)
+        let referenceFrame = reference.frame
+        XCTAssertGreaterThanOrEqual(referenceFrame.height, 20)
+        XCTAssertGreaterThanOrEqual(referenceFrame.width, app.frame.width - 48)
         tap("Continue diagnosis")
         try checkSavedDetail("Saved visit", banner: banner, image: "88-saved-visit")
         let copySymptom = touchTarget("Copy symptom")

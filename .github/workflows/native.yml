@@ -90,7 +90,9 @@ jobs:
     concurrency:
       group: native-ios-${{ matrix.device }}-${{ github.ref }}
       cancel-in-progress: false
-    timeout-minutes: 55
+    # A cold Intel runner took 25 minutes to reach the first interaction.
+    # Leave time for both test suites and the simulator archive on that host.
+    timeout-minutes: ${{ matrix.device == 'compact' && 75 || 55 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - working-directory: apps/native/ios
