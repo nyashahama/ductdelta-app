@@ -178,6 +178,52 @@ class FieldSelectorTests(unittest.TestCase):
                 move_to_end(lambda: node, events.append, expected)
         self.assertEqual(events, [])
 
+    def test_report_save_waits_for_the_keyboard_to_move_the_target(self):
+        from android_controls import report_save_target
+
+        def frame(box, text="Restricted airflow at filter Conflict"):
+            tree = fromstring(f"""<hierarchy>
+                <node package="{package}" class="android.widget.EditText" focused="true" text="{text}"/>
+                <node package="{package}" clickable="true" enabled="true" bounds="{box}">
+                    <node package="{package}" text="Save edits"/>
+                </node>
+            </hierarchy>""")
+            return list(tree.iter("node"))
+
+        # Android 16 reported the IME before the footer moved up by 780 px.
+        low = frame("[33,1966][1047,2131]")
+        moving = frame("[33,1480][1047,1645]")
+        settled = frame("[33,1186][1047,1351]")
+        frames = iter([low, low, moving, settled, settled])
+        target = report_save_target(lambda: next(frames), "Restricted airflow at filter Conflict", 2280, 440)
+        self.assertIs(target, settled[1])
+
+        def blocked(nodes):
+            with self.assertRaisesRegex(AssertionError, "Save edits"):
+                report_save_target(lambda: nodes, "Restricted airflow at filter Conflict", 2280, 440)
+        blocked(low)
+        blocked(frame("[33,1186][1047,1351]", "Restricted airflow at filter Conflict "))
+        blocked(frame("[33,1186][1047,1190]"))
+        for index, name, value in ((0,"focused","false"), (1,"enabled","false"),
+                                   (1,"clickable","false"), (1,"package","keyboard")):
+            nodes = frame("[33,1186][1047,1351]")
+            nodes[index].set(name, value)
+            blocked(nodes)
+
+    def test_report_save_requires_two_consecutive_matching_positions(self):
+        from android_controls import report_save_target
+        def frame(y):
+            return fromstring(f"""<hierarchy>
+                <node package="{package}" class="android.widget.EditText" focused="true" text="Cause"/>
+                <node package="{package}" clickable="true" enabled="true" bounds="[24,{y}][616,{y+96}]">
+                    <node package="{package}" content-desc="Save edits"/>
+                </node>
+            </hierarchy>""")
+        first, second = frame(330), frame(334)
+        nodes = iter([first, [], first, second, second])
+        self.assertIs(report_save_target(lambda: next(nodes), "Cause", 1136, 320), second[1])
+        self.assertIsNone(next(nodes, None))
+
     def test_report_edit_checks_the_caret_and_exact_value_before_saving(self):
         from android_controls import append_report_cause
         def field(text, focused="true"):

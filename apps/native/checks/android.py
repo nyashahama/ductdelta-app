@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 
 from android_controls import (
     app_nodes, append_report_cause, day_rail, decline_microphone, issue_choices, launch_timings, library_swipe,
-    move_to_end, package, restored_manual_row, saved_heading, saved_sync_button,
+    move_to_end, package, report_save_target, restored_manual_row, saved_heading, saved_sync_button,
 )
 
 out = pathlib.Path("android-shots")
@@ -804,7 +804,16 @@ def save_report_edit(suffix):
         wait_keyboard(True)
         cause = "Restricted airflow" if suffix == "at filter" else "Restricted airflow at filter"
         append_report_cause(lambda: find("android.widget.EditText", action=True), shell, cause, suffix)
-        find("Save edits",action=True)
+        height = int(re.findall(r"\d+x(\d+)", shell("wm size"))[-1])
+        density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
+        try:
+            target = report_save_target(
+                lambda: find("Save edits", action=True, snapshot=True), cause + " " + suffix, height, density,
+            )
+        except AssertionError:
+            shot("failed-report-keyboard")
+            raise
+        print("Report keyboard target", target.get("bounds"), "height", height, "density", density)
         if suffix == "at filter":
             shot("45-typing-report")
             shell("input keyevent KEYCODE_BACK")
@@ -814,8 +823,11 @@ def save_report_edit(suffix):
             tap("Keep editing")
             find("Save edits",action=True)
             shot("46-report-actions")
-        # Also submit the second edit directly from the open IME.
-        tap("Save edits")
+            tap("Save edits")
+        else:
+            # Submit once, without dismissing the keyboard or retrying a tap.
+            shot("97-report-keyboard")
+            tap_node(target)
         find("Save edits?")
         tap("Save edits")
         if compact:

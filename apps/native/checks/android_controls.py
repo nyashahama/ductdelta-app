@@ -51,6 +51,40 @@ def append_report_cause(read, send, previous, suffix):
         raise AssertionError("Check the complete Confirmed cause before submitting the edit")
 
 
+def report_save_target(read, cause, height, density):
+    """Wait for the actual Save edits button above the emulator keyboard."""
+    # The IME can report itself visible while the footer is still at the
+    # bottom of the phone. That old position can become the space bar.
+    # These portrait emulators need more than 128 dp for the open keyboard.
+    limit = height - round(128 * density / 160)
+    minimum = round(48 * density / 160) - 1
+    previous = None
+    for _ in range(12):
+        nodes = app_nodes(read())
+        fields = [node for node in nodes if node.get("class") == "android.widget.EditText"
+                  and node.get("focused") == "true"]
+        if len(fields) != 1 or fields[0].get("text") != cause:
+            previous = None
+            continue
+        targets = []
+        for node in nodes:
+            if node.get("clickable") != "true" or node.get("enabled") != "true":
+                continue
+            if not any("Save edits" in (child.get("text"), child.get("content-desc"))
+                       for child in node.iter("node") if child.get("package") == package):
+                continue
+            bounds = list(map(int, re.findall(r"-?\d+", node.get("bounds", ""))))
+            if len(bounds) != 4:
+                continue
+            left, top, right, bottom = bounds
+            if top >= 0 and bottom <= limit and min(right - left, bottom - top) >= minimum:
+                targets.append((node, bounds))
+        if len(targets) == 1 and targets[0][1] == previous:
+            return targets[0][0]
+        previous = targets[0][1] if len(targets) == 1 else None
+    raise AssertionError("Save edits must settle above the keyboard with the exact cause")
+
+
 def saved_sync_button(nodes, status, saved, density):
     """The message and the time belong to one full-height Sync action."""
     for node in app_nodes(nodes):

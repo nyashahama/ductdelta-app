@@ -212,6 +212,13 @@ shows the live “Searching the manual…” stage. The notification carries an
 outdated title. The phone must fetch the stored visit and display its actual
 question in capture 22 without waiting for the server to close the stream.
 
+On Android, the report walkthrough waits for two matching Save edits
+button positions above the keyboard with the exact cause still focused.
+The input service can announce a keyboard before the editor has resized.
+Compare captures 45 and 97 with capture 46 after dismissing the keyboard.
+The second edit must ask for confirmation on the first tap with the
+keyboard still open.
+
 Both tours enter 5444 °F, check the correction on the meter, delete
 two digits and save 54 °F after reopening the keypad. The service
 checks the submitted value.
