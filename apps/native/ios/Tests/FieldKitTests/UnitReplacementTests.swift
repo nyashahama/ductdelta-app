@@ -4,6 +4,37 @@ import XCTest
 
 final class UnitReplacementTests: XCTestCase {
     let sample = UnitConflictTestsData()
+    @MainActor func testMissingPreviewUsesOnlyTheJobsExactSiteAndStampsTheAddress() async throws {
+        let work = try ServiceStub().restore()
+        let s = sample
+        try work.store("/jobs/" + s.job, s.order)
+        var selection = s.selection
+        selection.removeValue(forKey: "unit_preview")
+        try work.enqueue([s.refused, selection])
+        let key = Route(.identify, s.job, "", 1).draft
+        var site = ["siteId": uuid7(), "_jobSite": s.job, "mode": "new", "site": "Ridge", "address": "12 Brown"]
+        try work.saveDraft(key, fields: site)
+        let unknown = try XCTUnwrap(work.unitReplacement(s.job))
+        XCTAssertTrue(unknown.entered.str("site_name").isEmpty)
+        site["siteId"] = s.entered.str("site_id")
+        try work.saveDraft(key, fields: site)
+        let review = try XCTUnwrap(work.unitReplacement(s.job))
+        XCTAssertEqual(review.entered.str("site_name"), "Ridge")
+        XCTAssertEqual(review.entered.str("site_address"), "12 Brown")
+        XCTAssertEqual(review.destination, "B3 · S/N 321\nRidge · 10 Brown")
+        XCTAssertNotEqual(review.approval, unknown.approval)
+        site["address"] = "15 Brown"
+        try work.saveDraft(key, fields: site)
+        XCTAssertNotEqual(work.unitReplacement(s.job)?.approval, review.approval)
+        try work.saveDraft(key, fields: nil)
+        let record: Record = [
+            "id": s.entered.str("site_id"), "name": "Ridge", "kind": "existing", "address": "19 Brown",
+            "version": 2,
+        ]
+        let raw = String(decoding: try JSONSerialization.data(withJSONObject: record), as: UTF8.self)
+        try work.saveDraft("earlier:" + uuid7(), fields: ["name": "site:" + s.job, "original": raw])
+        XCTAssertEqual(work.unitReplacement(s.job)?.entered.str("site_address"), "19 Brown")
+    }
     @MainActor func testReviewKeepsTypedFieldsAndRejectsAnotherRepairOrChangedWorkOrder() async throws {
         let work = try ServiceStub().restore()
         let s = sample

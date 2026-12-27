@@ -90,6 +90,11 @@ private func archivedRepair(_ data: Record, _ kind: String, _ id: String) -> [St
 // Linking another unit changes the editor's equipment context. Only copy a
 // recognized manual draft for this exact job and locally entered unit.
 extension NoteRecovery {
+    func selectedSite(_ site: String) -> Record? {
+        guard kind == .site, data.str("kind") == "existing", data.id == site else { return nil }
+        return data
+    }
+
     func firstManualCopy(_ job: String, _ unit: String) -> [String: String]? {
         let form = data.obj("form")
         guard kind == .job, id == job, data.str("assetId") == unit, data.int("fixCount") == 0,

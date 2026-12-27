@@ -77,9 +77,8 @@ fun FieldModel.MatchingUnit(review: UnitReplacement) {
     else {
         val confirmation =
             listOf(
-                    "Link this job to " +
-                        review.existing.str("site_name") +
-                        " and replace the unsent unit and its selection?",
+                    review.destination,
+                    "This replaces the unsent unit and links this job to the unit above.",
                     if (review.hasPhoto) "The local nameplate photo will be removed." else "",
                     if (review.fields == null) "" else "The report will stay in Drafts for review.",
                 )

@@ -174,6 +174,10 @@ source paths, schema and web checks describe the earlier client.
   after the same review if its job and original unit still match.
   Show the copied fields, recheck the exact source and leave its original
   in Saved drafts. A second draft or queued report blocks the copy.
+  If an older selection has no preview, show the saved site only
+  when its site ID and job both match. Bind the confirmation to that
+  address. Repeat the destination model, serial, site and available
+  street in the confirmation to distinguish sites with the same name.
   On confirmation recheck the equipment and assignment online. Replace
   the failed group with one new selection in the same local write that
   preserves the draft. Release the reviewed local photo after that save.

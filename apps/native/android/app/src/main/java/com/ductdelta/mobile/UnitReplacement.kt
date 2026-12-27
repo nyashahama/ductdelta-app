@@ -6,6 +6,7 @@ data class UnitApproval(
     val draft: DraftRemoval?,
     val target: Route,
     val issue: String,
+    val originalSite: List<String>,
 ) {
     override fun toString() = "UnitApproval"
 }
@@ -19,6 +20,13 @@ class UnitReplacement(
 ) {
     val target
         get() = approval.target
+
+    val destination: String
+        get() {
+            val unit = joined(existing.str("model_text"), "S/N " + existing.str("serial"))
+            val site = joined(existing.str("site_name"), existing.str("site_address"))
+            return unit + "\n" + site
+        }
 
     val siteChanged
         get() = entered.str("site_id") != existing.str("site_id")
@@ -58,6 +66,23 @@ private fun heldManualFields(row: Record, job: String, unit: String): Map<String
     fields["_evidence"] = "\nclear\n\n"
     fields["_fixCount"] = "0"
     return fields
+}
+
+private fun Workspace.previousSite(id: String, site: String): Record? {
+    val draft = drafts.obj(Route(Page.IDENTIFY, id, "", 1).draft)
+    if (draft.length() > 0) {
+        if (!jobSiteOnly(draft, id) || draft.str("siteId") != site || draft.str("site").isBlank())
+            return null
+        return obj("name" to draft.str("site"), "address" to draft.str("address"))
+    }
+    val key =
+        drafts.keys().asSequence().singleOrNull {
+            it.startsWith("earlier:") && drafts.obj(it).str("name") == "site:" + id
+        } ?: return null
+    val note = recovery(key) ?: return null
+    return note.data.takeIf {
+        note.kind == NoteKind.SITE && it.str("kind") == "existing" && it.id == site
+    }
 }
 
 fun Workspace.unitReplacement(id: String): UnitReplacement? {
@@ -142,7 +167,11 @@ fun Workspace.unitReplacement(id: String): UnitReplacement? {
             return null
         entered.put("site_name", preview.str("site_name"))
         entered.put("site_address", preview.str("site_address"))
-    }
+    } else
+        previousSite(id, site)?.let { saved ->
+            entered.put("site_name", saved.str("name"))
+            entered.put("site_address", saved.str("address"))
+        }
     val target = Route(Page.REPAIR, id, existing.id, version + 1)
     val source = Route(Page.REPAIR, id, body.id, version + 1)
     val edits =
@@ -186,6 +215,13 @@ fun Workspace.unitReplacement(id: String): UnitReplacement? {
         fields = form.keys().asSequence().associateWith { form.str(it) }
         if (!SupplyRows(fields).reviewableManualDraft) return null
     }
-    val approval = UnitApproval(snapshot, draft, target, job.str("reported_fault"))
+    val approval =
+        UnitApproval(
+            snapshot,
+            draft,
+            target,
+            job.str("reported_fault"),
+            listOf(entered.str("site_name"), entered.str("site_address")),
+        )
     return UnitReplacement(approval, create, entered, existing, fields)
 }

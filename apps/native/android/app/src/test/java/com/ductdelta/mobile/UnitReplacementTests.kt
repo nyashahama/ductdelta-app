@@ -7,6 +7,49 @@ import org.junit.Test
 
 class UnitReplacementTests {
     @Test
+    fun missingPreviewUsesOnlyTheJobsExactSiteAndStampsTheAddress() = runBlocking {
+        val s = UnitConflictTestsData()
+        val work = ServiceStub().restore()
+        work.store("/jobs/" + s.job, s.order)
+        val selection = s.selection.also { it.remove("unit_preview") }
+        work.enqueue(listOf(s.refused, selection))
+        val key = Route(Page.IDENTIFY, s.job, "", 1).draft
+        val site =
+            obj(
+                "siteId" to uuid7(),
+                "_jobSite" to s.job,
+                "mode" to "new",
+                "site" to "Ridge",
+                "address" to "12 Brown",
+            )
+        work.saveDraft(key, site)
+        val unknown = requireNotNull(work.unitReplacement(s.job))
+        assertTrue(unknown.entered.str("site_name").isEmpty())
+        work.saveDraft(key, site.put("siteId", s.entered.str("site_id")))
+        val review = requireNotNull(work.unitReplacement(s.job))
+        assertEquals("Ridge", review.entered.str("site_name"))
+        assertEquals("12 Brown", review.entered.str("site_address"))
+        assertEquals("B3 · S/N 321\nRidge · 10 Brown", review.destination)
+        assertNotEquals(review.approval, unknown.approval)
+        work.saveDraft(key, site.put("address", "15 Brown"))
+        assertNotEquals(work.unitReplacement(s.job)?.approval, review.approval)
+        work.saveDraft(key, null)
+        val record =
+            obj(
+                "id" to s.entered.str("site_id"),
+                "name" to "Ridge",
+                "kind" to "existing",
+                "address" to "19 Brown",
+                "version" to 2,
+            )
+        work.saveDraft(
+            "earlier:" + uuid7(),
+            obj("name" to "site:" + s.job, "original" to record.toString()),
+        )
+        assertEquals("19 Brown", work.unitReplacement(s.job)?.entered?.str("site_address"))
+    }
+
+    @Test
     fun reviewKeepsTypedFieldsAndRejectsAnotherRepairOrChangedWorkOrder() = runBlocking {
         val work = ServiceStub().restore()
         val s = UnitConflictTestsData()

@@ -111,6 +111,10 @@ final class UpgradeUITests: XCTestCase {
             use.tap()
             let alert = app.alerts["Use existing unit?"]
             XCTAssertTrue(alert.waitForExistence(timeout: 10))
+            let match = NSPredicate(
+                format: "label CONTAINS %@ AND label CONTAINS %@", "312 Market Street", "T-7021")
+            XCTAssertTrue(alert.staticTexts.matching(match).firstMatch.exists)
+            if button == "Go back" { capture("79-confirm-equipment") }
             alert.buttons[button].tap()
             let dismissed = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "exists == false"), object: alert)

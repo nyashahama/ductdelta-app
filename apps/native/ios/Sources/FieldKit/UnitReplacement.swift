@@ -7,6 +7,7 @@ struct UnitApproval: Hashable {
     let draft: DraftRemoval?
     let target: Route
     let issue: String
+    let originalSite: [String]
 }
 
 struct UnitReplacement {
@@ -15,6 +16,11 @@ struct UnitReplacement {
     let entered, existing: Record
     let fields: [String: String]?
     var target: Route { approval.target }
+    var destination: String {
+        let unit = [existing.str("model_text"), "S/N " + existing.str("serial")].joinedNonEmpty()
+        let site = [existing.str("site_name"), existing.str("site_address")].joinedNonEmpty()
+        return unit + "\n" + site
+    }
     var siteChanged: Bool { entered.str("site_id") != existing.str("site_id") }
     var modelChanged: Bool {
         entered.str("model_text").trimmed.lowercased() != existing.str("model_text").trimmed.lowercased()
@@ -43,6 +49,21 @@ private func heldManualFields(_ row: Record, _ job: String, _ unit: String) -> [
 }
 
 extension Workspace {
+    // Earlier queues may omit the unit preview. Never borrow an address
+    // from a similarly named site or a later identification on another job.
+    private func previousSite(_ id: String, _ site: String) -> Record? {
+        let draft = drafts.obj(Route(.identify, id, "", 1).draft)
+        if !draft.isEmpty {
+            guard jobSiteOnly(draft, id), draft.str("siteId") == site, !draft.str("site").trimmed.isEmpty else {
+                return nil
+            }
+            return ["name": draft.str("site"), "address": draft.str("address")]
+        }
+        let keys = drafts.keys.filter { $0.hasPrefix("earlier:") && drafts.obj($0).str("name") == "site:" + id }
+        guard keys.count == 1, let key = keys.first else { return nil }
+        return recovery(key)?.selectedSite(site)
+    }
+
     func unitReplacement(_ id: String) -> UnitReplacement? {
         guard queue.first(where: { $0.str("resource_id") == id })?["existing_unit"] != nil,
             let snapshot = queueReview(id), !snapshot.unconfirmed, (2...3).contains(snapshot.count),
@@ -102,6 +123,9 @@ extension Workspace {
             else { return nil }
             entered["site_name"] = preview.str("site_name")
             entered["site_address"] = preview.str("site_address")
+        } else if let saved = previousSite(id, site) {
+            entered["site_name"] = saved.str("name")
+            entered["site_address"] = saved.str("address")
         }
         let target = Route(.repair, id, existing.id, version + 1)
         let source = Route(.repair, id, body.id, version + 1)
@@ -132,7 +156,9 @@ extension Workspace {
             fields = form
             draft = stored
         }
-        let approval = UnitApproval(queue: snapshot, draft: draft, target: target, issue: job.str("reported_fault"))
+        let approval = UnitApproval(
+            queue: snapshot, draft: draft, target: target, issue: job.str("reported_fault"),
+            originalSite: [entered.str("site_name"), entered.str("site_address")])
         return UnitReplacement(
             approval: approval, creation: create, entered: entered, existing: existing, fields: fields)
     }
