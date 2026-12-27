@@ -55,7 +55,7 @@ def find(text, scroll=False, action=False, *, contains=False):
             if contains:
                 if text not in node.get("text",""):
                     continue
-            elif text not in (node.get("content-desc"),node.get("text"),node.get("class")):
+            elif text not in (node.get("content-desc"),node.get("text"),node.get("class"),node.get("resource-id")):
                 continue
             if action:
                 # Compose can publish a fully clipped child at a scroll edge.
@@ -394,6 +394,73 @@ def compact_issue_photos():
     shell("input swipe",width//2,height//3,width//2,height*3//4,380)
 
 
+def check_repair_fields():
+    sdk = int(shell("getprop ro.build.version.sdk").strip())
+    compact = sdk == 35
+    previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
+    try:
+        if compact:
+            shell("settings put secure show_ime_with_hard_keyboard 1")
+            shell("wm size 640x1136")
+            shell("wm density 320")
+            shell("settings put system font_scale 1.5")
+            time.sleep(2)
+        tap("Confirm and close")
+        if compact:
+            wait_keyboard(True)
+        find("Enter the confirmed cause.")
+        find("Confirm and close",action=True)
+        shot("71-repair-errors")
+        # Compose can place the accessible name on a parent of the editor.
+        # Type without tapping anything, then verify which warning disappeared.
+        shell("input text","Loose%swire")
+        entered = find("Loose wire")
+        assert entered.get("class") == "android.widget.EditText" and entered.get("focused") == "true"
+        assert not any(node.get("text") == "Enter the confirmed cause." for node in screen().iter("node"))
+        if keyboard_shown():
+            shell("input keyevent KEYCODE_BACK")
+            wait_keyboard(False)
+    finally:
+        if compact:
+            if previous == "null":
+                shell("settings delete secure show_ime_with_hard_keyboard")
+            else:
+                shell("settings put secure show_ime_with_hard_keyboard",previous)
+            shell("wm size reset")
+            shell("wm density reset")
+            shell("settings put system font_scale 1.0")
+            time.sleep(2)
+    if sdk >= 35:
+        check_fault_codes()
+
+
+def check_fault_codes():
+    tap("Fault codes",True)
+    # Match the editor itself, not the field label or disclosure button.
+    editor = find("input-pendingCode",True)
+    tap_node(editor)
+    code = "w" * 40
+    shell("input text",code + "e")
+    warning = "Use up to 40 characters per uppercase code."
+    find(warning)
+    shell("input keyevent KEYCODE_ENTER")
+    find(warning)
+    shot("74-code-limit")
+    shell("input keyevent KEYCODE_MOVE_END")
+    shell("input keyevent KEYCODE_DEL")
+    assert find(code).get("focused") == "true"
+    shell("input keyevent KEYCODE_ENTER")
+    if keyboard_shown():
+        shell("input keyevent KEYCODE_BACK")
+        wait_keyboard(False)
+    find("Remove code 1",action=True)
+    find(code.upper())
+    shot("75-code-added")
+    tap("Remove code 1")
+    find("input-pendingCode",True)
+    assert not any(n.get("text") == "Remove code 1" for n in screen().iter("node"))
+
+
 def save_report_edit(suffix):
     tap("Edit report",True)
     find("Confirmed cause",True)
@@ -658,18 +725,7 @@ tap("Record repair",True)
 find("Symptom",True)
 type_field("Fan%sstopped")
 find("Fan stopped")
-tap("Confirm and close")
-find("Enter the confirmed cause.")
-shot("71-repair-errors")
-# Compose can place the accessible name on a parent of the editor.
-# Type without tapping anything, then verify which warning disappeared.
-shell("input text","Loose%swire")
-entered = find("Loose wire")
-assert entered.get("class") == "android.widget.EditText" and entered.get("focused") == "true"
-assert not any(node.get("text") == "Enter the confirmed cause." for node in screen().iter("node"))
-if keyboard_shown():
-    shell("input keyevent KEYCODE_BACK")
-    wait_keyboard(False)
+check_repair_fields()
 tap("Back")
 find("Resume repair draft",True)
 tap("Start diagnosis",True)

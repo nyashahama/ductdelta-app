@@ -90,6 +90,36 @@ final class FieldUITests: XCTestCase {
         tap("dismiss-keyboard")
     }
 
+    private func checkFaultCodes() {
+        let disclosure = reveal("Fault codes")
+        ready(disclosure, "Fault codes")
+        disclosure.tap()
+        let input = reveal(app.descendants(matching: .any).matching(identifier: "pendingCode").firstMatch)
+        focus(input, "Fault codes")
+        let code = String(repeating: "w", count: 40)
+        let warning = app.staticTexts["Use up to 40 characters per uppercase code."].firstMatch
+        input.typeText(code + "e")
+        XCTAssertTrue(warning.waitForExistence(timeout: 10))
+        input.typeText("\n")
+        XCTAssertTrue(warning.exists)
+        XCTAssertEqual(input.value as? String, code + "e")
+        capture("74-code-limit")
+        if !keyboardDone.exists { focus(input, "Fault codes", at: true) }
+        input.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertEqual(input.value as? String, code)
+        XCTAssertFalse(warning.exists)
+        input.typeText("\n")
+        let remove = app.buttons["Remove code 1"].firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 10))
+        if keyboardDone.exists { tap("dismiss-keyboard") }
+        ready(remove, "Remove code 1")
+        XCTAssertTrue(app.staticTexts[code.uppercased()].exists)
+        capture("75-code-added")
+        remove.tap()
+        XCTAssertTrue(input.waitForExistence(timeout: 10))
+        XCTAssertFalse(remove.exists)
+    }
+
     private func endDiagnosis() {
         tap("Continue diagnosis")
         XCTAssertTrue(app.staticTexts["Is the freezer display lit?"].waitForExistence(timeout: 30))
@@ -458,6 +488,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertEqual(cause.value as? String, "Loose wire")
         XCTAssertFalse(correction.exists)
         tap("dismiss-keyboard")
+        checkFaultCodes()
         tap("Back")
         XCTAssertTrue(reveal("Resume repair draft").waitForExistence(timeout: 15))
         tap("Start diagnosis")

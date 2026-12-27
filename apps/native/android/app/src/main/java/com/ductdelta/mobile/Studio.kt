@@ -324,7 +324,9 @@ fun FieldModel.Input(
         }
     }
     Column(
-        Modifier.fillMaxWidth().bringIntoViewRequester(requester),
+        Modifier.fillMaxWidth().bringIntoViewRequester(requester).semantics {
+            if (BuildConfig.DEBUG) testTagsAsResourceId = true
+        },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (route.page != Page.FIND)
@@ -338,6 +340,7 @@ fun FieldModel.Input(
                 .then(semantic)
                 .semantics {
                     contentDescription = label
+                    if (BuildConfig.DEBUG) testTag = "input-$name"
                     if (problem != null) error(problem)
                 },
             isError = problem != null,
