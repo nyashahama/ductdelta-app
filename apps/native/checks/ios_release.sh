@@ -3,11 +3,13 @@ set -euo pipefail
 cd "$(dirname "$0")/../ios"
 export DUCTDELTA_ORIGIN=https://field.example.test
 export DUCTDELTA_BUILD_NUMBER=8712
+export DUCTDELTA_APP_STORE_ID=1234567890
 derived=build/ReleaseDerived
 
 xcodegen generate
 xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -configuration Release \
   -destination 'generic/platform=iOS' -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO \
+  DUCTDELTA_APP_STORE_ID="$DUCTDELTA_APP_STORE_ID" \
   DUCTDELTA_ORIGIN="$DUCTDELTA_ORIGIN" DUCTDELTA_BUILD_NUMBER="$DUCTDELTA_BUILD_NUMBER" build
 
 PYTHONPATH=../checks python3 - "$derived/Build/Products/Release-iphoneos/DuctDelta.app" <<'PY'
@@ -30,6 +32,7 @@ expected = {
     "CFBundleShortVersionString": "2.0.0",
     "CFBundleVersion": os.environ["DUCTDELTA_BUILD_NUMBER"],
     "DuctDeltaOrigin": os.environ["DUCTDELTA_ORIGIN"],
+    "DuctDeltaAppStoreID": os.environ["DUCTDELTA_APP_STORE_ID"],
 }
 for key, value in expected.items():
     if info.get(key) != value:

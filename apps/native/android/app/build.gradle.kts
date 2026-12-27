@@ -8,6 +8,8 @@ plugins {
 
 val buildNumber = providers.environmentVariable("DUCTDELTA_BUILD_NUMBER").orElse("2").get()
 val configuredOrigin = providers.gradleProperty("ductDeltaOrigin").orElse("").get().lowercase()
+val playStore = providers.gradleProperty("ductDeltaPlayStore").orElse("false").get()
+require(playStore == "true" || playStore == "false") { "ductDeltaPlayStore must be true or false." }
 val origin = configuredOrigin.removeSuffix("/")
 if (configuredOrigin.isNotEmpty()) {
     require(origin.matches(Regex("https://[a-z0-9.-]+(:[0-9]{1,5})?"))) {
@@ -37,9 +39,11 @@ android {
     }
     buildTypes {
         debug {
+            buildConfigField("boolean", "PLAY_STORE", "false")
             applicationIdSuffix = ".nativepreview"
             manifestPlaceholders["ductDeltaScheme"] = "ductdelta-preview"
         }
+        release { buildConfigField("boolean", "PLAY_STORE", playStore) }
     }
     val checkServer = tasks.register("verifyReleaseOrigin") {
         doLast { check(origin.isNotEmpty()) { "Supply -PductDeltaOrigin=https://your-server" } }

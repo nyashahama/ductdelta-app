@@ -331,10 +331,15 @@ private fun FieldModel.FieldApp() {
             ) {
                 if (
                     error.isNotEmpty() &&
+                        !(workspace.updateRequired && error == refusal(426, obj())) &&
                         (signedIn || locked || workspace.updateRequired || origin.isEmpty())
                 )
                     Alert(error, true)
-                if (notice.isNotEmpty() && !(page == Page.VISIT && notice == "Saved"))
+                if (
+                    !workspace.updateRequired &&
+                        notice.isNotEmpty() &&
+                        !(page == Page.VISIT && notice == "Saved")
+                )
                     Panel(Sky) { Copy(notice, OnSecondary, 15, true) }
                 when {
                     origin.isEmpty() -> {
@@ -343,24 +348,7 @@ private fun FieldModel.FieldApp() {
                             "This build needs a valid DuctDelta server address. Contact your administrator."
                         )
                     }
-                    workspace.updateRequired -> {
-                        Heading("Update DuctDelta")
-                        Copy(
-                            "Install the latest version to continue. Uninstalling the app or clearing its data deletes unsent work."
-                        )
-                        if (signedIn) {
-                            val work = workspace.updateWork
-                            if (work == null)
-                                Alert("Couldn’t check saved work. Keep this app installed.")
-                            else {
-                                Copy(work.description, Ink, 17, true)
-                                val saved = work.savedAt(zone)
-                                if (saved.isNotEmpty())
-                                    Copy("Latest recorded save · $saved", Muted, 15)
-                            }
-                            Action("Check access again", enabled = !busy) { perform { refresh() } }
-                        }
-                    }
+                    workspace.updateRequired -> UpdateGate()
                     locked -> if (!busy) Action("Retry") { start() }
                     !signedIn -> Login(typing, signIn)
                     else ->

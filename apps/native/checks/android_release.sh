@@ -19,7 +19,8 @@ reject_release() {
 }
 reject_release 'Supply -PductDeltaOrigin=' "$@" -PductDeltaOrigin=
 DUCTDELTA_BUILD_NUMBER=invalid reject_release 'DUCTDELTA_BUILD_NUMBER must be' "$@" -PductDeltaOrigin="$origin"
-./gradlew "$@" -PductDeltaOrigin="$origin" :app:assembleRelease :app:bundleRelease
+reject_release 'ductDeltaPlayStore must be' "$@" -PductDeltaOrigin="$origin" -PductDeltaPlayStore=invalid
+./gradlew "$@" -PductDeltaOrigin="$origin" -PductDeltaPlayStore=true :app:assembleRelease :app:bundleRelease
 
 PYTHONPATH=../checks python3 - "$origin" <<'PY'
 import os, re, subprocess, sys
@@ -62,8 +63,10 @@ with TemporaryDirectory() as tmp:
             # Release optimization shortens resource paths, so compare the bytes.
             if not any(i.file_size == len(license_text) and archive.read(i) == license_text for i in archive.infolist()):
                 sys.exit(f"{path} missing the exact Geist license")
-            if not any(origin in archive.read(name) for name in archive.namelist() if name.endswith(".dex")):
-                sys.exit(f"{path} missing {sys.argv[1]} in packaged code")
+            store = b"https://play.google.com/store/apps/details?id=com.ductdelta.mobile\0"
+            for value in (origin, store):
+                if not any(value in archive.read(name) for name in archive.namelist() if name.endswith(".dex")):
+                    sys.exit(f"{path} missing {value!r} in packaged code")
 
         badge = subprocess.check_output([aapt, "dump", "badging", manifest], text=True)
         expected = f"package: name='com.ductdelta.mobile' versionCode='{number}' versionName='2.0.0'"

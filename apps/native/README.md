@@ -189,6 +189,13 @@ without leading zeros, higher than the latest number in each store, including
 numbers assigned by the earlier Expo build service. Keep the number within
 Android’s 2100000000 limit.
 
+Leave store links disabled until a listing is available. For a public
+release, pass the numeric Apple ID from App Store Connect as the
+`DUCTDELTA_APP_STORE_ID` Xcode build setting and enable the production
+Google Play listing with `-PductDeltaPlayStore=true` in Gradle.
+Private builds direct technicians to their company administrator.
+Preview builds never offer store links.
+
 ```sh
 (cd apps/native/ios && xcodegen generate && \
   xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -configuration Release \

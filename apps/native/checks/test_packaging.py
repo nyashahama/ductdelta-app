@@ -39,6 +39,20 @@ class PackagingTests(unittest.TestCase):
         self.assertIn("CURRENT_PROJECT_VERSION: $(DUCTDELTA_BUILD_NUMBER:default=2)", IOS)
         self.assertIn("CFBundleVersion: $(CURRENT_PROJECT_VERSION)", IOS)
 
+    def test_ios_store_listing_is_optional_and_numeric(self):
+        script = re.search(r"(?m)^        script: \|\n((?:          .*\n)+)", IOS)
+        self.assertIsNotNone(script)
+        for listing in ("", "1234567890", "0", "001", "+1", "12 3", "123\n", "１２３", "12345678901234567890", "https://invalid.test"):
+            with self.subTest(listing=listing):
+                env = {"CONFIGURATION": "Release", "DUCTDELTA_ORIGIN": "https://api.example.test",
+                       "CURRENT_PROJECT_VERSION": "1", "DUCTDELTA_APP_STORE_ID": listing}
+                result = subprocess.run(
+                    ["/bin/sh", "-c", textwrap.dedent(script[1])], env=env, text=True, capture_output=True,
+                )
+                self.assertEqual(result.returncode == 0, listing in ("", "1234567890"), result.stderr)
+                if result.returncode != 0:
+                    self.assertIn("DUCTDELTA_APP_STORE_ID", result.stderr)
+
     def test_ios_release_guard(self):
         script = re.search(r"(?m)^        script: \|\n((?:          .*\n)+)", IOS)
         self.assertIsNotNone(script)

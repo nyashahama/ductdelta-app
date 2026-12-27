@@ -38,6 +38,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         DuctDeltaOrigin: $(DUCTDELTA_ORIGIN)
+        DuctDeltaAppStoreID: $(DUCTDELTA_APP_STORE_ID)
         CFBundleURLTypes:
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
             CFBundleURLSchemes:
@@ -65,6 +66,9 @@ targets:
           number = os.getenv("CURRENT_PROJECT_VERSION", "")
           if not re.fullmatch(r"[1-9][0-9]*", number) or os.getenv("DUCTDELTA_BUILD_NUMBER", number) != number:
               raise SystemExit("error: Set DUCTDELTA_BUILD_NUMBER to a positive decimal integer without leading zeros.")
+          listing = os.getenv("DUCTDELTA_APP_STORE_ID", "")
+          if listing and not re.fullmatch(r"[1-9][0-9]{0,18}", listing):
+              raise SystemExit("error: DUCTDELTA_APP_STORE_ID must be a numeric App Store ID without leading zeros.")
           url = os.getenv("DUCTDELTA_ORIGIN", "").lower()
           if not re.fullmatch(r"https://[a-z0-9.-]+(:[0-9]{1,5})?/?", url):
               raise SystemExit("error: Set DUCTDELTA_ORIGIN to the HTTPS API origin.")

@@ -87,12 +87,14 @@ struct FieldScreen: View {
                                 ? 8 : route.page == .reading ? 7 : geometry.size.width < 360 ? 12 : 16
                         ) {
                             Color.clear.frame(height: 0).id("start")
-                            if !m.error.isEmpty
+                            if !m.error.isEmpty && !(workspace.updateRequired && m.error == refusal(426, [:]))
                                 && (m.signedIn || m.locked || workspace.updateRequired || workspace.origin.isEmpty)
                             {
                                 warning(m.error, danger: true)
                             }
-                            if !m.notice.isEmpty && !(route.page == .visit && m.notice == "Saved") {
+                            if !workspace.updateRequired && !m.notice.isEmpty
+                                && !(route.page == .visit && m.notice == "Saved")
+                            {
                                 panel(.sky) { copy(m.notice, .onSecondary, 15, true) }
                             }
                             if workspace.origin.isEmpty {
@@ -101,20 +103,7 @@ struct FieldScreen: View {
                                     "This build needs a valid DuctDelta server address. Contact your administrator."
                                 )
                             } else if workspace.updateRequired {
-                                heading("Update DuctDelta")
-                                copy(
-                                    "Install the latest version to continue. Uninstalling the app or clearing its data deletes unsent work."
-                                )
-                                if m.signedIn {
-                                    if let work = workspace.updateWork {
-                                        copy(work.description, .ink, 17, true)
-                                        let saved = work.savedAt(m.zone)
-                                        if !saved.isEmpty { copy("Latest recorded save · " + saved, .muted, 15) }
-                                    } else {
-                                        warning("Couldn’t check saved work. Keep this app installed.")
-                                    }
-                                    action("Check access again") { m.resume() }
-                                }
+                                updateGate()
                             } else if m.locked {
                                 if !m.busy { action("Retry") { m.start() } }
                             } else if !m.signedIn {

@@ -5,6 +5,11 @@ import java.net.URLEncoder
 import java.time.Instant
 import org.json.JSONArray
 
+fun playStoreURL(enabled: Boolean, applicationId: String): String? =
+    if (enabled && applicationId == "com.ductdelta.mobile")
+        "https://play.google.com/store/apps/details?id=com.ductdelta.mobile"
+    else null
+
 fun query(path: String, vararg params: Pair<String, String>): String {
     val values =
         params

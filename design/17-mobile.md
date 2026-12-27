@@ -38,6 +38,10 @@ source paths, schema and web checks describe the earlier client.
   active account before displaying counts. Show the latest recorded change
   or reading save in the company time zone. Leave job names, draft text
   and addresses off this screen. If storage is unreadable, say so.
+  Only a published build with its listing configured can offer an update
+  link. Construct the Apple link from the numeric app identifier and use
+  the production package for Google Play. For private distribution or a
+  failed handoff, direct the technician to the company administrator.
 - Show the platform, app version and exact build on App details. Keep the
   bundled font license available there without a network connection.
   Make Data & privacy available before sign-in and on App details. Bundle

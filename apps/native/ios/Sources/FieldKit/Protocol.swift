@@ -1,5 +1,12 @@
 import Foundation
 
+func appStoreURL(_ id: String, bundle: String?) -> URL? {
+    guard bundle == "com.ductdelta.mobile", (1...19).contains(id.utf8.count),
+        id.first != "0", id.utf8.allSatisfy({ (48...57).contains($0) })
+    else { return nil }
+    return URL(string: "https://apps.apple.com/app/id" + id)
+}
+
 let dayPath = "/jobs?assigned=me&view=day&include=details&limit=50"
 let historyPath = "/jobs?assigned=me&view=history&include=details&limit=50"
 
