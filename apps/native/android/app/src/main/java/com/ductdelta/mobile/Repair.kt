@@ -8,6 +8,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
@@ -305,7 +306,7 @@ fun FieldModel.Repair() {
             RepairPlan()
         }
     }
-    FaultCodes()
+    RepairDisclosure(RepairSection.CODES) { FaultCodes() }
     Supplies()
     Input("notes", "Private service notes", lines = 3)
     Copy("Visible to your team. Excluded from the customer update.", size = 15)
@@ -431,6 +432,28 @@ private fun FieldModel.closeOut() {
 }
 
 @Composable
+private fun FieldModel.RepairDisclosure(
+    section: RepairSection,
+    suggested: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val open = repairSections.open(section, fields)
+    val focus = LocalFocusManager.current
+    ReportGroup(section.anchor) {
+        Link(
+            section.title,
+            detail = if (open) "" else section.summary(fields, reportWarnings, suggested),
+            expanded = open,
+        ) {
+            focus.clearFocus()
+            repairSections = repairSections.toggle(section, fields)
+            focusRequest = if (open) "" else section.anchor
+        }
+        if (open) content()
+    }
+}
+
+@Composable
 private fun FieldModel.FaultCodes() {
     val codes = ReportCodes(fields)
     codes.codes.forEachIndexed { index, code ->
@@ -443,6 +466,7 @@ private fun FieldModel.FaultCodes() {
     }
     fun addCodes() {
         if (field("pendingCode").isEmpty()) return
+        repairSections = repairSections.showing(RepairSection.CODES)
         ReportCodes(fields).add().forEach { (name, value) -> set(name, value) }
         focusRequest = "pendingCode"
     }
@@ -467,63 +491,72 @@ private fun FieldModel.Supplies() {
         changes.forEach { (key, value) -> set(key, value) }
         focusRequest = (if (suggestion == null) "part" else "qty") + (count - 1)
     }
-    reportWarnings
-        .firstOrNull { it.field == "parts" }
-        ?.let { issue -> ReportGroup("parts") { Alert(issue.message, true) } }
-    rows.parts.forEachIndexed { offset, i ->
-        val suffix = if (rows.parts.size > 1) " " + (offset + 1) else ""
-        key("part$i") {
-            Panel {
-                Input("part$i", "Part number" + suffix)
-                Input("desc$i", "Description" + suffix)
-                Input("qty$i", "Quantity" + suffix, keyboard = KeyboardType.Decimal)
-                Link("Remove part" + suffix, danger = true) { set("removePart$i", "yes") }
-            }
-        }
-    }
-    if (rows.canAddPart) {
-        val suggestions = acceptedProposal(results)?.obj("conclusion")?.rows("parts").orEmpty()
-        if (
-            route.page == Page.REPAIR &&
-                !stopped &&
-                !missingStep(results) &&
-                suggestions.isNotEmpty()
-        ) {
-            Panel(Sky) {
-                Kicker("Suggested parts")
-                Copy("Add only parts you used and enter the quantity.")
-                for (item in suggestions) Link(
-                    "Add " + joined(item.str("part_number"), item.str("description")),
-                    Icons.Default.Add,
-                ) {
-                    addPart(item)
+    val focus = LocalFocusManager.current
+    val suggestions =
+        if (route.page == Page.REPAIR && !stopped && !missingStep(results) && rows.canAddPart)
+            acceptedProposal(results)?.obj("conclusion")?.rows("parts").orEmpty()
+        else emptyList()
+    RepairDisclosure(RepairSection.PARTS, suggested = suggestions.isNotEmpty()) {
+        reportWarnings
+            .firstOrNull { it.field == "parts" }
+            ?.let { issue -> ReportGroup("parts") { Alert(issue.message, true) } }
+        rows.parts.forEachIndexed { offset, i ->
+            val suffix = if (rows.parts.size > 1) " " + (offset + 1) else ""
+            key("part$i") {
+                Panel {
+                    Input("part$i", "Part number" + suffix)
+                    Input("desc$i", "Description" + suffix, "Optional")
+                    Input("qty$i", "Quantity" + suffix, keyboard = KeyboardType.Decimal)
+                    Link("Remove part" + suffix, danger = true) {
+                        focus.clearFocus()
+                        set("removePart$i", "yes")
+                    }
                 }
             }
         }
-        Action("Add part", false, Icons.Default.Add) { addPart() }
+        if (rows.canAddPart) {
+            if (suggestions.isNotEmpty()) {
+                Panel(Sky) {
+                    Kicker("Suggested parts")
+                    Copy("Add only parts you used and enter the quantity.")
+                    for (item in suggestions) Link(
+                        "Add " + joined(item.str("part_number"), item.str("description")),
+                        Icons.Default.Add,
+                    ) {
+                        addPart(item)
+                    }
+                }
+            }
+            Action("Add part", false, Icons.Default.Add) { addPart() }
+        }
     }
-    reportWarnings
-        .firstOrNull { it.field == "gas" }
-        ?.let { issue -> ReportGroup("gas") { Alert(issue.message, true) } }
-    rows.gas.forEachIndexed { offset, i ->
-        val suffix = if (rows.gas.size > 1) " " + (offset + 1) else ""
-        key("gas$i") {
-            Panel {
-                Input("type$i", "Refrigerant" + suffix, "R-410A")
-                Input("charged$i", "Charged (lb)" + suffix, keyboard = KeyboardType.Decimal)
-                Input("recovered$i", "Recovered (lb)" + suffix, keyboard = KeyboardType.Decimal)
-                Link("Remove refrigerant" + suffix, danger = true) { set("removeGas$i", "yes") }
+    RepairDisclosure(RepairSection.GAS) {
+        reportWarnings
+            .firstOrNull { it.field == "gas" }
+            ?.let { issue -> ReportGroup("gas") { Alert(issue.message, true) } }
+        rows.gas.forEachIndexed { offset, i ->
+            val suffix = if (rows.gas.size > 1) " " + (offset + 1) else ""
+            key("gas$i") {
+                Panel {
+                    Input("type$i", "Refrigerant" + suffix, "R-410A")
+                    Input("charged$i", "Charged (lb)" + suffix, keyboard = KeyboardType.Decimal)
+                    Input("recovered$i", "Recovered (lb)" + suffix, keyboard = KeyboardType.Decimal)
+                    Link("Remove refrigerant" + suffix, danger = true) {
+                        focus.clearFocus()
+                        set("removeGas$i", "yes")
+                    }
+                }
             }
         }
+        if (rows.canAddGas)
+            Action("Add refrigerant", false, Icons.Default.Add) {
+                val type = record.obj("asset").str("refrigerant")
+                val changes = SupplyRows(fields).addGas(type)
+                val count = changes["gas"]?.toIntOrNull() ?: return@Action
+                changes.forEach { (key, value) -> set(key, value) }
+                focusRequest = (if (type.isBlank()) "type" else "charged") + (count - 1)
+            }
     }
-    if (rows.canAddGas)
-        Action("Add refrigerant", false, Icons.Default.Add) {
-            val type = record.obj("asset").str("refrigerant")
-            val changes = SupplyRows(fields).addGas(type)
-            val count = changes["gas"]?.toIntOrNull() ?: return@Action
-            changes.forEach { (key, value) -> set(key, value) }
-            focusRequest = (if (type.isBlank()) "type" else "charged") + (count - 1)
-        }
 }
 
 @Composable

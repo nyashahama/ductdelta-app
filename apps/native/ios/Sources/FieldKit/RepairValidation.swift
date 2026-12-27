@@ -98,6 +98,7 @@ struct RepairValidation {
 extension FieldModel {
     func validatedReport(edit: Bool) -> RepairValidation {
         let check = RepairValidation(fields, record, stopped ? nil : evidence, edit: edit)
+        repairSections = repairSections.revealing(check.warnings)
         reportWarnings = check.warnings
         if let first = check.warnings.first {
             focusRequest = first.field

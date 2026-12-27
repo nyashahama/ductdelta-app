@@ -205,6 +205,10 @@ source paths, schema and web checks describe the earlier client.
   and confirmation. Reserve room for the field label and correction.
   On fault codes, Add and Return use the same validation, including the
   uppercase character limit. Keep invalid input available for editing.
+  Fold fault codes, parts and refrigerant separately, showing a short
+  value, count or correction on each closed section. Leave private notes
+  visible. Open an unfinished code with a restored draft, and reveal all
+  sections that need corrections when the technician tries to save.
 - Keep customer commitments separate from internal service notes. Recheck
   the current job and plan before copying. An authorized technician can
   copy a clearly marked pending office report in Sync. A refused change

@@ -177,6 +177,12 @@ struct FieldScreen: View {
                             guard !m.busy, !request.isEmpty else { return }
                             await Task.yield()
                             guard !Task.isCancelled, m.focusRequest == request else { return }
+                            if request.hasPrefix("section-") {
+                                focus = nil
+                                m.focusRequest = ""
+                                proxy.scrollTo(request, anchor: .top)
+                                return
+                            }
                             let group =
                                 ["result", "parts", "gas"].contains(request)
                                 || (request == "after" && m.evidence == nil)

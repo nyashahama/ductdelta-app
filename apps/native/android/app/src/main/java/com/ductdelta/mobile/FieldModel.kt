@@ -276,6 +276,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         private set
 
     private var correctionEpoch = 0L
+    var repairSections by mutableStateOf(RepairSections())
     var reportWarnings by mutableStateOf<List<ReportWarning>>(emptyList())
     var focusRequest by mutableStateOf("")
     private var searchPath = ""
@@ -467,6 +468,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         currentWork = obj()
         results = obj()
         fields = emptyMap()
+        repairSections = RepairSections()
         reportWarnings = emptyList()
         focusRequest = ""
         searchPath = ""
@@ -543,6 +545,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         draftWriteFailed = false
         draftExit = null
         fields = emptyMap()
+        repairSections = RepairSections()
         reportWarnings = emptyList()
         focusRequest = ""
     }
@@ -802,6 +805,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         searchPath = ""
         if (review != null) workspace.resumePlanRepair(next, review.job)
         val draft = workspace.drafts.obj(next.draft)
+        repairSections = RepairSections()
         reportWarnings = emptyList()
         focusRequest = ""
         fields = draft.keys().asSequence().associateWith { draft.str(it) }

@@ -141,7 +141,7 @@ extension FieldScreen {
                     repairPlan
                 }
             }
-            faultCodes
+            repairSection(.codes) { faultCodes }
             supplies
             input("notes", "Private service notes", lines: 3)
             copy("Visible to your team. Excluded from the customer update.", .muted, 15)
@@ -213,8 +213,26 @@ extension FieldScreen {
         }
     }
 
+    private func repairSection<Content: View>(
+        _ section: RepairSection, suggested: Bool = false, @ViewBuilder content: () -> Content
+    ) -> some View {
+        let open = m.repairSections.open(section, m.fields)
+        return VStack(alignment: .leading, spacing: 12) {
+            link(
+                section.rawValue, nil,
+                open ? "" : section.summary(m.fields, m.reportWarnings, suggested: suggested), expanded: open
+            ) {
+                focus = nil
+                m.repairSections = m.repairSections.toggle(section, m.fields)
+                m.focusRequest = open ? "" : section.anchor
+            }
+            if open { content() }
+        }.id(section.anchor)
+    }
+
     private func addCodes() {
         guard !field("pendingCode").isEmpty else { return }
+        m.repairSections = m.repairSections.showing(.codes)
         for (name, value) in ReportCodes(m.fields).add() { set(name, value) }
         m.focusRequest = "pendingCode"
     }
@@ -246,53 +264,66 @@ extension FieldScreen {
 
     @ViewBuilder var supplies: some View {
         let rows = SupplyRows(m.fields)
-        if let issue = m.reportWarnings.first(where: { $0.field == "parts" }) {
-            warning(issue.message, danger: true).id("parts")
-        }
-        ForEach(Array(rows.parts.enumerated()), id: \.element) { offset, i in
-            let suffix = rows.parts.count > 1 ? " \(offset+1)" : ""
-            panel {
-                input("part\(i)", "Part number" + suffix, next: "desc\(i)")
-                input("desc\(i)", "Description" + suffix, next: "qty\(i)")
-                input("qty\(i)", "Quantity" + suffix)
-                link("Remove part" + suffix, danger: true) { set("removePart\(i)", "yes") }
+        let suggestions =
+            route.page == .repair && !m.stopped && !missingStep(m.results) && rows.canAddPart
+            ? acceptedProposal(m.results)?.obj("conclusion").rows("parts") ?? [] : []
+        repairSection(.parts, suggested: !suggestions.isEmpty) {
+            if let issue = m.reportWarnings.first(where: { $0.field == "parts" }) {
+                warning(issue.message, danger: true).id("parts")
             }
-        }
-        if rows.canAddPart {
-            if route.page == .repair, !m.stopped, !missingStep(m.results),
-                let proposal = acceptedProposal(m.results)?.obj("conclusion"), !proposal.rows("parts").isEmpty
-            {
-                panel(.sky) {
-                    kicker("Suggested parts")
-                    copy("Add only parts you used and enter the quantity.")
-                    ForEach(Array(proposal.rows("parts").enumerated()), id: \.offset) { _, item in
-                        link("Add " + [item.str("part_number"), item.str("description")].joinedNonEmpty(), "plus") {
-                            addPart(item)
-                        }
+            ForEach(Array(rows.parts.enumerated()), id: \.element) { offset, i in
+                let suffix = rows.parts.count > 1 ? " \(offset+1)" : ""
+                panel {
+                    input("part\(i)", "Part number" + suffix, next: "desc\(i)")
+                    input("desc\(i)", "Description" + suffix, "Optional", next: "qty\(i)")
+                    input("qty\(i)", "Quantity" + suffix)
+                    link("Remove part" + suffix, danger: true) {
+                        focus = nil
+                        set("removePart\(i)", "yes")
                     }
                 }
             }
-            action("Add part", primary: false, symbol: "plus") { addPart() }
-        }
-        if let issue = m.reportWarnings.first(where: { $0.field == "gas" }) {
-            warning(issue.message, danger: true).id("gas")
-        }
-        ForEach(Array(rows.gas.enumerated()), id: \.element) { offset, i in
-            let suffix = rows.gas.count > 1 ? " \(offset+1)" : ""
-            panel {
-                input("type\(i)", "Refrigerant" + suffix, "R-410A", next: "charged\(i)")
-                input("charged\(i)", "Charged (lb)" + suffix, next: "recovered\(i)")
-                input("recovered\(i)", "Recovered (lb)" + suffix)
-                link("Remove refrigerant" + suffix, danger: true) { set("removeGas\(i)", "yes") }
+            if rows.canAddPart {
+                if !suggestions.isEmpty {
+                    panel(.sky) {
+                        kicker("Suggested parts")
+                        copy("Add only parts you used and enter the quantity.")
+                        ForEach(Array(suggestions.enumerated()), id: \.offset) { _, item in
+                            link(
+                                "Add " + [item.str("part_number"), item.str("description")].joinedNonEmpty(), "plus"
+                            ) {
+                                addPart(item)
+                            }
+                        }
+                    }
+                }
+                action("Add part", primary: false, symbol: "plus") { addPart() }
             }
         }
-        if rows.canAddGas {
-            action("Add refrigerant", primary: false, symbol: "plus") {
-                let type = data.obj("asset").str("refrigerant")
-                let changes = SupplyRows(m.fields).addGas(type)
-                guard let count = changes["gas"].flatMap(Int.init) else { return }
-                for (key, value) in changes { set(key, value) }
-                m.focusRequest = (type.isEmpty ? "type" : "charged") + String(count - 1)
+        repairSection(.gas) {
+            if let issue = m.reportWarnings.first(where: { $0.field == "gas" }) {
+                warning(issue.message, danger: true).id("gas")
+            }
+            ForEach(Array(rows.gas.enumerated()), id: \.element) { offset, i in
+                let suffix = rows.gas.count > 1 ? " \(offset+1)" : ""
+                panel {
+                    input("type\(i)", "Refrigerant" + suffix, "R-410A", next: "charged\(i)")
+                    input("charged\(i)", "Charged (lb)" + suffix, next: "recovered\(i)")
+                    input("recovered\(i)", "Recovered (lb)" + suffix)
+                    link("Remove refrigerant" + suffix, danger: true) {
+                        focus = nil
+                        set("removeGas\(i)", "yes")
+                    }
+                }
+            }
+            if rows.canAddGas {
+                action("Add refrigerant", primary: false, symbol: "plus") {
+                    let type = data.obj("asset").str("refrigerant")
+                    let changes = SupplyRows(m.fields).addGas(type)
+                    guard let count = changes["gas"].flatMap(Int.init) else { return }
+                    for (key, value) in changes { set(key, value) }
+                    m.focusRequest = (type.isEmpty ? "type" : "charged") + String(count - 1)
+                }
             }
         }
     }

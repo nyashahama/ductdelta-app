@@ -86,7 +86,7 @@ func action(
 }
 
 func link(
-    _ title: String, _ icon: String? = nil, _ detail: String = "", danger: Bool = false,
+    _ title: String, _ icon: String? = nil, _ detail: String = "", danger: Bool = false, expanded: Bool? = nil,
     _ callback: @escaping () -> Void
 ) -> some View {
     Button(action: callback) {
@@ -101,9 +101,11 @@ func link(
                 copy(title, danger ? .danger : .ink, 17, true)
                 if !detail.isEmpty { copy(detail, .muted, 14) }
             }
-            Image(systemName: "chevron.right").foregroundStyle(Color.muted).accessibilityHidden(true)
+            Image(systemName: expanded == true ? "chevron.up" : "chevron.right").foregroundStyle(Color.muted)
+                .accessibilityHidden(true)
         }.frame(maxWidth: .infinity, minHeight: 52).contentShape(Rectangle())
-    }.buttonStyle(.plain).accessibilityLabel(title).accessibilityValue(detail)
+    }.buttonStyle(.plain).accessibilityLabel(title).accessibilityValue(
+        [expanded.map { $0 ? "Expanded" : "Collapsed" } ?? "", detail].joinedNonEmpty())
 }
 
 func warning(_ message: String, danger: Bool = false) -> some View {

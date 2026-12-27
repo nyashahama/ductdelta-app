@@ -186,12 +186,16 @@ fun Link(
     icon: ImageVector? = null,
     detail: String = "",
     danger: Boolean = false,
+    expanded: Boolean? = null,
     onClick: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth()
             .clip(rounded)
             .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                if (expanded != null) stateDescription = if (expanded) "Expanded" else "Collapsed"
+            }
             .heightIn(min = 52.dp)
             .padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -208,7 +212,12 @@ fun Link(
             Copy(label, if (danger) Red else Ink, 17, true)
             Copy(detail, size = 14)
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Muted)
+        Icon(
+            if (expanded == true) Icons.Default.KeyboardArrowUp
+            else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            null,
+            tint = Muted,
+        )
     }
 }
 
@@ -434,8 +443,10 @@ fun StudioPhoto(column: Int = 0, row: Int = 0, height: Dp = 190.dp) {
 @Composable
 fun FieldModel.ReportGroup(name: String, content: @Composable ColumnScope.() -> Unit) {
     val target = remember { BringIntoViewRequester() }
+    val preview = with(LocalDensity.current) { 220.dp.toPx() }
+    var height by remember { mutableIntStateOf(0) }
     Column(
-        Modifier.fillMaxWidth().bringIntoViewRequester(target),
+        Modifier.fillMaxWidth().bringIntoViewRequester(target).onSizeChanged { height = it.height },
         verticalArrangement = Arrangement.spacedBy(8.dp),
         content = content,
     )
@@ -443,8 +454,11 @@ fun FieldModel.ReportGroup(name: String, content: @Composable ColumnScope.() -> 
         LaunchedEffect(route, name) {
             withFrameNanos {}
             if (!busy && focusRequest == name) {
-                target.bringIntoView()
-                focusRequest = ""
+                // For a long disclosure show its heading and first control.
+                if (height > preview)
+                    target.bringIntoView(androidx.compose.ui.geometry.Rect(0f, 0f, 1f, preview))
+                else target.bringIntoView()
+                if (focusRequest == name) focusRequest = ""
             }
         }
     }

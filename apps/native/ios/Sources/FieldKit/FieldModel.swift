@@ -110,6 +110,7 @@ final class FieldModel {
     var fields: [String: String] = [:]
     private(set) var correction: CheckCorrection?
     private var correctionEpoch = 0
+    var repairSections = RepairSections()
     var reportWarnings: [ReportWarning] = []
     var focusRequest = ""
     var transferProgress = ""
@@ -344,6 +345,7 @@ final class FieldModel {
         currentWork = [:]
         results = [:]
         fields = [:]
+        repairSections = RepairSections()
         reportWarnings = []
         focusRequest = ""
         searchPath = ""
@@ -419,6 +421,7 @@ final class FieldModel {
         draftWriteFailed = false
         draftExit = nil
         fields = [:]
+        repairSections = RepairSections()
         reportWarnings = []
         focusRequest = ""
         reviewDraft = false
@@ -650,6 +653,7 @@ final class FieldModel {
         searchPath = ""
         browsing = browsing.filter { stack.contains($0.key) }
         modelOptions = []
+        repairSections = RepairSections()
         reportWarnings = []
         focusRequest = ""
         if let review { _ = try await workspace.resumePlanRepair(next, review.job) }

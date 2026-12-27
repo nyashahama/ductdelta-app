@@ -101,6 +101,7 @@ class RepairValidation(
 
 fun FieldModel.validatedReport(edit: Boolean): RepairValidation {
     val check = RepairValidation(fields, record, if (stopped) null else evidence, edit)
+    repairSections = repairSections.revealing(check.warnings)
     reportWarnings = check.warnings
     check.warnings.firstOrNull()?.let { focusRequest = it.field }
     return check
