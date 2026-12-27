@@ -13,6 +13,7 @@ final class UnitTransferTests: XCTestCase {
         let file = Data([1, 2, 3])
         try work.enqueueWithCapture(group, row: plate.id, bytes: file, kind: "photo")
         let check = try XCTUnwrap(work.unitReplacement(s.job))
+        XCTAssertNil(try work.capture(plate))
         XCTAssertEqual(try work.reviewPlate(check.approval), file)
         api.request = { path, _ in
             path == "/jobs/" + s.job ? s.order : s.existing.adding(["site_address": "Changed"])
@@ -26,13 +27,14 @@ final class UnitTransferTests: XCTestCase {
         api.request = { path, _ in
             path == "/jobs/" + s.job ? s.order : s.existing
         }
-        try await work.replaceUnit(check.approval)
+        let saved = try await work.replaceUnit(check.approval)
         let copy = try api.restore()
         XCTAssertNil(try copy.reviewPlate(check.approval))
         XCTAssertFalse(api.storage.records.keys.contains { $0.hasSuffix("\nfiles\n" + plate.id) })
         XCTAssertEqual(copy.queue.count, 1)
         let selection = try XCTUnwrap(copy.queue.first)
         XCTAssertFalse(group.map(\.id).contains(selection.id))
+        XCTAssertEqual(saved.id, selection.id)
         XCTAssertEqual(selection.str("idempotency_key"), selection.id)
         XCTAssertEqual(selection.str("if_match"), "\"2\"")
         XCTAssertEqual(selection.str("method"), "PATCH")

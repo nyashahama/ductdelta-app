@@ -353,6 +353,7 @@ fun FieldModel.MediaImage(
     manual: Boolean = false,
     local: Boolean = false,
     queued: Record? = null,
+    plate: UnitApproval? = null,
     queuedState: ((Boolean) -> Unit)? = null,
     draft: PhotoGallery? = null,
 ) {
@@ -368,6 +369,7 @@ fun FieldModel.MediaImage(
                 when {
                     draft != null -> workspace.draftImage(draft.entries[draft.index])
                     local -> checkNotNull(workspace.stagedMedia(id))
+                    plate != null -> checkNotNull(workspace.reviewPlate(plate))
                     queued != null ->
                         workspace.capture(queued)
                             ?: run {
@@ -396,7 +398,9 @@ fun FieldModel.MediaImage(
     if (picture == null) {
         if (failed)
             Copy(
-                if (queued != null) "This phone couldn’t open the saved photo."
+                if (plate != null)
+                    "Check the actual nameplate. This phone couldn’t open the saved photo."
+                else if (queued != null) "This phone couldn’t open the saved photo."
                 else if (draft == null) "Image unavailable. Reconnect and refresh."
                 else "This draft photo is no longer available."
             )

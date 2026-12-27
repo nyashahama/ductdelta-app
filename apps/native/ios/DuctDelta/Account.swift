@@ -359,6 +359,9 @@ extension FieldScreen {
             let snapshot = workspace.queueReview(key)
             let discard = rows.first(where: { $0["error"] != nil }).flatMap { workspace.refusedEvent($0) }
             panel {
+                if let match = workspace.unitReplacement(key) {
+                    MatchingUnit(m: m, review: match).id(match.approval)
+                }
                 ForEach(group, id: \.id) { change in
                     if let label = labels[change.id] { syncRow(change, key, discard, label, snapshot) }
                 }
@@ -400,7 +403,7 @@ extension FieldScreen {
                 m.perform { try workspace.dismissCancellation(change.id, resource) }
             }
         }
-        if change.str("blob") == "photo" || change["capture_issue"] != nil {
+        if change["existing_unit"] == nil && (change.str("blob") == "photo" || change["capture_issue"] != nil) {
             SavedUpload(m: m, row: change, snapshot: snapshot).id(snapshot).id(change.id)
         }
         if change["speech_after"] != nil { copy("Saved. Waiting for a transcript. You can type instead.") }
@@ -442,7 +445,7 @@ extension FieldScreen {
                     CopyButton(refusedClose ? "Copy unsent report" : "Copy details", review.text)
                 }
             }
-            if !refused && review.canRecover {
+            if !refused && review.canRecover && change["existing_unit"] == nil {
                 Confirm(
                     "Move to draft",
                     "Move this rejected work into an editable draft? Any linked unit selection moves with it. Nothing is sent."

@@ -408,6 +408,9 @@ fun FieldModel.Profile() {
                 val snapshot = workspace.queueReview(resource)
                 val discard = group.firstNotNullOfOrNull { workspace.refusedEvent(it) }
                 Panel {
+                    workspace.unitReplacement(resource)?.let { match ->
+                        key(match.approval) { MatchingUnit(match) }
+                    }
                     for (row in group) {
                         val body = row.obj("body")
                         val contents =
@@ -449,7 +452,10 @@ fun FieldModel.Profile() {
                                 perform { workspace.dismissCancellation(row.id, resource) }
                             }
                         }
-                        if (row.str("blob") == "photo" || row.has("capture_issue"))
+                        if (
+                            !row.has("existing_unit") &&
+                                (row.str("blob") == "photo" || row.has("capture_issue"))
+                        )
                             key(row.id, snapshot) { SavedUpload(row, snapshot) }
                         if (row.has("speech_after"))
                             Copy("Saved. Waiting for a transcript. You can type instead.")
@@ -502,7 +508,7 @@ fun FieldModel.Profile() {
                                             review.text,
                                         )
                                 }
-                                if (!refused && review.canRecover)
+                                if (!refused && review.canRecover && !row.has("existing_unit"))
                                     Confirm(
                                         "Move to draft",
                                         "Move this rejected work into an editable draft? Any linked unit selection moves with it. Nothing is sent.",

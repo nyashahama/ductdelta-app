@@ -20,6 +20,7 @@ class UnitTransferTests {
         val file = byteArrayOf(1, 2, 3)
         work.enqueueWithCapture(group, plate.id, file, "photo")
         val check = requireNotNull(work.unitReplacement(s.job))
+        assertNull(work.capture(plate))
         assertArrayEquals(file, work.reviewPlate(check.approval))
         api.request = { path, _ ->
             if (path == "/jobs/" + s.job) s.order
@@ -29,13 +30,14 @@ class UnitTransferTests {
         assertEquals(group.map { it.id }, work.queue.map { it.id })
         assertArrayEquals(file, work.reviewPlate(check.approval))
         api.request = { path, _ -> if (path == "/jobs/" + s.job) s.order else s.existing }
-        work.replaceUnit(check.approval)
+        val saved = work.replaceUnit(check.approval)
         val copy = api.restore()
         assertNull(copy.reviewPlate(check.approval))
         assertFalse(api.storage.records.keys.any { it.endsWith("\nfiles\n" + plate.id) })
         assertEquals(1, copy.queue.size)
         val selection = copy.queue.single()
         assertFalse(selection.id in group.map { it.id })
+        assertEquals(saved.id, selection.id)
         assertEquals(selection.id, selection.str("idempotency_key"))
         assertEquals("\"2\"", selection.str("if_match"))
         assertEquals("PATCH", selection.str("method"))

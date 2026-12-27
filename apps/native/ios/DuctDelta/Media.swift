@@ -334,6 +334,7 @@ struct MediaImage: View {
     var manual = false
     var local = false
     var queued: Record? = nil
+    var plate: UnitApproval? = nil
     var queuedState: ((Bool) -> Void)? = nil
     var draft: PhotoGallery? = nil
     @State private var selection: PhotoGallery?
@@ -359,11 +360,13 @@ struct MediaImage: View {
                     }
             } else if failure {
                 copy(
-                    queued != nil
-                        ? "This phone couldn’t open the saved photo."
-                        : draft == nil
-                            ? "Image unavailable. Reconnect and refresh."
-                            : "This draft photo is no longer available.")
+                    plate != nil
+                        ? "Check the actual nameplate. This phone couldn’t open the saved photo."
+                        : queued != nil
+                            ? "This phone couldn’t open the saved photo."
+                            : draft == nil
+                                ? "Image unavailable. Reconnect and refresh."
+                                : "This draft photo is no longer available.")
             } else {
                 ProgressView()
             }
@@ -376,6 +379,12 @@ struct MediaImage: View {
                     bytes = try workspace.draftImage(draft.entries[draft.index])
                 } else if local {
                     guard let data = try workspace.stagedMedia(id) else {
+                        failure = true
+                        return
+                    }
+                    bytes = data
+                } else if let plate {
+                    guard let data = try workspace.reviewPlate(plate) else {
                         failure = true
                         return
                     }

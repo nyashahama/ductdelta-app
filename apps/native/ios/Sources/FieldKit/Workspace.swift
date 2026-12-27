@@ -495,12 +495,12 @@ final class Workspace {
         guard let match = unitReplacement(confirmation.queue.resource), match.approval == confirmation,
             match.hasPhoto
         else { return nil }
-        return try capture(match.creation)
+        return try storage.read(scope + "\nfiles\n" + match.creation.id)
     }
 
     // Check both records online. The link and optional draft are saved in
     // one journal write. No close request or old request ID can pass through.
-    func replaceUnit(_ confirmation: UnitApproval) async throws {
+    @discardableResult func replaceUnit(_ confirmation: UnitApproval) async throws -> Record {
         let changed = ServiceError("The job, equipment or report changed. Review Sync again.")
         let id = confirmation.queue.resource
         func reviewed() throws -> UnitReplacement {
@@ -525,6 +525,10 @@ final class Workspace {
             assignedWork(job, profile.obj("user").id), firstRepairHistory(job), job.str("asset_id").isEmpty,
             job.obj("asset").isEmpty
         else { throw changed }
+        let patch = change(
+            id, "/jobs/" + id, ["asset_id": verified.id], method: "PATCH", version: job.int("version")
+        )
+        .adding(["unit_preview": verified])
         try cache.withCurrentAccess(ticket) {
             let review = try reviewed()
             let cached = try cache.read(path)
@@ -532,10 +536,6 @@ final class Workspace {
                 cached.int("site_version") <= verified.int("site_version"),
                 samePreview(review.existing, verified)
             else { throw changed }
-            let patch = change(
-                id, "/jobs/" + id, ["asset_id": verified.id], method: "PATCH", version: job.int("version")
-            )
-            .adding(["unit_preview": verified])
             var edits = drafts
             if let source = confirmation.draft { edits.removeValue(forKey: source.key) }
             if let fields = review.fields { edits[review.target.draft] = fields }
@@ -543,6 +543,7 @@ final class Workspace {
             try persist(other + [patch], edits)
             if review.hasPhoto { try? storage.write(scope + "\nfiles\n" + review.creation.id, nil) }
         }
+        return patch
     }
 
     func recoverChange(_ row: Record, generation: Int) async throws -> Route {
@@ -854,7 +855,8 @@ final class Workspace {
     func capture(_ row: Record) throws -> Data? {
         guard signedIn, !updateRequired, validSession(origin, profile),
             let saved = queue.first(where: { $0.id == row.id && $0["blob"] != nil }),
-            saved["capture_issue"] == nil || captureRecovery(row) != nil
+            saved["existing_unit"] == nil,
+            saved["capture_issue"] == nil && row["capture_issue"] == nil || captureRecovery(row) != nil
         else { return nil }
         return try storage.read(scope + "\nfiles\n" + row.id)
     }

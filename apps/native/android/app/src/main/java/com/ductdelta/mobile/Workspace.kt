@@ -735,11 +735,11 @@ class Workspace(
     fun reviewPlate(confirmation: UnitApproval): ByteArray? {
         val match = unitReplacement(confirmation.queue.resource) ?: return null
         if (!match.hasPhoto || match.approval != confirmation) return null
-        return capture(match.creation)
+        return storage.read("$scope\nfiles\n" + match.creation.id)
     }
 
     // Save the new link and any draft together only after a live recheck.
-    suspend fun replaceUnit(confirmation: UnitApproval) {
+    suspend fun replaceUnit(confirmation: UnitApproval): Record {
         fun changed(): Nothing =
             throw ServiceError(0, "The job, equipment or report changed. Review Sync again.")
         val id = confirmation.queue.resource
@@ -769,6 +769,9 @@ class Workspace(
                 job.obj("asset").length() != 0
         )
             changed()
+        val patch =
+            change(id, "/jobs/$id", obj("asset_id" to verified.id), "PATCH", job.int("version"))
+                .put("unit_preview", verified)
         cache.withCurrentAccess(ticket) {
             val review = reviewed()
             val cached = cache.read(path)
@@ -778,9 +781,6 @@ class Workspace(
                     !samePreview(review.existing, verified)
             )
                 changed()
-            val patch =
-                change(id, "/jobs/$id", obj("asset_id" to verified.id), "PATCH", job.int("version"))
-                    .put("unit_preview", verified)
             val edits = json(drafts.toString())
             confirmation.draft?.let { edits.remove(it.key) }
             review.fields?.let { edits.put(review.target.draft, Record(it)) }
@@ -789,6 +789,7 @@ class Workspace(
             if (review.hasPhoto)
                 runCatching { storage.write("$scope\nfiles\n" + review.creation.id, null) }
         }
+        return patch
     }
 
     suspend fun recoverChange(row: Record, generation: Long): Route {
@@ -1163,7 +1164,12 @@ class Workspace(
     fun capture(row: Record): ByteArray? {
         if (!signedIn || updateRequired || !validSession(origin, profile)) return null
         val saved = queue.singleOrNull { it.id == row.id && it.has("blob") } ?: return null
-        if (saved.has("capture_issue") && captureRecovery(row) == null) return null
+        if (
+            saved.has("existing_unit") ||
+                (saved.has("capture_issue") || row.has("capture_issue")) &&
+                    captureRecovery(row) == null
+        )
+            return null
         return storage.read("$scope\nfiles\n" + row.id)
     }
 

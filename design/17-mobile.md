@@ -172,6 +172,9 @@ source paths, schema and web checks describe the earlier client.
   the failed group with one new selection in the same local write that
   preserves the draft. Release the reviewed local photo after that save.
   The technician must check and submit the report again.
+  Offer Review matching unit on the job and in Sync. Stack the two sites
+  and equipment labels, flag different sites or models, show the full
+  draft, and make the reviewed nameplate available to enlarge on request.
 - Inside New job, give the site picker the full form area. Back or Cancel
   search returns to the original issue and site. On return, dismiss the
   search keyboard and show the chosen address above the footer. Focus a

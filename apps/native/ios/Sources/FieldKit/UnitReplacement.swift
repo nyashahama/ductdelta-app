@@ -43,7 +43,8 @@ private func heldManualFields(_ row: Record, _ job: String, _ unit: String) -> [
 
 extension Workspace {
     func unitReplacement(_ id: String) -> UnitReplacement? {
-        guard let snapshot = queueReview(id), !snapshot.unconfirmed, (2...3).contains(snapshot.count),
+        guard queue.first(where: { $0.str("resource_id") == id })?["existing_unit"] != nil,
+            let snapshot = queueReview(id), !snapshot.unconfirmed, (2...3).contains(snapshot.count),
             let context = reportContext(id)
         else { return nil }
         let job = context.job

@@ -236,6 +236,7 @@ fun FieldModel.WorkOrder() {
                     Link("Visit log") { go(Page.LOG, item.session, item.job) }
             } else if (job.flag("pending")) {
                 val target = workspace.firstUnitRepairRoute(job)
+                val matchingUnit = workspace.unitReplacement(id)
                 if (job.flag("can_identify")) {
                     Copy("Saved on this phone. Identify the equipment now or after sync.")
                     Action("Identify unit") { go(Page.IDENTIFY, id, version = version) }
@@ -248,6 +249,11 @@ fun FieldModel.WorkOrder() {
                         go(Page.REPAIR, target.id, target.context, target.version)
                     }
                     Action("Check sync", false) { go(Page.SYNC) }
+                } else if (matchingUnit != null) {
+                    Copy(
+                        "This serial number is already on file. Compare the sites before linking the unit."
+                    )
+                    Action("Review matching unit") { go(Page.SYNC, matchingUnit.creation.id) }
                 } else {
                     Alert(
                         if (job.flag("refused")) "Review changes that couldn’t sync."

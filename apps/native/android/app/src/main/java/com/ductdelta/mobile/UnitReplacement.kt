@@ -58,6 +58,7 @@ private fun heldManualFields(row: Record, job: String, unit: String): Map<String
 }
 
 fun Workspace.unitReplacement(id: String): UnitReplacement? {
+    if (queue.firstOrNull { it.str("resource_id") == id }?.has("existing_unit") != true) return null
     val snapshot = queueReview(id) ?: return null
     if (snapshot.unconfirmed || snapshot.count !in 2..3) return null
     val (job, blocked) = reportContext(id) ?: return null

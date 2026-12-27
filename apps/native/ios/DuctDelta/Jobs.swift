@@ -168,6 +168,9 @@ extension FieldScreen {
                     m.go(.repair, target.id, target.context, target.version)
                 }
                 action("Check sync", primary: false) { m.go(.sync) }
+            } else if let match = workspace.unitReplacement(id) {
+                copy("This serial number is already on file. Compare the sites before linking the unit.")
+                action("Review matching unit") { m.go(.sync, match.creation.id) }
             } else {
                 warning(
                     data.flag("refused")
