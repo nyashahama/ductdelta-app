@@ -5,6 +5,9 @@ struct DuctDeltaApp: App {
     @State private var model: FieldModel
 
     init() {
+        Task.detached(priority: .utility) {
+            VoiceScratch.current.clean(in: FileManager.default.temporaryDirectory)
+        }
         let configured = Bundle.main.object(forInfoDictionaryKey: "DuctDeltaOrigin") as? String ?? ""
         #if DEBUG
         let origin = canonicalOrigin(configured.fallback("http://127.0.0.1:8787"), debug: true) ?? ""

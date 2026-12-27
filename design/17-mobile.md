@@ -182,6 +182,10 @@ source paths, schema and web checks describe the earlier client.
   transcribed as a symptom, submitted as an answer or saved as a visit note.
   Slide-away, interruption and a cancelled permission request must discard
   the attempt. Reaching the time limit offers a separate choice.
+  Name temporary voice clips for their launch and take. When reopening,
+  remove only abandoned native clips from previous launches. Never sweep
+  saved evidence or the current recording. Protect the file on iPhone
+  before starting the microphone.
 - Bind manual references to the verified equipment model. Identify the
   selected manual when searching and preserve short codes and punctuation.
   Distinguish missing pages from unavailable scans. Local text and diagrams

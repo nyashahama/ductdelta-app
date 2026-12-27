@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.delay
 
@@ -38,7 +37,7 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val send by rememberUpdatedState(onRecord)
-    val file = remember { File(context.cacheDir, uuid7() + ".m4a") }
+    val file = remember { VoiceScratch.current.next(context.cacheDir) }
     val gate = remember { VoiceGate() }
     var take by remember { mutableStateOf<UUID?>(null) }
     var waiting by remember { mutableStateOf<UUID?>(null) }

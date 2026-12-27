@@ -41,17 +41,16 @@ import kotlinx.coroutines.*
 // files awaiting an earlier-version import are in separate directories.
 fun cleanCaptureCache(context: Context) {
     val cache = context.cacheDir
+    VoiceScratch.current.clean(cache)
     val stale = System.currentTimeMillis() - 86_400_000L
-    for ((dir, ext) in listOf(cache to "m4a", File(cache, "capture") to "jpg")) {
-        dir.listFiles()?.forEach { file ->
-            if (
-                file.isFile &&
-                    file.extension == ext &&
-                    file.lastModified() < stale &&
-                    runCatching { UUID.fromString(file.nameWithoutExtension) }.isSuccess
-            )
-                file.delete()
-        }
+    File(cache, "capture").listFiles()?.forEach { file ->
+        if (
+            file.isFile &&
+                file.extension == "jpg" &&
+                file.lastModified() < stale &&
+                runCatching { UUID.fromString(file.nameWithoutExtension) }.isSuccess
+        )
+            file.delete()
     }
 }
 

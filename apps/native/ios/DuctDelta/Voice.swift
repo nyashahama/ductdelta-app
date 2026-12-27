@@ -162,7 +162,7 @@ struct Voice: View {
     }
 
     private func start(_ id: UUID) {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(uuid7() + ".m4a")
+        let url = VoiceScratch.current.next(in: FileManager.default.temporaryDirectory)
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record)
@@ -173,6 +173,9 @@ struct Voice: View {
                     AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 1,
                     AVEncoderBitRateKey: 64000,
                 ])
+            guard recorder.prepareToRecord() else { throw ServiceError("Recording unavailable.") }
+            try FileManager.default.setAttributes(
+                [.protectionKey: FileProtectionType.complete], ofItemAtPath: recorder.url.path)
             guard recorder.record(forDuration: 60) else { throw ServiceError("Recording unavailable.") }
             audio = recorder
             elapsed = 0
