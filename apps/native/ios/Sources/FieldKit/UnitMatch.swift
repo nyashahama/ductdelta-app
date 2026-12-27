@@ -21,15 +21,35 @@ private let previewKeys = [
     "id", "version", "site_id", "site_version", "site_name", "site_address",
     "manufacturer_text", "model_text", "serial", "refrigerant", "voltage", "equipment_model_id",
 ]
-private func unitPreview(_ unit: Record) -> Record {
+func unitPreview(_ unit: Record) -> Record {
     unit.filter { previewKeys.contains($0.key) }
 }
 
-private func samePreview(_ first: Record, _ second: Record) -> Bool {
+func samePreview(_ first: Record, _ second: Record) -> Bool {
     previewKeys.allSatisfy { key in
         if key == "version" || key == "site_version" { return first.int(key) == second.int(key) }
         return first.str(key).utf8.elementsEqual(second.str(key).utf8)
     }
+}
+
+// A conflict can also mean a reused request key. Require the exact
+// equipment key and a different ID before keeping a location.
+func unitConflict(_ row: Record, _ supplied: Record? = nil, blocked: Set<String> = []) -> Record? {
+    let current = supplied ?? row.obj("existing_unit")
+    let body = row.obj("body")
+    let key = UnitKey(
+        manufacturer: body.str("manufacturer_text").trimmed, serial: body.str("serial").trimmed, tenant: "")
+    guard row.int("status") == 409, row.str("path") == "/v1/assets", row.str("method") == "POST",
+        UUID(uuidString: row.str("resource_id")) != nil, UUID(uuidString: body.id) != nil,
+        UUID(uuidString: body.str("site_id")) != nil, !body.str("model_text").trimmed.isEmpty,
+        !key.manufacturer.isEmpty, !key.serial.isEmpty, current["tenant_id"] == nil,
+        body.id.lowercased() != current.id.lowercased(), key.matches(current, blocked),
+        ["site_address", "voltage", "refrigerant", "equipment_model_id"].allSatisfy({
+            current[$0] == nil || current[$0] is NSNull || current[$0] is String
+        }),
+        current.str("equipment_model_id").isEmpty || UUID(uuidString: current.str("equipment_model_id")) != nil
+    else { return nil }
+    return unitPreview(current)
 }
 
 extension Workspace {

@@ -162,6 +162,9 @@ source paths, schema and web checks describe the earlier client.
   selected manual when searching and preserve short codes and punctuation.
   Distinguish missing pages from unavailable scans. Local text and diagrams
   remain usable across a restart without a connection.
+- For a refused new unit, keep the returned site and equipment details
+  only for a different unit with the same manufacturer and exact serial.
+  Apply the same check to a conflict imported from the earlier phone app.
 - Inside New job, give the site picker the full form area. Back or Cancel
   search returns to the original issue and site. On return, dismiss the
   search keyboard and show the chosen address above the footer. Focus a

@@ -124,6 +124,7 @@ class EarlierWork(val rows: List<Record>, val notes: List<Record>, val owner: St
                         runCatching { json(item.str("server_current")) }
                             .getOrNull()
                             ?.let { current ->
+                                unitConflict(row, current)?.let { row.put("existing_unit", it) }
                                 repairConflict(row, current)?.let {
                                     row.put("confirmed_repair", it.summary)
                                 }

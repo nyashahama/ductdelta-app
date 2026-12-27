@@ -49,6 +49,50 @@ private val previewKeys =
         "equipment_model_id",
     )
 
+internal fun unitPreview(unit: Record) = Record(unit, previewKeys)
+
+internal fun samePreview(first: Record, second: Record) =
+    previewKeys.all { key ->
+        if (key == "version" || key == "site_version") first.int(key) == second.int(key)
+        else first.str(key) == second.str(key)
+    }
+
+// An idempotency conflict alone does not identify a duplicate unit.
+fun unitConflict(
+    row: Record,
+    supplied: Record? = null,
+    blocked: Set<String> = emptySet(),
+): Record? {
+    val current = supplied ?: row.obj("existing_unit")
+    val body = row.obj("body")
+    val key =
+        UnitKey(
+            mapOf("manufacturer" to body.str("manufacturer_text"), "serial" to body.str("serial")),
+            "",
+        )
+    if (
+        row.int("status") != 409 ||
+            row.str("path") != "/v1/assets" ||
+            row.str("method") != "POST" ||
+            !identifier.matches(row.str("resource_id")) ||
+            !identifier.matches(body.id) ||
+            !identifier.matches(body.str("site_id")) ||
+            body.str("model_text").isBlank() ||
+            key.manufacturer.isBlank() ||
+            key.serial.isBlank() ||
+            current.has("tenant_id") ||
+            body.id.equals(current.id, ignoreCase = true) ||
+            !key.matches(current, blocked) ||
+            listOf("site_address", "voltage", "refrigerant", "equipment_model_id").any {
+                !current.isNull(it) && current.opt(it) !is String
+            } ||
+            (current.str("equipment_model_id").isNotEmpty() &&
+                !identifier.matches(current.str("equipment_model_id")))
+    )
+        return null
+    return unitPreview(current)
+}
+
 // Consult the complete job before the cache hides inaccessible repairs or diagnoses.
 private fun Workspace.matchAccess(route: Route, generation: Long, replacing: String): Set<String> {
     expireIfNeeded()
@@ -162,7 +206,7 @@ suspend fun Workspace.unitMatch(
     val model = fields["model"].orEmpty().trim()
     return obj(
         "unit_match" to true,
-        "items" to JSONArray().put(Record(unit, previewKeys)),
+        "items" to JSONArray().put(unitPreview(unit)),
         "saved" to saved,
         "model_changed" to
             (model.isNotEmpty() && model.lowercase() != unit.str("model_text").trim().lowercase()),
@@ -199,11 +243,12 @@ fun Workspace.unitMatchSelection(
     val latest = restored(path, review).rows("items").singleOrNull() ?: matchChanged()
     if (
         !key.matches(latest, blocked) ||
-            previewKeys.any { offered.opt(it) != unit.opt(it) || offered.opt(it) != latest.opt(it) }
+            !samePreview(offered, unit) ||
+            !samePreview(offered, latest)
     )
         matchChanged()
     return change(route.id, route.path, obj("asset_id" to unit.id), "PATCH", route.version)
-        .put("unit_preview", Record(latest, previewKeys))
+        .put("unit_preview", unitPreview(latest))
 }
 
 suspend fun FieldModel.reviewUnitMatch(): Boolean {

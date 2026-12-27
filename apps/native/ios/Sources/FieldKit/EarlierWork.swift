@@ -117,10 +117,10 @@ struct EarlierWork {
                     }
                 }
                 if code == 409, let value = item["server_current"] as? String,
-                    let current = try? JSONSerialization.jsonObject(with: Data(value.utf8)) as? Record,
-                    let confirmed = repairConflict(row, current)
+                    let current = try? JSONSerialization.jsonObject(with: Data(value.utf8)) as? Record
                 {
-                    row["confirmed_repair"] = confirmed.summary
+                    row["confirmed_repair"] = repairConflict(row, current)?.summary
+                    row["existing_unit"] = unitConflict(row, current)
                 }
             }
             changes.append(row)

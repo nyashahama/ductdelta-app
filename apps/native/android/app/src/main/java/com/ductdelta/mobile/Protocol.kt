@@ -112,12 +112,18 @@ fun reconcile(queue: List<Record>, results: List<Record>): List<Record> {
                     row.adding(obj("error" to refusal(status, problem), "status" to status))
                 failed.remove("awaiting_confirmation")
                 failed.remove("confirmed_repair")
+                failed.remove("existing_unit")
                 failed.remove("capture_issue")
-                refusedCapture(failed, problem)?.let { return@mapNotNull it }
-                if (problem.str("code") == "conflict" && problem.int("status") == 409)
-                    repairConflict(failed, problem.obj("current"))?.let {
+                refusedCapture(failed, problem)?.let {
+                    return@mapNotNull it
+                }
+                if (problem.str("code") == "conflict" && problem.int("status") == 409) {
+                    val current = problem.obj("current")
+                    repairConflict(failed, current)?.let {
                         failed.put("confirmed_repair", it.summary)
                     }
+                    unitConflict(failed, current)?.let { failed.put("existing_unit", it) }
+                }
                 failed
             }
             else -> row

@@ -94,12 +94,13 @@ func reconcile(_ queue: [Record], _ results: [Record]) -> [Record] {
             var failed = row.adding(["error": refusal(status, problem), "status": status])
             failed.removeValue(forKey: "awaiting_confirmation")
             failed.removeValue(forKey: "confirmed_repair")
+            failed.removeValue(forKey: "existing_unit")
             failed.removeValue(forKey: "capture_issue")
             if let capture = refusedCapture(failed, problem) { return capture }
-            if problem.str("code") == "conflict", problem.int("status") == 409,
-                let matched = repairConflict(failed, problem.obj("current"))
-            {
-                failed["confirmed_repair"] = matched.summary
+            if problem.str("code") == "conflict", problem.int("status") == 409 {
+                let current = problem.obj("current")
+                failed["confirmed_repair"] = repairConflict(failed, current)?.summary
+                failed["existing_unit"] = unitConflict(failed, current)
             }
             return failed
         default: return row
