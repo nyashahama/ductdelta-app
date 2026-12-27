@@ -90,9 +90,8 @@ data class MeterScale(
         if (reading == null || tolerance == null) return ""
         if (!outside) return "Within range"
         val difference = max(0.0, abs(reading - target) - offset)
-        return formatReading(difference) +
-            " $label " +
-            if (reading > target) "above range" else "below range"
+        val amount = if (difference < 0.0005) "Less than 0.001" else formatReading(difference)
+        return amount + " $label " + if (reading > target) "above range" else "below range"
     }
 }
 
@@ -102,8 +101,15 @@ fun meterScale(expected: Record, unit: String, reading: Double?): MeterScale? {
     val original = (expected.opt("value") as? Number)?.toDouble() ?: return null
     val target = convertReading(original, source, unit) ?: return null
     val originalTolerance = (expected.opt("tolerance") as? Number)?.toDouble()
+    // Adding a narrow tolerance to a large target can erase it before subtraction.
     val tolerance =
-        originalTolerance?.let { convertReading(original + it, source, unit)?.minus(target) }
+        originalTolerance?.let { delta ->
+            when (source to unit) {
+                "degF" to "degC" -> delta * 5 / 9
+                "degC" to "degF" -> delta * 9 / 5
+                else -> convertReading(delta, source, unit)
+            }
+        }
     val measured = reading?.let { convertReading(it, unit, source) }
     val outside =
         measured != null &&

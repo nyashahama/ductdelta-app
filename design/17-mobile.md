@@ -230,6 +230,12 @@ source paths, schema and web checks describe the earlier client.
   On iPhone give History, both address actions and the photo controls
   at least 48 points of touch height. Include the space above and below
   the lettering in the button.
+- On the meter, convert the tolerance directly as a difference, without
+  adding it to the target. Compare in the original unit before rounding.
+  Round display labels to three decimal places with ties away from zero.
+  Keep a nonzero target or tolerance that would round to zero. For an
+  out-of-range difference that would round to zero, say Less than 0.001
+  with the selected unit and direction. Preserve the entered reading.
 - In an active visit, give the read-only log, note entry and More actions
   separate toolbar buttons. Use the shorter Visit title when text grows.
   The site heading and unit stay together above the check.

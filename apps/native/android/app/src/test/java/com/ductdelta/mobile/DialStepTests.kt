@@ -11,6 +11,31 @@ class DialStepTests {
         adjustReading(text, direction, unit, specs.getValue(unit))
 
     @Test
+    fun smallMeterDifferencesKeepTheirDirectionAndTheOriginalDecision() {
+        val expected = obj("value" to 1, "unit" to "inWC", "tolerance" to 0)
+        val above = meterScale(expected, "Pa", 249.088911)!!
+        val below = meterScale(expected, "Pa", 249.088909)!!
+        assertEquals("Less than 0.001 Pa above range", above.comparison("Pa"))
+        assertEquals("Less than 0.001 Pa below range", below.comparison("Pa"))
+        assertEquals("Within range", meterScale(expected, "Pa", 249.0889101)!!.comparison("Pa"))
+        assertEquals(
+            "0.001 in. WC above range",
+            meterScale(expected, "inWC", 1.001)!!.comparison("in. WC"),
+        )
+    }
+
+    @Test
+    fun meterLabelsRoundDecimalTiesAndKeepNarrowTolerances() {
+        assertEquals("0.501", formatReading(0.5005))
+        assertEquals("-0.501", formatReading(-0.5005))
+        assertEquals("0.00001", formatReading(0.00001))
+        val fine = obj("value" to 1e12, "unit" to "ohm", "tolerance" to 0.00001)
+        assertEquals("1000000000000 ± 0.00001 Ω", meterScale(fine, "ohm", null)!!.expected("Ω"))
+        val temperature = obj("value" to 68, "unit" to "degF", "tolerance" to 0.00018)
+        assertEquals("20 ± 0.0001 °C", meterScale(temperature, "degC", null)!!.expected("°C"))
+    }
+
+    @Test
     fun stepsInTheSelectedMeterUnitWithoutRounding() {
         assertEquals("160", step("165", -1, "Pa"))
         assertEquals("170", step("165", 1, "Pa"))

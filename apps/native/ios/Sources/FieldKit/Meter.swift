@@ -31,11 +31,12 @@ func convertReading(_ value: Double, _ from: String, _ to: String) -> Double? {
 
 func formatReading(_ value: Double) -> String {
     guard value.isFinite else { return "—" }
-    let rounded = (value * 1000).rounded() / 1000
-    let result = rounded == 0 ? value : rounded
-    return Decimal(string: String(result), locale: Locale(identifier: "en_US_POSIX")).map {
-        NSDecimalNumber(decimal: $0).stringValue
-    } ?? String(result)
+    // Round decimal ties consistently, including 0.5005 whose binary product falls just below 500.5.
+    let text = String(value)
+    guard var input = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")) else { return text }
+    var rounded = Decimal()
+    NSDecimalRound(&rounded, &input, 3, .plain)
+    return NSDecimalNumber(decimal: rounded == 0 ? input : rounded).stringValue
 }
 
 func pressMeterKey(_ text: String, _ key: Character) -> String {
@@ -90,7 +91,8 @@ struct MeterScale {
         guard let reading, tolerance != nil else { return "" }
         guard outside else { return "Within range" }
         let difference = max(0, abs(reading - target) - offset)
-        return formatReading(difference) + " " + label + (reading > target ? " above range" : " below range")
+        let amount = difference < 0.0005 ? "Less than 0.001" : formatReading(difference)
+        return amount + " " + label + (reading > target ? " above range" : " below range")
     }
 }
 
@@ -101,8 +103,13 @@ func meterScale(_ expected: Record, _ unit: String, _ reading: Double?) -> Meter
         let target = convertReading(original, source, unit)
     else { return nil }
     let originalTolerance = expected.number("tolerance")?.doubleValue
-    let tolerance = originalTolerance.flatMap { delta in
-        convertReading(original + delta, source, unit).map { $0 - target }
+    // Adding a narrow tolerance to a large target can erase it before subtraction.
+    let tolerance = originalTolerance.flatMap { delta -> Double? in
+        switch (source, unit) {
+        case ("degF", "degC"): return delta * 5 / 9
+        case ("degC", "degF"): return delta * 9 / 5
+        default: return convertReading(delta, source, unit)
+        }
     }
     var outside = false
     if let reading, let measured = convertReading(reading, unit, source), let originalTolerance {

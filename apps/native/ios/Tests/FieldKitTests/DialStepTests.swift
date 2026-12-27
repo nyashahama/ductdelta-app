@@ -15,6 +15,26 @@ final class DialStepTests: XCTestCase {
         adjustReading(text, direction, unit, specs[unit]!)
     }
 
+    func testSmallMeterDifferencesKeepTheirDirectionAndTheOriginalDecision() throws {
+        let expected: Record = ["value": 1, "unit": "inWC", "tolerance": 0]
+        let above = try XCTUnwrap(meterScale(expected, "Pa", 249.088911))
+        let below = try XCTUnwrap(meterScale(expected, "Pa", 249.088909))
+        XCTAssertEqual(above.comparison("Pa"), "Less than 0.001 Pa above range")
+        XCTAssertEqual(below.comparison("Pa"), "Less than 0.001 Pa below range")
+        XCTAssertEqual(meterScale(expected, "Pa", 249.0889101)?.comparison("Pa"), "Within range")
+        XCTAssertEqual(meterScale(expected, "inWC", 1.001)?.comparison("in. WC"), "0.001 in. WC above range")
+    }
+
+    func testMeterLabelsRoundDecimalTiesAndKeepNarrowTolerances() {
+        XCTAssertEqual(formatReading(0.5005), "0.501")
+        XCTAssertEqual(formatReading(-0.5005), "-0.501")
+        XCTAssertEqual(formatReading(0.00001), "0.00001")
+        let fine: Record = ["value": 1e12, "unit": "ohm", "tolerance": 0.00001]
+        XCTAssertEqual(meterScale(fine, "ohm", nil)?.expected("Ω"), "1000000000000 ± 0.00001 Ω")
+        let temperature: Record = ["value": 68, "unit": "degF", "tolerance": 0.00018]
+        XCTAssertEqual(meterScale(temperature, "degC", nil)?.expected("°C"), "20 ± 0.0001 °C")
+    }
+
     func testStepsInTheSelectedMeterUnitWithoutRounding() {
         XCTAssertEqual(step("165", -1, "Pa"), "160")
         XCTAssertEqual(step("165", 1, "Pa"), "170")
