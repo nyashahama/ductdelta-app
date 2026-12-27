@@ -173,7 +173,7 @@ private fun FieldModel.RestartNewJob() {
         title = { Heading("Discard this draft?") },
         text = { Copy("This removes the site choice and reported issue from this phone.") },
         confirmButton = {
-            AlertChoice("Discard draft", true) {
+            AlertChoice("Discard draft", danger = true) {
                 request = null
                 perform {
                     if (route.page != Page.NEW || newWorkFields(fields) != snapshot.fields)

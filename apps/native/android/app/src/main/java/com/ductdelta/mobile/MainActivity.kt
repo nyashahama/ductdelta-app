@@ -176,7 +176,7 @@ private fun FieldModel.FieldApp() {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Action("Save for later") { leaveIssue(false) }
                     Action("Keep editing", false) { showLeaveIssue = false }
-                    AlertChoice("Discard changes", true, Modifier.fillMaxWidth()) {
+                    AlertChoice("Discard changes", Modifier.fillMaxWidth(), danger = true) {
                         leaveIssue(true)
                     }
                 }
@@ -191,7 +191,7 @@ private fun FieldModel.FieldApp() {
                 Copy("Leaving loses your latest edits. Any earlier draft stays on this phone.")
             },
             confirmButton = {
-                AlertChoice("Leave without saving", true) {
+                AlertChoice("Leave without saving", danger = true) {
                     leaveFailedDraft(unsaved)
                     draftExit = null
                 }
@@ -204,7 +204,7 @@ private fun FieldModel.FieldApp() {
             title = { Heading("Discard report edits?") },
             text = { Copy("Your changes have not been sent.") },
             confirmButton = {
-                AlertChoice("Discard edits", true) {
+                AlertChoice("Discard edits", danger = true) {
                     showDiscard = false
                     leaveEditor()
                 }

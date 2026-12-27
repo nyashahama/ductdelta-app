@@ -59,8 +59,8 @@ internal fun FieldAlert(
 @Composable
 internal fun AlertChoice(
     label: String,
-    danger: Boolean = false,
     modifier: Modifier = Modifier,
+    danger: Boolean = false,
     choose: () -> Unit,
 ) {
     TextButton(choose, modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(8.dp)) {

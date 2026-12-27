@@ -550,7 +550,7 @@ fun Confirm(
                 Copy(if (removalContext != null) removalContext + "\n\n" + detail else detail)
             },
             confirmButton = {
-                AlertChoice(label, dangerous) {
+                AlertChoice(label, danger = dangerous) {
                     visible = false
                     confirm()
                 }
