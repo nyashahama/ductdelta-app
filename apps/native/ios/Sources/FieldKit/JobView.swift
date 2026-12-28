@@ -53,15 +53,15 @@ func jobView(_ original: Record, _ queue: [Record]) -> Record {
         }
     if !refused {
         if job.flag("cancelling") {
-            job["pending_operation"] = "Cancelling"
+            job["pending_operation"] = JobStrings.cancelling
         } else if rows.contains(where: { $0.str("path").hasSuffix("/abandon") }) {
-            job["pending_operation"] = "Ending diagnosis"
+            job["pending_operation"] = JobStrings.ending
         } else if rows.contains(where: { $0.str("path").hasSuffix("/close") }) {
-            job["pending_operation"] = "Closing"
+            job["pending_operation"] = JobStrings.closing
         } else if rows.contains(where: { $0.str("method") == "PATCH" && !$0.obj("body").str("asset_id").isEmpty }) {
-            job["pending_operation"] = "Selecting unit"
+            job["pending_operation"] = JobStrings.selecting
         } else if creating != nil {
-            job["pending_operation"] = "Creating job"
+            job["pending_operation"] = JobStrings.creating
         }
     }
     job["can_identify"] = !refused && creating != nil && rows.count == 1 && job.str("asset_id").isEmpty

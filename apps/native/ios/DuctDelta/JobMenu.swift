@@ -11,19 +11,19 @@ struct JobMenu: View {
             review = m.workspace.jobActions(m.record)
         } label: {
             toolbarIcon("ellipsis.circle")
-        }.accessibilityLabel("Manage job").disabled(m.busy)
+        }.accessibilityLabel(JobStrings.manage).disabled(m.busy)
             .sheet(item: $review) { item in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        heading("Manage job", 25)
+                        heading(JobStrings.manage, 25)
                         panel {
                             kicker(item.status)
                             copy(item.context, .ink, 17, true)
                         }
-                        action("Keep working", primary: false) { review = nil }
+                        action(JobStrings.keepWorking, primary: false) { review = nil }
                         if item.canCancel {
                             Confirm(
-                                "Cancel job", item.context + "\n\nRemove this job from active work?", danger: true
+                                JobStrings.cancel, JobStrings.removeQuestion(item.context), danger: true
                             ) {
                                 review = nil
                                 m.cancelJob(item)
@@ -34,7 +34,7 @@ struct JobMenu: View {
                                 m.go(.sync, item.refusalID)
                             }
                         } else if m.record.flag("pending") {
-                            link("Check sync", "arrow.triangle.2.circlepath") {
+                            link(AccountStrings.checkSync, "arrow.triangle.2.circlepath") {
                                 review = nil
                                 m.go(.sync)
                             }

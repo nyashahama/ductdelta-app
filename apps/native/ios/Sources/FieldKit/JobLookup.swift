@@ -78,7 +78,7 @@ extension Workspace {
         // Offline paging starts from a saved offset. Never use its first
         // page as a continuation of a server cursor or discard earlier hits.
         if page.flag("saved"), !ReadFilter(path).savedCursor {
-            throw ServiceError("Reconnect to load more jobs.")
+            throw ServiceError(DayStrings.reconnect)
         }
         let combined = page.adding(["items": previous.rows("items") + page.rows("items")])
         return try restored(key.path, combined)

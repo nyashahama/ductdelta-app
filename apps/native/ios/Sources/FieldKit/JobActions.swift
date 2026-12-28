@@ -12,14 +12,15 @@ struct JobActions: Identifiable, Equatable {
 }
 
 func jobStatus(_ job: Record, offline: Bool) -> String {
-    if !job.str("cancel_refusal").isEmpty { return "Cancellation needs review" }
-    if job.flag("refused") { return "Needs attention" }
+    if !job.str("cancel_refusal").isEmpty { return JobStrings.cancelReview }
+    if job.flag("refused") { return SyncStrings.attention }
     if job.flag("pending") {
         let operation =
-            job.flag("cancelling") ? "Cancelling" : job.str("pending_operation").fallback("Saving changes")
-        return offline ? operation + " · Waiting to send" : operation
+            job.flag("cancelling")
+            ? JobStrings.cancelling : job.str("pending_operation").fallback(JobStrings.saving)
+        return offline ? JobStrings.waiting(operation) : operation
     }
-    return job.str("status") == "in_progress" ? "In progress" : job.str("status").words
+    return job.str("status") == "in_progress" ? DayStrings.inProgress : job.str("status").words
 }
 
 // The original POST's UUIDv7 records the local creation time. The job ID
@@ -45,16 +46,16 @@ extension Workspace {
         let asset = withJobSite(job).obj("asset")
         let place = singleLine(asset.str("site_name")).fallback(singleLine(asset.str("site_address")))
         let issue = singleLine(job.str("reported_fault"))
-        var lines = reference.isEmpty ? [] : ["Work order " + reference]
-        lines.append(place.fallback(issue).fallback("New job"))
+        var lines = reference.isEmpty ? [] : [JobStrings.workOrder(reference)]
+        lines.append(place.fallback(issue).fallback(Page.new.title))
         if let time = openingTime(job) {
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.timeZone = TimeZone(identifier: profile.obj("tenant").str("time_zone")) ?? .gmt
             formatter.dateFormat = "d MMM yyyy, HH:mm:ss"
-            lines.append("Opened " + formatter.string(from: time))
+            lines.append(JobStrings.openedAt(formatter.string(from: time)))
         } else {
-            lines.append("Opening time unavailable")
+            lines.append(JobStrings.unknownTime)
         }
         return lines.joined(separator: "\n")
     }
@@ -92,7 +93,7 @@ extension Workspace {
         let creation = job.str("pending_creation")
         let refusal = queue.first { refusedCancellation($0, job.id) }
         let changed = [409, 412].contains(refusal?.int("status") ?? 0)
-        let label = changed ? "Job changed. Review the refused cancellation" : "Review the refused cancellation"
+        let label = changed ? JobStrings.refusedChanged : JobStrings.refused
         let tenant = profile.obj("tenant").id
         let allowed =
             signedIn && !updateRequired && validSession(origin, profile) && refusal == nil
@@ -114,12 +115,12 @@ extension Workspace {
             review.id == current.id, review.version == current.version, review.unit == current.unit,
             review.creation == current.creation, review.context == current.context
         else {
-            throw ServiceError("This job changed. Review it before cancelling.")
+            throw ServiceError(JobStrings.changedBeforeCancel)
         }
         if review.local { return try queueNewJobCancellation(job, epoch: review.generation) }
         let latest = try cached("/jobs/" + review.id)
         guard actionContext(latest) == review.context else {
-            throw ServiceError("The site changed. Review this job before cancelling.")
+            throw ServiceError(JobStrings.siteChanged)
         }
         try enqueue([change(review.id, "/jobs/\(review.id)/cancel", [:], version: review.version)])
     }
@@ -132,7 +133,7 @@ extension FieldModel {
             do { try workspace.queueJobCancellation(review, record) } catch let issue as ServiceError {
                 throw issue
             } catch {
-                throw ServiceError("Couldn’t save the cancellation. Check your phone’s storage and try again.")
+                throw ServiceError(JobStrings.cannotCancel)
             }
             try await open(Route(.day), replace: true, cachedDay: true)
             if !workspace.offline { resume() }

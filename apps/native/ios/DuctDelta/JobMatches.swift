@@ -9,33 +9,35 @@ extension FieldScreen {
         let history = key.history
         let more = !m.results.str("next_cursor").isEmpty
         if m.lead {
-            options([("me", "My work"), ("anyone", "All jobs")], key.scope) { set("assigned", $0) }
+            options([("me", SearchStrings.mine), ("anyone", SearchStrings.allJobs)], key.scope) {
+                set("assigned", $0)
+            }
         }
         if !history && key.term.isEmpty {
-            copy("Search by site, address, work order, issue, make, model or serial.")
+            copy(SearchStrings.hint)
         } else if !key.valid {
-            warning("Use 201 characters or fewer.")
+            warning(SearchStrings.limit)
         } else if !m.lookupFailure.isEmpty {
             warning(m.lookupFailure, danger: true)
-            action("Try again", primary: false) { m.retryLookup() }
+            action(CommonStrings.tryAgain, primary: false) { m.retryLookup() }
         } else {
-            let matches = rows.count == 1 && !more ? "1 match" : "\(rows.count)" + (more ? "+ matches" : " matches")
-            let visits = rows.count == 1 && !more ? "1 visit" : String(rows.count) + (more ? "+ visits" : " visits")
-            let savedTitle = history ? "Saved visits only" : "Saved jobs"
-            let checking = history ? "Checking visits…" : "Checking jobs…"
+            let matches = SearchStrings.matches(rows.count, more: more)
+            let visits = SearchStrings.visits(rows.count, more: more)
+            let savedTitle = history ? SearchStrings.savedVisits : SearchStrings.savedJobs
+            let checking = history ? SearchStrings.checkingVisits : SearchStrings.checkingJobs
             if m.checkingJobs {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small).accessibilityHidden(true)
-                    copy(rows.isEmpty ? checking : savedTitle + " · Checking…", .cobalt, 15, true)
+                    copy(rows.isEmpty ? checking : SearchStrings.checking(savedTitle), .cobalt, 15, true)
                 }
             } else if rows.isEmpty {
                 if history {
-                    copy(saved ? "No saved visits. Reconnect to check History." : "No completed or cancelled jobs.")
+                    copy(saved ? SearchStrings.noSavedVisits : SearchStrings.noHistory)
                 } else {
                     copy(
                         saved
-                            ? "No saved matches. Reconnect to search all jobs."
-                            : "No matching jobs. Try a shorter search.")
+                            ? SearchStrings.offlineEmpty
+                            : SearchStrings.noResults)
                 }
             } else {
                 copy(saved ? savedTitle : history ? visits : matches, .cobalt, 15, true)
@@ -59,10 +61,10 @@ extension FieldScreen {
                 }
             }
             if more && !m.checkingJobs {
-                action("Show more", primary: false) { m.moreJobs() }
+                action(CommonStrings.showMore, primary: false) { m.moreJobs() }
             }
             if saved && !m.checkingJobs {
-                action("Check for updates", primary: false) { m.retryLookup() }
+                action(SearchStrings.checkUpdates, primary: false) { m.retryLookup() }
             }
         }
     }
@@ -87,8 +89,8 @@ extension FieldScreen {
                     if history {
                         let identity = visitUnit(unit)
                         if !identity.serial.isEmpty {
-                            copy("S/N " + identity.serial, .ink, 16, true).accessibilityLabel(
-                                "Serial number " + identity.serial)
+                            copy(UnitStrings.shortSerial(identity.serial), .ink, 16, true).accessibilityLabel(
+                                UnitStrings.serialLabel(identity.serial))
                         }
                         copy(unit.str("site_address"), .muted, 15)
                         if identity.equipment != unit.site { copy(identity.equipment, .muted, 15) }
@@ -105,7 +107,7 @@ extension FieldScreen {
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityIdentifier("match-" + job.id)
             if let item = workspace.corrections(for: job.id).first {
-                action("Open unsent report") { m.go(.correct, item.id, item.job) }
+                action(ReportStrings.openUnsent) { m.go(.correct, item.id, item.job) }
             }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(14).background(
             Color.mist, in: RoundedRectangle(cornerRadius: 18))

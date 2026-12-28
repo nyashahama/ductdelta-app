@@ -2,29 +2,29 @@ import SwiftUI
 
 extension Dictionary where Key == String, Value == Any {
     var historyID: String { str("job_id") }
-    var site: String { str("site_name").fallback(str("manufacturer_text")).fallback("Unit to identify") }
+    var site: String { str("site_name").fallback(str("manufacturer_text")).fallback(JobStrings.needsUnit) }
 }
 
 extension FieldScreen {
     private func dayHeader(_ orders: [Record], _ more: Bool) -> some View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                kicker(m.dayCheck != nil ? "Checking saved jobs" : m.format(Date(), "EEEE, d MMMM"))
+                kicker(m.dayCheck != nil ? DayStrings.checkingSaved : m.format(Date(), "EEEE, d MMMM"))
                 Button {
                     m.go(.history, "", field("assigned"))
                 } label: {
-                    Text("History").font(.custom("Geist-SemiBold", size: 16)).fieldTapTarget()
+                    Text(Page.history.title).font(.custom("Geist-SemiBold", size: 16)).fieldTapTarget()
                 }
             }
             HStack(spacing: 10) {
-                heading("Your day", 30)
+                heading(DayStrings.title, 30)
                 if !orders.isEmpty { DayJobPicker(m: m, orders: orders, more: more) }
                 Button {
                     m.go(.profile)
                 } label: {
                     technicianBadge
                 }
-                .buttonStyle(.plain).accessibilityLabel("Open profile")
+                .buttonStyle(.plain).accessibilityLabel(DayStrings.openProfile)
             }
         }
     }
@@ -33,38 +33,42 @@ extension FieldScreen {
         let orders = listJobs(data.rows("items"), workspace.queue, .day, "", false)
         dayHeader(orders, !data.str("next_cursor").isEmpty)
         if !workspace.earlierClear {
-            link("Review earlier work", "arrow.triangle.2.circlepath", "Earlier version of DuctDelta") {
+            link(DayStrings.reviewEarlier, "arrow.triangle.2.circlepath", DayStrings.earlierVersion) {
                 m.go(.sync)
             }
         }
         if m.lead {
-            link("Lead inbox", "envelope") { m.go(.inbox) }
-            options([("me", "My work"), ("anyone", "All jobs")], field("assigned").fallback("me")) {
+            link(Page.inbox.title, "envelope") { m.go(.inbox) }
+            options(
+                [("me", SearchStrings.mine), ("anyone", SearchStrings.allJobs)], field("assigned").fallback("me")
+            ) {
                 m.search($0 == "anyone" ? teamDayPath : dayPath)
             }
         }
         if m.dayCheck == nil && data.flag("saved") && !orders.isEmpty {
-            copy("Showing saved jobs.", .cobalt, 15, true)
+            copy(DayStrings.showingSaved, .cobalt, 15, true)
         }
         if orders.isEmpty && !m.busy {
-            heading((workspace.offline || data.flag("saved")) ? "No saved jobs here" : "No visits scheduled")
-            copy("Refresh to check for assignments or start a new job.")
-            action("New job", symbol: "plus") { m.go(.new) }
-            if !workspace.offline { action("Refresh schedule", primary: false) { m.resume() } }
+            heading((workspace.offline || data.flag("saved")) ? DayStrings.noSaved : DayStrings.empty)
+            copy(DayStrings.tryAgain)
+            action(Page.new.title, symbol: "plus") { m.go(.new) }
+            if !workspace.offline { action(DayStrings.refresh, primary: false) { m.resume() } }
         }
         let selected = m.dayOrder
         if !selected.id.isEmpty { activeDay(selected) }
-        jobGroup("In progress", orders.filter { $0.str("status") == "in_progress" && $0.id != selected.id })
-        jobGroup("Open jobs", orders.filter { !["closed", "cancelled", "in_progress"].contains($0.str("status")) })
-        jobGroup("Recently finished", orders.filter { ["closed", "cancelled"].contains($0.str("status")) })
+        jobGroup(DayStrings.inProgress, orders.filter { $0.str("status") == "in_progress" && $0.id != selected.id })
+        jobGroup(
+            DayStrings.openJobs,
+            orders.filter { !["closed", "cancelled", "in_progress"].contains($0.str("status")) })
+        jobGroup(DayStrings.recent, orders.filter { ["closed", "cancelled"].contains($0.str("status")) })
         if !data.str("next_cursor").isEmpty {
-            action("Show more", primary: false) { m.more() }
+            action(CommonStrings.showMore, primary: false) { m.more() }
         }
     }
 
     @ViewBuilder func jobGroup(_ label: String, _ jobs: [Record]) -> some View {
         let labels = workLabels(jobs.map { workspace.withJobSite($0) }, m.zone)
-        if !jobs.isEmpty && !label.isEmpty { kicker("\(label)   /   \(jobs.count)", .muted) }
+        if !jobs.isEmpty && !label.isEmpty { kicker(DayStrings.group(label, jobs.count), .muted) }
         ForEach(jobs, id: \.id) { job in
             let unit = workspace.withJobSite(job).obj("asset")
             panel(.mist) {
@@ -88,7 +92,7 @@ extension FieldScreen {
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("job-" + job.id)
                 if let item = workspace.corrections(for: job.id).first {
-                    action("Open unsent report") { m.go(.correct, item.id, item.job) }
+                    action(ReportStrings.openUnsent) { m.go(.correct, item.id, item.job) }
                 }
             }
         }
@@ -109,11 +113,11 @@ extension FieldScreen {
         let earlier = safetyLog(data)
         if earlier != nil || data.flag("_safety_reported") {
             warning(
-                "A safety concern was reported during an earlier diagnosis. Check the original equipment and consult your lead.",
+                JobStrings.safetyConcern,
                 danger: true)
         }
         if let log = earlier {
-            link("Review safety concern", "exclamationmark.triangle", m.format(log.str("ended_at"))) {
+            link(JobStrings.reviewConcern, "exclamationmark.triangle", m.format(log.str("ended_at"))) {
                 m.go(.log, log.id, data.id)
             }
         }
@@ -121,11 +125,11 @@ extension FieldScreen {
 
     @ViewBuilder private func unitManualLink(_ id: String, _ unit: Record) -> some View {
         if let target = unitManualRoute(id, unit) {
-            link("Unit manuals", "book", workspace.manuals.state.summary(unit) ?? "") {
+            link(JobStrings.manuals, "book", workspace.manuals.state.summary(unit) ?? "") {
                 m.go(.library, target.id, target.context)
             }
         } else {
-            copy("No matching manuals for this unit.", .muted, 15)
+            copy(JobStrings.noManual, .muted, 15)
             manualHelp
         }
     }
@@ -142,13 +146,13 @@ extension FieldScreen {
         heading(unit.site, 29)
         if let site = SiteAddress(unit.str("site_address")) { SiteAddressRow(site: site).id(site.text) }
         panel {
-            kicker("Reported issue")
-            copy(data.str("reported_fault").fallback("No issue recorded"), .ink, 19, true)
+            kicker(JobStrings.issue)
+            copy(data.str("reported_fault").fallback(JobStrings.noIssue), .ink, 19, true)
             copy([assignedToLabel(data, m.user.id), m.format(data.str("opened_at"))].joinedNonEmpty(), .muted, 15)
             if !unit.id.isEmpty && data.flag("pending") {
                 copy(unit.equipment, .ink, 16, true)
             } else if !unit.id.isEmpty {
-                link(unit.equipment, "wrench", "Unit details and history") { m.go(.unit, unit.id) }
+                link(unit.equipment, "wrench", JobStrings.history) { m.go(.unit, unit.id) }
             }
         }
         if !menu.refusalID.isEmpty {
@@ -157,29 +161,29 @@ extension FieldScreen {
         if let row = workspace.queue.first(where: {
             $0.str("resource_id") == id && workspace.repairComparison($0) != nil
         }) {
-            link("Review unsent report", "doc.text") { m.go(.sync, row.id) }
+            link(JobStrings.reviewUnsent, "doc.text") { m.go(.sync, row.id) }
         }
         if let item = workspace.corrections(for: id).first {
-            action("Open unsent report") { m.go(.correct, item.id, item.job) }
-            if !item.session.isEmpty { link("Visit log", "list.bullet") { m.go(.log, item.session, item.job) } }
+            action(ReportStrings.openUnsent) { m.go(.correct, item.id, item.job) }
+            if !item.session.isEmpty { link(Page.log.title, "list.bullet") { m.go(.log, item.session, item.job) } }
         } else if data.flag("pending") {
             if data.flag("can_identify") {
-                copy("Saved on this phone. Identify the equipment now or after sync.")
-                action("Identify unit") { m.go(.identify, id, "", version) }
+                copy(JobStrings.identifyOffline)
+                action(Page.identify.title) { m.go(.identify, id, "", version) }
             } else if let target = workspace.firstUnitRepairRoute(data) {
-                copy("Saved on this phone. The repair will sync after the job and unit.")
-                action(workspace.drafts[target.draft] == nil ? "Record repair" : "Resume repair draft") {
+                copy(JobStrings.repairOffline)
+                action(workspace.drafts[target.draft] == nil ? JobStrings.recordRepair : JobStrings.resumeRepair) {
                     m.go(.repair, target.id, target.context, target.version)
                 }
-                action("Check sync", primary: false) { m.go(.sync) }
+                action(AccountStrings.checkSync, primary: false) { m.go(.sync) }
             } else if let match = workspace.unitReplacement(id) {
-                copy("This serial number is already on file. Compare the sites before linking the unit.")
-                action("Review matching unit") { m.go(.sync, match.creation.id) }
+                copy(JobStrings.duplicate)
+                action(JobStrings.reviewMatch) { m.go(.sync, match.creation.id) }
             } else {
                 warning(
                     data.flag("refused")
-                        ? "Review changes that couldn’t sync." : "Saved on this phone. Sync before continuing.")
-                action("Check sync", primary: false) { m.go(.sync) }
+                        ? JobStrings.reviewSync : JobStrings.syncFirst)
+                action(AccountStrings.checkSync, primary: false) { m.go(.sync) }
             }
         }
         earlierSafety
@@ -187,45 +191,48 @@ extension FieldScreen {
         if mine && !data.flag("pending") {
             let repairs = workspace.repairLinks(data)
             if !data.str("asset_id").isEmpty && unit.id.isEmpty {
-                warning("Unit details unavailable. Refresh before continuing.")
+                warning(JobStrings.refreshUnit)
             } else if !unit.id.isEmpty {
                 if active {
-                    action(session.str("status") == "concluded" ? "Review diagnosis" : "Continue diagnosis") {
+                    action(
+                        session.str("status") == "concluded"
+                            ? JobStrings.reviewDiagnosis : JobStrings.continueDiagnosis
+                    ) {
                         m.go(.visit, session.id, id)
                     }
                 } else {
-                    action("Start diagnosis") { m.go(.start, id, unit.id, version) }
+                    action(Page.start.title) { m.go(.start, id, unit.id, version) }
                 }
                 action(repairs.title, primary: false) { m.go(.repair, id, unit.id, version) }
                 unitManualLink(data.str("asset_id"), unit)
                 if !active && data.strings("fix_record_ids").isEmpty && data.str("fix_record_id").isEmpty {
-                    link("Change unit", "pencil") { m.go(.identify, id, "", version) }
+                    link(ReadingStrings.changeUnit, "pencil") { m.go(.identify, id, "", version) }
                 }
             }
             ForEach(repairs.earlier, id: \.self) { source in
                 link(
-                    unit.id.isEmpty ? "View repair draft" : "Earlier repair draft", "doc.text",
-                    source.context == unit.id ? "Review saved work" : "Check unit"
+                    unit.id.isEmpty ? JobStrings.viewDraft : JobStrings.earlierRepair, "doc.text",
+                    source.context == unit.id ? JobStrings.reviewSaved : JobStrings.checkUnit
                 ) {
                     m.go(.repair, source.id, source.context, source.version)
                 }
             }
             if unit.id.isEmpty && data.str("asset_id").isEmpty {
-                action("Identify unit") { m.go(.identify, id, "", version) }
+                action(Page.identify.title) { m.go(.identify, id, "", version) }
             }
         }
         if let target = workspace.planRoute(data, id) {
             let title =
                 workspace.drafts[target.draft] != nil
-                ? "Continue follow-up draft"
-                : m.results.obj("pending").isEmpty ? "Leave a follow-up" : "Review follow-up"
+                ? JobStrings.followUpDraft
+                : m.results.obj("pending").isEmpty ? JobStrings.leaveFollowUp : JobStrings.reviewFollowUp
             link(title, "calendar") { m.go(.plan, id, target.context, target.version) }
         }
         historyLinks
         if !active || !mine, session.str("status") != "abandoned", session.str("job_id") == id,
             validEditID(session.id)
         {
-            link("Diagnosis log", "list.bullet") { m.go(.log, session.id, id) }
+            link(JobStrings.log, "list.bullet") { m.go(.log, session.id, id) }
         }
         if !mine && !unit.id.isEmpty { unitManualLink(data.str("asset_id"), unit) }
         visitLinks(visitIndex(id, data.rows("ended_diagnoses"), session, m.zone))
@@ -238,20 +245,20 @@ extension FieldScreen {
             if let site = SiteAddress(data.str("site_address")) { SiteAddressRow(site: site).id(site.text) }
             copy([data.str("refrigerant"), data.str("voltage"), data.str("installed_on")].joinedNonEmpty())
             if !data.str("nameplate_photo_key").isEmpty {
-                link("View nameplate", "photo") { gallery = .nameplate(route.id) }
+                link(JobStrings.nameplate, "photo") { gallery = .nameplate(route.id) }
             }
             unitManualLink(route.id, data)
         }
-        heading("Service history")
-        if data.rows("history").isEmpty { copy("No previous visits.") }
+        heading(JobStrings.serviceHistory)
+        if data.rows("history").isEmpty { copy(JobStrings.noVisits) }
         ForEach(data.rows("history"), id: \.historyID) { item in
             panel {
                 kicker([m.format(item.str("opened_at")), item.str("status").words].joinedNonEmpty())
                 copy(item.str("reported_fault"), .ink, 17, true)
                 copy(item.str("root_cause"))
-                if item.flag("can_open_job") { link("View job") { m.go(.job, item.str("job_id")) } }
+                if item.flag("can_open_job") { link(ReportStrings.viewJob) { m.go(.job, item.str("job_id")) } }
                 if !item.str("fix_record_id").isEmpty {
-                    link("View report") { m.go(.report, item.str("fix_record_id")) }
+                    link(JobStrings.viewReport) { m.go(.report, item.str("fix_record_id")) }
                 }
             }
         }
@@ -276,11 +283,11 @@ extension FieldScreen {
         HStack(spacing: 8) {
             switch diagnosisAction {
             case .begin:
-                requestAction("Start diagnosis", enabled: !m.issueText.trimmed.isEmpty) {
+                requestAction(Page.start.title, enabled: !m.issueText.trimmed.isEmpty) {
                     if diagnosisAction == .begin { m.startDiagnosis() }
                 }
             case .add:
-                requestAction("Add new observations to visit") {
+                requestAction(IssueStrings.addObservations) {
                     if diagnosisAction == .add { m.addToCurrent() }
                 }
             case .hidden: EmptyView()
@@ -295,26 +302,26 @@ extension FieldScreen {
         let existing = data.obj("session")
         let comparing = ["active", "concluded"].contains(existing.str("status"))
         if route.context != unit.id || !["open", "in_progress"].contains(data.str("status")) {
-            warning("The unit or job changed. Review the work order.")
+            warning(IssueStrings.changed)
         } else {
             heading(unit.site)
             copy(unit.equipment)
             if !unit.flag("has_manuals") {
                 warning(
-                    "There’s no matching manual. Suggested checks are unverified. Check the model and use verified references only."
+                    IssueStrings.unverified
                 )
             }
             if comparing && m.results.id != existing.id {
-                warning("Review the current visit before continuing.")
-                requestAction("Reload visit") { m.perform { try await m.load() } }
+                warning(IssueStrings.checkVisit)
+                requestAction(IssueStrings.reload) { m.perform { try await m.load() } }
             } else {
                 if comparing {
                     panel(.sky) {
-                        kicker("Diagnosis already started")
+                        kicker(IssueStrings.started)
                         copy(
                             m.results.rows("events").first { $0.str("kind") == "symptom" }?.obj("payload").str(
                                 "text") ?? "", .ink, 17, true)
-                        copy("Compare the original issue with your unsent observations below.")
+                        copy(IssueStrings.compare)
                     }
                 }
                 startEvidence(comparing)
@@ -325,12 +332,12 @@ extension FieldScreen {
     @ViewBuilder func startEvidence(_ comparing: Bool) -> some View {
         let entry = m.issueEntry
         input(
-            "symptom", comparing ? "Your observation" : "Confirm the symptom", "Describe what you noticed",
+            "symptom", comparing ? IssueStrings.observation : IssueStrings.confirm, IssueStrings.describe,
             lines: 3, initialValue: entry.reported)
         if entry.needsConfirmation {
-            Confirm("Use reported issue", entry.prompt, primary: false) { set("symptom", entry.reported) }
+            Confirm(IssueStrings.useReported, entry.prompt, primary: false) { set("symptom", entry.reported) }
         } else if entry.canRestore {
-            action("Use reported issue", primary: false) { set("symptom", entry.reported) }
+            action(IssueStrings.useReported, primary: false) { set("symptom", entry.reported) }
         }
 
         if !comparing && !reviewingAudio(m.fields) && field("issueAudio").isEmpty {
@@ -339,34 +346,34 @@ extension FieldScreen {
         if reviewingAudio(m.fields) {
             if m.fields["transcript"] != nil && !field("pendingAudio").trimmed.isEmpty {
                 let review = m.transcriptReview
-                input("transcript", "Review transcription", lines: 3, inlineWarning: review.warning)
+                input("transcript", IssueStrings.reviewTranscript, lines: 3, inlineWarning: review.warning)
                 copy(
                     comparing
-                        ? "Only approved words can be added to this visit."
-                        : "Review the words before you attach the recording. You can keep the text and remove the audio."
+                        ? IssueStrings.approvedOnly
+                        : IssueStrings.reviewAudio
                 )
                 if review.offersAppend {
-                    action("Append to symptom", primary: false, enabled: review.canAppend) {
+                    action(IssueStrings.append, primary: false, enabled: review.canAppend) {
                         m.approveVoice(append: true)
                     }
                 }
                 if let prompt = review.replacePrompt {
-                    Confirm("Replace symptom", prompt, primary: false) {
+                    Confirm(IssueStrings.replace, prompt, primary: false) {
                         m.approveVoice(append: false, confirmed: true)
                     }
                 } else {
                     action(
-                        review.offersAppend ? "Replace symptom" : "Use transcription", primary: false,
+                        review.offersAppend ? IssueStrings.replace : IssueStrings.useTranscript, primary: false,
                         enabled: review.canUse
                     ) {
                         m.approveVoice(append: false)
                     }
                 }
             } else if !comparing {
-                copy("Recording saved on this phone. Retry to get a transcript, or discard it and type the issue.")
-                requestAction("Retry transcription") { m.transcribe() }
+                copy(IssueStrings.saved)
+                requestAction(IssueStrings.retry) { m.transcribe() }
             }
-            link("Discard recording and type", danger: true) {
+            link(IssueStrings.discard, danger: true) {
                 m.removeIssueAudio()
                 Task { @MainActor in
                     await Task.yield()
@@ -377,9 +384,9 @@ extension FieldScreen {
             if !field("issueAudio").isEmpty {
                 copy(
                     comparing
-                        ? "Only the reviewed text can be added to an existing visit."
-                        : "Reviewed audio will be attached to the symptom.", .ink)
-                link("Remove audio and keep text", "minus.circle") { m.removeIssueAudio() }
+                        ? IssueStrings.textOnly
+                        : IssueStrings.attachAudio, .ink)
+                link(IssueStrings.removeAudio, "minus.circle") { m.removeIssueAudio() }
             }
             startAttachments(comparing)
         }
@@ -392,20 +399,24 @@ extension FieldScreen {
             let slot = photos[index]
             let file = field("_" + slot)
             panel {
-                kicker("Photo \(index + 1) of \(photos.count)")
+                kicker(IssueStrings.photo(index + 1, photos.count))
                 if let photos = workspace.draftGallery(route, file) {
                     MediaImage(workspace: workspace, id: file, address: "", draft: photos)
                         .id(file).frame(maxWidth: .infinity, minHeight: 196)
                 } else {
-                    copy("This draft photo is unavailable. Remove it and choose another.")
+                    copy(IssueStrings.missingPhoto)
                 }
                 if photos.count > 1 {
                     HStack {
-                        action("Previous", primary: false, enabled: index > 0) { issueImage = index - 1 }
-                        action("Next", primary: false, enabled: index + 1 < photos.count) { issueImage = index + 1 }
+                        action(CommonStrings.previous, primary: false, enabled: index > 0) {
+                            issueImage = index - 1
+                        }
+                        action(CommonStrings.next, primary: false, enabled: index + 1 < photos.count) {
+                            issueImage = index + 1
+                        }
                     }
                 }
-                link("Remove photo \(index + 1)", danger: true) {
+                link(IssueStrings.removePhoto(index + 1), danger: true) {
                     m.saveIssueFields(removingPhoto(m.fields, slot))
                     issueImage = max(0, index - 1)
                 }
@@ -415,22 +426,22 @@ extension FieldScreen {
             Photo(m: m, purpose: .issue)
         }
         if comparing {
-            Confirm("Continue without adding", "Discard this unsent issue and its photos?", danger: true) {
+            Confirm(IssueStrings.continueWithoutAdding, IssueStrings.discardQuestion, danger: true) {
                 m.perform { try await m.finishStart(m.results.id) }
             }
         } else {
             let report = workspace.drafts.obj(m.manualRepair.draft).str("symptom")
             if !photos.isEmpty || !field("issueAudio").isEmpty {
-                copy("A repair without diagnosis uses the text only. Your photos and recording stay in this draft.")
+                copy(IssueStrings.repairTextOnly)
             }
             if !report.isEmpty && !field("symptom").isEmpty && report != field("symptom") {
                 Confirm(
-                    "Close without diagnosis",
-                    "Replace the symptom in the saved repair draft? Other report fields will stay as entered.",
+                    IssueStrings.closeWithoutDiagnosis,
+                    IssueStrings.replaceSymptom,
                     primary: false
                 ) { m.closeWithoutDiagnosis() }
             } else {
-                action("Close without diagnosis", primary: false) { m.closeWithoutDiagnosis() }
+                action(IssueStrings.closeWithoutDiagnosis, primary: false) { m.closeWithoutDiagnosis() }
             }
         }
     }
@@ -466,20 +477,20 @@ private struct SiteAddressRow: View {
         Button {
             feedback = ""
             openURL(site.maps) { opened in
-                if !opened { feedback = "Couldn’t open Maps. Copy the address and paste it into your map app." }
+                if !opened { feedback = JobStrings.mapsUnavailable }
             }
         } label: {
-            Label("Open in Maps", systemImage: "map")
+            Label(JobStrings.directions, systemImage: "map")
                 .fixedSize(horizontal: false, vertical: true)
                 .fieldTapTarget()
-        }.accessibilityLabel("Open in Maps").accessibilityValue(site.text)
+        }.accessibilityLabel(JobStrings.directions).accessibilityValue(site.text)
         Button {
-            feedback = copyLocally(site.text) ? "Address copied" : "Couldn’t copy. Hold the address to select it."
+            feedback = copyLocally(site.text) ? JobStrings.addressCopied : JobStrings.selectAddress
         } label: {
-            Label("Copy address", systemImage: "doc.on.doc")
+            Label(JobStrings.copyAddress, systemImage: "doc.on.doc")
                 .fixedSize(horizontal: false, vertical: true)
                 .fieldTapTarget()
-        }.accessibilityLabel("Copy address")
+        }.accessibilityLabel(JobStrings.copyAddress)
     }
 
     var body: some View {
@@ -504,7 +515,7 @@ private struct DayJobPicker: View {
     @State private var picking = false
 
     var body: some View {
-        let count = more ? "All jobs" : orders.count == 1 ? "1 job" : "\(orders.count) jobs"
+        let count = more ? SearchStrings.allJobs : DayStrings.jobs(orders.count)
         Button {
             picking = true
         } label: {
@@ -513,30 +524,30 @@ private struct DayJobPicker: View {
                 Image(systemName: "chevron.down").font(.footnote.bold())
             }.padding(.horizontal, 10).frame(minHeight: 48)
                 .foregroundStyle(Color.onSecondary).background(Color.sky, in: Capsule())
-        }.accessibilityLabel("Choose job").accessibilityValue(count)
+        }.accessibilityLabel(DayStrings.chooseJob).accessibilityValue(count)
             .sheet(isPresented: $picking) {
                 let labels = workLabels(orders.map { m.workspace.withJobSite($0) }, m.zone)
                 VStack(spacing: 8) {
                     HStack {
-                        heading("Choose job")
+                        heading(DayStrings.chooseJob)
                         Button {
                             picking = false
                         } label: {
                             toolbarIcon("xmark")
-                        }.accessibilityLabel("Close job list")
+                        }.accessibilityLabel(DayStrings.closeList)
                     }.padding(.horizontal, 20).padding(.top, 16)
                     ScrollView {
                         LazyVStack(spacing: 8) {
                             ForEach(orders, id: \.id) { job in
                                 let title = labels[job.id]?.picker ?? ""
-                                link(title.fallback(job.str("reported_fault")).fallback("Work order")) {
+                                link(title.fallback(job.str("reported_fault")).fallback(Page.job.title)) {
                                     picking = false
                                     m.go(.job, job.id)
                                 }
                                 Divider()
                             }
                             if more {
-                                action("Show more", primary: false, enabled: !m.busy) { m.more() }
+                                action(CommonStrings.showMore, primary: false, enabled: !m.busy) { m.more() }
                             }
                         }.padding(.horizontal, 20).padding(.bottom, 20)
                     }
