@@ -1,12 +1,12 @@
 package com.ductdelta.mobile
 
 enum class RepairSection(val title: String) {
-    CODES("Fault codes"),
-    PARTS("Parts"),
-    GAS("Refrigerant");
+    CODES(CommonStrings.faults),
+    PARTS(ReportStrings.partsTitle),
+    GAS(UnitStrings.refrigerant);
 
     val anchor
-        get() = "section-$title"
+        get() = "section-" + name.lowercase()
 
     companion object {
         private val part = Regex("(part|qty|desc)[0-9]+")
@@ -27,7 +27,7 @@ enum class RepairSection(val title: String) {
         suggested: Boolean = false,
     ): String {
         val errors = issues.count { field(it.field) == this }
-        if (errors > 0) return if (errors == 1) "Check 1 field" else "Check $errors fields"
+        if (errors > 0) return ReportStrings.checkFields(errors)
         fun short(description: String, fallback: String): String {
             val compact = singleLine(description)
             return if (compact.codePointCount(0, compact.length) in 1..24) compact else fallback
@@ -35,32 +35,33 @@ enum class RepairSection(val title: String) {
         return when (this) {
             CODES -> {
                 val entry = ReportCodes(fields)
-                if (entry.warning != null) return "Check fault codes"
-                val code = entry.values.firstOrNull() ?: return "None added"
-                if (entry.values.size == 1) short(code, "1 code")
-                else entry.values.size.toString() + " codes"
+                if (entry.warning != null) return ReportStrings.checkCodes
+                val code = entry.values.firstOrNull() ?: return ReportStrings.none
+                if (entry.values.size == 1) short(code, ReportStrings.oneCode)
+                else ReportStrings.codes(entry.values.size)
             }
             PARTS -> {
                 val parts = SupplyRows(fields).parts
                 val index =
                     parts.firstOrNull()
-                        ?: return if (suggested) "Suggestions available" else "None added"
-                if (parts.size != 1) return parts.size.toString() + " parts"
+                        ?: return if (suggested) ReportStrings.suggestions else ReportStrings.none
+                if (parts.size != 1) return ReportStrings.parts(parts.size)
                 val number = fields["part$index"].orEmpty().trim()
-                if (number.isEmpty()) return "Part number needed"
+                if (number.isEmpty()) return ReportStrings.missingNumber
                 short(
                     listOf(fields["qty$index"].orEmpty().trim(), number)
                         .filter { it.isNotEmpty() }
                         .joinToString(" × "),
-                    "1 part",
+                    ReportStrings.onePart,
                 )
             }
             GAS -> {
                 val gas = SupplyRows(fields).gas
-                val index = gas.firstOrNull() ?: return "None added"
-                if (gas.size != 1) return gas.size.toString() + " entries"
+                val index = gas.firstOrNull() ?: return ReportStrings.none
+                if (gas.size != 1) return ReportStrings.entries(gas.size)
                 val type = fields["type$index"].orEmpty().trim()
-                if (type.isEmpty()) "Type needed" else short(type, "1 entry")
+                if (type.isEmpty()) ReportStrings.missingType
+                else short(type, ReportStrings.oneEntry)
             }
         }
     }

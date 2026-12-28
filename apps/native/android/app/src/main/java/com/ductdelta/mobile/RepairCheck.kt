@@ -28,9 +28,14 @@ fun RepairChart(source: RepairEvidence, after: Double?) {
     val signed = source.before < 0 || (after ?: 0.0) < 0
     val outside = range?.outside == true
     Panel(Navy) {
-        Kicker("Step " + source.card.int("step") + " · Repair check", Mint)
+        Kicker(ReadingStrings.repairCheck(source.card.int("step")), Mint)
         Heading(source.title, 21, White)
-        for ((label, value) in listOf("Before" to source.before, "After" to after)) {
+        val bars =
+            listOf(
+                Triple(ReadingStrings.before, source.before, amber),
+                Triple(ReadingStrings.after, after, if (outside) amber else Mint),
+            )
+        for ((label, value, color) in bars) {
             if (value == null) continue
             Copy(label + " · " + plainNumber(value) + " " + source.spec.label, White, 17, true)
             Canvas(Modifier.fillMaxWidth().height(10.dp)) {
@@ -39,7 +44,7 @@ fun RepairChart(source: RepairEvidence, after: Double?) {
                 val radius = CornerRadius(size.height / 2)
                 drawRoundRect(White.copy(alpha = 0.17f), cornerRadius = radius)
                 drawRoundRect(
-                    if (label == "Before" || outside) amber else Mint,
+                    color,
                     topLeft = Offset(if (value < 0) origin - length else origin, 0f),
                     size = Size(length, size.height),
                     cornerRadius = radius,
@@ -48,7 +53,7 @@ fun RepairChart(source: RepairEvidence, after: Double?) {
             }
         }
         if (range != null) {
-            Copy("Expected " + range.expected(source.spec.label), White, 15)
+            Copy(ReadingStrings.expected(range.expected(source.spec.label)), White, 15)
             if (after != null)
                 Copy(range.comparison(source.spec.label), if (outside) amber else Mint, 16, true)
         }
@@ -60,21 +65,20 @@ fun FieldModel.ReadingCheck(source: RepairEvidence) {
     val entered = field("after")
     val value = source.spec.parse(entered)
     RepairChart(source, value)
-    Input("after", "After repair (" + source.spec.label + ")", "Optional follow-up reading")
+    Input("after", ReadingStrings.afterRepair(source.spec.label), ReadingStrings.optional)
     if (value != null && value !in source.spec.normal && field("confirmAfter") != entered) {
-        if (reportWarnings.none { it.field == "after" })
-            Alert("This reading is unusual. Check the value and unit.")
-        Action("Confirm unusual reading", false) { set("confirmAfter", entered) }
+        if (reportWarnings.none { it.field == "after" }) Alert(ReadingStrings.unusualFollowUp)
+        Action(ReadingStrings.unusualTitle, false) { set("confirmAfter", entered) }
     } else if (value == null && entered.isNotEmpty() && reportWarnings.none { it.field == "after" })
-        Alert("Enter a reading within the physical limits for this unit.")
+        Alert(ReadingStrings.limits)
     if (entered.isNotEmpty())
-        Link("Remove reading", Icons.Default.Close) {
+        Link(ReadingStrings.remove, Icons.Default.Close) {
             set("previousAfter", entered)
             set("after", "")
             set("confirmAfter", "")
         }
     else if (field("previousAfter").isNotEmpty())
-        Link("Restore reading", Icons.Default.Refresh) {
+        Link(ReadingStrings.restore, Icons.Default.Refresh) {
             set("after", field("previousAfter"))
             set("previousAfter", "")
         }
@@ -85,19 +89,19 @@ fun FieldModel.ReportActions() {
     val context = LocalContext.current
     val messages = ReportHandoff(record, evidence)
     val office = messages.text(false, workspace.offline)
-    Heading("Office notes")
+    Heading(OfficeStrings.notesTitle)
     if (office != null) {
         SelectionContainer { Copy(office) }
-        Action("Copy office notes", false) { copyReport(false) { copyLocally(context, it) } }
+        Action(ReportStrings.copyOffice, false) { copyReport(false) { copyLocally(context, it) } }
         copyResult?.messageFor(CopyTarget.OFFICE)?.let { Copy(it, Blue, 16, true) }
-    } else Copy("The office summary is unavailable.")
-    Heading("Customer update")
+    } else Copy(OfficeStrings.unavailable)
+    Heading(PlanStrings.customerUpdate)
     val update = messages.text(true, workspace.offline)
     if (update != null) {
         SelectionContainer { Copy(update) }
-        Action("Copy customer update", false) { copyReport(true) { copyLocally(context, it) } }
+        Action(PlanStrings.copy, false) { copyReport(true) { copyLocally(context, it) } }
         copyResult?.messageFor(CopyTarget.CUSTOMER)?.let { Copy(it, Blue, 16, true) }
-    } else if (messages.current == false) Copy("This report is from an earlier visit.")
-    else if (workspace.offline) Copy("Reconnect to confirm the customer update.")
-    else Copy("Couldn’t confirm the current visit. Refresh the report before sharing.")
+    } else if (messages.current == false) Copy(OfficeStrings.earlier)
+    else if (workspace.offline) Copy(OfficeStrings.reconnect)
+    else Copy(OfficeStrings.unverifiedVisit)
 }

@@ -106,44 +106,46 @@ class SupplyRows(private val fields: Map<String, String>) {
             val number = amount(text)
             when {
                 text.isEmpty() ->
-                    warn(field, if (part) "Enter a quantity." else "Enter an amount or 0.")
+                    warn(
+                        field,
+                        if (part) ReportStrings.missingQuantity else ReportStrings.missingAmount,
+                    )
                 text.startsWith('-') || (part && number == 0.0) ->
-                    warn(field, if (part) "Use at least 0.01." else "Use at least 0.")
-                number == null -> warn(field, "Use up to 2 decimal places.")
+                    warn(field, if (part) ReportStrings.minQuantity else ReportStrings.minAmount)
+                number == null -> warn(field, ReportStrings.decimalLimit)
                 number > (if (part) 99_999_999.99 else 999_999.99) ->
-                    warn(field, if (part) "Maximum 99,999,999.99." else "Maximum 999,999.99 lb.")
+                    warn(field, if (part) ReportStrings.maxQuantity else ReportStrings.maxAmount)
                 else -> return number
             }
             return null
         }
-        if (nextPart == null) warn("parts", "Check the number of parts in this draft.")
-        else if (parts.size > PART_LIMIT) warn("parts", "Use up to 30 parts.")
+        if (nextPart == null) warn("parts", ReportStrings.checkPartCount)
+        else if (parts.size > PART_LIMIT) warn("parts", ReportStrings.partLimit)
         for (i in parts) {
             val number = value("part$i")
             val description = value("desc$i")
             when {
-                number.isEmpty() -> warn("part$i", "Enter a part number or remove this part.")
-                '\u0000' in number -> warn("part$i", "Re-enter the part number.")
+                number.isEmpty() -> warn("part$i", ReportStrings.removeEmptyPart)
+                '\u0000' in number -> warn("part$i", ReportStrings.invalidNumber)
                 number.codePointCount(0, number.length) > 60 ->
-                    warn("part$i", "Use at most 60 characters for the part number.")
+                    warn("part$i", ReportStrings.numberLimit)
             }
             when {
-                '\u0000' in description -> warn("desc$i", "Re-enter the description.")
+                '\u0000' in description -> warn("desc$i", ReportStrings.invalidDescription)
                 description.codePointCount(0, description.length) > 200 ->
-                    warn("desc$i", "Use at most 200 characters for the description.")
+                    warn("desc$i", ReportStrings.descriptionLimit)
             }
             checkAmount("qty$i", part = true)
         }
-        if (nextGas == null) warn("gas", "Check the number of refrigerant entries in this draft.")
-        else if (gas.size > GAS_LIMIT) warn("gas", "Use up to 5 refrigerant entries.")
+        if (nextGas == null) warn("gas", ReportStrings.checkGasCount)
+        else if (gas.size > GAS_LIMIT) warn("gas", ReportStrings.gasLimit)
         for (i in gas) {
             val type = value("type$i").uppercase()
             if (type.length > 20 || !refrigerant.matches(type))
-                warn("type$i", "Enter the type, for example R-410A.")
+                warn("type$i", ReportStrings.enterType)
             val recovered = checkAmount("recovered$i")
             val charged = checkAmount("charged$i")
-            if (recovered == 0.0 && charged == 0.0)
-                warn("charged$i", "Enter lb recovered or charged.")
+            if (recovered == 0.0 && charged == 0.0) warn("charged$i", ReportStrings.enterAmount)
         }
     }
 }

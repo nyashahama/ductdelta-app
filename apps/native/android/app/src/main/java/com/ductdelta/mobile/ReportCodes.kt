@@ -8,7 +8,7 @@ class ReportCodes(fields: Map<String, String>) {
 
     val codes = parse(fields["codes"])
     val entryLabel
-        get() = if (codes.isEmpty()) "Code on display" else "Next code"
+        get() = if (codes.isEmpty()) ReportStrings.code else ReportStrings.nextCode
 
     private val pending = parse(fields["pendingCode"])
 
@@ -16,11 +16,9 @@ class ReportCodes(fields: Map<String, String>) {
     val values = codes + pending.filter(codes.toMutableSet()::add)
     val warning =
         when {
-            values.size > 20 ->
-                "Remove a code before adding another. You can save up to 20 fault codes."
-            values.any { it.codePointCount(0, it.length) > 40 } ->
-                "Use up to 40 characters per uppercase code."
-            values.any { '\u0000' in it } -> "Re-enter the fault code."
+            values.size > 20 -> ReportStrings.tooManyCodes
+            values.any { it.codePointCount(0, it.length) > 40 } -> ReportStrings.codeLimit
+            values.any { '\u0000' in it } -> ReportStrings.invalidCode
             else -> null
         }
     val canAdd = pending.isNotEmpty() && warning == null

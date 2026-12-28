@@ -139,11 +139,11 @@ fun confirmedResult(report: Record, evidence: RepairEvidence? = null): String {
 }
 
 fun customerReport(report: Record, evidence: RepairEvidence? = null): String {
-    val work = "Work performed: " + report.str("action")
+    val work = OfficeStrings.work(report.str("action"))
     return work +
         when (confirmedResult(report, evidence)) {
-            "restored" -> "\nService was working when we checked it during this visit."
-            "unverified" -> "\nWe were unable to verify service during this visit."
+            "restored" -> "\n" + OfficeStrings.working
+            "unverified" -> "\n" + OfficeStrings.unverified
             else -> ""
         }
 }

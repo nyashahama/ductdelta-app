@@ -24,19 +24,19 @@ class RepairValidation(
             val value = field(key)
             when {
                 value.isEmpty() && missing.isNotEmpty() -> warn(key, missing)
-                '\u0000' in value -> warn(key, "Remove the unsupported character.")
+                '\u0000' in value -> warn(key, CommonStrings.unsupported)
                 value.codePointCount(0, value.length) > limit ->
-                    warn(key, "Use at most $limit characters.")
+                    warn(key, ReportStrings.limit(limit))
             }
         }
         if (!edit) {
             val required =
                 record.str("reported_fault").isBlank() &&
                     record.obj("session").str("status") !in listOf("active", "concluded")
-            text("symptom", 4000, if (required) "Enter the symptom." else "")
+            text("symptom", 4000, if (required) ReportStrings.symptomRequired else "")
         }
-        text("root_cause", 2000, "Enter the confirmed cause.")
-        text("action", 4000, "Enter the completed work.")
+        text("root_cause", 2000, ReportStrings.enterCause)
+        text("action", 4000, ReportStrings.enterWork)
 
         val old = if (edit) record.str("notes") else ""
         var reading = ""
@@ -44,11 +44,10 @@ class RepairValidation(
         if (value.isNotEmpty()) {
             val after = evidence?.spec?.parse(value)
             when {
-                evidence == null -> warn("after", "Remove the reading or check the original unit.")
-                after == null ->
-                    warn("after", "Enter a reading within the physical limits for this unit.")
+                evidence == null -> warn("after", ReportStrings.checkUnit)
+                after == null -> warn("after", ReadingStrings.limits)
                 after !in evidence.spec.normal && field("confirmAfter") != value ->
-                    warn("after", "Confirm the unusual follow-up reading.")
+                    warn("after", ReportStrings.confirmUnusual)
                 else -> reading = evidence.line(after, old)
             }
         }
@@ -57,15 +56,14 @@ class RepairValidation(
         val check = if (selected) singleLine(field(result)) else ""
         val original = record.str("service_result")
         when {
-            !selected -> warn("result", "Choose the service result.")
-            '\u0000' in check -> warn(result, "Remove the unsupported character.")
-            check.codePointCount(0, check.length) > 500 ->
-                warn(result, "Use at most 500 characters.")
+            !selected -> warn("result", ReportStrings.chooseResult)
+            '\u0000' in check -> warn(result, CommonStrings.unsupported)
+            check.codePointCount(0, check.length) > 500 -> warn(result, ReportStrings.checkLimit)
             !verificationAllowed(result, check, reading.isNotEmpty()) ->
                 warn(
                     result,
-                    if (result == "unverified") "Explain why service could not be checked."
-                    else "Enter a successful check or a follow-up reading.",
+                    if (result == "unverified") ReportStrings.explainMissing
+                    else ReportStrings.enterCheck,
                 )
             edit && original.isNotEmpty() && original != result -> {
                 val prior = singleLine(serviceCheck(old, evidence).verification)
@@ -74,7 +72,7 @@ class RepairValidation(
                         reading.isNotEmpty() &&
                         reading != old.substringBefore('\n')
                 if (!fresh && (check.isEmpty() || prior.equals(check, ignoreCase = true))) {
-                    warn(result, "Record new evidence for the changed service result.")
+                    warn(result, ReportStrings.newEvidence)
                 }
             }
         }
@@ -84,12 +82,9 @@ class RepairValidation(
             listOf(reading, if (check.isEmpty()) "" else "Verification: $check", field("notes"))
                 .filter { it.isNotEmpty() }
                 .joinToString("\n")
-        if ('\u0000' in field("notes")) warn("notes", "Remove the unsupported character.")
+        if ('\u0000' in field("notes")) warn("notes", CommonStrings.unsupported)
         else if (notes.codePointCount(0, notes.length) > 4000)
-            warn(
-                "notes",
-                "Shorten the notes. The check, reading and notes can use 4,000 characters in total.",
-            )
+            warn("notes", ReportStrings.notesLimit)
         warnings = issues
     }
 
