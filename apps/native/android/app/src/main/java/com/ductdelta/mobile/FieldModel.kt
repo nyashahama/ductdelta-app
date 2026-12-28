@@ -714,7 +714,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         retrySeconds = workspace.retryIn()
     }
 
-    fun tick() {
+    fun tick(seconds: Int) {
         if (workspace.cleanupRequired) locked = true
         if (!workspace.signedIn) {
             refreshLoginTime()
@@ -726,7 +726,47 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             signedIn = false
             reset()
             error = refusal(401, obj())
-        } else if (foreground && !busy && workspace.replayDue) replayWaitingWork()
+        } else if (foreground && !busy && signedIn) {
+            when {
+                workspace.replayDue -> replayWaitingWork()
+                seconds % 20 == 0 && waitingForReply -> perform { load() }
+                seconds % 45 == 0 -> pollAccount()
+            }
+        }
+    }
+
+    // Do not take the foreground action lock for a scheduled network check.
+    // A newer tap, edit or foreground session owns its own screen.
+    private fun pollAccount() {
+        val login = workspace.epoch
+        val start = revision
+        val foregroundSession = activity
+        val screen = route
+        val edits = fields
+        viewModelScope.launch {
+            try {
+                val connected =
+                    workspace.pollAccount {
+                        foreground &&
+                            !busy &&
+                            activity == foregroundSession &&
+                            workspace.epoch == login &&
+                            revision == start &&
+                            route == screen
+                    }
+                if (!connected || fields != edits) return@launch
+                perform {
+                    refreshNumber++
+                    load()
+                    dayGeneration++
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (issue: Exception) {
+                if (!workspace.signedIn && signedIn) streamFailed(issue)
+                if (workspace.updateRequired) photo = PhotoReview()
+            }
+        }
     }
 
     // Keep controls available during a scheduled network retry.

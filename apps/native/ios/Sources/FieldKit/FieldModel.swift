@@ -586,14 +586,38 @@ final class FieldModel {
             signedIn = false
             reset()
             error = refusal(401, [:])
-        } else if foreground && !busy && workspace.replayDue {
-            replayWaitingWork()
-        } else if seconds % 20 == 0 && waitingForReply {
-            perform { try await self.load() }
-        } else if seconds % 45 == 0 && workspace.canPoll
-            && (workspace.offline || !sendable(workspace.queue).isEmpty)
-        {
-            resume()
+        } else if foreground && !busy && signedIn {
+            if workspace.replayDue {
+                replayWaitingWork()
+            } else if seconds % 20 == 0 && waitingForReply {
+                perform { try await self.load() }
+            } else if seconds % 45 == 0 {
+                pollAccount()
+            }
+        }
+    }
+
+    // A scheduled connection check must not disable the app like a cold
+    // launch. A tap, edit or later foreground session owns its own screen.
+    private func pollAccount() {
+        let login = workspace.epoch, start = revision, foregroundSession = activity
+        let screen = route, edits = fields
+        Task { [self] in
+            do {
+                let connected = try await workspace.pollAccount { [self] in
+                    foreground && !busy && activity == foregroundSession && workspace.epoch == login
+                        && revision == start && route == screen
+                }
+                guard connected, fields == edits else { return }
+                perform { [self] in
+                    refreshNumber += 1
+                    try await load()
+                    dayGeneration += 1
+                }
+            } catch {
+                if !workspace.signedIn && signedIn { streamFailed(error) }
+                if workspace.updateRequired { photo = PhotoReview() }
+            }
         }
     }
 

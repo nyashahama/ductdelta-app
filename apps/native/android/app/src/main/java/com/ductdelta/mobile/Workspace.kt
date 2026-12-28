@@ -60,6 +60,8 @@ class Workspace(
         private set
 
     private var replay = ReplaySchedule()
+    private var checkingConnection = false
+    private var accountRead = 0L
     var lastSync by mutableStateOf("")
         private set
 
@@ -319,6 +321,7 @@ class Workspace(
         key: String = "",
         version: Int = 0,
         anonymous: Boolean = false,
+        accountCurrent: (() -> Boolean)? = null,
     ): Record {
         if (updateRequired && path != "/me") throw ServiceError(426, refusal(426, obj()))
         if (!anonymous) {
@@ -339,11 +342,11 @@ class Workspace(
                     version,
                 )
             if (epoch != session) throw CancellationException()
-            offline = false
+            if (accountCurrent?.invoke() != false) offline = false
             return data
         } catch (error: ServiceError) {
             if (epoch != session) throw CancellationException()
-            offline = false
+            if (accountCurrent?.invoke() != false) offline = false
             if (error.status == 401 && !anonymous) end(false)
             if (error.status == 426) requireUpdate()
             if (error.status in listOf(403, 404, 410) && signedIn && method == "GET") {
@@ -355,7 +358,7 @@ class Workspace(
             throw error
         } catch (error: IOException) {
             if (epoch != session) throw CancellationException()
-            offline = true
+            if (accountCurrent?.invoke() != false) offline = true
             throw error
         }
     }
@@ -467,8 +470,12 @@ class Workspace(
         }
     }
 
-    suspend fun refreshAccount() {
-        val latest = request("/me")
+    // A tap or a newer account check can supersede a scheduled read.
+    // Never ignore a revocation for the same login.
+    suspend fun refreshAccount(current: () -> Boolean = { true }) {
+        val ticket = ++accountRead
+        val accept = { accountRead == ticket && current() }
+        val latest = request("/me", accountCurrent = accept)
         if (
             runCatching { profileScope(origin, latest) }.getOrNull() != scope ||
                 latest.obj("user").str("role") != profile.obj("user").str("role")
@@ -481,12 +488,28 @@ class Workspace(
             end(false)
             throw ServiceError(401, refusal(401, obj()))
         }
+        if (!accept()) throw CancellationException()
         updated.remove("retired_version")
         storage.save("credentials", updated)
         profile = updated
         updateRequired = false
         updateWork = null
         checkEarlier()
+    }
+
+    suspend fun pollAccount(current: () -> Boolean): Boolean {
+        if (!signedIn || !canPoll || checkingConnection || !current()) return false
+        if (!offline && sendable(queue).isEmpty()) return false
+        checkingConnection = true
+        val login = epoch
+        try {
+            refreshAccount(current)
+            if (login != epoch || !canPoll || !current()) return false
+            sync(interrupt = false)
+            return login == epoch && !updateRequired && current()
+        } finally {
+            checkingConnection = false
+        }
     }
 
     private val owner

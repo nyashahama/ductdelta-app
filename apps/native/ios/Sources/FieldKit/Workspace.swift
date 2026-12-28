@@ -30,6 +30,8 @@ final class Workspace {
     private(set) var updateRequired = false
     private(set) var updateWork: UpdateWork?
     private var replay = ReplaySchedule()
+    private var checkingConnection = false
+    private var accountRead = 0
     private var nowMs: Int { Int(Date().timeIntervalSince1970 * 1000) }
     private(set) var lastSync = ""
     func retryIn() -> Int { replay.retryIn(nowMs: nowMs) }
@@ -251,7 +253,7 @@ final class Workspace {
     @discardableResult
     func request(
         _ path: String, method: String = "GET", body: Record? = nil, key: String = "",
-        version: Int = 0, anonymous: Bool = false
+        version: Int = 0, anonymous: Bool = false, accountCurrent: (() -> Bool)? = nil
     ) async throws -> Record {
         if updateRequired && path != "/me" { throw ServiceError(refusal(426, [:]), status: 426) }
         if !anonymous {
@@ -263,11 +265,11 @@ final class Workspace {
         do {
             let data = try await sendWithRetry(session, path, method, anonymous ? "" : token, body, key, version)
             guard epoch == session else { throw CancellationError() }
-            offline = false
+            if accountCurrent?() != false { offline = false }
             return data
         } catch let error as ServiceError {
             guard epoch == session else { throw CancellationError() }
-            offline = false
+            if accountCurrent?() != false { offline = false }
             if error.status == 401 && !anonymous { try end(discard: false) }
             if error.status == 426 { try requireUpdate() }
             if [403, 404, 410].contains(error.status), signedIn, method == "GET", let cache = reads {
@@ -276,7 +278,7 @@ final class Workspace {
             throw error
         } catch let error as URLError {
             guard epoch == session, error.code != .cancelled else { throw CancellationError() }
-            offline = true
+            if accountCurrent?() != false { offline = true }
             throw error
         }
     }
@@ -366,8 +368,13 @@ final class Workspace {
         }
     }
 
-    func refreshAccount() async throws {
-        let latest = try await request("/me")
+    // The scheduled check can overlap a tap, resume or explicit refresh.
+    // A newer check owns the account details. Revocation still takes effect.
+    func refreshAccount(while current: @escaping () -> Bool = { true }) async throws {
+        accountRead += 1
+        let ticket = accountRead
+        let accept = { self.accountRead == ticket && current() }
+        let latest = try await request("/me", accountCurrent: accept)
         var updated = profile.adding(latest)
         guard profileScope(origin, latest) == scope,
             latest.obj("user").str("role") == profile.obj("user").str("role"),
@@ -376,12 +383,26 @@ final class Workspace {
             try end(discard: false)
             throw ServiceError(refusal(401, [:]), status: 401)
         }
+        guard accept() else { throw CancellationError() }
         updated.removeValue(forKey: "retired_version")
         try storage.save("credentials", updated)
         profile = updated
         updateRequired = false
         updateWork = nil
         try await checkEarlier()
+    }
+
+    func pollAccount(while current: @escaping () -> Bool) async throws -> Bool {
+        guard signedIn, canPoll, !checkingConnection, current(), offline || !sendable(queue).isEmpty else {
+            return false
+        }
+        checkingConnection = true
+        defer { checkingConnection = false }
+        let login = epoch
+        try await refreshAccount(while: current)
+        guard login == epoch, canPoll, current() else { return false }
+        try await sync(interrupt: false)
+        return login == epoch && !updateRequired && current()
     }
 
     private func persist(_ changes: [Record], _ proposed: Record) throws {
