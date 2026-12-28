@@ -113,10 +113,11 @@ on Linux). Linux excludes SwiftUI and the Apple event stream implementation.
 Android unit tests run on the JVM. Both suites skip live cases outside the harness.
 `just mobile-check` covers the separate Expo app.
 
-**API integration** — Run `python3 apps/native/checks/live.py` for all fourteen
+**API integration** — Run `python3 apps/native/checks/live.py` for all sixteen
 cases or append any of `ios`, `android`, `ios-help`, `android-help`,
 `ios-report`, `android-report`, `ios-reopen`, `android-reopen`, `ios-devices`,
-`android-devices`, `ios-queue`, `android-queue`, `ios-drain` or `android-drain`.
+`android-devices`, `ios-safety`, `android-safety`, `ios-queue`, `android-queue`,
+`ios-drain` or `android-drain`.
 The device cases sign the same technician in twice, revoke one session, then
 check both phones against the API. The drain cases save 20 observations offline,
 restart and send them. The queue cases also drop the first committed response
@@ -128,6 +129,12 @@ response by 77 ms plus the body size at 384 kbit/s. The log includes the time
 to an API response and the client time from sync to All changes sent. A normal
 send or retry has a ten-second limit. This model excludes radio handover, TLS,
 packet loss and dynamic bandwidth.
+
+The safety cases stop a check on a disconnected phone. They restore the
+queued report after a restart, check the original event ID and note on the
+server and verify that the disputed direction stays hidden. No lead request
+should be created.
+
 The report cases include an expired visit photo, an expired nameplate and
 a duplicate serial at a second site. They check that the server links the
 reviewed unit while its dependent repair stays in Drafts.
@@ -265,9 +272,12 @@ moving the cursor and checks the full observation in order.
 
 The walkthrough also saves a visit note, loses the server reply
 and relaunches offline. It checks the saved times on the job and visit
-alongside the pending note, opens a saved manual, restores connectivity and
-checks for one saved note after retry. The signed-in device check distinguishes
-two similar sessions and retries a rate-limited sign-out. The tour also
+alongside the pending note. While a scheduled account check is still in
+flight, one tap on Fault codes must open the saved page. A separate failed
+check precedes the explicit retry. Verify a single note on the server.
+
+The signed-in device check distinguishes two similar sessions and retries
+a rate-limited sign-out. The tour also
 compares same-name sites by street address, searches earlier work, reviews
 a newer report after an edit conflict and ends a diagnosis. It checks the
 first invalid repair field and the Android 15 compact keyboard layout.
@@ -286,6 +296,15 @@ must leave the earlier repair draft and visit intact. Both tours then
 select Unsafe suggestion, read the warning and leave it unsent. In
 capture 67, check that ending the diagnosis warns about both the unsent
 safety concern and the repair draft. Go back keeps the technician’s work.
+
+At Civic Center, the tours disconnect before tapping Stop and skip unsafe
+check. Capture 52 shows Day after an offline restart. Capture 53 shows
+the warning while delivery is unconfirmed. After reconnecting, capture 54
+must show the same stop and a recorded report. The test server checks
+that it received just one report for the question about the fan and that
+the disputed instruction is gone. You can also submit either type of
+safety concern to the sample service before or after the 54 °F reading.
+Restart the sample service with fresh app data to reset the example.
 
 The seeded upgrade in both iPhone simulators and on Android 16 imports
 a visit photo with an expired upload, a new job draft, a refused creation

@@ -555,7 +555,12 @@ src/app/
   Changing back to the original server restores access to its work after
   sign-in. Browser storage already belongs to the current website's origin.
   Validate the stored profile and its expiry before restoring a sign-in.
-  Refresh the account on startup, foreground and reconnect. Use the last
+  Refresh the account on startup, foreground and reconnect. On native
+  phones check for a connection every 45 seconds while offline or waiting
+  to send work, subject to retry limits. Keep saved pages and forms usable
+  during this check. A late result must respect a newer account read, a
+  screen change or an edit. Revocation and required updates for the same
+  sign-in still apply. Use the last
   server-confirmed expiry if the phone loses connectivity, and lock an open
   app when that time arrives. A different role, account or company requires
   sign-in again and removal of the previous access scope's read cache.
@@ -660,6 +665,11 @@ src/app/
   disputed check and later instructions, including cached proposals. Keep
   the stop through a refusal awaiting review. Keep notes, earlier evidence,
   lead help and manual close-out. Never imply a lead received the report.
+  On native phones show the stop even if the technician is already on the
+  meter. Describe delivery separately. Distinguish waiting to send,
+  awaiting confirmation and a refusal to review in Sync. After discarding
+  the upload, keep the phone's stop without adding a blank log entry or
+  claiming delivery. Only a recorded visit event confirms the report.
 - A read that receives HTTP 429 with a one-second `Retry-After` keeps its
   current query and retries up to twice, after one and two seconds.
   Longer limits display the requested wait.
