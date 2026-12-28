@@ -7,7 +7,8 @@ import (
 	"image/jpeg"
 	"image/png"
 
-	"github.com/disintegration/imaging"
+	"github.com/disintegration/gift"
+	"github.com/disintegration/imageorient"
 	"github.com/gen2brain/heic"
 )
 
@@ -60,14 +61,22 @@ func encodePhotoWithoutMetadata(contentType string, original []byte, maxEdge int
 	if contentType == "image/heic" {
 		photo, err = heic.Decode(bytes.NewReader(original))
 		contentType = "image/jpeg"
+	} else if contentType == "image/jpeg" {
+		// The JPEG header and pixel limit were checked before reading EXIF.
+		photo, _, err = imageorient.Decode(bytes.NewReader(original))
 	} else {
-		photo, err = imaging.Decode(bytes.NewReader(original), imaging.AutoOrientation(true))
+		photo, err = png.Decode(bytes.NewReader(original))
 	}
 	if err != nil {
 		return nil, "", ErrInvalidMedia
 	}
-	if maxEdge > 0 {
-		photo = imaging.Fit(photo, maxEdge, maxEdge, imaging.Lanczos)
+	w, h := photo.Bounds().Dx(), photo.Bounds().Dy()
+	if edge := max(w, h); maxEdge > 0 && edge > maxEdge {
+		// Preserve the fit policy, including a one-pixel minimum for narrow crops.
+		scale := func(n int) int { return max(1, int(int64(n)*int64(maxEdge)/int64(edge))) }
+		dst := image.NewNRGBA(image.Rect(0, 0, scale(w), scale(h)))
+		gift.New(gift.Resize(dst.Bounds().Dx(), dst.Bounds().Dy(), gift.LanczosResampling)).Draw(dst, photo)
+		photo = dst
 	}
 	var sanitized bytes.Buffer
 	if contentType == "image/png" {
