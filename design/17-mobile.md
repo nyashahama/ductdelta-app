@@ -82,6 +82,8 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 - The public privacy notice covers both apps. Explain offline drafts, queued work,
   sign-out, optional media, the Maps handoff and how to request deletion. Verify
   the published page without signing in before distributing either app.
+  Without JavaScript the header scrolls with the page and Menu links to
+  the footer so the notice stays readable on small screens.
 - List signed-in devices from a live response only. Identify sessions by
   platform, company-local sign-in time to the second, and a stable number
   for ties. Never offer the current phone as a remote sign-out target.

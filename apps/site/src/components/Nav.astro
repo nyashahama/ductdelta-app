@@ -17,6 +17,7 @@ const links = [
     </nav>
     <div class="end">
       <a class="btn cta" href="/pilot">Request a pilot call <span class="arrow" aria-hidden="true">↳</span></a>
+      <a class="fallback" href="#site-links">Menu</a>
       <button class="menu" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu">
         <span></span><span></span>
       </button>
@@ -43,15 +44,22 @@ const links = [
   };
   menu?.addEventListener("click", () => setOpen(menu.getAttribute("aria-expanded") !== "true"));
   sheet?.querySelectorAll("a").forEach((a) => a.addEventListener("click", () => setOpen(false)));
+  nav?.setAttribute("data-ready", "");
 </script>
 
 <style>
   .nav {
-    position: fixed;
+    position: absolute;
     inset: 0 0 auto;
     z-index: 50;
     padding: 12px 12px 0;
     color: var(--white);
+  }
+  .nav[data-ready] {
+    position: fixed;
+  }
+  .fallback {
+    display: none;
   }
   .bar {
     display: grid;
@@ -157,7 +165,14 @@ const links = [
     .cta {
       display: none;
     }
-    .menu {
+    .nav:not([data-ready]) .fallback {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0 8px;
+      color: inherit;
+    }
+    .nav[data-ready] .menu {
       display: block;
     }
   }

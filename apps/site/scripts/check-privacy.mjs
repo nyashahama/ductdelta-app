@@ -20,6 +20,7 @@ try {
   const html = await response.text();
   assert.ok(html.includes(`rel="canonical" href="${canonical}"`), "Missing privacy canonical");
   assert.match(html, /<h1\b[^>]*>Privacy notice<\/h1>/);
+  assert.ok(html.includes('href="#site-links"') && html.includes('id="site-links"'), "Missing static navigation");
   for (const label of ["On your phone", "camera", "microphone", "offline", "Signing out", "Your choices", "delete"]) {
     assert.ok(html.includes(label), `Missing privacy disclosure: ${label}`);
   }
