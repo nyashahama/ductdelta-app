@@ -9,10 +9,10 @@ data class CaptureRecovery(
     val title: String
         get() =
             when (target) {
-                CaptureTarget.PLATE -> "Review nameplate photo"
-                CaptureTarget.VISIT -> "Review visit photo"
-                CaptureTarget.STEP -> "Review step photo"
-                CaptureTarget.AUDIO -> "Review recording"
+                CaptureTarget.PLATE -> UnitStrings.reviewPhoto
+                CaptureTarget.VISIT -> MediaStrings.visitPhoto
+                CaptureTarget.STEP -> MediaStrings.stepPhoto
+                CaptureTarget.AUDIO -> MediaStrings.recording
             }
 }
 

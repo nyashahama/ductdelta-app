@@ -24,8 +24,7 @@ private fun Workspace.photoJob(scope: PhotoScope, route: Route): Record {
     return job
 }
 
-private fun changed(): Nothing =
-    throw ServiceError(0, "This job or step changed. Discard the photo and review the work order.")
+private fun changed(): Nothing = throw ServiceError(0, MediaStrings.checkJob)
 
 fun validVisitCaption(text: String) =
     text.isNotBlank() && text.codePointCount(0, text.length) <= 500 && '\u0000' !in text
@@ -44,7 +43,7 @@ fun Workspace.commitPhoto(
                 !validVisitCaption(caption) ||
                 caption != fields["note"]?.trim())
     ) {
-        throw ServiceError(0, "Review the note before using it as a caption.")
+        throw ServiceError(0, MediaStrings.reviewNote)
     }
     val job = photoJob(scope, route)
     val user = profile.obj("user").id
@@ -125,7 +124,7 @@ fun FieldModel.removePlate() {
         notice = ""
         error = ""
     } catch (_: Exception) {
-        error = "Couldn’t remove the photo. Check the work order and try again."
+        error = MediaStrings.removeFailed
     }
 }
 
@@ -135,7 +134,7 @@ suspend fun FieldModel.readPlate(preview: PhotoReview? = null) {
     if (actionWait > 0) return
     val original = fields
     val target = route
-    transferProgress = "Reading nameplate"
+    transferProgress = UnitStrings.reading
     val read =
         try {
             workspace.scanPlate(target, original, preview) {
@@ -170,12 +169,12 @@ private fun forNewPlate(fields: Map<String, String>) =
 fun plateWarning(fields: Map<String, String>, name: String): String? {
     val value = fields["_check_$name"] ?: return null
     if (value != fields[name].orEmpty().trim()) return null
-    return if (value.isEmpty()) "Not found on the label" else "Check this against the label"
+    return if (value.isEmpty()) UnitStrings.missing else UnitStrings.checkLabel
 }
 
 class PlateRead(var fields: Map<String, String>) {
     var match: Record? = null
-    var notice = "Review every field against the nameplate."
+    var notice = UnitStrings.checkFields
 
     fun apply(response: Record) {
         val scan = response.obj("fields")
@@ -229,7 +228,7 @@ class PlateRead(var fields: Map<String, String>) {
         ) {
             next["mode"] = "existing"
             match = existing
-            notice = "Possible match. Compare the unit and site before linking."
+            notice = UnitStrings.possibleMatch
         }
     }
 }
@@ -267,7 +266,7 @@ suspend fun Workspace.scanPlate(
     check()
     val bytes =
         (if (preview == null) stagedMedia(file) else preview.preview)
-            ?: throw ServiceError(0, "Choose a new photo.")
+            ?: throw ServiceError(0, UnitStrings.chooseNewPhoto)
     val read = PlateRead(if (preview == null) fields else forNewPlate(fields))
     var key = read.fields["plate"].orEmpty()
     try {
@@ -284,9 +283,9 @@ suspend fun Workspace.scanPlate(
     } catch (issue: ServiceError) {
         if (issue.retryAfter > 0 || issue.status !in listOf(422, 503)) throw issue
         if (issue.status == 422) key = ""
-        read.notice = "Couldn’t read the label. Type the details or try another photo."
+        read.notice = UnitStrings.readFailed
     } catch (_: java.io.IOException) {
-        read.notice = "Photo saved on this phone. Type the details or retry when connected."
+        read.notice = UnitStrings.offlineLabel
     }
     check()
     if (preview != null) read.fields = stageNameplate(route.draft, read.fields, bytes)

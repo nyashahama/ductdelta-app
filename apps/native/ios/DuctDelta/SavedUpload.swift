@@ -16,11 +16,11 @@ struct SavedUpload: View {
         let enabled = !work.offline && m.retrySeconds == 0
         if refused { warning(row.str("error"), danger: true) }
         if refused && recovery == nil {
-            copy("Open the assigned work order to check the job and visit before reviewing this file.")
+            copy(SyncStrings.checkAssignment)
         } else {
             if photo {
                 action(
-                    expanded ? "Hide photo" : recovery?.title ?? "Review saved photo",
+                    expanded ? SyncStrings.hidePhoto : recovery?.title ?? SyncStrings.viewPhoto,
                     primary: false, symbol: expanded ? "chevron.up" : "chevron.down"
                 ) {
                     available = nil
@@ -28,7 +28,7 @@ struct SavedUpload: View {
                 }
                 if expanded {
                     if available == false {
-                        warning("The original photo is missing from this phone.")
+                        warning(SyncStrings.missingPhoto)
                     } else {
                         MediaImage(
                             workspace: work, id: row.id, address: "", queued: row, queuedState: { available = $0 })
@@ -36,23 +36,23 @@ struct SavedUpload: View {
                 }
             }
             if let recovery, let snapshot, snapshot.retryID == row.id {
-                let report = recovery.report.isEmpty ? "" : "The waiting repair report will follow this unit."
+                let report = recovery.report.isEmpty ? "" : SyncStrings.waitingUnit
                 if !report.isEmpty { copy(report, .ink, 16, true) }
-                if work.offline { copy("Connect to send this change.") }
+                if work.offline { copy(SyncStrings.reconnect) }
                 if expanded && available == false && recovery.target == .plate {
                     let details = conflictReview(row)?.text ?? ""
                     let message = [
-                        details, "Save the unit and link it to this work order without its nameplate photo?",
+                        details, SyncStrings.confirmWithoutPhoto,
                         report,
                     ].joinedNonEmpty("\n\n")
-                    Confirm("Save without photo", message) {
+                    Confirm(SyncStrings.withoutPhoto, message) {
                         send(snapshot, withoutPhoto: true)
                     }.disabled(!enabled)
                 } else if !photo || available == true {
-                    action("Try again", symbol: "arrow.clockwise", enabled: enabled) { send(snapshot) }
+                    action(CommonStrings.tryAgain, symbol: "arrow.clockwise", enabled: enabled) { send(snapshot) }
                 }
             } else if let recovery, !recovery.canRetry, row.int("status") == 404 {
-                copy("This step is no longer current. You can review the file here.")
+                copy(SyncStrings.stepChanged)
             }
         }
     }
@@ -71,18 +71,18 @@ struct WaitingReport: View {
     let snapshot: QueueReview
 
     var body: some View {
-        let text = conflictReview(row.adding(["error": "Waiting"]))?.text ?? ""
-        copy("This repair is waiting for its unit. Review the report separately before removing the unit.")
+        let text = conflictReview(row.adding(["error": SyncStrings.waiting]))?.text ?? ""
+        copy(SyncStrings.reviewRepair)
         if !text.isEmpty {
             copy(text, .ink).textSelection(.enabled)
-            CopyButton("Copy waiting report", text)
+            CopyButton(SyncStrings.copyWaiting, text)
         }
         let receipt =
             row.flag("awaiting_confirmation")
-            ? " The server may already have received a copy." : ""
+            ? " " + SyncStrings.receiptWarning : ""
         Confirm(
-            "Discard waiting report",
-            "Remove this repair report from this phone? The unit and its job link stay saved." + receipt,
+            SyncStrings.discardWaiting,
+            SyncStrings.confirmDiscardWaiting + receipt,
             danger: true
         ) {
             m.perform { try m.workspace.discardHeldReport(snapshot) }

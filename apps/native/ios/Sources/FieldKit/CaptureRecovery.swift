@@ -8,10 +8,10 @@ struct CaptureRecovery: Equatable {
 
     var title: String {
         switch target {
-        case .plate: return "Review nameplate photo"
-        case .visit: return "Review visit photo"
-        case .step: return "Review step photo"
-        case .audio: return "Review recording"
+        case .plate: return UnitStrings.reviewPhoto
+        case .visit: return MediaStrings.visitPhoto
+        case .step: return MediaStrings.stepPhoto
+        case .audio: return MediaStrings.recording
         }
     }
 }

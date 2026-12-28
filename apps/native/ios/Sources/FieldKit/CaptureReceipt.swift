@@ -40,14 +40,14 @@ func refusedCapture(_ row: Record, _ problem: Record, restored: Bool = false) ->
     var next = row
     if status == 404, problem.str("code") == "upload_not_found", restored ? key.isEmpty : !key.trimmed.isEmpty {
         next = replacingCaptureKey(row, nil)
-        next["error"] = target == .audio ? "This recording’s upload expired." : "This photo’s upload expired."
+        next["error"] = target == .audio ? MediaStrings.recordingExpired : MediaStrings.photoExpired
     } else if status == 409, problem.str("code") == "invalid_transition", !key.trimmed.isEmpty,
         target == .step || target == .visit
     {
         next["error"] =
             target == .step
-            ? "The step changed. This photo can’t be moved to another step."
-            : "The visit changed before this photo was accepted."
+            ? MediaStrings.stepChanged
+            : MediaStrings.visitChanged
     } else {
         return nil
     }

@@ -21,14 +21,14 @@ fun Workspace.draftGallery(route: Route, file: String): PhotoGallery? {
             PhotoEntry("", "", "", DraftPhoto(route, slot, fields["_" + slot].orEmpty(), epoch))
         }
     val selected = entries.indexOfFirst { it.draft?.file == file }
-    return if (selected < 0) null else PhotoGallery("Issue photo", entries, selected)
+    return if (selected < 0) null else PhotoGallery(MediaStrings.issue, entries, selected)
 }
 
 // Keep draft identifiers local. Recheck every slot even when the viewer
 // is already open because another action can remove or reorder the photos.
 fun Workspace.draftImage(entry: PhotoEntry): ByteArray {
     expireIfNeeded()
-    val missing = ServiceError(0, "This draft photo is no longer available.")
+    val missing = ServiceError(0, MediaStrings.unavailableDraft)
     val photo = entry.draft ?: throw missing
     if (
         !signedIn ||
@@ -54,13 +54,13 @@ fun Workspace.draftImage(entry: PhotoEntry): ByteArray {
 // Snapshot the gallery on tap so a refresh can't renumber or move the current photo.
 data class PhotoGallery(val title: String, val entries: List<PhotoEntry>, val index: Int) {
     val label
-        get() = if (entries.size == 1) title else title + " " + (index + 1) + " of " + entries.size
+        get() = if (entries.size == 1) title else MediaStrings.title(title, index + 1, entries.size)
 
     companion object {
         fun nameplate(asset: String): PhotoGallery? {
             val path = "/v1/assets/$asset/nameplate"
             if (EvidenceImage.parse(path) == null) return null
-            return PhotoGallery("Nameplate", listOf(PhotoEntry("", path, "")), 0)
+            return PhotoGallery(MediaStrings.nameplate, listOf(PhotoEntry("", path, "")), 0)
         }
     }
 }
@@ -75,7 +75,8 @@ fun photoGallery(
     if (number !in 1..photoCount(selected)) return null
     val issue = selected.str("kind") == "symptom"
     val step = !issue && selected.obj("payload").int("for_card_seq") > 0
-    val title = if (issue) "Issue photo" else if (step) "Step photo" else "Visit photo"
+    val title =
+        if (issue) MediaStrings.issue else if (step) MediaStrings.step else MediaStrings.visit
     val rows =
         if (issue || step) listOf(selected)
         else

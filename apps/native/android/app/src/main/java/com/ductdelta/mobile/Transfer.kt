@@ -5,8 +5,7 @@ import java.io.InputStream
 
 /** Count decompressed bytes even for chunked responses without Content-Length. */
 fun InputStream.readBounded(limit: Int, length: Long): ByteArray {
-    fun excessive(): Nothing =
-        throw ServiceError(0, "This response is too large to open on the phone.")
+    fun excessive(): Nothing = throw ServiceError(0, CommonStrings.tooLarge)
     if (length > limit) excessive()
     val output = ByteArrayOutputStream()
     val chunk = ByteArray(8192)
@@ -30,7 +29,7 @@ fun uploadHeaders(headers: Record): Map<String, String> {
                 text == null ||
                 text.any { it.code !in 32..126 }
         )
-            throw ServiceError(0, "Invalid upload details.")
+            throw ServiceError(0, CommonStrings.invalidUpload)
         text
     }
 }

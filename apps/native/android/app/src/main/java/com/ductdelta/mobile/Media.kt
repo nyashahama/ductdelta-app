@@ -101,7 +101,7 @@ private fun FieldModel.currentPhotoScope(scope: PhotoScope) =
         scope.epoch == workspace.epoch &&
         scope.route == route
 
-private const val photoError = "Couldn’t open the photo. Choose another or type the details."
+private const val photoError = MediaStrings.chooseAnother
 
 private fun FieldModel.readPhoto(
     context: Context,
@@ -198,9 +198,7 @@ private class PhotoLaunchers(
         } catch (_: Exception) {
             model.photo = model.photo.complete(token, scope, null)
             close()
-            model.error =
-                if (take) "No camera available. Choose a saved photo or type the details."
-                else "No photo picker available. You can type the details."
+            model.error = if (take) MediaStrings.noCamera else MediaStrings.noPicker
         }
     }
 }
@@ -233,10 +231,10 @@ fun FieldModel.Photo(purpose: PhotoPurpose) {
     val ready = !busy && !photo.pending
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.weight(1f)) {
-            Action("Take photo", false, enabled = ready) { launchers.open(scope, true) }
+            Action(MediaStrings.capture, false, enabled = ready) { launchers.open(scope, true) }
         }
         Box(Modifier.weight(1f)) {
-            Action("Choose photo", false, enabled = ready) { launchers.open(scope, false) }
+            Action(MediaStrings.choose, false, enabled = ready) { launchers.open(scope, false) }
         }
     }
 }
@@ -286,13 +284,13 @@ private fun FieldModel.PhotoDialog(review: PhotoReview, token: UUID, scope: Phot
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Heading(
-                if (picture == null) "Preparing photo…"
+                if (picture == null) MediaStrings.preparingPhoto
                 else
                     when (scope.purpose) {
-                        PhotoPurpose.Issue -> "Review issue photo"
-                        PhotoPurpose.Nameplate -> "Review nameplate photo"
-                        PhotoPurpose.VisitNote -> "Review visit photo"
-                        is PhotoPurpose.Inspect -> "Review step photo"
+                        PhotoPurpose.Issue -> MediaStrings.reviewIssue
+                        PhotoPurpose.Nameplate -> UnitStrings.reviewPhoto
+                        PhotoPurpose.VisitNote -> MediaStrings.visitPhoto
+                        is PhotoPurpose.Inspect -> MediaStrings.stepPhoto
                     },
                 20,
             )
@@ -300,9 +298,9 @@ private fun FieldModel.PhotoDialog(review: PhotoReview, token: UUID, scope: Phot
             if (picture != null) {
                 Image(
                     picture,
-                    "Review photo",
+                    MediaStrings.review,
                     Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(rounded).clickable(
-                        onClickLabel = "Enlarge photo"
+                        onClickLabel = MediaStrings.enlarge
                     ) {
                         zoom = true
                     },
@@ -312,34 +310,35 @@ private fun FieldModel.PhotoDialog(review: PhotoReview, token: UUID, scope: Phot
                     busy && scope.purpose == PhotoPurpose.Nameplate && transferProgress.isNotEmpty()
                 ) {
                     Copy(transferProgress, Ink, 16, true)
-                    Action("Cancel scan", false) { stopTransfer() }
+                    Action(CommonStrings.cancelScan, false) { stopTransfer() }
                 }
                 val note = if (scope.purpose == PhotoPurpose.VisitNote) field("note") else ""
                 val offer = validVisitCaption(note)
                 if (offer) {
                     Panel {
-                        Kicker("Draft note")
+                        Kicker(MediaStrings.note)
                         Copy(note, Ink)
-                        Copy("Using this as the caption will clear the separate draft.")
-                        Action("Use photo with caption", false, enabled = !busy) {
+                        Copy(MediaStrings.captionClearsDraft)
+                        Action(MediaStrings.useCaption, false, enabled = !busy) {
                             if (!busy && currentPhotoScope(scope) && photo.matches(token, scope))
                                 usePhoto(note)
                         }
                     }
                 } else if (note.isNotEmpty()) {
-                    Copy(
-                        "Your note will stay in drafts. Photo captions can have up to 500 characters."
-                    )
+                    Copy(MediaStrings.captionLimit)
                 }
-                Action(if (offer) "Use photo only" else "Use photo", enabled = !busy) {
+                Action(
+                    if (offer) MediaStrings.photoOnly else MediaStrings.usePhoto,
+                    enabled = !busy,
+                ) {
                     if (!busy && currentPhotoScope(scope) && photo.matches(token, scope)) usePhoto()
                 }
             }
             if (review.hasPreview)
-                Action("Discard photo", false, enabled = !busy) {
+                Action(MediaStrings.discardPhoto, false, enabled = !busy) {
                     if (!busy && photo.matches(token, scope)) discardPhoto()
                 }
-            else Action("Cancel", false) { photo = photo.complete(token, scope, null) }
+            else Action(CommonStrings.cancel, false) { photo = photo.complete(token, scope, null) }
         }
     }
 }
@@ -396,11 +395,9 @@ fun FieldModel.MediaImage(
     if (picture == null) {
         if (failed)
             Copy(
-                if (plate != null)
-                    "Check the actual nameplate. This phone couldn’t open the saved photo."
-                else if (queued != null) "This phone couldn’t open the saved photo."
-                else if (draft == null) "Image unavailable. Reconnect and refresh."
-                else "This draft photo is no longer available."
+                if (plate != null) MediaStrings.nameplateUnavailable
+                else if (queued != null) MediaStrings.savedUnavailable
+                else if (draft == null) MediaStrings.reconnect else MediaStrings.unavailableDraft
             )
         else LinearProgressIndicator()
         return
@@ -410,7 +407,7 @@ fun FieldModel.MediaImage(
         else Modifier.fillMaxSize()
     Image(
         picture,
-        draft?.label?.let { "Open $it" } ?: "Open full image",
+        draft?.label?.let { MediaStrings.open(it) } ?: MediaStrings.openFull,
         size.clip(rounded).clickable { if (draft == null) zoom = true else gallery = draft },
     )
     gallery?.let { source -> EvidenceViewer(source) { gallery = null } }
@@ -439,20 +436,20 @@ private fun PhotoViewer(picture: ImageBitmap, close: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            TextButton({ adjust(1f) }) { Copy("Reset", White, 16, true) }
+            TextButton({ adjust(1f) }) { Copy(MediaStrings.reset, White, 16, true) }
             TextButton(
                 { adjust(scale / 1.5f) },
-                Modifier.semantics { contentDescription = "Zoom out" },
+                Modifier.semantics { contentDescription = MediaStrings.zoomOut },
             ) {
                 Copy("−", White, 23, true)
             }
             TextButton(
                 { adjust(scale * 1.5f) },
-                Modifier.semantics { contentDescription = "Zoom in" },
+                Modifier.semantics { contentDescription = MediaStrings.zoomIn },
             ) {
                 Copy("+", White, 23, true)
             }
-            TextButton(close) { Copy("Done", White, 16, true) }
+            TextButton(close) { Copy(CommonStrings.done, White, 16, true) }
         }
         Box(
             Modifier.fillMaxWidth()
@@ -477,7 +474,7 @@ private fun PhotoViewer(picture: ImageBitmap, close: () -> Unit) {
         ) {
             Image(
                 picture,
-                "Pinch or double tap to zoom",
+                MediaStrings.zoomHint,
                 Modifier.fillMaxSize().graphicsLayer {
                     scaleX = scale
                     scaleY = scale
@@ -510,7 +507,12 @@ fun FieldModel.EvidenceViewer(source: PhotoGallery, close: () -> Unit) {
                         { selection = selection.copy(index = selection.index - 1) },
                         enabled = selection.index > 0,
                     ) {
-                        Copy("Previous", if (selection.index > 0) White else Muted, 15, true)
+                        Copy(
+                            CommonStrings.previous,
+                            if (selection.index > 0) White else Muted,
+                            15,
+                            true,
+                        )
                     }
                 Copy(selection.label, White, 16, true, Modifier.weight(1f))
                 if (selection.entries.size > 1)
@@ -519,7 +521,7 @@ fun FieldModel.EvidenceViewer(source: PhotoGallery, close: () -> Unit) {
                         enabled = selection.index < selection.entries.lastIndex,
                     ) {
                         Copy(
-                            "Next",
+                            CommonStrings.next,
                             if (selection.index < selection.entries.lastIndex) White else Muted,
                             15,
                             true,
@@ -543,8 +545,7 @@ private fun FieldModel.EvidencePage(entry: PhotoEntry, close: () -> Unit) {
                 when {
                     entry.draft != null -> workspace.draftImage(entry)
                     row != null ->
-                        workspace.capture(row)
-                            ?: throw ServiceError(0, "This local photo is unavailable.")
+                        workspace.capture(row) ?: throw ServiceError(0, MediaStrings.localMissing)
                     else -> workspace.image(entry.address)
                 }
             image =
@@ -560,10 +561,10 @@ private fun FieldModel.EvidencePage(entry: PhotoEntry, close: () -> Unit) {
             wait = (e as? ServiceError)?.retryAfter ?: 0
             failure =
                 when {
-                    wait > 0 -> "The service asked us to wait."
+                    wait > 0 -> MediaStrings.retryLater
                     e is ServiceError -> e.message.orEmpty()
-                    e is java.io.IOException -> "Connect to the internet to open this photo."
-                    else -> "Couldn’t open this photo."
+                    e is java.io.IOException -> MediaStrings.connectToOpen
+                    else -> MediaStrings.photoFailed
                 }
             val until = java.time.Instant.now().epochSecond + wait
             while (wait > 0) {
@@ -583,14 +584,14 @@ private fun FieldModel.EvidencePage(entry: PhotoEntry, close: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             TextButton(close, Modifier.align(androidx.compose.ui.Alignment.End)) {
-                Copy("Done", White, 16, true)
+                Copy(CommonStrings.done, White, 16, true)
             }
             Spacer(Modifier.weight(1f))
             if (failure.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
             else {
                 Copy(failure, White)
                 Action(
-                    if (wait > 0) "Retry in $wait s" else "Try again",
+                    if (wait > 0) CommonStrings.retryIn(wait) else CommonStrings.tryAgain,
                     false,
                     enabled = wait == 0,
                 ) {

@@ -26,14 +26,14 @@ extension Workspace {
                     route: route, slot: slot, file: fields["_" + slot] ?? "", epoch: epoch))
         }
         guard let selected = entries.firstIndex(where: { $0.draft?.file == file }) else { return nil }
-        return PhotoGallery(title: "Issue photo", entries: entries, index: selected)
+        return PhotoGallery(title: MediaStrings.issue, entries: entries, index: selected)
     }
 
     // A removed or renumbered file cannot silently turn into another image.
     // A staged identifier is never sent over the network.
     func draftImage(_ entry: PhotoEntry) throws -> Data {
         try expireIfNeeded()
-        let missing = ServiceError("This draft photo is no longer available.")
+        let missing = ServiceError(MediaStrings.unavailableDraft)
         guard let photo = entry.draft, signedIn, !updateRequired, photo.epoch == epoch,
             photo.route.page == .start, photoSlots.contains(photo.slot), !photo.file.isEmpty,
             issueFields(photo.route)["_" + photo.slot] == photo.file
@@ -53,13 +53,13 @@ struct PhotoGallery: Identifiable {
     let entries: [PhotoEntry]
     var index: Int
     var id: String { entries[index].key }
-    var label: String { entries.count == 1 ? title : "\(title) \(index+1) of \(entries.count)" }
+    var label: String { entries.count == 1 ? title : MediaStrings.title(title, index + 1, entries.count) }
 
     static func nameplate(_ asset: String) -> PhotoGallery? {
         let path = "/v1/assets/" + asset + "/nameplate"
         guard EvidenceImage(path) != nil else { return nil }
         return PhotoGallery(
-            title: "Nameplate", entries: [PhotoEntry(event: "", address: path, change: "")], index: 0)
+            title: MediaStrings.nameplate, entries: [PhotoEntry(event: "", address: path, change: "")], index: 0)
     }
 }
 
@@ -70,7 +70,7 @@ func photoGallery(_ session: String, _ events: [Record], _ selected: Record, _ n
     guard number > 0, number <= count else { return nil }
     let issue = selected.str("kind") == "symptom"
     let step = !issue && selected.obj("payload").int("for_card_seq") > 0
-    let title = issue ? "Issue photo" : step ? "Step photo" : "Visit photo"
+    let title = issue ? MediaStrings.issue : step ? MediaStrings.step : MediaStrings.visit
     let rows =
         issue || step
         ? [selected]

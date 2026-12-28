@@ -9,13 +9,13 @@ struct TransferBuffer {
     private(set) var data = Data()
 
     init(limit: Int, length: Int64) throws {
-        guard length <= limit else { throw ServiceError("This response is too large to open on the phone.") }
+        guard length <= limit else { throw ServiceError(CommonStrings.tooLarge) }
         self.limit = limit
     }
 
     mutating func append(_ bytes: Data) throws {
         guard bytes.count <= limit - data.count else {
-            throw ServiceError("This response is too large to open on the phone.")
+            throw ServiceError(CommonStrings.tooLarge)
         }
         data.append(bytes)
     }
@@ -108,7 +108,7 @@ func uploadHeaders(_ headers: Record) throws -> [String: String] {
                     && name.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }),
             let text = value as? String, text.utf8.allSatisfy({ (32...126).contains($0) })
         else {
-            throw ServiceError("Invalid upload details.")
+            throw ServiceError(CommonStrings.invalidUpload)
         }
         accepted[key] = text
     }

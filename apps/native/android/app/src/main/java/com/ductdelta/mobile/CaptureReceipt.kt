@@ -65,8 +65,8 @@ fun refusedCapture(row: Record, problem: Record, restored: Boolean = false): Rec
             replacingCaptureKey(row, null)
                 .put(
                     "error",
-                    if (target == CaptureTarget.AUDIO) "This recording’s upload expired."
-                    else "This photo’s upload expired.",
+                    if (target == CaptureTarget.AUDIO) MediaStrings.recordingExpired
+                    else MediaStrings.photoExpired,
                 )
         } else if (
             status == 409 &&
@@ -77,9 +77,8 @@ fun refusedCapture(row: Record, problem: Record, restored: Boolean = false): Rec
             row.adding(
                 obj(
                     "error" to
-                        if (target == CaptureTarget.STEP)
-                            "The step changed. This photo can’t be moved to another step."
-                        else "The visit changed before this photo was accepted."
+                        if (target == CaptureTarget.STEP) MediaStrings.stepChanged
+                        else MediaStrings.visitChanged
                 )
             )
         } else return null

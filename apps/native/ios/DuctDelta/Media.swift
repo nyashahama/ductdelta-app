@@ -28,7 +28,7 @@ private struct AlbumCapture: Transferable {
                 guard let image = thumbnail(source, edge: photoEdge),
                     let encoded = UIImage(cgImage: image).jpegData(compressionQuality: 0.85)
                 else {
-                    throw ServiceError("Couldn’t open photo.")
+                    throw ServiceError(MediaStrings.openFailed)
                 }
                 return AlbumCapture(bytes: encoded)
             }.value
@@ -70,8 +70,8 @@ struct Photo: View {
     var body: some View {
         let scope = PhotoScope(epoch: m.workspace.epoch, route: m.route, purpose: purpose)
         HStack(spacing: 8) {
-            action("Take photo", primary: false) { launch(scope, .camera) }
-            action("Choose photo", primary: false) { launch(scope, .album) }
+            action(MediaStrings.capture, primary: false) { launch(scope, .camera) }
+            action(MediaStrings.choose, primary: false) { launch(scope, .album) }
         }.disabled(m.photo.pending)
     }
 }
@@ -145,8 +145,8 @@ private struct PhotoCapture: View {
                 PhotoPicker(source: request.source, picked: picked).ignoresSafeArea()
             } else {
                 VStack(spacing: 20) {
-                    ProgressView(loading ? "Preparing photo" : "Checking camera access")
-                    action("Cancel", primary: false) { finish(nil) }
+                    ProgressView(loading ? MediaStrings.preparing : MediaStrings.cameraCheck)
+                    action(CommonStrings.cancel, primary: false) { finish(nil) }
                 }.padding(20)
             }
         }.overlay { if phase != .active { Color.white.ignoresSafeArea() } }
@@ -154,7 +154,7 @@ private struct PhotoCapture: View {
             .task {
                 guard request.source == .camera, request.current(m), !m.photo.hasPreview else { return }
                 guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
-                    finish(nil, "Camera unavailable. Choose a saved photo or type the details.")
+                    finish(nil, MediaStrings.cameraUnavailable)
                     return
                 }
                 let granted = await AVCaptureDevice.requestAccess(for: .video)
@@ -163,7 +163,7 @@ private struct PhotoCapture: View {
                     cameraReady = true
                 } else {
                     finish(
-                        nil, "Camera access is off. Choose a photo, type the details or allow access in Settings.")
+                        nil, MediaStrings.cameraOff)
                 }
             }
     }
@@ -187,7 +187,7 @@ private struct PhotoCapture: View {
     }
 
     private func prepared(_ bytes: Data?) {
-        finish(bytes, bytes == nil ? "Couldn’t open photo. Choose another or type the details." : "")
+        finish(bytes, bytes == nil ? MediaStrings.cannotOpen : "")
     }
 
     private func finish(_ bytes: Data?, _ message: String = "") {
@@ -259,10 +259,10 @@ private struct PhotoPreview: View {
 
     private var title: String {
         switch request.scope.purpose {
-        case .issue: return "Issue photo"
-        case .nameplate: return "Nameplate photo"
-        case .visitNote: return "Visit photo"
-        case .inspect: return "Photo answer"
+        case .issue: return MediaStrings.issue
+        case .nameplate: return MediaStrings.nameplatePhoto
+        case .visitNote: return MediaStrings.visit
+        case .inspect: return MediaStrings.answer
         }
     }
 
@@ -280,39 +280,42 @@ private struct PhotoPreview: View {
                 heading(title)
                 if let image {
                     Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 420)
-                        .clipShape(RoundedRectangle(cornerRadius: 16)).accessibilityLabel("Review photo")
+                        .clipShape(RoundedRectangle(cornerRadius: 16)).accessibilityLabel(MediaStrings.review)
                 } else if failed {
-                    warning("Couldn’t open photo. Discard it and choose another.")
+                    warning(MediaStrings.invalidPhoto)
                 } else {
-                    ProgressView("Preparing photo")
+                    ProgressView(MediaStrings.preparing)
                 }
                 if !m.error.isEmpty { warning(m.error, danger: true) }
                 if m.busy && request.scope.purpose == .nameplate && !m.transferProgress.isEmpty {
                     ProgressView(m.transferProgress)
-                    action("Cancel scan", primary: false) { m.stopTransfer() }
+                    action(CommonStrings.cancelScan, primary: false) { m.stopTransfer() }
                 } else if m.busy {
-                    ProgressView("Please wait")
+                    ProgressView(MediaStrings.wait)
                 } else if stale {
-                    warning("The check changed. This photo cannot answer a different check.")
+                    warning(MediaStrings.changed)
                 }
                 let note = request.scope.purpose == .visitNote ? m.field("note") : ""
                 let offer = validVisitCaption(note)
                 if offer {
                     panel {
-                        kicker("Draft note")
+                        kicker(MediaStrings.note)
                         copy(note, .ink)
-                        copy("Using this as the caption will clear the separate draft.")
-                        action("Use photo with caption", primary: false, enabled: image != nil && !m.busy) {
+                        copy(MediaStrings.captionClearsDraft)
+                        action(MediaStrings.useCaption, primary: false, enabled: image != nil && !m.busy) {
                             if request.current(m) { m.usePhoto(caption: note) }
                         }
                     }
                 } else if !note.isEmpty {
-                    copy("Your note will stay in drafts. Photo captions can have up to 500 characters.")
+                    copy(MediaStrings.captionLimit)
                 }
-                action(offer ? "Use photo only" : "Use photo", enabled: image != nil && !m.busy && !stale) {
+                action(
+                    offer ? MediaStrings.photoOnly : MediaStrings.usePhoto,
+                    enabled: image != nil && !m.busy && !stale
+                ) {
                     if request.current(m) { m.usePhoto() }
                 }
-                action("Discard photo", primary: false, enabled: !m.busy) {
+                action(MediaStrings.discardPhoto, primary: false, enabled: !m.busy) {
                     if request.current(m) { m.discardPhoto() }
                 }
             }.padding(20)
@@ -350,7 +353,7 @@ struct MediaImage: View {
                 } label: {
                     Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: draft == nil ? 420 : 196)
                         .clipShape(RoundedRectangle(cornerRadius: 16))
-                }.accessibilityLabel(draft.map { "Open " + $0.label } ?? "Open full image")
+                }.accessibilityLabel(draft.map { MediaStrings.open($0.label) } ?? MediaStrings.openFull)
                     .fullScreenCover(isPresented: $open) {
                         if let selection {
                             EvidenceViewer(workspace: workspace, source: selection) { open = false }
@@ -362,12 +365,12 @@ struct MediaImage: View {
             } else if failure {
                 copy(
                     plate != nil
-                        ? "Check the actual nameplate. This phone couldn’t open the saved photo."
+                        ? MediaStrings.nameplateUnavailable
                         : queued != nil
-                            ? "This phone couldn’t open the saved photo."
+                            ? MediaStrings.savedUnavailable
                             : draft == nil
-                                ? "Image unavailable. Reconnect and refresh."
-                                : "This draft photo is no longer available.")
+                                ? MediaStrings.reconnect
+                                : MediaStrings.unavailableDraft)
             } else {
                 ProgressView()
             }
@@ -459,7 +462,7 @@ private struct ImageViewer: View {
                 Button {
                     changeZoom(1)
                 } label: {
-                    Text("Reset").fieldTapTarget(minWidth: 64)
+                    Text(MediaStrings.reset).fieldTapTarget(minWidth: 64)
                 }
                 Spacer()
                 Button {
@@ -467,15 +470,15 @@ private struct ImageViewer: View {
                 } label: {
                     Image(systemName: "minus.magnifyingglass").fieldTapTarget()
                 }
-                .accessibilityLabel("Zoom out")
+                .accessibilityLabel(MediaStrings.zoomOut)
                 Button {
                     changeZoom(zoom * 1.5)
                 } label: {
                     Image(systemName: "plus.magnifyingglass").fieldTapTarget()
                 }
-                .accessibilityLabel("Zoom in")
+                .accessibilityLabel(MediaStrings.zoomIn)
                 Spacer()
-                Button(action: close) { Text("Done").fieldTapTarget(minWidth: 64) }
+                Button(action: close) { Text(CommonStrings.done).fieldTapTarget(minWidth: 64) }
             }.padding(.horizontal, 12).foregroundStyle(.white)
             GeometryReader { proxy in
                 let view = proxy.size
@@ -483,7 +486,7 @@ private struct ImageViewer: View {
                     .frame(width: view.width, height: view.height)
                     .scaleEffect(zoom).offset(offset)
                     .frame(width: view.width, height: view.height).clipped().contentShape(Rectangle())
-                    .accessibilityLabel("Pinch or double tap to zoom")
+                    .accessibilityLabel(MediaStrings.zoomHint)
                     .gesture(
                         MagnifyGesture().onChanged { event in
                             zoom = min(6, max(1, initialZoom * event.magnification))
@@ -533,11 +536,11 @@ struct EvidenceViewer: View {
                     } label: {
                         Image(systemName: "chevron.left").frame(width: 52, height: 52)
                     }
-                    .accessibilityLabel("Previous photo").disabled(index == 0)
+                    .accessibilityLabel(MediaStrings.previous).disabled(index == 0)
                 }
                 let label =
                     source.entries.count > 1
-                    ? "\(source.title) \(index+1) of \(source.entries.count)" : source.title
+                    ? MediaStrings.title(source.title, index + 1, source.entries.count) : source.title
                 Text(label).font(.headline).frame(maxWidth: .infinity).multilineTextAlignment(.center)
                 if source.entries.count > 1 {
                     Button {
@@ -545,7 +548,7 @@ struct EvidenceViewer: View {
                     } label: {
                         Image(systemName: "chevron.right").frame(width: 52, height: 52)
                     }
-                    .accessibilityLabel("Next photo").disabled(index + 1 == source.entries.count)
+                    .accessibilityLabel(MediaStrings.next).disabled(index + 1 == source.entries.count)
                 }
             }.padding(8)
         }.modifier(PhotoBackdrop())
@@ -569,14 +572,17 @@ private struct EvidencePage: View {
                 VStack(spacing: 20) {
                     HStack {
                         Spacer()
-                        Button(action: close) { Text("Done").fieldTapTarget(minWidth: 70) }
+                        Button(action: close) { Text(CommonStrings.done).fieldTapTarget(minWidth: 70) }
                     }
                     Spacer()
                     if failure.isEmpty {
-                        ProgressView("Opening photo").tint(.white)
+                        ProgressView(MediaStrings.opening).tint(.white)
                     } else {
                         copy(failure, .white)
-                        action(wait > 0 ? "Retry in \(wait) s" : "Try again", primary: false, enabled: wait == 0) {
+                        action(
+                            wait > 0 ? CommonStrings.retryIn(wait) : CommonStrings.tryAgain, primary: false,
+                            enabled: wait == 0
+                        ) {
                             failure = ""
                             attempt += 1
                         }
@@ -591,7 +597,7 @@ private struct EvidencePage: View {
                     bytes = try workspace.draftImage(entry)
                 } else if !entry.change.isEmpty, let row = workspace.queue.first(where: { $0.id == entry.change }) {
                     guard let local = try workspace.capture(row) else {
-                        throw ServiceError("This local photo is unavailable.")
+                        throw ServiceError(MediaStrings.localMissing)
                     }
                     bytes = local
                 } else {
@@ -601,7 +607,7 @@ private struct EvidencePage: View {
                     thumbnail(CGImageSourceCreateWithData(bytes as CFData, nil), edge: photoEdge)
                 }.value
                 try Task.checkCancellation()
-                guard let raw else { throw ServiceError("Couldn’t open this photo.") }
+                guard let raw else { throw ServiceError(MediaStrings.photoFailed) }
                 image = UIImage(cgImage: raw)
             } catch {
                 guard !Task.isCancelled else { return }
@@ -609,8 +615,8 @@ private struct EvidencePage: View {
                 wait = issue?.retryAfter ?? 0
                 failure =
                     wait > 0
-                    ? "The service asked us to wait."
-                    : issue?.message ?? "Connect to the internet to open this photo."
+                    ? MediaStrings.retryLater
+                    : issue?.message ?? MediaStrings.connectToOpen
                 let until = Date().addingTimeInterval(Double(wait))
                 while wait > 0 && !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(1))

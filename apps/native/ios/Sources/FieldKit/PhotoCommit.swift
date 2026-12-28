@@ -13,7 +13,7 @@ extension Workspace {
     /// Never rely on the card or assignment displayed before the picker opened.
     private func photoJob(_ scope: PhotoScope, _ route: Route) throws -> Record {
         try expireIfNeeded()
-        let changed = ServiceError("This job or step changed. Discard the photo and review the work order.")
+        let changed = ServiceError(MediaStrings.checkJob)
         guard signedIn, !updateRequired, scope.epoch == epoch, scope.route == route else { throw changed }
         let id = route.page == .visit ? route.context : route.id
         let source = try cached("/jobs/" + id)
@@ -30,11 +30,11 @@ extension Workspace {
     func commitPhoto(_ photo: PhotoReview, _ route: Route, _ fields: [String: String], caption: String? = nil)
         throws -> PhotoCommit
     {
-        let changed = ServiceError("This job or step changed. Discard the photo and review the work order.")
+        let changed = ServiceError(MediaStrings.checkJob)
         guard let scope = photo.scope, let token = photo.token else { throw changed }
         if let caption {
             guard scope.purpose == .visitNote, validVisitCaption(caption), caption == fields["note"]?.trimmed else {
-                throw ServiceError("Review the note before using it as a caption.")
+                throw ServiceError(MediaStrings.reviewNote)
             }
         }
         let job = try photoJob(scope, route)
@@ -104,7 +104,7 @@ extension FieldModel {
             results = [:]
             notice = ""
             error = ""
-        } catch { self.error = "Couldn’t remove the photo. Check the work order and try again." }
+        } catch { self.error = MediaStrings.removeFailed }
     }
 
     func plateFlag(_ name: String) -> String? { plateWarning(fields, name) }
@@ -113,7 +113,7 @@ extension FieldModel {
         guard actionWait == 0 else { return }
         let original = fields
         let target = route
-        transferProgress = "Reading nameplate"
+        transferProgress = UnitStrings.reading
         defer { transferProgress = "" }
         // Cancelling recognition stops the transfer, not the photo review.
         let read = try await workspace.scanPlate(target, original, preview) {
@@ -148,13 +148,13 @@ private func forNewPlate(_ fields: [String: String]) -> [String: String] {
 
 func plateWarning(_ fields: [String: String], _ name: String) -> String? {
     guard let value = fields["_check_" + name], value == fields[name, default: ""].trimmed else { return nil }
-    return value.isEmpty ? "Not found on the label" : "Check this against the label"
+    return value.isEmpty ? UnitStrings.missing : UnitStrings.checkLabel
 }
 
 struct PlateRead {
     var fields: [String: String]
     var match: Record?
-    var notice = "Review every field against the nameplate."
+    var notice = UnitStrings.checkFields
 
     mutating func apply(_ response: Record) {
         let scan = response.obj("fields")
@@ -195,7 +195,7 @@ struct PlateRead {
         {
             fields["mode"] = "existing"
             match = existing
-            notice = "Possible match. Compare the unit and site before linking."
+            notice = UnitStrings.possibleMatch
         }
     }
 }
@@ -228,7 +228,7 @@ extension Workspace {
         }
         try check()
         let bytes = try preview == nil ? stagedMedia(file) : preview?.preview
-        guard let bytes else { throw ServiceError("Choose a new photo.") }
+        guard let bytes else { throw ServiceError(UnitStrings.chooseNewPhoto) }
         var read = PlateRead(fields: preview == nil ? fields : forNewPlate(fields))
         var key = read.fields["plate", default: ""]
         do {
@@ -244,10 +244,10 @@ extension Workspace {
             read.apply(response)
         } catch let error as URLError {
             if error.code == .cancelled { throw CancellationError() }
-            read.notice = "Photo saved on this phone. Type the details or retry when connected."
+            read.notice = UnitStrings.offlineLabel
         } catch let issue as ServiceError where issue.retryAfter == 0 && [422, 503].contains(issue.status) {
             if issue.status == 422 { key = "" }
-            read.notice = "Couldn’t read the label. Type the details or try another photo."
+            read.notice = UnitStrings.readFailed
         }
         try check()
         if preview != nil { read.fields = try stageNameplate(route.draft, fields: read.fields, bytes: bytes) }
