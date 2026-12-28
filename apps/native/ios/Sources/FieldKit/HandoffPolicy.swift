@@ -51,7 +51,7 @@ extension FieldModel {
         if matches {
             try workspace.saveDraft(route.draft, fields: nil)
             clearForm()
-            notice = "Delivery confirmed"
+            notice = LeadStrings.delivered
         }
     }
 }
@@ -69,9 +69,9 @@ struct CopyFeedback {
     func message(for section: CopyTarget) -> String? {
         guard target == section else { return nil }
         switch target {
-        case .office: return copied ? "Office notes copied" : "Select the notes above to copy them."
-        case .customer: return copied ? "Customer update copied" : "Select the update above to copy it."
-        case .followUp: return copied ? "Copied" : "Select the update below to copy it."
+        case .office: return copied ? ReportStrings.copied : ReportStrings.selectOffice
+        case .customer: return copied ? OfficeStrings.customerCopied : OfficeStrings.selectCustomer
+        case .followUp: return copied ? CommonStrings.copied : PlanStrings.selectUpdate
         }
     }
 }
@@ -92,6 +92,7 @@ struct ReportHandoff: Equatable {
         session = report.str("session_id")
         version = report.int("version")
         current = report.bool("current_for_job")
+        // This is the service's stored FSM summary format, independent of the app's labels.
         let summary = report.str("fsm_summary")
         office =
             confirmedResult(report, evidence) == "restored"

@@ -47,58 +47,58 @@ func savedReportSummary(_ report: Record, _ evidence: RepairEvidence? = nil) -> 
 private func repairSummary(
     _ fields: [String: String], _ evidence: RepairEvidence?, confirmed: String?, earlier: Bool = false
 ) -> String {
-    var sections = [confirmed == nil ? "Unsaved report edits" : "Saved report"]
+    var sections = [confirmed == nil ? ReportStrings.unsaved : ReportStrings.saved]
     func value(_ key: String) -> String { fields[key] ?? "" }
     func add(_ label: String, _ text: String) {
         if !text.isEmpty { sections.append(label + "\n" + text) }
     }
     if earlier {
         sections = []
-        add("Symptom", value("symptom"))
+        add(ReportStrings.symptom, value("symptom"))
     }
-    add("Confirmed cause", value("root_cause"))
-    add("Work performed", value("action"))
+    add(ReportStrings.cause, value("root_cause"))
+    add(ReportStrings.work, value("action"))
     let after = value("after")
     if !after.isEmpty, let evidence {
         let unit = " " + evidence.spec.label
-        add("Before repair", plainNumber(evidence.before) + unit)
-        add("After repair", after + unit)
+        add(ReportStrings.before, plainNumber(evidence.before) + unit)
+        add(ReportStrings.after, after + unit)
     } else {
-        add("After repair", after)
+        add(ReportStrings.after, after)
     }
     let result = value("result")
     if let label = serviceResults.first(where: { $0.0 == (confirmed ?? result) })?.1 {
-        add("Service at visit", label)
+        add(ReportStrings.service, label)
     }
     switch result {
-    case "restored": add("Verification", value("restored"))
-    case "unverified": add("Reason", value("unverified"))
-    default: if confirmed != nil { add("Previous check", value("_previousVerification")) }
+    case "restored": add(ReportStrings.verification, value("restored"))
+    case "unverified": add(CommonStrings.reason, value("unverified"))
+    default: if confirmed != nil { add(ReportStrings.previousCheck, value("_previousVerification")) }
     }
     if earlier {
-        if result != "restored" { add("Draft verification", value("restored")) }
-        if result != "unverified" { add("Draft reason", value("unverified")) }
-        add("Previous check", value("_previousVerification"))
+        if result != "restored" { add(ReportStrings.draftCheck, value("restored")) }
+        if result != "unverified" { add(ReportStrings.draftReason, value("unverified")) }
+        add(ReportStrings.previousCheck, value("_previousVerification"))
     }
-    add("Fault codes", value("codes"))
-    add("Pending fault codes", value("pendingCode"))
+    add(CommonStrings.faults, value("codes"))
+    add(ReportStrings.pendingFaults, value("pendingCode"))
     let rows = SupplyRows(fields)
     for (offset, i) in rows.parts.enumerated() {
         let qty = value("qty\(i)")
         add(
-            "Part \(offset + 1)",
-            [value("part\(i)"), value("desc\(i)"), qty.isEmpty ? "" : "Quantity " + qty].joinedNonEmpty())
+            ReportStrings.part(offset + 1),
+            [value("part\(i)"), value("desc\(i)"), qty.isEmpty ? "" : ReportStrings.quantity(qty)].joinedNonEmpty())
     }
     for (offset, i) in rows.gas.enumerated() {
         let charged = value("charged\(i)")
         let recovered = value("recovered\(i)")
         add(
-            "Refrigerant \(offset + 1)",
+            ReportStrings.refrigerant(offset + 1),
             [
-                value("type\(i)"), charged.isEmpty ? "" : "Charged \(charged) lb",
-                recovered.isEmpty ? "" : "Recovered \(recovered) lb",
+                value("type\(i)"), charged.isEmpty ? "" : ReportStrings.charged(charged),
+                recovered.isEmpty ? "" : ReportStrings.recovered(recovered),
             ].joinedNonEmpty())
     }
-    add("Private service notes", value("notes"))
+    add(ReportStrings.privateNotes, value("notes"))
     return sections.joined(separator: "\n\n")
 }
