@@ -26,10 +26,6 @@ extension Dictionary where Key == String, Value == Any {
     fileprivate func optionalText(_ key: String) -> Bool {
         self[key] == nil || self[key] is NSNull || self[key] is String
     }
-    fileprivate func decimalText(_ key: String) -> String {
-        guard let value = number(key)?.doubleValue, value.isFinite else { return "" }
-        return plainNumber(value)
-    }
 }
 
 // Display only known fields. Unknown changes can still be reviewed and copied

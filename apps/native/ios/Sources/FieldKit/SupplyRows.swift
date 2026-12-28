@@ -1,5 +1,24 @@
 import Foundation
 
+// Zero is a recorded measurement. Missing or invalid amounts are unknown.
+func reportPart(_ row: Record) -> String {
+    let amount = row.decimalText("quantity")
+    return [
+        row.str("part_number"), row.str("description"),
+        amount.isEmpty ? ReportStrings.quantityUnavailable : ReportStrings.quantity(amount),
+    ].joinedNonEmpty()
+}
+
+func reportGas(_ row: Record) -> String {
+    let recovered = row.decimalText("recovered_lb")
+    let charged = row.decimalText("charged_lb")
+    return [
+        row.str("refrigerant"),
+        recovered.isEmpty ? ReportStrings.recoveredUnavailable : ReportStrings.recovered(recovered),
+        charged.isEmpty ? ReportStrings.chargedUnavailable : ReportStrings.charged(charged),
+    ].joinedNonEmpty()
+}
+
 struct ReportWarning: Equatable {
     let field: String
     let message: String

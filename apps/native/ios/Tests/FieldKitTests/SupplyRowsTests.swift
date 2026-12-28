@@ -3,6 +3,20 @@ import XCTest
 @testable import FieldKit
 
 final class SupplyRowsTests: XCTestCase {
+    func testReportShowsWholeAndFractionalQuantitiesWithoutLosingZero() {
+        XCTAssertEqual(reportPart(["part_number": "FL-12", "quantity": 1.0]), "FL-12 · Quantity 1")
+        XCTAssertEqual(reportPart(["description": "Tube", "quantity": 1.25]), "Tube · Quantity 1.25")
+        let gas: Record = ["refrigerant": "R-410A", "recovered_lb": 0.0, "charged_lb": 2.75]
+        XCTAssertEqual(reportGas(gas), "R-410A · Recovered 0 lb · Charged 2.75 lb")
+    }
+
+    func testReportNeverTreatsMissingOrMalformedAmountsAsZero() {
+        XCTAssertEqual(reportPart(["part_number": "FL-12"]), "FL-12 · Quantity unavailable")
+        XCTAssertEqual(reportPart(["description": "Tube", "quantity": true]), "Tube · Quantity unavailable")
+        let gas: Record = ["refrigerant": "R-32", "charged_lb": "3"]
+        XCTAssertEqual(reportGas(gas), "R-32 · Recovered amount unavailable · Charged amount unavailable")
+    }
+
     func testSuggestionAddsOnlyTheSelectedDetailsAndNeedsAnExplicitQuantity() {
         var fields = SupplyRows([:]).addPart()
         XCTAssertEqual(fields, ["parts": "1", "part0": "", "desc0": "", "qty0": "1"])

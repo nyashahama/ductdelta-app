@@ -9,6 +9,10 @@ extension Dictionary where Key == String, Value == Any {
         guard let value = self[key] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID() else { return nil }
         return value
     }
+    func decimalText(_ key: String) -> String {
+        guard let value = number(key)?.doubleValue, value.isFinite else { return "" }
+        return plainNumber(value)
+    }
     func int(_ key: String) -> Int { number(key) as? Int ?? 0 }
     func bool(_ key: String) -> Bool? {
         guard let value = self[key] as? NSNumber, CFGetTypeID(value) == CFBooleanGetTypeID() else { return nil }

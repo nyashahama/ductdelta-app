@@ -156,24 +156,8 @@ fun FieldModel.Repair() {
                 Copy(ReportStrings.verified(check.verification), Ink)
             Copy(check.notes)
             Copy(record.strings("fault_codes").joinToString(", "))
-            record.rows("parts_used").forEach {
-                Copy(
-                    joined(
-                        it.str("part_number"),
-                        it.str("description"),
-                        "× ${it.optDouble("quantity")}",
-                    )
-                )
-            }
-            record.rows("refrigerant").forEach {
-                Copy(
-                    ReportStrings.gas(
-                        it.str("refrigerant"),
-                        it.optDouble("recovered_lb").toString(),
-                        it.optDouble("charged_lb").toString(),
-                    )
-                )
-            }
+            record.rows("parts_used").forEach { Copy(reportPart(it)) }
+            record.rows("refrigerant").forEach { Copy(reportGas(it)) }
         }
         val review = ReviewDecision(record)
         androidx.compose.foundation.layout.Column {

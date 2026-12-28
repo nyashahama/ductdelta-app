@@ -24,9 +24,6 @@ private fun Record.namesSet() = keys().asSequence().toSet()
 
 private fun Record.optionalText(key: String) = isNull(key) || opt(key) is String
 
-private fun Record.decimalText(key: String) =
-    (opt(key) as? Number)?.toDouble()?.let(::plainNumber).orEmpty()
-
 // Display only known fields. Unknown changes can still be reviewed and copied
 // without rendering raw JSON, storage paths or server-supplied identifiers.
 fun conflictReview(row: Record): ConflictReview? {

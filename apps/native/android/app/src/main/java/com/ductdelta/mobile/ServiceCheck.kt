@@ -50,6 +50,9 @@ fun amount(input: String): Double? {
 fun plainNumber(value: Double) =
     if (value.isFinite()) BigDecimal.valueOf(value).stripTrailingZeros().toPlainString() else ""
 
+fun Record.decimalText(key: String) =
+    (opt(key) as? Number)?.toDouble()?.let(::plainNumber).orEmpty()
+
 class RepairEvidence(val card: Record, val unit: String, val spec: UnitSpec, val before: Double) {
     val title
         get() = card.str("title")

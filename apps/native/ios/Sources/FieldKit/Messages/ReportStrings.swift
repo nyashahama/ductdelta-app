@@ -259,9 +259,9 @@ enum ReportStrings {
         "Remove code \(index)"
     }
 
-    static func gas(_ type: String, _ recovered: String, _ charged: String) -> String {
-        "\(type) · recovered \(recovered) lb · charged \(charged) lb"
-    }
+    static let quantityUnavailable = "Quantity unavailable"
+    static let recoveredUnavailable = "Recovered amount unavailable"
+    static let chargedUnavailable = "Charged amount unavailable"
 
     static func earlierLogs(_ count: Int) -> String {
         "Earlier visit logs (\(count))"

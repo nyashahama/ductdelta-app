@@ -355,13 +355,10 @@ extension FieldScreen {
             if !check.notes.isEmpty { copy(check.notes) }
             if !data.strings("fault_codes").isEmpty { copy(data.strings("fault_codes").joined(separator: ", ")) }
             ForEach(Array(data.rows("parts_used").enumerated()), id: \.offset) { _, part in
-                let quantity = (part["quantity"] as? NSNumber)?.stringValue ?? ""
-                copy([part.str("part_number"), part.str("description"), "× " + quantity].joinedNonEmpty())
+                copy(reportPart(part))
             }
             ForEach(Array(data.rows("refrigerant").enumerated()), id: \.offset) { _, gas in
-                let charged = (gas["charged_lb"] as? NSNumber)?.stringValue ?? ""
-                let recovered = (gas["recovered_lb"] as? NSNumber)?.stringValue ?? ""
-                copy(ReportStrings.gas(gas.str("refrigerant"), recovered, charged))
+                copy(reportGas(gas))
             }
         }
         let review = ReviewDecision(data)

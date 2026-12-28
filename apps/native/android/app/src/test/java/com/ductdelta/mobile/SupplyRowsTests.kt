@@ -5,6 +5,32 @@ import org.junit.Test
 
 class SupplyRowsTests {
     @Test
+    fun reportShowsWholeAndFractionalQuantitiesWithoutLosingZero() {
+        assertEquals(
+            "FL-12 · Quantity 1",
+            reportPart(obj("part_number" to "FL-12", "quantity" to 1.0)),
+        )
+        assertEquals(
+            "Tube · Quantity 1.25",
+            reportPart(obj("description" to "Tube", "quantity" to 1.25)),
+        )
+        val gas = obj("refrigerant" to "R-410A", "recovered_lb" to 0.0, "charged_lb" to 2.75)
+        assertEquals("R-410A · Recovered 0 lb · Charged 2.75 lb", reportGas(gas))
+    }
+
+    @Test
+    fun reportNeverTreatsMissingOrMalformedAmountsAsZero() {
+        assertEquals("FL-12 · Quantity unavailable", reportPart(obj("part_number" to "FL-12")))
+        val part = obj("description" to "Tube", "quantity" to true)
+        assertEquals("Tube · Quantity unavailable", reportPart(part))
+        val gas = obj("refrigerant" to "R-32", "charged_lb" to "3")
+        assertEquals(
+            "R-32 · Recovered amount unavailable · Charged amount unavailable",
+            reportGas(gas),
+        )
+    }
+
+    @Test
     fun suggestedPartKeepsOnlyItsNumberAndDescriptionUntilEdited() {
         val first = SupplyRows(emptyMap()).addPart()
         assertEquals(mapOf("parts" to "1", "part0" to "", "desc0" to "", "qty0" to "1"), first)

@@ -1,5 +1,26 @@
 package com.ductdelta.mobile
 
+// Zero is a recorded measurement. Missing or invalid amounts are unknown.
+fun reportPart(row: Record): String {
+    val amount = row.decimalText("quantity")
+    return joined(
+        row.str("part_number"),
+        row.str("description"),
+        if (amount.isEmpty()) ReportStrings.quantityUnavailable else ReportStrings.quantity(amount),
+    )
+}
+
+fun reportGas(row: Record): String {
+    val recovered = row.decimalText("recovered_lb")
+    val charged = row.decimalText("charged_lb")
+    return joined(
+        row.str("refrigerant"),
+        if (recovered.isEmpty()) ReportStrings.recoveredUnavailable
+        else ReportStrings.recovered(recovered),
+        if (charged.isEmpty()) ReportStrings.chargedUnavailable else ReportStrings.charged(charged),
+    )
+}
+
 data class ReportWarning(val field: String, val message: String)
 
 // The draft counts allocated rows, including removals. Keep the original

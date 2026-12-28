@@ -251,8 +251,9 @@ object ReportStrings {
 
     fun removeCode(index: Int) = "Remove code $index"
 
-    fun gas(type: String, recovered: String, charged: String) =
-        "$type · recovered $recovered lb · charged $charged lb"
+    const val quantityUnavailable = "Quantity unavailable"
+    const val recoveredUnavailable = "Recovered amount unavailable"
+    const val chargedUnavailable = "Charged amount unavailable"
 
     fun earlierLogs(count: Int) = "Earlier visit logs ($count)"
 
