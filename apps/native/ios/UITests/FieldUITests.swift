@@ -583,6 +583,59 @@ final class FieldUITests: XCTestCase {
         alert.buttons["Save edits"].tap()
     }
 
+    private func checkSafetyStop() throws {
+        func control(_ step: String, _ field: String, _ value: Bool) throws {
+            let host = URL(string: "http://127.0.0.1:8787/__field/")!
+            let data = try Data(contentsOf: host.appendingPathComponent(step))
+            XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: data), [field: value])
+        }
+        func start() {
+            app.launch()
+            XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
+        }
+        func review(_ message: String, _ image: String) {
+            tap("Review safety stop")
+            let stop = "Safety stop. Do not perform this check. Consult your lead."
+            ready(reveal(app.staticTexts[stop].firstMatch), stop)
+            ready(reveal(app.staticTexts[message].firstMatch), message)
+            XCTAssertFalse(app.staticTexts["Is the fan running?"].exists)
+            XCTAssertFalse(app.buttons["Skip or report a concern"].exists)
+            XCTAssertFalse(app.buttons["Submit answer"].exists)
+            capture(image)
+        }
+
+        app.terminate()
+        app.launchArguments = []
+        start()
+        tap(currentJobButton)
+        tap("Continue diagnosis")
+        XCTAssertTrue(app.staticTexts["Is the fan running?"].firstMatch.waitForExistence(timeout: 30))
+        let options = reveal("Skip or report a concern")
+        ready(options, "Skip options")
+        options.tap()
+        let unsafe = reveal("Not safe to do")
+        ready(unsafe, "Unsafe check")
+        unsafe.tap()
+        let action = reveal("Stop and skip unsafe check")
+        ready(action, "Stop unsafe check")
+        try control("disconnect", "connected", false)
+        action.tap()
+        let banner = app.buttons["Offline · 1 waiting"].firstMatch
+        XCTAssertTrue(banner.waitForExistence(timeout: 30))
+        app.terminate()
+        try control("safety-result", "recorded", false)
+        start()
+        XCTAssertTrue(banner.waitForExistence(timeout: 30))
+        _ = touchTarget("Review safety stop")
+        capture("52-offline-stop")
+        review("Safety report awaiting confirmation.", "53-unconfirmed-stop")
+        app.terminate()
+        try control("reconnect", "connected", true)
+        start()
+        review("Safety report recorded on this visit.", "54-recorded-stop")
+        try control("safety-result", "recorded", true)
+    }
+
     func testFieldScreens() throws {
         continueAfterFailure = false
         app.resetAuthorizationStatus(for: .microphone)
@@ -992,5 +1045,6 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(earlier.waitForExistence(timeout: 30))
         tap("Back")
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
+        try checkSafetyStop()
     }
 }

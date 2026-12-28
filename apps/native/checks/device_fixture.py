@@ -166,6 +166,17 @@ class DeviceHandler(Handler):
                 server.poll_verified = False
             self.respond({"ready": ready}, 200 if ready else 409)
             return False
+        if self.command == "GET" and self.path == "/__field/safety-result":
+            with self.change_lock:
+                reports = [e for e in server.log if e["kind"] in ("skip", "feedback")]
+                checks = [e for e in server.log if e["kind"] == "step_card" and e["seq"] >= 4]
+                ok = (len(reports) == 1 and reports[0]["kind"] == "skip"
+                      and reports[0]["payload"] == {"v": 1, "for_card_seq": 4, "reason": "unsafe"}
+                      and len(checks) == 2 and checks[-1]["payload"]["for_seq"] == reports[0]["seq"]
+                      and all(e["payload"]["validation"].get("technician_stopped") for e in checks)
+                      and "Is the fan running?" not in json.dumps(server.log))
+            self.respond({"recorded": ok})
+            return False
         if self.command == "GET" and self.path == "/__field/result":
             with server.lock:
                 notes = [e for e in server.log if e["kind"] == "note"]

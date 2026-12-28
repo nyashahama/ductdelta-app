@@ -41,6 +41,31 @@ class LostReplyTests(unittest.TestCase):
             response = connection.getresponse()
             return response.status, json.load(response)
 
+    def test_only_one_stop_crosses_the_offline_boundary(self):
+        routes, log = copy.deepcopy((fixture.routes, fixture.events))
+        result = "/__field/safety-result"
+        with patch.object(fixture, "routes", routes), patch.object(fixture, "events", log):
+            self.server.log = log
+            key = fixture.record_id(978)
+            reading = dict(self.row, id=key, idempotency_key=key, body=dict(self.row["body"], id=fixture.record_id(979),
+                           kind="reading", payload=dict(v=1, for_card_seq=2, quantity=dict(value=54, unit="degF"))))
+            self.assertEqual(self.call("/v1/sync", reading)[1]["results"][0]["status"], 201)
+            skip = dict(self.row, body=dict(self.row["body"], kind="skip",
+                        payload=dict(v=1, for_card_seq=4, reason="unsafe")))
+            self.assertEqual(self.call("/__field/disconnect"), (200, {"connected": False}))
+            with self.assertRaises(RemoteDisconnected):
+                self.call("/v1/sync", skip)
+            self.assertEqual(self.call(result), (200, {"recorded": False}))
+            self.assertEqual(self.call("/__field/reconnect"), (200, {"connected": True}))
+            self.assertEqual(self.call("/v1/sync", skip, token="other")[0], 401)
+            self.assertEqual(self.call(result), (200, {"recorded": False}))
+            receipt = self.call("/v1/sync", skip)
+            self.assertEqual(receipt[1]["results"][0]["status"], 201)
+            self.assertEqual(self.call("/v1/sync", skip), receipt)
+            self.assertEqual(self.call(result), (200, {"recorded": True}))
+            log.append(log[-2])
+            self.assertEqual(self.call(result), (200, {"recorded": False}))
+
     def test_first_check_requires_a_live_cursor_and_a_refresh(self):
         routes, jobs = copy.deepcopy((fixture.routes, fixture.jobs))
         session = "0199d809-a273-7d9d-84f7-110e64672021"

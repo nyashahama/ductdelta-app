@@ -110,6 +110,53 @@ def cold_day(connection):
     (out / (connection + "-startup.txt")).write_text(line + "\n")
 
 
+def check_safety_stop():
+    """The warning must survive a cold start before and after the server records it."""
+    def control(step, field, value):
+        with urlopen("http://127.0.0.1:8787/__field/" + step, timeout=5) as response:
+            actual = json.load(response)
+        assert actual == {field: value}, actual
+
+    def start():
+        shell("am start -W -n", package + "/com.ductdelta.mobile.MainActivity")
+        find("Your day")
+
+    def review(message, capture):
+        tap("Review safety stop")
+        find("Safety stop. Do not perform this check. Consult your lead.", True)
+        labels = {n.get("text") for n in find(message, True, snapshot=True)}
+        assert not {"Is the fan running?", "Skip or report a concern", "Submit answer"} & labels, labels
+        shot(capture)
+
+    shell("am force-stop", package)
+    shell("wm size reset")
+    shell("wm density reset")
+    shell("settings put system font_scale 1.0")
+    time.sleep(2)
+    start()
+    tap("Civic Center", True)
+    tap("Continue diagnosis", True)
+    find("Is the fan running?", True)
+    tap("Skip or report a concern", True)
+    tap("Not safe to do", True)
+    find("Stop and skip unsafe check", True, action=True)
+    control("disconnect", "connected", False)
+    tap("Stop and skip unsafe check")
+    find("Offline · 1 waiting")
+    shell("am force-stop", package)
+    control("safety-result", "recorded", False)
+    start()
+    find("Offline · 1 waiting")
+    find("Review safety stop", action=True)
+    shot("52-offline-stop")
+    review("Safety report awaiting confirmation.", "53-unconfirmed-stop")
+    shell("am force-stop", package)
+    control("reconnect", "connected", True)
+    start()
+    review("Safety report recorded on this visit.", "54-recorded-stop")
+    control("safety-result", "recorded", True)
+
+
 def cold_saved_day():
     # The server must still be waiting for Day when the job opens.
     control = "http://127.0.0.1:8787/__field/"
@@ -1277,6 +1324,7 @@ find("1 visit")
 find("Closed 16 Apr 2026, 09:15")
 tap("Back")
 find("Your day")
+check_safety_stop()
 
 
 # Exercise the actual earlier database schema after the normal clean-install tour.
