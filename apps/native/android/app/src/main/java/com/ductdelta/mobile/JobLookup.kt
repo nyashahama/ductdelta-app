@@ -99,7 +99,7 @@ suspend fun Workspace.appendJobs(key: JobLookup, previous: Record): Record {
     // Offline paging starts from a saved offset. Never use its first
     // page as a continuation of a server cursor or discard earlier hits.
     if (page.flag("saved") && !ReadFilter(path).savedCursor)
-        throw ServiceError(0, "Reconnect to load more jobs.")
+        throw ServiceError(0, DayStrings.reconnect)
     val combined =
         page.adding(obj("items" to JSONArray(previous.rows("items") + page.rows("items"))))
     return restored(key.path, combined)

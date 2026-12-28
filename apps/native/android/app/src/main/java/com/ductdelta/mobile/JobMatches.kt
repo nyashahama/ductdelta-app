@@ -54,28 +54,28 @@ fun FieldModel.JobMatches(modifier: Modifier, compact: Boolean) {
         if (notice.isNotEmpty()) item { Copy(notice, Blue, 15, true) }
         if (lead)
             item {
-                Options(listOf("me" to "My work", "anyone" to "All jobs"), key.scope) {
+                Options(
+                    listOf("me" to SearchStrings.mine, "anyone" to SearchStrings.allJobs),
+                    key.scope,
+                ) {
                     set("assigned", it)
                 }
             }
         when {
-            !history && key.term.isEmpty() ->
-                item { Copy("Search by site, address, work order, issue, make, model or serial.") }
-            !key.valid -> item { Alert("Use 201 characters or fewer.") }
+            !history && key.term.isEmpty() -> item { Copy(SearchStrings.hint) }
+            !key.valid -> item { Alert(SearchStrings.limit) }
             lookupFailure.isNotEmpty() -> {
                 item { Alert(lookupFailure, true) }
-                item { Action("Try again", false) { retryLookup() } }
+                item { Action(CommonStrings.tryAgain, false) { retryLookup() } }
             }
             else -> {
                 item {
-                    val count =
-                        if (rows.size == 1 && !more) "1 match"
-                        else rows.size.toString() + if (more) "+ matches" else " matches"
-                    val visits =
-                        if (rows.size == 1 && !more) "1 visit"
-                        else rows.size.toString() + if (more) "+ visits" else " visits"
-                    val savedTitle = if (history) "Saved visits only" else "Saved jobs"
-                    val checking = if (history) "Checking visits…" else "Checking jobs…"
+                    val count = SearchStrings.matches(rows.size, more)
+                    val visits = SearchStrings.visits(rows.size, more)
+                    val savedTitle =
+                        if (history) SearchStrings.savedVisits else SearchStrings.savedJobs
+                    val checking =
+                        if (history) SearchStrings.checkingVisits else SearchStrings.checkingJobs
                     if (checkingJobs)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -87,7 +87,8 @@ fun FieldModel.JobMatches(modifier: Modifier, compact: Boolean) {
                                 strokeWidth = 2.dp,
                             )
                             Copy(
-                                if (rows.isEmpty()) checking else "$savedTitle · Checking…",
+                                if (rows.isEmpty()) checking
+                                else SearchStrings.checking(savedTitle),
                                 Blue,
                                 15,
                                 true,
@@ -96,14 +97,10 @@ fun FieldModel.JobMatches(modifier: Modifier, compact: Boolean) {
                     else if (rows.isEmpty()) {
                         if (history)
                             Copy(
-                                if (saved) "No saved visits. Reconnect to check History."
-                                else "No completed or cancelled jobs."
+                                if (saved) SearchStrings.noSavedVisits else SearchStrings.noHistory
                             )
                         else
-                            Copy(
-                                if (saved) "No saved matches. Reconnect to search all jobs."
-                                else "No matching jobs. Try a shorter search."
-                            )
+                            Copy(if (saved) SearchStrings.offlineEmpty else SearchStrings.noResults)
                     } else
                         Copy(
                             if (saved) savedTitle else if (history) visits else count,
@@ -115,9 +112,10 @@ fun FieldModel.JobMatches(modifier: Modifier, compact: Boolean) {
                 items(rows, key = { it.id }) { job ->
                     JobMatch(job, dates[job.id].orEmpty(), opened[job.id].orEmpty())
                 }
-                if (more && !checkingJobs) item { Action("Show more", false) { moreJobs() } }
+                if (more && !checkingJobs)
+                    item { Action(CommonStrings.showMore, false) { moreJobs() } }
                 if (saved && !checkingJobs)
-                    item { Action("Check for updates", false) { retryLookup() } }
+                    item { Action(SearchStrings.checkUpdates, false) { retryLookup() } }
             }
         }
     }
@@ -151,12 +149,12 @@ private fun FieldModel.JobMatch(job: Record, date: String, opened: String) {
                 val identity = visitUnit(unit)
                 if (identity.serial.isNotEmpty())
                     Copy(
-                        "S/N " + identity.serial,
+                        UnitStrings.shortSerial(identity.serial),
                         Ink,
                         16,
                         true,
                         Modifier.clearAndSetSemantics {
-                            contentDescription = "Serial number " + identity.serial
+                            contentDescription = UnitStrings.serialLabel(identity.serial)
                         },
                     )
                 Copy(unit.str("site_address"), Muted, 15)
@@ -181,6 +179,6 @@ private fun FieldModel.JobMatch(job: Record, date: String, opened: String) {
         }
         val item = workspace.corrections(job.id).firstOrNull()
         if (item != null)
-            Action("Open unsent report", false) { go(Page.CORRECT, item.id, item.job) }
+            Action(ReportStrings.openUnsent, false) { go(Page.CORRECT, item.id, item.job) }
     }
 }

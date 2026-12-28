@@ -26,13 +26,13 @@ data class JobActions(
 }
 
 fun jobStatus(job: Record, offline: Boolean): String {
-    if (job.str("cancel_refusal").isNotEmpty()) return "Cancellation needs review"
-    if (job.flag("refused")) return "Needs attention"
+    if (job.str("cancel_refusal").isNotEmpty()) return JobStrings.cancelReview
+    if (job.flag("refused")) return SyncStrings.attention
     if (job.flag("pending")) {
         val operation =
-            if (job.flag("cancelling")) "Cancelling"
-            else job.str("pending_operation").ifEmpty { "Saving changes" }
-        return if (offline) "$operation · Waiting to send" else operation
+            if (job.flag("cancelling")) JobStrings.cancelling
+            else job.str("pending_operation").ifEmpty { JobStrings.saving }
+        return if (offline) JobStrings.waiting(operation) else operation
     }
     return job.str("status").words()
 }
@@ -61,8 +61,8 @@ private fun Workspace.actionContext(job: Record): String {
     val place = singleLine(asset.str("site_name")).ifEmpty { singleLine(asset.str("site_address")) }
     val issue = singleLine(job.str("reported_fault"))
     val lines = mutableListOf<String>()
-    if (reference.isNotEmpty()) lines.add("Work order $reference")
-    lines.add(place.ifEmpty { issue }.ifEmpty { "New job" })
+    if (reference.isNotEmpty()) lines.add(JobStrings.workOrder(reference))
+    lines.add(place.ifEmpty { issue }.ifEmpty { Page.NEW.title })
     val time = openingTime(job)
     if (time != null) {
         val zone =
@@ -70,8 +70,8 @@ private fun Workspace.actionContext(job: Record): String {
                 .getOrDefault(ZoneId.of("UTC"))
         val formatter =
             DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm:ss", Locale.ENGLISH).withZone(zone)
-        lines.add("Opened " + formatter.format(time))
-    } else lines.add("Opening time unavailable")
+        lines.add(JobStrings.openedAt(formatter.format(time)))
+    } else lines.add(JobStrings.unknownTime)
     return lines.joinToString("\n")
 }
 
@@ -126,9 +126,7 @@ fun Workspace.jobActions(job: Record): JobActions {
     val creation = job.str("pending_creation")
     val refusal = queue.firstOrNull { refusedCancellation(it, job.id) }
     val changed = refusal?.int("status") in listOf(409, 412)
-    val label =
-        if (changed) "Job changed. Review the refused cancellation"
-        else "Review the refused cancellation"
+    val label = if (changed) JobStrings.refusedChanged else JobStrings.refused
     val tenant = profile.obj("tenant").id
     val allowed =
         signedIn &&
@@ -168,12 +166,11 @@ fun Workspace.queueJobCancellation(review: JobActions, job: Record) {
             review.creation != current.creation ||
             review.context != current.context
     ) {
-        throw ServiceError(0, "This job changed. Review it before cancelling.")
+        throw ServiceError(0, JobStrings.changedBeforeCancel)
     }
     if (review.local) return queueNewJobCancellation(job, review.generation)
     val latest = cached("/jobs/" + review.id)
-    if (actionContext(latest) != review.context)
-        throw ServiceError(0, "The site changed. Review this job before cancelling.")
+    if (actionContext(latest) != review.context) throw ServiceError(0, JobStrings.siteChanged)
     enqueue(listOf(change(review.id, "/jobs/${review.id}/cancel", obj(), version = review.version)))
 }
 
@@ -187,10 +184,7 @@ fun FieldModel.cancelJob(review: JobActions) {
         } catch (issue: ServiceError) {
             throw issue
         } catch (_: Exception) {
-            throw ServiceError(
-                0,
-                "Couldn’t save the cancellation. Check your phone’s storage and try again.",
-            )
+            throw ServiceError(0, JobStrings.cannotCancel)
         }
         open(Route(Page.DAY), replace = true, cachedDay = true)
         if (!workspace.offline) resume()

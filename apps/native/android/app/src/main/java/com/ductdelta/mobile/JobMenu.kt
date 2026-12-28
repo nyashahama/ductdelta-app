@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 fun FieldModel.JobMenu() {
     var review by remember(workspace.epoch, record.id) { mutableStateOf<JobActions?>(null) }
     IconButton({ review = workspace.jobActions(record) }, enabled = !busy) {
-        Icon(Icons.Default.MoreVert, "Manage job", tint = Ink)
+        Icon(Icons.Default.MoreVert, JobStrings.manage, tint = Ink)
     }
     val item = review ?: return
     FieldDialog({ review = null }) {
@@ -30,18 +30,14 @@ fun FieldModel.JobMenu() {
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Heading("Manage job", 25)
+            Heading(JobStrings.manage, 25)
             Panel {
                 Kicker(item.status)
                 Copy(item.context, Ink, 17, true)
             }
-            Action("Keep working", false) { review = null }
+            Action(JobStrings.keepWorking, false) { review = null }
             if (item.canCancel) {
-                Confirm(
-                    "Cancel job",
-                    item.context + "\n\nRemove this job from active work?",
-                    true,
-                ) {
+                Confirm(JobStrings.cancel, JobStrings.removeQuestion(item.context), true) {
                     review = null
                     cancelJob(item)
                 }
@@ -51,7 +47,7 @@ fun FieldModel.JobMenu() {
                     go(Page.SYNC, item.refusalID)
                 }
             } else if (record.flag("pending")) {
-                Link("Check sync", Icons.Default.Refresh) {
+                Link(AccountStrings.checkSync, Icons.Default.Refresh) {
                     review = null
                     go(Page.SYNC)
                 }

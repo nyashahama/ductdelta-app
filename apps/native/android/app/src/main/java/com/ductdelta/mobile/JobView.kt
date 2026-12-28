@@ -66,14 +66,14 @@ fun jobView(original: Record, queue: List<Record>): Record {
         job.put(
             "pending_operation",
             when {
-                job.flag("cancelling") -> "Cancelling"
-                rows.any { it.str("path").endsWith("/abandon") } -> "Ending diagnosis"
-                rows.any { it.str("path").endsWith("/close") } -> "Closing"
+                job.flag("cancelling") -> JobStrings.cancelling
+                rows.any { it.str("path").endsWith("/abandon") } -> JobStrings.ending
+                rows.any { it.str("path").endsWith("/close") } -> JobStrings.closing
                 rows.any {
                     it.str("method") == "PATCH" && it.obj("body").str("asset_id").isNotEmpty()
-                } -> "Selecting unit"
-                creating != null -> "Creating job"
-                else -> "Saving changes"
+                } -> JobStrings.selecting
+                creating != null -> JobStrings.creating
+                else -> JobStrings.saving
             },
         )
     job.put(
