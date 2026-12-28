@@ -61,7 +61,7 @@ func conflictReview(_ row: Record) -> ConflictReview? {
         ("note", VisitStrings.noteTitle),
         ("symptom", ReportStrings.symptom), ("root_cause", ReportStrings.cause), ("action", CommonStrings.work),
     ] {
-        add(label, key == "reason" ? EndRequest(row)?.reason ?? visible.str(key) : visible.str(key))
+        add(label, key == "reason" ? queuedReason(row, visible.str(key)) : visible.str(key))
     }
     if new && body.id == id { add(CommonStrings.site, row.obj("site_preview").str("name")) }
     if unit { add(UnitStrings.refrigerant, body.str("refrigerant")) }

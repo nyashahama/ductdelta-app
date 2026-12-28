@@ -206,11 +206,15 @@ func sessionView(_ session: Record, _ queue: [Record]) -> Record {
             let decision = body.str("event_id")
             if !decision.isEmpty, events.contains(where: { $0.id == decision }) { continue }
             if row.str("path") == "/v1/sessions/" + session.id + "/conclusion", row.str("method") == "POST",
-                row["error"] == nil, body.str("decision") == "accept", !decision.isEmpty, body.int("card_seq") > 0
+                row["error"] == nil, !decision.isEmpty, body.int("card_seq") > 0,
+                ["accept", "reject"].contains(body.str("decision"))
             {
+                let rejected = body.str("decision") == "reject"
+                var payload: Record = ["card_seq": body.int("card_seq"), "v": 1]
+                if rejected { payload["reason"] = body.str("reason") }
                 events.append([
-                    "id": decision, "seq": seq, "kind": "conclusion_accepted", "pending": true,
-                    "payload": ["card_seq": body.int("card_seq"), "v": 1],
+                    "id": decision, "seq": seq, "kind": rejected ? "conclusion_rejected" : "conclusion_accepted",
+                    "pending": true, "payload": payload,
                 ])
             } else {
                 events.append(["seq": seq, "kind": "pending"])

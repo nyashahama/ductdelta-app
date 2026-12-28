@@ -398,8 +398,6 @@ fun FieldModel.Profile() {
                     }
                     for (row in group) {
                         val body = row.obj("body")
-                        val contents =
-                            body.adding(body.obj("payload")).adding(body.obj("fix_record"))
                         Kicker(
                             when {
                                 row.has("error") -> SyncStrings.attention
@@ -569,32 +567,8 @@ fun FieldModel.Profile() {
                             QueuedReportPreview(report)
                         } else {
                             if (closing) Copy(ReportStrings.unmatchedBeforeSharing)
-                            SelectionContainer {
-                                Copy(
-                                    listOf(
-                                            "name",
-                                            "manufacturer_text",
-                                            "model_text",
-                                            "reported_fault",
-                                            "text",
-                                            "reason",
-                                            "choice",
-                                            "symptom",
-                                            "root_cause",
-                                            "action",
-                                            "notes",
-                                        )
-                                        .map { contents.str(it) }
-                                        .filter { it.isNotBlank() }
-                                        .joinToString("\n")
-                                )
-                            }
-                            if (contents.has("quantity"))
-                                Copy(
-                                    contents.obj("quantity").optDouble("value").toString() +
-                                        " " +
-                                        contents.obj("quantity").str("unit")
-                                )
+                            val details = queuedDetails(row, specs)
+                            if (details.isNotEmpty()) SelectionContainer { Copy(details) }
                         }
                     }
                     val first = labels[group.first().id]

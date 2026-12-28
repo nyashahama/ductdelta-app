@@ -65,10 +65,7 @@ fun conflictReview(row: Record): ConflictReview? {
             "root_cause" to ReportStrings.cause,
             "action" to CommonStrings.work,
         )) {
-        add(
-            label,
-            if (key == "reason") endRequest(row)?.reason ?: visible.str(key) else visible.str(key),
-        )
+        add(label, if (key == "reason") queuedReason(row, visible.str(key)) else visible.str(key))
     }
     if (new && body.id == id) add(CommonStrings.site, row.obj("site_preview").str("name"))
     if (unit) add(UnitStrings.refrigerant, body.str("refrigerant"))

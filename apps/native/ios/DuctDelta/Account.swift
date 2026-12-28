@@ -392,7 +392,6 @@ extension FieldScreen {
         _ snapshot: QueueReview?
     ) -> some View {
         let body = change.obj("body")
-        let contents = body.adding(body.obj("payload")).adding(body.obj("fix_record"))
         let last = change.str("path").components(separatedBy: "/").last ?? ""
         let failed = change["error"] != nil
         let pending = change.flag("awaiting_confirmation") ? SyncStrings.awaiting : SyncStrings.queued
@@ -519,16 +518,8 @@ extension FieldScreen {
             if closing {
                 copy(ReportStrings.unmatchedBeforeSharing)
             }
-            copy(
-                [
-                    "name", "manufacturer_text", "model_text", "reported_fault", "text", "reason", "choice",
-                    "symptom", "root_cause", "action", "notes",
-                ]
-                .map { contents.str($0) }.joinedNonEmpty("\n")
-            ).textSelection(.enabled)
-            if let value = contents.obj("quantity")["value"] as? NSNumber {
-                copy(value.stringValue + " " + contents.obj("quantity").str("unit"))
-            }
+            let details = queuedDetails(change, m.specs)
+            if !details.isEmpty { copy(details).textSelection(.enabled) }
         }
     }
 }

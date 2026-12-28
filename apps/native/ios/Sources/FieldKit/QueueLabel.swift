@@ -19,7 +19,12 @@ func changeTitle(_ row: Record) -> String {
     case "/v1/jobs/" + id + "/cancel": return JobStrings.cancel
     case "/v1/jobs/" + id: return body["asset_id"] != nil ? SyncStrings.selectUnit : SyncStrings.jobChange
     case "/v1/sessions/" + id + "/abandon": return VisitStrings.end
-    case "/v1/sessions/" + id + "/conclusion": return SyncStrings.decision
+    case "/v1/sessions/" + id + "/conclusion":
+        switch body.str("decision") {
+        case "accept": return VisitStrings.accept
+        case "reject": return SyncStrings.requestCheck
+        default: return SyncStrings.decision
+        }
     default:
         let kind = body.str("kind")
         switch kind {
@@ -29,6 +34,32 @@ func changeTitle(_ row: Record) -> String {
         default: return SyncStrings.change
         }
     }
+}
+
+// Keep private details out of the change label, which is also read aloud
+// in discard prompts. Step reasons are codes. A technician's explanation
+// for rejecting a cause is always free text, even when it resembles a code.
+func queuedReason(_ row: Record, _ reason: String) -> String {
+    let body = row.obj("body")
+    if row.str("path") == "/v1/sessions/" + row.str("resource_id") + "/events",
+        ["skip", "feedback"].contains(body.str("kind"))
+    {
+        return VisitStrings.reason(body.obj("payload").str("reason"))
+    }
+    return EndRequest(row)?.reason ?? reason
+}
+
+func queuedDetails(_ row: Record, _ specs: [String: UnitSpec]) -> String {
+    let body = row.obj("body")
+    if row.str("path") == "/v1/sessions/" + row.str("resource_id") + "/events" {
+        let entry = VisitLogEntry(body, specs: specs)
+        return [entry.text, entry.note].joinedNonEmpty("\n")
+    }
+    let contents = body.adding(body.obj("fix_record"))
+    return [
+        "name", "manufacturer_text", "model_text", "reported_fault", "text", "reason", "choice",
+        "symptom", "root_cause", "action", "notes",
+    ].map { contents.str($0) }.joinedNonEmpty("\n")
 }
 
 extension FieldDirectory {

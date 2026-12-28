@@ -23,7 +23,13 @@ class VisitLogEntry(row: Record, specs: Map<String, UnitSpec>) {
     init {
         val kind = row.str("kind")
         val payload = row.obj("payload")
-        title = if (kind == "audio") voiceTitle(payload) else VisitStrings.entryTitle(kind)
+        title =
+            when {
+                kind == "audio" -> voiceTitle(payload)
+                kind == "conclusion_accepted" && row.flag("pending") -> VisitStrings.accept
+                kind == "conclusion_rejected" && row.flag("pending") -> SyncStrings.requestCheck
+                else -> VisitStrings.entryTitle(kind)
+            }
         note = if (kind in listOf("skip", "feedback", "abandoned")) payload.str("note") else ""
         text =
             when (kind) {
@@ -43,11 +49,11 @@ class VisitLogEntry(row: Record, specs: Map<String, UnitSpec>) {
                     val result = if (kind == "correction") payload.obj("replacement") else payload
                     val quantity = result.obj("quantity")
                     val unit = quantity.str("unit")
+                    val value = quantity.decimalText("value")
                     val reading =
-                        (quantity.opt("value") as? Number)?.let {
-                            it.toString().removeSuffix(".0") + " " + (specs[unit]?.label ?: unit)
-                        }
-                    joined(result.str("text"), result.str("choice"), reading.orEmpty())
+                        if (value.isEmpty()) ""
+                        else (value + " " + (specs[unit]?.label ?: unit)).trimEnd()
+                    joined(result.str("text"), result.str("choice"), reading)
                 }
                 else -> ""
             }
@@ -89,7 +95,11 @@ class VisitLog(events: List<Record>, limit: Int = BATCH_SIZE) {
         val seq = earlier.int("seq")
         if (seq <= 0) return false
         return when (earlier.str("kind")) {
-            "step_card" -> later.obj("payload").int("for_card_seq") == seq
+            "step_card" -> {
+                val decision =
+                    later.str("kind") in listOf("conclusion_accepted", "conclusion_rejected")
+                later.obj("payload").int(if (decision) "card_seq" else "for_card_seq") == seq
+            }
             "answer",
             "reading" ->
                 later.str("kind") == "correction" && later.obj("payload").int("corrects_seq") == seq

@@ -3,6 +3,56 @@ import XCTest
 @testable import FieldKit
 
 final class QueueLabelTests: XCTestCase {
+    func testSyncPreservesVisitReasonsAndNotesBeforeAndAfterARefusal() throws {
+        for (kind, reason, words) in [
+            ("skip", "no_access", "Can’t reach it"),
+            ("feedback", "wrong_unit_type", "Wrong for this type of unit"),
+        ] {
+            let note = "RTU_2 is LOCKED.\nAsk Jo."
+            let row = event("v", kind, ["for_card_seq": 2, "reason": reason, "note": note])
+            XCTAssertEqual(queuedDetails(row, [:]), words + "\n" + note)
+            XCTAssertFalse(changeTitle(row).contains(note))
+            let failed = try XCTUnwrap(conflictReview(row.adding(["status": 409, "error": "Changed"])))
+            XCTAssertTrue(failed.text.contains(words))
+            XCTAssertTrue(failed.text.contains(note))
+            XCTAssertFalse(failed.text.contains(reason))
+        }
+        let unknown = event("v", "skip", ["reason": "unknown_value", "note": "Keep MY_NOTE"])
+        XCTAssertEqual(queuedDetails(unknown, [:]), "Keep MY_NOTE")
+    }
+
+    func testQueuedDetailsShowTheReplacementAndHideAttachmentKeys() {
+        let replacement: Record = ["quantity": ["value": 55.0, "unit": "degF"] as Record]
+        let row = event("v", "correction", ["corrects_seq": 3, "replacement": replacement])
+        XCTAssertEqual(queuedDetails(row, [:]), "55 degF")
+        let photo = event("v", "photo", ["key": "private", "caption": "PANEL_A", "text": "secret"])
+        XCTAssertEqual(queuedDetails(photo, [:]), "PANEL_A")
+        XCTAssertEqual(queuedDetails(event("v", "audio", ["key": "private"]), [:]), "")
+    }
+
+    func testPendingDecisionKeepsTypedReasonAndStaysWithItsProposal() throws {
+        let reason = "no_access"
+        let body: Record = ["decision": "reject", "event_id": "e", "card_seq": 2, "reason": reason]
+        let request = change("v", "/sessions/v/conclusion", body)
+        XCTAssertEqual(changeTitle(request), "Request another check")
+        XCTAssertEqual(queuedDetails(request, [:]), reason)
+        let review = try XCTUnwrap(conflictReview(request.adding(["error": "Changed"])))
+        XCTAssertTrue(review.text.contains(reason))
+        let step: Record = ["kind": "step_card", "seq": 2]
+        let visit: Record = ["id": "v", "status": "active", "events": [step]]
+        let view = sessionView(visit, [request])
+        let events = view.rows("events")
+        let queued = try XCTUnwrap(events.last)
+        XCTAssertTrue(queued.flag("pending"))
+        XCTAssertEqual(VisitLogEntry(queued, specs: [:]).text, reason)
+        XCTAssertEqual(VisitLog(events, limit: 1).indices, [1, 0])
+        XCTAssertFalse(awaitingCheck(view))
+        XCTAssertNil(acceptedCause(view))
+        XCTAssertEqual(sessionView(view, [request]).rows("events").count, 2)
+        let unrelated = queued.adding(["payload": ["card_seq": 1]])
+        XCTAssertEqual(VisitLog([step, unrelated], limit: 1).indices, [1])
+    }
+
     @MainActor func testIdentifySimilarChangesWithoutExposingTheAddressOrPrivateText() async throws {
         let work = try ServiceStub().restore()
         let zone = TimeZone(identifier: "America/Chicago")!

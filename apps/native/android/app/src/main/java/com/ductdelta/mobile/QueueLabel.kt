@@ -27,7 +27,12 @@ fun changeTitle(row: Record): String {
         "/v1/jobs/$id" ->
             if (body.has("asset_id")) SyncStrings.selectUnit else SyncStrings.jobChange
         "/v1/sessions/$id/abandon" -> VisitStrings.end
-        "/v1/sessions/$id/conclusion" -> SyncStrings.decision
+        "/v1/sessions/$id/conclusion" ->
+            when (body.str("decision")) {
+                "accept" -> VisitStrings.accept
+                "reject" -> SyncStrings.requestCheck
+                else -> SyncStrings.decision
+            }
         else ->
             when (val kind = body.str("kind")) {
                 "audio" -> voiceTitle(payload)
@@ -42,6 +47,44 @@ fun changeTitle(row: Record): String {
                 else -> SyncStrings.change
             }
     }
+}
+
+// Keep private details out of the change label, which is also read aloud
+// in discard prompts. Step reasons are codes. A technician's explanation
+// for rejecting a cause is always free text, even when it resembles a code.
+fun queuedReason(row: Record, reason: String): String {
+    val body = row.obj("body")
+    if (
+        row.str("path") == "/v1/sessions/" + row.str("resource_id") + "/events" &&
+            body.str("kind") in listOf("skip", "feedback")
+    )
+        return VisitStrings.reason(body.obj("payload").str("reason"))
+    return endRequest(row)?.reason ?: reason
+}
+
+fun queuedDetails(row: Record, specs: Map<String, UnitSpec>): String {
+    val body = row.obj("body")
+    if (row.str("path") == "/v1/sessions/" + row.str("resource_id") + "/events") {
+        val entry = VisitLogEntry(body, specs)
+        return listOf(entry.text, entry.note).filter { it.isNotBlank() }.joinToString("\n")
+    }
+    val contents = body.adding(body.obj("fix_record"))
+    return listOf(
+            "name",
+            "manufacturer_text",
+            "model_text",
+            "reported_fault",
+            "text",
+            "reason",
+            "choice",
+            "symptom",
+            "root_cause",
+            "action",
+            "notes",
+        )
+        .map { contents.str(it) }
+        .filter { it.isNotBlank() }
+        .joinToString("\n")
 }
 
 // Match before checking ownership. Two assignments claiming the same

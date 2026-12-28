@@ -234,17 +234,21 @@ fun sessionView(session: Record, queue: List<Record>): Record {
                     change.str("path") == "/v1/sessions/" + session.id + "/conclusion" &&
                         change.str("method") == "POST" &&
                         !change.has("error") &&
-                        body.str("decision") == "accept" &&
                         decision.isNotEmpty() &&
-                        body.int("card_seq") > 0
+                        body.int("card_seq") > 0 &&
+                        body.str("decision") in listOf("accept", "reject")
                 ) {
+                    val rejected = body.str("decision") == "reject"
+                    val payload = obj("card_seq" to body.int("card_seq"), "v" to 1)
+                    if (rejected) payload.put("reason", body.str("reason"))
                     events.add(
                         obj(
                             "id" to decision,
                             "seq" to ++seq,
-                            "kind" to "conclusion_accepted",
+                            "kind" to
+                                if (rejected) "conclusion_rejected" else "conclusion_accepted",
                             "pending" to true,
-                            "payload" to obj("card_seq" to body.int("card_seq"), "v" to 1),
+                            "payload" to payload,
                         )
                     )
                 } else events.add(obj("seq" to ++seq, "kind" to "pending"))

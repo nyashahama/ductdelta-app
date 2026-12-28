@@ -21,7 +21,12 @@ struct VisitLogEntry {
     init(_ row: Record, specs: [String: UnitSpec]) {
         let kind = row.str("kind")
         let payload = row.obj("payload")
-        title = kind == "audio" ? voiceTitle(payload) : VisitStrings.entryTitle(kind)
+        switch kind {
+        case "audio": title = voiceTitle(payload)
+        case "conclusion_accepted" where row.flag("pending"): title = VisitStrings.accept
+        case "conclusion_rejected" where row.flag("pending"): title = SyncStrings.requestCheck
+        default: title = VisitStrings.entryTitle(kind)
+        }
         note = ["skip", "feedback", "abandoned"].contains(kind) ? payload.str("note") : ""
         switch kind {
         case "symptom", "note": text = payload.str("text")
@@ -35,8 +40,9 @@ struct VisitLogEntry {
             let result = kind == "correction" ? payload.obj("replacement") : payload
             let quantity = result.obj("quantity")
             let unit = quantity.str("unit")
-            let reading = quantity.number("value").map { $0.stringValue + " " + (specs[unit]?.label ?? unit) }
-            text = [result.str("text"), result.str("choice"), reading ?? ""].joinedNonEmpty()
+            let value = quantity.decimalText("value")
+            let reading = value.isEmpty ? "" : [value, specs[unit]?.label ?? unit].joinedNonEmpty(" ")
+            text = [result.str("text"), result.str("choice"), reading].joinedNonEmpty()
         default: text = ""
         }
     }
@@ -71,7 +77,9 @@ struct VisitLog {
         let seq = earlier.int("seq")
         guard seq > 0 else { return false }
         switch earlier.str("kind") {
-        case "step_card": return later.obj("payload").int("for_card_seq") == seq
+        case "step_card":
+            let decision = ["conclusion_accepted", "conclusion_rejected"].contains(later.str("kind"))
+            return later.obj("payload").int(decision ? "card_seq" : "for_card_seq") == seq
         case "answer", "reading":
             return later.str("kind") == "correction" && later.obj("payload").int("corrects_seq") == seq
         default: return false
