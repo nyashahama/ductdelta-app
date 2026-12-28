@@ -1,16 +1,16 @@
 import Foundation
 
 func visitRecordLabel(_ status: String, evidence: Bool = false) -> String {
-    if evidence { return "Latest synced evidence · Read only" }
+    if evidence { return VisitStrings.evidence }
     let label: String
     switch status {
-    case "active": label = "Diagnosis active"
-    case "abandoned": label = "Diagnosis ended"
-    case "concluded": label = "Diagnosis concluded"
-    case "closed": label = "Visit closed"
-    default: return "Read only"
+    case "active": label = VisitStrings.active
+    case "abandoned": label = VisitStrings.ended
+    case "concluded": label = VisitStrings.concluded
+    case "closed": label = VisitStrings.closed
+    default: return VisitStrings.readOnly
     }
-    return label + " · Read only"
+    return VisitStrings.readOnlyTitle(label)
 }
 
 /// Only limit rendering. Safety checks and photo galleries still use the full visit.
@@ -68,14 +68,14 @@ struct LogEquipment {
             !original.id.isEmpty && !job.id.isEmpty && job.id == visit.str("job_id")
             && job.str("asset_id") != original.id
         if !original.equipment.isEmpty {
-            label = "At diagnosis · " + original.equipment
+            label = VisitStrings.originalUnit(original.equipment)
         } else if visit.str("status") == "active", job.obj("session").str("status") == "active",
             visitWritable(job, visit, user, []), !asset.id.isEmpty, asset.id == job.str("asset_id"),
             !asset.equipment.isEmpty
         {
-            label = "Current unit · " + asset.equipment
+            label = VisitStrings.currentUnit(asset.equipment)
         } else {
-            label = "Original equipment details unavailable."
+            label = VisitStrings.missingOriginal
         }
     }
 }

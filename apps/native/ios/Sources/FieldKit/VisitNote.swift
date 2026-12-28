@@ -8,9 +8,9 @@ struct VisitText {
     init(_ value: String) {
         text = value.trimmed
         if text.utf8.contains(0) {
-            problem = "Remove the unsupported character."
+            problem = CommonStrings.unsupported
         } else if text.unicodeScalars.count > 4000 {
-            problem = "Use up to 4,000 characters."
+            problem = VisitStrings.noteLimit
         } else {
             problem = ""
         }
@@ -50,7 +50,7 @@ extension FieldModel {
         perform { [self] in
             try workspace.expireIfNeeded()
             guard let row = target.note(field("note"), visitTarget) else {
-                throw ServiceError("Review the visit and note before saving.")
+                throw ServiceError(VisitStrings.checkNote)
             }
             try await save([row], route)
         }
@@ -65,7 +65,7 @@ extension FieldModel {
                     == visitTools(
                         route, job, workspace.displayVisit(record), user.id, workspace.queue, workspace.epoch)
             else {
-                throw ServiceError("The job changed. Refresh this visit.")
+                throw ServiceError(VisitStrings.jobChanged)
             }
             try await open(Route(page, job.id, target.unit, job.int("version")))
         }

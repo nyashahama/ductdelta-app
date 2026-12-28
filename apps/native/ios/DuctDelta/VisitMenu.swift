@@ -17,22 +17,23 @@ private struct VisitNoteSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    heading("Visit note")
+                    heading(VisitStrings.note)
                     if focused {
                         Button {
                             focused = false
                         } label: {
                             toolbarIcon("keyboard.chevron.compact.down")
-                        }.accessibilityLabel("Hide keyboard")
+                        }.accessibilityLabel(CommonStrings.hideKeyboard)
                     }
                     Button {
                         dismiss()
                     } label: {
                         toolbarIcon("xmark")
-                    }.accessibilityLabel("Close note")
+                    }.accessibilityLabel(VisitStrings.closeNote)
                 }
                 TextField(
-                    "Observation", text: text, prompt: Text("What did you notice?").foregroundColor(.muted),
+                    VisitStrings.observation, text: text,
+                    prompt: Text(VisitStrings.observationHint).foregroundColor(.muted),
                     axis: .vertical
                 )
                 .lineLimit(3...7)
@@ -45,7 +46,7 @@ private struct VisitNoteSheet: View {
                 )
                 .accessibilityIdentifier("visit-note-input")
                 if !entry.problem.isEmpty { warning(entry.problem, danger: true) }
-                action("Save note", enabled: entry.enabled && !m.busy) {
+                action(VisitStrings.saveNote, enabled: entry.enabled && !m.busy) {
                     guard m.visitTarget == target else {
                         dismiss()
                         return
@@ -54,7 +55,7 @@ private struct VisitNoteSheet: View {
                     m.saveNote(target)
                     dismiss()
                 }.accessibilityIdentifier("visit-note-save")
-                copy("Closing keeps this draft on your phone. Saved notes appear in the visit log.", .muted, 15)
+                copy(VisitStrings.noteInfo, .muted, 15)
             }.padding(20)
         }.scrollDismissesKeyboard(.interactively)
             .task {
@@ -79,17 +80,17 @@ struct VisitMenu: View {
             m.go(.log, target.id, target.job)
         } label: {
             toolbarIcon("list.bullet")
-        }.accessibilityLabel("Visit log")
+        }.accessibilityLabel(Page.log.title)
         Button {
             presented = .note
         } label: {
             toolbarIcon("square.and.pencil")
-        }.accessibilityLabel("Note")
+        }.accessibilityLabel(VisitStrings.noteTitle)
         Button {
             presented = .actions
         } label: {
             toolbarIcon("ellipsis.circle")
-        }.accessibilityLabel("More actions")
+        }.accessibilityLabel(VisitStrings.more)
             .sheet(item: $presented) { mode in
                 VisitSheetContent(m: m, target: target, mode: mode)
                     .presentationDragIndicator(.visible)
@@ -117,24 +118,24 @@ private struct VisitSheetContent: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        heading("Visit actions")
+                        heading(VisitStrings.actions)
                         Button {
                             dismiss()
                         } label: {
                             toolbarIcon("xmark")
-                        }.accessibilityLabel("Close actions")
+                        }.accessibilityLabel(VisitStrings.closeActions)
                     }
-                    link("Add note", "square.and.pencil") { writing = true }
-                    link("Ask a lead", "envelope") { open { m.go(.help, target.id) } }
-                    link("Plan a follow-up", "calendar") { open { m.visitDestination(.plan, target) } }
+                    link(VisitStrings.addNote, "square.and.pencil") { writing = true }
+                    link(Page.help.title, "envelope") { open { m.go(.help, target.id) } }
+                    link(ReportStrings.followUp, "calendar") { open { m.visitDestination(.plan, target) } }
                     let repairs = m.workspace.repairLinks(m.currentWork)
                     link(repairs.title, "wrench") { open { m.visitDestination(.repair, target) } }
                     ForEach(repairs.earlier, id: \.self) { source in
-                        link("Earlier repair draft", "doc.text") {
+                        link(JobStrings.earlierRepair, "doc.text") {
                             open { m.go(.repair, source.id, source.context, source.version) }
                         }
                     }
-                    link("Refresh", "arrow.clockwise") { open { m.perform { try await m.refresh() } } }
+                    link(CommonStrings.refresh, "arrow.clockwise") { open { m.perform { try await m.refresh() } } }
                 }.padding(20)
             }.presentationDetents([.height(430), .large])
         }

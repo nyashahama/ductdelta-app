@@ -16,14 +16,14 @@ struct VisitProgress: View {
         let key = [id, job, String(cursor), String(model.refreshNumber)].joined(separator: "/")
         VStack(alignment: .leading, spacing: 10) {
             if failed || model.workspace.offline {
-                copy("Waiting for a connection to check the latest evidence.")
-                action("Check connection", primary: false) { model.resume() }
+                copy(VisitStrings.offline)
+                action(VisitStrings.checkConnection, primary: false) { model.resume() }
             } else if paused {
-                copy("Still working in the background. Refresh to check again, or add a note or photo below.")
-                action("Refresh visit", primary: false) { model.resume() }
+                copy(VisitStrings.working)
+                action(VisitStrings.refresh, primary: false) { model.resume() }
             } else {
                 ProgressView(progressLabel(stage))
-                if longWait { action("Stop waiting", primary: false) { paused = true } }
+                if longWait { action(VisitStrings.stopWaiting, primary: false) { paused = true } }
             }
         }.task(id: key) {
             paused = false

@@ -38,13 +38,13 @@ func visitIndex(_ job: String, _ entries: [Record], _ session: Record, _ zone: T
     var counts = [String: Int]()
     for item in ordered {
         let id = item.row.id
-        let reason = endReason(item.row.str("reason")).fallback("Diagnosis ended")
+        let reason = endReason(item.row.str("reason")).fallback(VisitStrings.ended)
         let steps = id == current ? session.number("step_count") as? Int : nil
-        let detail = steps.flatMap { $0 >= 0 ? ($0 == 1 ? "1 step" : String($0) + " steps") : nil } ?? ""
+        let detail = steps.flatMap { $0 >= 0 ? VisitStrings.steps($0) : nil } ?? ""
         let date = minutes[item.minute]?.count == 1 ? item.minute : item.stamp
         counts[item.stamp, default: 0] += 1
         let count = seconds[item.stamp]?.count ?? 1
-        let order = count > 1 ? "\(counts[item.stamp,default:0]) of \(count)" : ""
+        let order = count > 1 ? CommonStrings.position(counts[item.stamp, default: 0], count) : ""
         let link = VisitLogLink(id: id, job: job, detail: [reason, detail, date, order].joinedNonEmpty())
         if id == current { result.latest = link } else { result.earlier.append(link) }
     }
