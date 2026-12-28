@@ -119,6 +119,12 @@ async function readRecord<T extends Snapshot>(
     if (interrupted.length) await client.cancelQueries({ predicate: query => interrupted.includes(query) });
     try {
       const removed = await cache.forgetVisit(key, startedAt);
+      // History and unit screens can keep a disabled offline index while online.
+      // Drop stale links and cancel pending index reads even if navigation has
+      // already unmounted the refused report. Active indexes reload from SQLite.
+      if (removed && (kind === 'fix-record' || kind === 'job')) {
+        void client.resetQueries({ queryKey: ['saved-reports', cache.userId] });
+      }
       if (removed && !signal?.aborted) removeFromScreens(client, key);
       finish?.();
     } catch {
