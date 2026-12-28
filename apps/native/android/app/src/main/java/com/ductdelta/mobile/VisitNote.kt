@@ -4,8 +4,8 @@ class VisitText(value: String) {
     val text = value.trim()
     val problem =
         when {
-            '\u0000' in text -> "Remove the unsupported character."
-            text.codePointCount(0, text.length) > 4000 -> "Use up to 4,000 characters."
+            '\u0000' in text -> CommonStrings.unsupported
+            text.codePointCount(0, text.length) > 4000 -> VisitStrings.noteLimit
             else -> ""
         }
     val enabled
@@ -66,8 +66,7 @@ fun FieldModel.saveNote(target: VisitTools) {
     perform {
         workspace.expireIfNeeded()
         val row =
-            target.note(field("note"), visitTarget)
-                ?: throw ServiceError(0, "Review the visit and note before saving.")
+            target.note(field("note"), visitTarget) ?: throw ServiceError(0, VisitStrings.checkNote)
         save(listOf(row), route)
     }
 }
@@ -87,7 +86,7 @@ fun FieldModel.visitDestination(page: Page, target: VisitTools) {
                     workspace.epoch,
                 )
         )
-            throw ServiceError(0, "The job changed. Refresh this visit.")
+            throw ServiceError(0, VisitStrings.jobChanged)
         open(Route(page, job.id, target.unit, job.int("version")))
     }
 }

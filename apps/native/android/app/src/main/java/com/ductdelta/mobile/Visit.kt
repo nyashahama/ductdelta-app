@@ -38,14 +38,14 @@ private fun FieldModel.UnsentAnswers(current: Int?, active: Boolean) {
             it.startsWith("answer-") && field(it).isNotBlank() && it != "answer-$current"
         }
     for (name in kept.sorted()) Panel(Sky) {
-        Kicker("Unsent answer · Earlier step")
+        Kicker(VisitStrings.earlierAnswer)
         SelectionContainer { Copy(field(name), Ink) }
-        Copy("The step changed. Your text has not been sent.")
+        Copy(VisitStrings.unsentAnswer)
         if (active)
-            Action("Save as visit note", false) {
+            Action(VisitStrings.saveAsNote, false) {
                 submit(event(route.id, "note", obj("text" to field(name))).put("input", name))
             }
-        Link("Dismiss unsent answer", danger = true) { set(name, "") }
+        Link(VisitStrings.dismissAnswer, danger = true) { set(name, "") }
     }
 }
 
@@ -56,7 +56,7 @@ internal fun VisitSymptom(text: String, inLog: Boolean) {
     if (!inLog && !expanded && (text != preview || text.length > 48)) {
         Row(
             Modifier.fillMaxWidth()
-                .clickable(role = Role.Button, onClickLabel = "Show full symptom") {
+                .clickable(role = Role.Button, onClickLabel = VisitStrings.showFull) {
                     expanded = true
                 }
                 .heightIn(min = 48.dp),
@@ -80,7 +80,7 @@ internal fun VisitSymptom(text: String, inLog: Boolean) {
             Copy(if (expanded) text else preview, if (inLog) Ink else Muted, if (inLog) 16 else 15)
         }
         if (expanded || text != preview)
-            Action(if (expanded) "Show less" else "Show full symptom", false) {
+            Action(if (expanded) VisitStrings.showLess else VisitStrings.showFull, false) {
                 expanded = !expanded
             }
     }
@@ -88,24 +88,22 @@ internal fun VisitSymptom(text: String, inLog: Boolean) {
 
 @Composable
 private fun FieldModel.CompareReading(review: EarlierReading) {
-    Kicker("Step " + review.step + " · Already answered")
+    Kicker(VisitStrings.answered(review.step))
     Heading(review.title)
     Panel {
-        Kicker("Draft on this phone")
+        Kicker(VisitStrings.localDraft)
         Copy(review.value + " " + displayUnit(review.unit), Ink, 24, true)
         HorizontalDivider()
-        Kicker("Recorded on the visit")
+        Kicker(VisitStrings.recorded)
         Copy((review.recorded + " " + displayUnit(review.recordedUnit)).trim(), Ink, 24, true)
     }
-    Copy("Your draft hasn’t been sent. Discarding it leaves the recorded response unchanged.")
-    Action("Keep draft") { back() }
-    Link("View visit", Icons.AutoMirrored.Filled.List) { go(Page.VISIT, route.id, route.context) }
+    Copy(VisitStrings.discardInfo)
+    Action(NewJobStrings.keep) { back() }
+    Link(VisitStrings.view, Icons.AutoMirrored.Filled.List) {
+        go(Page.VISIT, route.id, route.context)
+    }
     key(review) {
-        Confirm(
-            "Discard draft",
-            "Remove this reading from this phone? The recorded response stays on the visit.",
-            true,
-        ) {
+        Confirm(DraftStrings.discard, VisitStrings.confirmDiscard, true) {
             perform {
                 if (!flush()) return@perform
                 workspace.discardEarlierReading(review, route, currentWork, record)
@@ -132,8 +130,8 @@ fun FieldModel.Visit() {
     val stopped = events.any(::safetyStop)
     val confirmed = acceptedCause(view)
     if (view.id != id || view.str("job_id") != route.context) {
-        Alert("This visit doesn’t match the job. Return to the work order.", true)
-        if (route.page == Page.READING) Action("Back to visit") { back() }
+        Alert(VisitStrings.wrongJob, true)
+        if (route.page == Page.READING) Action(CorrectionStrings.back) { back() }
         return
     }
     if (route.page == Page.READING) {
@@ -149,9 +147,9 @@ fun FieldModel.Visit() {
             val review = workspace.earlierReading(route, currentWork, record)
             if (review != null) CompareReading(review)
             else {
-                Alert("The check changed. Update the visit to check for a recorded response.")
-                Action("Update visit") { perform { load() } }
-                Link("View visit", Icons.AutoMirrored.Filled.List) {
+                Alert(VisitStrings.checkChanged)
+                Action(VisitStrings.update) { perform { load() } }
+                Link(VisitStrings.view, Icons.AutoMirrored.Filled.List) {
                     go(Page.VISIT, route.id, route.context)
                 }
             }
@@ -191,7 +189,7 @@ fun FieldModel.Visit() {
         val identity = LogEquipment(view, currentWork, user.id)
         Copy(identity.label)
         if (identity.changed) {
-            Alert("The equipment on this job has changed since diagnosis.")
+            Alert(VisitStrings.unitChanged)
         }
     }
     val canCorrect =
@@ -202,31 +200,28 @@ fun FieldModel.Visit() {
         if (canCorrect) latestResult(events)?.takeIf { it.unit.isEmpty() || specs[it.unit] != null }
         else null
     val correcting = canCorrect && editingResult != null
-    if (stopped)
-        Alert("Safety concern reported. Do not perform this check. Consult your lead.", true)
+    if (stopped) Alert(VisitStrings.safetyStop, true)
     else if (active && !correcting && !missing) card?.strings("safety")?.forEach { Alert(it) }
     if (!correcting && latest != null) LastResult(latest)
     if (correcting) Correction(latest)
     else if (!stopped) {
         if (active && missing) {
-            Alert("A newer check is missing. Update this visit before following instructions.")
-            Action("Update visit") { perform { load() } }
+            Alert(VisitStrings.missingStep)
+            Action(VisitStrings.update) { perform { load() } }
         } else if (active && card != null) key(card.int("seq")) { Step(card) }
         else if (active && confirmed != null)
             Panel(Sky) {
-                Kicker("Cause confirmed")
+                Kicker(VisitStrings.causeConfirmed)
                 Heading(confirmed, 21)
-                Copy("Record the work you completed and how you checked the result.")
+                Copy(VisitStrings.recordWork)
             }
         else if (active && awaitingCheck(view)) VisitProgress(id, route.context)
         else if (active && events.any { it.flag("pending") || it.str("kind") == "pending" })
-            Alert("Waiting to sync this visit.")
+            Alert(VisitStrings.waitingSync)
         else if (active) {
-            Alert(
-                "Guidance paused. There’s no verified next check. Consult your lead or record your own findings."
-            )
+            Alert(VisitStrings.paused)
             if (events.lastOrNull()?.str("kind") == "error")
-                Action("Try guidance again", false) { observation("resumed", obj()) }
+                Action(VisitStrings.tryAgain, false) { observation("resumed", obj()) }
         }
     }
     val proposal = if (active && !correcting) proposalFeedback(view) else null
@@ -236,19 +231,19 @@ fun FieldModel.Visit() {
         UnsentReasons(if (active) card else null, proposal)
     }
     if (active && !correcting) {
-        Link("Ask a lead", Icons.Default.Email) { go(Page.HELP, id) }
+        Link(Page.HELP.title, Icons.Default.Email) { go(Page.HELP, id) }
         visitTarget?.let { target ->
-            Link("Plan a follow-up", Icons.Default.DateRange) {
+            Link(ReportStrings.followUp, Icons.Default.DateRange) {
                 visitDestination(Page.PLAN, target)
             }
             Link(workspace.repairLinks(currentWork).title, Icons.Default.Build) {
                 visitDestination(Page.REPAIR, target)
             }
-            Heading("Visit notes", 21)
-            Input("note", "Observation", "Add a private visit note", 2)
+            Heading(VisitStrings.notes, 21)
+            Input("note", VisitStrings.observation, VisitStrings.noteHint, 2)
             val note = VisitText(field("note"))
             if (note.problem.isNotEmpty()) Alert(note.problem, true)
-            Action("Save note", false, enabled = note.enabled) { saveNote(target) }
+            Action(VisitStrings.saveNote, false, enabled = note.enabled) { saveNote(target) }
         }
         Photo(PhotoPurpose.VisitNote)
         if (card?.str("kind") !in listOf("ask", "inspect"))
@@ -261,7 +256,7 @@ fun FieldModel.Visit() {
     if (active && !correcting) UnsentCorrections(latest?.field)
     var gallery by remember { mutableStateOf<PhotoGallery?>(null) }
     gallery?.let { EvidenceViewer(it) { gallery = null } }
-    if (route.page != Page.LOG) Heading("Visit log", 21)
+    if (route.page != Page.LOG) Heading(Page.LOG.title, 21)
     var limit by remember(route) { mutableIntStateOf(VisitLog.BATCH_SIZE) }
     val log = VisitLog(events, limit)
     for (index in log.indices) key(index) {
@@ -282,11 +277,11 @@ fun FieldModel.Visit() {
         Panel {
             val title =
                 if (kind == "audio") voiceTitle(p)
-                else if (kind == "abandoned") "Diagnosis ended" else kind.words()
+                else if (kind == "abandoned") VisitStrings.ended else kind.words()
             Kicker(
                 joined(
                     title,
-                    if (row.flag("pending")) "Waiting to sync" else format(row.str("created_at")),
+                    if (row.flag("pending")) VisitStrings.pending else format(row.str("created_at")),
                 )
             )
             if (kind == "audio") {
@@ -294,7 +289,8 @@ fun FieldModel.Visit() {
                 SelectionContainer {
                     Copy(
                         words.ifEmpty {
-                            if (active) "Waiting for transcription." else "Transcript unavailable."
+                            if (active) VisitStrings.awaitingTranscript
+                            else VisitStrings.transcriptFailed
                         },
                         Ink,
                     )
@@ -302,7 +298,7 @@ fun FieldModel.Visit() {
             } else if (kind == "step_card") {
                 val trusted = reviewedCard(row)
                 Copy(
-                    if (stopped || missing || trusted == null) "Guidance withheld"
+                    if (stopped || missing || trusted == null) VisitStrings.withheld
                     else trusted.str("title"),
                     Ink,
                     16,
@@ -314,23 +310,22 @@ fun FieldModel.Visit() {
                 SelectionContainer { Copy(p.str("note"), Ink) }
             for (number in 1..photoCount(row)) {
                 val group = photoGallery(id, events, row, number, workspace.queue) ?: continue
-                Link("View " + group.label.lowercase(), Icons.Default.Search) { gallery = group }
+                Link(VisitStrings.viewGroup(group.label.lowercase()), Icons.Default.Search) {
+                    gallery = group
+                }
             }
         }
     }
     if (log.remaining > 0)
-        Action("Show earlier entries (${log.remaining} remaining)", false) {
-            limit += VisitLog.BATCH_SIZE
-        }
+        Action(VisitStrings.earlierEntries(log.remaining), false) { limit += VisitLog.BATCH_SIZE }
     if (active && !correcting)
         visitTarget?.let { target ->
-            Heading("End diagnosis", 20)
+            Heading(VisitStrings.end, 20)
             Options(endReasons, field("end")) { set("end", it) }
             if (field("end").isNotEmpty()) {
                 val review = visitEnding(target, fields, workspace.drafts)
-                if (review.reason == "escalated")
-                    Copy("This records the contact. It won’t send a lead request.")
-                Input("endNote", "End note", "Optional", lines = 2)
+                if (review.reason == "escalated") Copy(EndVisitStrings.escalationHint)
+                Input("endNote", EndVisitStrings.note, NewJobStrings.optional, lines = 2)
                 if (review.problem.isNotEmpty()) Alert(review.problem, true)
                 else key(review) { Confirm(review.label, review.detail, true) { endVisit(review) } }
             }
@@ -340,17 +335,17 @@ fun FieldModel.Visit() {
 @Composable
 private fun FieldModel.FlagProposal(target: ProposalFeedback) {
     var expanded by remember(target) { mutableStateOf(false) }
-    Link("Report a problem or safety risk", Icons.Default.Warning) { expanded = !expanded }
+    Link(VisitStrings.reportProblem, Icons.Default.Warning) { expanded = !expanded }
     if (expanded) {
-        Copy("Choose a reason. An unsafe suggestion stops guided checks for this visit.")
+        Copy(VisitStrings.reasonHint)
         val reason = field(target.reason)
         Options(ProposalFeedback.reasons.map { it to it.words() }, reason) {
             set(target.reason, it)
         }
-        Input(target.note, "Details (optional)", "Up to 1,000 characters", lines = 2)
+        Input(target.note, VisitStrings.optionalDetails, VisitStrings.detailsHint, lines = 2)
         val unsafe = reason == "unsafe_suggestion"
         Action(
-            if (unsafe) "Stop and report safety concern" else "Send feedback",
+            if (unsafe) VisitStrings.stopAndReport else VisitStrings.sendFeedback,
             false,
             danger = unsafe,
             enabled = reason in ProposalFeedback.reasons,
@@ -366,19 +361,19 @@ private fun FieldModel.Step(card: Record) {
     val seq = card.int("seq")
     val kind = card.str("kind")
     val expected = card.obj("expected")
-    Kicker("Step ${card.int("step")}  /  ${kind.words()}")
+    Kicker(VisitStrings.stepTitle(card.int("step"), kind.words()))
     Heading(card.str("title"), 28)
     Copy(card.str("instruction"), Ink, 18)
     if (expected.has("value"))
         Panel(Sky) {
-            Kicker("Expected")
+            Kicker(VisitStrings.expected)
             val unit = preferredUnit(expected.str("unit"), company.str("unit_system"))
             meterScale(expected, unit, null)?.let { Heading(it.expected(displayUnit(unit))) }
         }
     if (kind == "conclude") {
         val proposal = card.obj("conclusion")
         Panel(Navy) {
-            Kicker("Proposed cause", Mint)
+            Kicker(VisitStrings.proposal, Mint)
             Heading(proposal.str("cause"), 22, White)
             Copy(proposal.str("action"), White)
             for (part in proposal.rows("parts")) Copy(
@@ -386,31 +381,26 @@ private fun FieldModel.Step(card: Record) {
                 Sky,
             )
         }
-        Confirm(
-            "Accept cause",
-            "Confirm your finding. Work performed and service checks must be entered separately.",
-        ) {
-            decide(seq, true)
-        }
+        Confirm(VisitStrings.accept, VisitStrings.confirmFinding) { decide(seq, true) }
         val rejection = StepDraft(seq).rejection
-        Input(rejection, "If you disagree, explain why", lines = 2)
-        Action("Reject and continue", false, enabled = field(rejection).isNotBlank()) {
+        Input(rejection, VisitStrings.explain, lines = 2)
+        Action(VisitStrings.reject, false, enabled = field(rejection).isNotBlank()) {
             decide(seq, false)
         }
     } else {
-        if (kind == "test") Action("Enter reading") { go(Page.READING, id, route.context, seq) }
+        if (kind == "test")
+            Action(VisitStrings.reading) { go(Page.READING, id, route.context, seq) }
         for (choice in card.strings("choices")) Action(choice, false) {
             observation("answer", obj("for_card_seq" to seq, "choice" to choice))
         }
         if (kind != "test") {
             val name = "answer-$seq"
             val waiting = waitingForSpeech(workspace.displayVisit(record), seq)
-            if (waiting)
-                Alert("Voice answer saved. You can type instead while transcription is pending.")
-            Input(name, if (waiting) "Type answer" else "Your answer", lines = 2)
+            if (waiting) Alert(VisitStrings.voiceSaved)
+            Input(name, if (waiting) VisitStrings.type else VisitStrings.answer, lines = 2)
             val answer = VisitText(field(name))
             if (answer.problem.isNotEmpty()) Alert(answer.problem, true)
-            Action("Submit answer", enabled = answer.enabled) {
+            Action(VisitStrings.submit, enabled = answer.enabled) {
                 observation("answer", obj("for_card_seq" to seq, "text" to field(name)))
             }
             if (!waiting)
@@ -424,12 +414,12 @@ private fun FieldModel.Step(card: Record) {
                     }
                 }
             if (kind == "inspect") {
-                Copy("Photo answer", Ink, 16, true)
+                Copy(MediaStrings.answer, Ink, 16, true)
                 key(seq) { Photo(PhotoPurpose.Inspect(seq)) }
             }
         }
         var skipping by remember(seq) { mutableStateOf(false) }
-        Link("Skip or report a concern", Icons.Default.Warning) { skipping = !skipping }
+        Link(VisitStrings.skipOrReport, Icons.Default.Warning) { skipping = !skipping }
         if (skipping) {
             val draft = StepDraft(seq)
             val visit = workspace.displayVisit(record)
@@ -439,10 +429,10 @@ private fun FieldModel.Step(card: Record) {
             Options(StepDraft.skips.map { it to it.words() }, field(draft.skip)) {
                 set(draft.skip, it)
             }
-            Input(draft.details, "Details (optional)", "Up to 1,000 characters")
+            Input(draft.details, VisitStrings.optionalDetails, VisitStrings.detailsHint)
             val risk = skipped?.reason == "unsafe"
             Action(
-                if (risk) "Stop and skip unsafe check" else "Skip check",
+                if (risk) VisitStrings.unsafe else VisitStrings.skipCheck,
                 false,
                 danger = risk,
                 enabled = skipped != null,
@@ -454,7 +444,7 @@ private fun FieldModel.Step(card: Record) {
             }
             val unsafe = feedback?.reason == "unsafe_suggestion"
             Action(
-                if (unsafe) "Stop and report safety concern" else "Request another check",
+                if (unsafe) VisitStrings.stopAndReport else VisitStrings.requestAnother,
                 false,
                 danger = unsafe,
                 enabled = feedback != null,
@@ -464,7 +454,7 @@ private fun FieldModel.Step(card: Record) {
         }
     }
     for (ref in card.rows("citations")) Link(
-        ref.str("label").ifBlank { "Verified reference" },
+        ref.str("label").ifBlank { VisitStrings.reference },
         Icons.Default.Info,
         ref.str("claim"),
     ) {
@@ -472,7 +462,7 @@ private fun FieldModel.Step(card: Record) {
     }
     var show by remember(seq) { mutableStateOf(false) }
     if (card.rows("hypotheses").isNotEmpty())
-        Link("Possible causes", Icons.AutoMirrored.Filled.List) { show = !show }
+        Link(VisitStrings.causes, Icons.AutoMirrored.Filled.List) { show = !show }
     if (show) card.rows("hypotheses").forEach { Copy(it.str("cause")) }
 }
 
@@ -480,12 +470,9 @@ private fun FieldModel.Step(card: Record) {
 private fun FieldModel.UnsentReasons(card: Record?, proposal: ProposalFeedback?) {
     for (draft in unsentStepFields(fields, card, proposal)) key(draft.seq) {
         Panel(Sky) {
-            Kicker(
-                if (draft.seq == 0) "Unsent details · Unknown step"
-                else "Unsent details · Earlier step"
-            )
+            Kicker(if (draft.seq == 0) VisitStrings.unknownDetails else VisitStrings.earlierDetails)
             SelectionContainer { Copy(draft.text, Ink) }
-            Link("Dismiss unsent details", danger = true) { draft.names.forEach { set(it, "") } }
+            Link(VisitStrings.dismissDetails, danger = true) { draft.names.forEach { set(it, "") } }
         }
     }
 }
@@ -493,8 +480,8 @@ private fun FieldModel.UnsentReasons(card: Record?, proposal: ProposalFeedback?)
 @Composable
 private fun FieldModel.LastResult(latest: VisitCorrection) {
     val result =
-        if (latest.unit.isEmpty()) "Last answer · " + singleLine(latest.text)
-        else "Last reading · ${latest.text} ${displayUnit(latest.unit)}"
+        if (latest.unit.isEmpty()) CorrectionStrings.lastAnswer(singleLine(latest.text))
+        else CorrectionStrings.lastReading(latest.text, displayUnit(latest.unit))
     Row(
         Modifier.fillMaxWidth()
             .clip(rounded)
@@ -519,7 +506,7 @@ private fun FieldModel.LastResult(latest: VisitCorrection) {
                 maxLines = if (latest.unit.isEmpty()) 3 else Int.MAX_VALUE,
                 overflow = TextOverflow.Ellipsis,
             )
-            Copy("Correct last result", OnSecondary, 15, true)
+            Copy(CorrectionStrings.correct, OnSecondary, 15, true)
         }
     }
 }
@@ -528,9 +515,9 @@ private fun FieldModel.LastResult(latest: VisitCorrection) {
 private fun FieldModel.Correction(latest: VisitCorrection?) {
     val edit = editingResult
     if (edit != null) {
-        Heading("Correct last result", 21)
+        Heading(CorrectionStrings.correct, 21)
         if (latest != null) {
-            Kicker("Saved result")
+            Kicker(CorrectionStrings.saved)
             SelectionContainer {
                 Copy(
                     listOf(latest.text, displayUnit(latest.unit))
@@ -542,13 +529,13 @@ private fun FieldModel.Correction(latest: VisitCorrection?) {
         }
         val selected = edit.selectedUnit(fields)
         if (latest?.matches(edit) != true) {
-            Alert("The result changed. Your correction has not been sent.")
-            Kicker("Your unsent edit")
+            Alert(CorrectionStrings.changed)
+            Kicker(CorrectionStrings.edit)
             val draft =
                 listOf(field(edit.field), displayUnit(selected))
                     .filter { it.isNotBlank() }
                     .joinToString(" ")
-            SelectionContainer { Copy(draft.ifBlank { "No changes entered." }, Ink) }
+            SelectionContainer { Copy(draft.ifBlank { CorrectionStrings.noChanges }, Ink) }
         } else {
             if (edit.value != null) {
                 val units = edit.units(specs)
@@ -558,31 +545,31 @@ private fun FieldModel.Correction(latest: VisitCorrection?) {
                         set(edit.unitField, choice)
                     }
                 }
-                Input(edit.field, "Correct reading (${displayUnit(selected)})")
+                Input(edit.field, CorrectionStrings.reading(displayUnit(selected)))
                 if (
                     selected !in units ||
                         (field(edit.field).isNotEmpty() &&
                             specs[selected]?.parse(field(edit.field)) == null)
                 ) {
-                    Alert("Check the value and unit.", true)
+                    Alert(CorrectionStrings.checkValue, true)
                 }
-            } else Input(edit.field, "Correct answer", lines = 3)
+            } else Input(edit.field, CorrectionStrings.answer, lines = 3)
             val shown = edit.entry(fields, specs)
             if (shown != null && shown.unusual)
                 key(shown) {
                     Confirm(
-                        "Confirm unusual correction",
-                        "Save ${shown.text} ${displayUnit(shown.unit)} outside the usual range?",
+                        CorrectionStrings.unusual,
+                        CorrectionStrings.confirm(shown.text, displayUnit(shown.unit)),
                     ) {
                         saveCorrection(edit, shown, confirmed = true)
                     }
                 }
             else
-                Action("Save correction", false, enabled = shown != null) {
+                Action(CorrectionStrings.save, false, enabled = shown != null) {
                     if (shown != null) saveCorrection(edit, shown)
                 }
         }
-        Link("Back to visit") { closeCorrection() }
+        Link(CorrectionStrings.back) { closeCorrection() }
     }
 }
 
@@ -596,13 +583,13 @@ private fun FieldModel.UnsentCorrections(current: String?) {
                 (field(it).isNotBlank() || field("unit-$it").isNotBlank())
         }
     for (name in earlier.sorted()) Panel(Sky) {
-        Kicker("Unsent correction · Earlier result")
+        Kicker(CorrectionStrings.earlier)
         val draft =
             listOf(field(name), displayUnit(field("unit-$name")))
                 .filter { it.isNotBlank() }
                 .joinToString(" ")
         SelectionContainer { Copy(draft, Ink) }
-        Link("Dismiss unsent correction", danger = true) {
+        Link(CorrectionStrings.dismiss, danger = true) {
             set(name, "")
             set("unit-$name", "")
         }

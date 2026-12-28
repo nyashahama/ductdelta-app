@@ -39,21 +39,20 @@ fun visitIndex(job: String, entries: List<Record>, session: Record, zone: ZoneId
     val links =
         ordered.map { item ->
             val id = item.row.id
-            val reason = endReason(item.row.str("reason")).ifEmpty { "Diagnosis ended" }
+            val reason = endReason(item.row.str("reason")).ifEmpty { VisitStrings.ended }
             val steps =
                 if (id == current && session.opt("step_count") is Number) session.int("step_count")
                 else -1
             val detail =
                 when {
-                    steps == 1 -> "1 step"
-                    steps >= 0 -> "$steps steps"
+                    steps >= 0 -> VisitStrings.steps(steps)
                     else -> ""
                 }
             val date = if (minutes[item.minute] == 1) item.minute else item.stamp
             val next = counts.getOrDefault(item.stamp, 0) + 1
             counts[item.stamp] = next
             val count = seconds[item.stamp] ?: 1
-            val order = if (count > 1) "$next of $count" else ""
+            val order = if (count > 1) CommonStrings.position(next, count) else ""
             VisitLogLink(id, job, joined(reason, detail, date, order))
         }
     return VisitIndex(links.find { it.id == current }, links.filter { it.id != current }.reversed())

@@ -58,19 +58,17 @@ fun FieldModel.VisitProgress(id: String, job: String) {
     }
     when {
         failed || workspace.offline -> {
-            Copy("Waiting for a connection to check the latest evidence.")
-            Action("Check connection", false) { perform { refresh() } }
+            Copy(VisitStrings.offline)
+            Action(VisitStrings.checkConnection, false) { perform { refresh() } }
         }
         paused -> {
-            Copy(
-                "Still working in the background. Refresh to check again, or add a note or photo below."
-            )
-            Action("Refresh visit", false) { perform { refresh() } }
+            Copy(VisitStrings.working)
+            Action(VisitStrings.refresh, false) { perform { refresh() } }
         }
         else -> {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Copy(progressLabel(stage))
-            if (longWait) Action("Stop waiting", false) { paused = true }
+            if (longWait) Action(VisitStrings.stopWaiting, false) { paused = true }
         }
     }
 }

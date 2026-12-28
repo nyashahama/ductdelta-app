@@ -1,16 +1,16 @@
 package com.ductdelta.mobile
 
 fun visitRecordLabel(status: String, evidence: Boolean = false): String {
-    if (evidence) return "Latest synced evidence · Read only"
+    if (evidence) return VisitStrings.evidence
     val label =
         when (status) {
-            "active" -> "Diagnosis active"
-            "abandoned" -> "Diagnosis ended"
-            "concluded" -> "Diagnosis concluded"
-            "closed" -> "Visit closed"
-            else -> return "Read only"
+            "active" -> VisitStrings.active
+            "abandoned" -> VisitStrings.ended
+            "concluded" -> VisitStrings.concluded
+            "closed" -> VisitStrings.closed
+            else -> return VisitStrings.readOnly
         }
-    return label + " · Read only"
+    return VisitStrings.readOnlyTitle(label)
 }
 
 // Only limit rendering. Safety checks and photo galleries still use the full visit.
@@ -80,14 +80,14 @@ class LogEquipment(visit: Record, job: Record, user: String) {
                 job.str("asset_id") != original.id
         label =
             when {
-                original.equipment.isNotEmpty() -> "At diagnosis · " + original.equipment
+                original.equipment.isNotEmpty() -> VisitStrings.originalUnit(original.equipment)
                 visit.str("status") == "active" &&
                     job.obj("session").str("status") == "active" &&
                     visitWritable(job, visit, user, emptyList()) &&
                     asset.id.isNotEmpty() &&
                     asset.id == job.str("asset_id") &&
-                    asset.equipment.isNotEmpty() -> "Current unit · " + asset.equipment
-                else -> "Original equipment details unavailable."
+                    asset.equipment.isNotEmpty() -> VisitStrings.currentUnit(asset.equipment)
+                else -> VisitStrings.missingOriginal
             }
     }
 }

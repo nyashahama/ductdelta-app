@@ -55,8 +55,8 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { Heading("Visit note", 22) }
-                IconButton(close) { Icon(Icons.Default.Close, "Close note", tint = Ink) }
+                Box(Modifier.weight(1f)) { Heading(VisitStrings.note, 22) }
+                IconButton(close) { Icon(Icons.Default.Close, VisitStrings.closeNote, tint = Ink) }
             }
             OutlinedTextField(
                 noteEditorValue(text, editor),
@@ -67,8 +67,8 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                     }
                 },
                 Modifier.fillMaxWidth().focusRequester(requester),
-                label = { Copy("Observation") },
-                placeholder = { Copy("What did you notice?") },
+                label = { Copy(VisitStrings.observation) },
+                placeholder = { Copy(VisitStrings.observationHint) },
                 minLines = 3,
                 maxLines = 7,
                 shape = rounded,
@@ -77,14 +77,11 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                     TextStyle(color = Ink, fontFamily = Face, fontSize = 17.sp, lineHeight = 23.sp),
             )
             if (entry.problem.isNotEmpty()) Alert(entry.problem, true)
-            Action("Save note", enabled = entry.enabled && !busy) {
+            Action(VisitStrings.saveNote, enabled = entry.enabled && !busy) {
                 if (visitTarget == target) saveNote(target)
                 close()
             }
-            Copy(
-                "Closing keeps this draft on your phone. Saved notes appear in the visit log.",
-                size = 15,
-            )
+            Copy(VisitStrings.noteInfo, size = 15)
         }
     }
 }
@@ -94,32 +91,32 @@ fun FieldModel.VisitMenu(target: VisitTools) {
     var menu by remember(target) { mutableStateOf(false) }
     var writing by remember(target) { mutableStateOf(false) }
     IconButton({ go(Page.LOG, target.id, target.job) }, enabled = !busy) {
-        Icon(Icons.AutoMirrored.Filled.List, "Visit log", tint = Ink)
+        Icon(Icons.AutoMirrored.Filled.List, Page.LOG.title, tint = Ink)
     }
     IconButton({ writing = true }, enabled = !busy) {
-        Icon(Icons.Default.Edit, "Note", tint = Blue)
+        Icon(Icons.Default.Edit, VisitStrings.noteTitle, tint = Blue)
     }
     Box {
         IconButton({ menu = true }, enabled = !busy) {
-            Icon(Icons.Default.MoreVert, "More actions", tint = Ink)
+            Icon(Icons.Default.MoreVert, VisitStrings.more, tint = Ink)
         }
         DropdownMenu(menu, { menu = false }) {
             DropdownMenuItem(
-                { Copy("Add note", Ink) },
+                { Copy(VisitStrings.addNote, Ink) },
                 {
                     menu = false
                     writing = true
                 },
             )
             DropdownMenuItem(
-                { Copy("Ask a lead", Ink) },
+                { Copy(Page.HELP.title, Ink) },
                 {
                     menu = false
                     go(Page.HELP, target.id)
                 },
             )
             DropdownMenuItem(
-                { Copy("Plan a follow-up", Ink) },
+                { Copy(ReportStrings.followUp, Ink) },
                 {
                     menu = false
                     visitDestination(Page.PLAN, target)
@@ -135,7 +132,7 @@ fun FieldModel.VisitMenu(target: VisitTools) {
             )
             for (source in repairs.earlier) {
                 DropdownMenuItem(
-                    { Copy("Earlier repair draft", Ink) },
+                    { Copy(JobStrings.earlierRepair, Ink) },
                     {
                         menu = false
                         if (visitTarget == target)
@@ -144,7 +141,7 @@ fun FieldModel.VisitMenu(target: VisitTools) {
                 )
             }
             DropdownMenuItem(
-                { Copy("Refresh", Ink) },
+                { Copy(CommonStrings.refresh, Ink) },
                 {
                     menu = false
                     perform { refresh() }
