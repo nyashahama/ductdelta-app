@@ -430,7 +430,7 @@ struct FieldScreen: View {
                         copy("Visit", .ink, 18, true)
                     }.frame(maxWidth: .infinity, alignment: .leading).accessibilityLabel("Diagnosis")
                 } else {
-                    copy(route.page.rawValue, .ink, 18, true)
+                    copy(route.page.title, .ink, 18, true)
                 }
                 if route.page == .job && !data.id.isEmpty && data.id == route.id { JobMenu(m: m) }
             } else {
@@ -477,14 +477,14 @@ struct FieldScreen: View {
                 } label: {
                     VStack(spacing: 4) {
                         Image(systemName: item.1).font(.system(size: 21)).accessibilityHidden(true)
-                        Text(item.0.rawValue).font(.custom("Geist-SemiBold", size: 13))
+                        Text(item.0.title).font(.custom("Geist-SemiBold", size: 13))
                             .lineLimit(1).minimumScaleFactor(0.8).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     }.padding(.vertical, 9).frame(maxWidth: .infinity, minHeight: 60)
                         .foregroundStyle(item.0 == .new ? Color.white : selected ? .onSecondary : .muted)
                         .background(
                             item.0 == .new ? Color.cobalt : selected ? .sky : .white,
                             in: RoundedRectangle(cornerRadius: 16))
-                }.accessibilityLabel(item.0.rawValue).accessibilityAddTraits(selected ? .isSelected : [])
+                }.accessibilityLabel(item.0.title).accessibilityAddTraits(selected ? .isSelected : [])
             }
         }.padding(7).overlay(alignment: .top) { Divider() }
     }

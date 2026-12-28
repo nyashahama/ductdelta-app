@@ -6,6 +6,32 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DraftChoiceTests {
+    @Test
+    fun draftKeysSurviveTitleChanges() {
+        val prefixes =
+            mapOf(
+                Page.NEW to "NEW",
+                Page.START to "START",
+                Page.REPAIR to "REPAIR",
+                Page.EDIT to "EDIT",
+                Page.HELP to "HELP",
+                Page.REPLY to "REPLY",
+                Page.PLAN to "PLAN",
+                Page.IDENTIFY to "IDENTIFY",
+                Page.READING to "READING",
+                Page.VISIT to "VISIT",
+            )
+        for ((page, prefix) in prefixes) {
+            val key = "$prefix|work|context|7"
+            val route = requireNotNull(Route.fromDraft(key))
+            assertEquals(Route(page, "work", "context", 7), route)
+            assertEquals(key, route.draft)
+            assertEquals(page.title, DraftChoice(route, "").title)
+        }
+        assertEquals("NEW|||0", Route(Page.NEW).draft)
+        assertEquals("", Route(Page.DAY).draft)
+    }
+
     private val zone = ZoneId.of("America/New_York")
 
     private fun job(route: Route, serial: String, seconds: String) =

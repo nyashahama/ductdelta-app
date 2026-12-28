@@ -4,6 +4,7 @@ import Foundation
 import Observation
 #endif
 
+// Raw values are persisted in existing draft keys. Use Page.title for display.
 enum Page: String {
     case day = "Day"
     case library = "Library"

@@ -5,7 +5,7 @@ struct DraftChoice: Equatable {
     let detail: String
     var title: String {
         guard let route else { return "Saved draft" }
-        return route.page == .job ? "Repair draft" : route.page.rawValue
+        return route.page == .job ? "Repair draft" : route.page.title
     }
     var removalContext: String { [title, detail].joinedNonEmpty("\n") }
 }

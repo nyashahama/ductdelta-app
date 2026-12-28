@@ -3,6 +3,31 @@ import XCTest
 @testable import FieldKit
 
 final class DraftChoiceTests: XCTestCase {
+    func testDraftKeysSurviveTitleChanges() throws {
+        // These prefixes are persisted by the original iPhone client.
+        let prefixes: [(Page, String)] = [
+            (.new, "New job"),
+            (.start, "Start diagnosis"),
+            (.repair, "Repair report"),
+            (.edit, "Edit report"),
+            (.help, "Ask a lead"),
+            (.reply, "Visit question"),
+            (.plan, "Follow-up"),
+            (.identify, "Identify unit"),
+            (.reading, "Meter reading"),
+            (.visit, "Diagnosis"),
+        ]
+        for (page, prefix) in prefixes {
+            let key = prefix + "|work|context|7"
+            let route = try XCTUnwrap(Route(draft: key))
+            XCTAssertEqual(route, Route(page, "work", "context", 7))
+            XCTAssertEqual(route.draft, key)
+            XCTAssertEqual(DraftChoice(route: route, detail: "").title, page.title)
+        }
+        XCTAssertEqual(Route(.new).draft, "New job|||0")
+        XCTAssertEqual(Route(.day).draft, "")
+    }
+
     private let zone = TimeZone(identifier: "America/New_York")!
     private func job(_ route: Route, _ serial: String, _ seconds: String) -> Record {
         [
