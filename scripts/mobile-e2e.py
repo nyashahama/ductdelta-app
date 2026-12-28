@@ -156,8 +156,12 @@ def check_delayed_speech(page, context, session_id):
     data = clip.getvalue()
     _, slot = api("POST", "/v1/uploads", token, {"kind": "audio", "content_type": "audio/wav", "bytes": len(data)})
     put_object(slot["key"], data, "audio/wav")
+    # The other client should write while this phone shows Offline, even
+    # if the page takes a moment to process the change of connection.
+    connection = page.get_by_test_id("visit-connection")
     context.set_offline(True)
     try:
+        expect(connection).to_contain_text("Offline", timeout=WAIT)
         api("POST", path + "/events", token, {
             "id": "01999724-7596-7707-8a20-fd53f31d5792", "kind": "audio",
             "payload": {"v": 1, "for_card_seq": card["seq"], "key": slot["key"], "duration_ms": 1000},
@@ -181,8 +185,9 @@ def check_delayed_speech(page, context, session_id):
     field = page.get_by_test_id("text-answer-input")
     expect(field).to_be_visible()
     context.set_offline(True)
-    field.fill(text)
     try:
+        expect(connection).to_contain_text("Offline", timeout=WAIT)
+        field.fill(text)
         api("POST", path + "/events", token, {
             "id": "01999724-7596-7707-8a20-fd53f31d5793", "kind": "answer",
             "payload": {"v": 1, "for_card_seq": card["seq"], "choice": "Could not check"},
@@ -831,19 +836,28 @@ def check_refused_headers(page, context):
     step("remove the customer name and record actions on a live access refusal")
     visit, asset = day["diagnose_job"], day["asset"]
     job = f"/job/{visit}"
-    for screen, path, name, action in [
-        (job, f"/jobs/{visit}", "Harbor View Dental", "Manage job"),
-        (job + "/start", f"/jobs/{visit}", "Harbor View Dental", None),
-        (f"/asset/{asset}", f"/assets/{asset}", "AR-48TC", "Service history"),
+    for screen, path, name, action, offline in [
+        (job, f"/jobs/{visit}", "Harbor View Dental", "Manage job",
+         page.get_by_test_id("sync-banner").get_by_text("Offline", exact=True)),
+        (job + "/start", f"/jobs/{visit}", "Harbor View Dental", None,
+         page.get_by_text("You are offline", exact=True)),
+        (f"/asset/{asset}", f"/assets/{asset}", "AR-48TC", "Service history",
+         page.get_by_text(re.compile("^Showing the copy saved"))),
     ]:
         url = f"{base}/v1{path}"
-        page.goto(base + screen)
+        # A saved header can appear while the initial request is still in
+        # flight. Let the live read finish before refusing the next one.
+        with page.expect_request_finished(lambda request: request.url == url, timeout=WAIT) as opened:
+            page.goto(base + screen)
+        assert opened.value.response().status == 200
         detail = page.get_by_text(name, exact=True).filter(visible=True)
         expect(detail.first).to_be_visible(timeout=WAIT)
         if action:
             button = page.get_by_role("button", name=action, exact=True)
             expect(button.first).to_be_visible(timeout=WAIT)
+        expect(offline).to_have_count(0, timeout=WAIT)
         context.set_offline(True)
+        expect(offline).to_be_visible(timeout=WAIT)
         page.route(url, lambda route: route.fulfill(status=403, json={"code": "forbidden"}))
         with page.expect_response(url, timeout=WAIT) as denied:
             context.set_offline(False)
