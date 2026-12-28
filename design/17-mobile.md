@@ -223,6 +223,10 @@ source paths, schema and web checks describe the earlier client.
   margins, then the padding inside the email field. Preserve the chosen
   type size and the native cursor. Keep a short error and Send code visible
   while typing. On dismissal restore the full error above the action.
+- On iPhone make the whole 48-point square around each toolbar button
+  tappable. Keep the symbols at their usual size and the actions separate.
+  Include the space around Search, Back, Refresh, the visit and job tools,
+  Close and Hide keyboard.
 - In Find a job, hide stale matches immediately. After 250 ms without
   typing, request the current assignment scope. Show matches from the
   saved directory while offline or after 400 ms without a reply. Replace

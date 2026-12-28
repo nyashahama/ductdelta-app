@@ -22,13 +22,13 @@ private struct VisitNoteSheet: View {
                         Button {
                             focused = false
                         } label: {
-                            Image(systemName: "keyboard.chevron.compact.down").frame(width: 48, height: 48)
+                            toolbarIcon("keyboard.chevron.compact.down")
                         }.accessibilityLabel("Hide keyboard")
                     }
                     Button {
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark").frame(width: 48, height: 48)
+                        toolbarIcon("xmark")
                     }.accessibilityLabel("Close note")
                 }
                 TextField(
@@ -78,17 +78,17 @@ struct VisitMenu: View {
         Button {
             m.go(.log, target.id, target.job)
         } label: {
-            Image(systemName: "list.bullet").frame(width: 48, height: 48)
+            toolbarIcon("list.bullet")
         }.accessibilityLabel("Visit log")
         Button {
             presented = .note
         } label: {
-            Image(systemName: "square.and.pencil").frame(width: 48, height: 48)
+            toolbarIcon("square.and.pencil")
         }.accessibilityLabel("Note")
         Button {
             presented = .actions
         } label: {
-            Image(systemName: "ellipsis.circle").frame(width: 48, height: 48)
+            toolbarIcon("ellipsis.circle")
         }.accessibilityLabel("More actions")
             .sheet(item: $presented) { mode in
                 VisitSheetContent(m: m, target: target, mode: mode)
@@ -121,7 +121,7 @@ private struct VisitSheetContent: View {
                         Button {
                             dismiss()
                         } label: {
-                            Image(systemName: "xmark").frame(width: 48, height: 48)
+                            toolbarIcon("xmark")
                         }.accessibilityLabel("Close actions")
                     }
                     link("Add note", "square.and.pencil") { writing = true }

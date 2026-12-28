@@ -10,7 +10,7 @@ struct JobMenu: View {
         Button {
             review = m.workspace.jobActions(m.record)
         } label: {
-            Image(systemName: "ellipsis.circle").frame(width: 48, height: 48)
+            toolbarIcon("ellipsis.circle")
         }.accessibilityLabel("Manage job").disabled(m.busy)
             .sheet(item: $review) { item in
                 ScrollView {

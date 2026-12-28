@@ -401,7 +401,7 @@ struct FieldScreen: View {
             Button {
                 focus = nil
             } label: {
-                Image(systemName: "keyboard.chevron.compact.down").frame(width: 48, height: 48)
+                toolbarIcon("keyboard.chevron.compact.down")
             }.accessibilityLabel("Hide keyboard").accessibilityIdentifier("dismiss-keyboard")
         }
     }
@@ -420,7 +420,7 @@ struct FieldScreen: View {
                 Button {
                     m.back()
                 } label: {
-                    Image(systemName: "chevron.left").frame(width: 48, height: 48)
+                    toolbarIcon("chevron.left")
                 }.accessibilityLabel("Back")
                 if route.page == .find {
                     input("q", "Find a job", "Find a job", done: m.retryLookup).padding(.vertical, 4)
@@ -441,7 +441,7 @@ struct FieldScreen: View {
                 Button {
                     m.go(.find, "", field("assigned"))
                 } label: {
-                    Image(systemName: "magnifyingglass").frame(width: 48, height: 48)
+                    toolbarIcon("magnifyingglass")
                 }.accessibilityLabel("Find a job")
             }
             if let target = m.visitTarget {
@@ -450,7 +450,7 @@ struct FieldScreen: View {
                 Button {
                     m.perform { try await m.refresh() }
                 } label: {
-                    Image(systemName: "arrow.clockwise").frame(width: 48, height: 48)
+                    toolbarIcon("arrow.clockwise")
                 }.accessibilityLabel("Refresh")
             }
         }.padding(.horizontal, 8).frame(minHeight: 54)

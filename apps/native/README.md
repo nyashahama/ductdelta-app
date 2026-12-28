@@ -170,9 +170,11 @@ provide one Sync button at least 48 points or dp tall. Both tours tap the
 center of the visit strip, read the waiting count and return to the same
 question. On these two screens XCTest also audits hit regions, accessible
 descriptions and text clipping. The iPhone tests also measure the touch
-targets for History, both address actions and the photo controls. They tap
-near the lower edge of Copy address and Done in the photo viewer, then
-check for the copy confirmation and the return to the unit. For the two
+targets for History, both address actions and the photo controls. They
+tap near the lower edge of Find a job and Back to check the full touch
+area around the symbols. They also tap near the lower edge of Copy
+address and Done in the photo viewer, then check for the copy confirmation
+and the return to the unit. For the two
 full-screen photos and the subsequent work order, iPhone tests also sample
 both halves of the status bar. They check for light icons on the navy
 viewer and dark icons on the white workspace.

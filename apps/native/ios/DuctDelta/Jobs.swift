@@ -522,7 +522,7 @@ private struct DayJobPicker: View {
                         Button {
                             picking = false
                         } label: {
-                            Image(systemName: "xmark").frame(width: 48, height: 48)
+                            toolbarIcon("xmark")
                         }.accessibilityLabel("Close job list")
                     }.padding(.horizontal, 20).padding(.top, 16)
                     ScrollView {

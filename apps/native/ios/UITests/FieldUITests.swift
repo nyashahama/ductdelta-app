@@ -346,9 +346,11 @@ final class FieldUITests: XCTestCase {
     }
 
     private func findJob() {
-        tap("Find a job")
+        // Use the padding, outside the magnifying glass. One tap must open search.
+        let search = touchTarget("Find a job")
+        search.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.88)).tap()
         let field = app.textFields["q"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        XCTAssertTrue(field.waitForExistence(timeout: 30), "Search did not open from Day")
         XCTAssertTrue(keyboardDone.waitForExistence(timeout: 10))
         field.typeText("A1850")
         let match = app.buttons[bakeryMatchButton].firstMatch
@@ -367,7 +369,7 @@ final class FieldUITests: XCTestCase {
         tap("Back")
         XCTAssertTrue(match.waitForExistence(timeout: 30))
         XCTAssertEqual(field.value as? String, "A1850")
-        tap("Back")
+        touchTarget("Back").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.88)).tap()
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
     }
 

@@ -56,6 +56,10 @@ func panel<Content: View>(_ color: Color = .mist, @ViewBuilder content: () -> Co
         .padding(18).background(color, in: RoundedRectangle(cornerRadius: 20))
 }
 
+func toolbarIcon(_ name: String) -> some View {
+    Image(systemName: name).frame(width: 48, height: 48).contentShape(Rectangle())
+}
+
 private struct ActionButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     let primary: Bool
