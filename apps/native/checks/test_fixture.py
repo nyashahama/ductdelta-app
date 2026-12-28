@@ -38,6 +38,65 @@ class SignInFixtureTests(unittest.TestCase):
                     self.assertEqual(UUID(report).version,7)
                     self.assertEqual(fixture.routes["/fix-records/"+report]["asset_id"],row["asset_id"])
 
+    def test_a_safety_report_stops_the_sample_visit_and_replays_once(self):
+        visit = fixture.VISIT
+        path = "/sessions/" + visit
+
+        def request(body=None):
+            with closing(HTTPConnection(*self.server.server_address, timeout=3)) as conn:
+                conn.request("POST" if body else "GET", "/v1/sync" if body else "/v1" + path,
+                             json.dumps({"mutations": [body]}) if body else None,
+                             headers={"Authorization": "Bearer synthetic", "Content-Type": "application/json"})
+                response = conn.getresponse()
+                self.assertEqual(response.status, 200)
+                data = json.load(response)
+                return data["results"][0] if body else data["events"]
+
+        def change(number, kind, payload):
+            key = fixture.record_id(number)
+            return dict(id=key, idempotency_key=key, resource_id=visit, method="POST",
+                        path="/v1" + path + "/events", body=dict(id=fixture.record_id(number+1),
+                        kind=kind, payload=dict(payload, v=1), client_created_at="2026-07-01T12:19:00Z"))
+
+        for target, kind, reason in [(2, "feedback", "unsafe_suggestion"), (4, "skip", "unsafe")]:
+            routes, log = copy.deepcopy((fixture.routes, fixture.events))
+            with patch.object(fixture, "routes", routes), patch.object(fixture, "events", log):
+                reading = change(960, "reading", dict(for_card_seq=2, quantity=dict(unit="degF", value=54)))
+                if target == 4:
+                    first = request(reading)
+                    self.assertEqual(first["status"], 201)
+                    self.assertEqual(first, request(reading))
+                    self.assertEqual(request(change(984, "reading", reading["body"]["payload"]))["status"], 409)
+                    self.assertEqual(request(dict(reading, resource_id="other"))["status"], 422)
+                    revised = dict(reading["body"]["payload"], quantity=dict(unit="degF", value=65))
+                    self.assertEqual(request(change(960, "reading", revised))["status"], 409)
+                before = request()
+                payload = dict(reason=reason, for_card_seq=target, note="Check RTU_2.")
+                if kind == "feedback":
+                    payload["request_alternative"] = False
+                self.assertEqual(request(change(962, kind, dict(payload, for_card_seq=3)))["status"], 422)
+                self.assertEqual(request(change(964, kind, dict(payload, reason="other")))["status"], 422)
+                self.assertEqual(request(change(962, kind, dict(payload, note=None)))["status"], 422)
+                self.assertEqual(before, request())
+                report = change(966, kind, payload)
+                first = request(report)
+                self.assertEqual(first["status"], 201)
+                self.assertEqual(first["body"]["event"]["payload"]["note"], "Check RTU_2.")
+                self.assertEqual(first, request(report))
+                self.assertEqual(request(change(966, kind, dict(payload, note="Different")))["status"], 409)
+                self.assertEqual(request(change(968, kind, payload))["status"], 409)
+                if target == 2:
+                    self.assertEqual(request(reading)["status"], 409)
+                else:
+                    self.assertEqual(request(reading)["body"]["event"]["id"], reading["body"]["id"])
+                after = request()
+                self.assertEqual([e["kind"] for e in after[len(before):]], [kind, "step_card"])
+                self.assertEqual(after[:target-1], before[:target-1])
+                for card in (after[target-1], after[-1]):
+                    self.assertTrue(card["payload"]["validation"]["technician_stopped"])
+                    self.assertNotIn(before[target-1]["payload"]["card"]["title"], json.dumps(card))
+                self.assertEqual(after[-1]["payload"]["for_seq"], after[-2]["seq"])
+
     def test_end_note_replay_returns_one_log_on_the_job_and_on_day(self):
         def request(path, body=None):
             with closing(HTTPConnection(*self.server.server_address, timeout=3)) as conn:

@@ -334,7 +334,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.sync(body)
         self.respond({}, 404)
 
-    end_lock = Lock()
+    change_lock = Lock()
 
     @staticmethod
     def end_visit(row):
@@ -365,24 +365,62 @@ class Handler(BaseHTTPRequestHandler):
             jobs[1]["details"]["ended_diagnoses"] = job["ended_diagnoses"]
         return dict(id=row["id"], status=200, body=dict(session, event=end))
 
+    @staticmethod
+    def sample_event(row):
+        sent = row["body"]
+        kind, payload = sent.get("kind"), sent.get("payload")
+        if (row.get("method") != "POST" or row.get("resource_id") != VISIT or not row.get("id")
+                or row["id"] != row.get("idempotency_key") or not sent.get("id")
+                or not isinstance(payload, dict) or payload.get("v") != 1):
+            return dict(id=row.get("id"), status=422)
+        for event in events:
+            if event["id"] == sent["id"]:
+                if event["kind"] != kind or event["payload"] != payload:
+                    return dict(id=row["id"], status=409)
+                return dict(id=row["id"], status=201, body=dict(session=visit, event=event))
+        current = next(event for event in reversed(events) if event["kind"] == "step_card")
+        if current["payload"]["validation"].get("technician_stopped"):
+            return dict(id=row["id"], status=409)
+        target = payload.get("for_card_seq")
+        if kind == "reading":
+            if len(events) != 2:
+                return dict(id=row["id"], status=409)
+            if target != 2 or payload.get("quantity") != {"unit": "degF", "value": 54}:
+                return dict(id=row["id"], status=422)
+            reading = dict(sent, seq=3, actor="tech", actor_user_id="tech", created_at="2026-07-01T12:10:00Z")
+            follow = dict(kind="ask", title="Is the fan running?", instruction="Use the status display.",
+                          safety=[], choices=["Yes", "No"], citations=[], hypotheses=[])
+            events.extend([reading, dict(id="c2", seq=4, kind="step_card", payload=dict(v=1, step_number=2,
+                for_seq=3, card=follow, validation=events[1]["payload"]["validation"]))])
+            return dict(id=row["id"], status=201, body=dict(session=visit, event=reading))
+        expected = {"skip": "unsafe", "feedback": "unsafe_suggestion"}.get(kind)
+        note = payload.get("note", "")
+        if (not expected or current["seq"] != target or payload.get("reason") != expected
+                or payload.get("request_alternative") or not isinstance(note, str) or len(note) > 1000):
+            return dict(id=row["id"], status=422)
+        report = dict(sent, seq=len(events)+1, actor="tech", actor_user_id="tech",
+                      created_at="2026-07-01T12:19:00Z")
+        # Match field reads from the API. The disputed direction is no longer visible.
+        stop = dict(kind="ask", title="Safety concern reported",
+                    instruction="Guided checks have stopped for this visit. Ask a lead to review the risk.",
+                    safety=["Do not perform the flagged check."], choices=[], citations=[], hypotheses=[])
+        verdict = dict(escalation=True, technician_stopped=True)
+        source = current["payload"]
+        current["payload"] = dict(source, card=stop, validation=verdict)
+        events.extend([report, dict(id=record_id(972), seq=report["seq"]+1, kind="step_card",
+            payload=dict(v=1, step_number=source["step_number"]+1, for_seq=report["seq"],
+                         card=stop, validation=verdict))])
+        return dict(id=row["id"], status=201, body=dict(session=visit, event=report))
+
     def sync(self, body):
         results = []
         for mutation in body["mutations"]:
-            sent = mutation["body"]
             if mutation["path"].endswith("/abandon"):
-                with self.end_lock:
+                with self.change_lock:
                     results.append(self.end_visit(mutation))
-            elif mutation["path"] == f"/v1/sessions/{VISIT}/events" and sent["kind"] == "reading":
-                reading = sent["payload"]
-                if reading["for_card_seq"] != 2 or reading["quantity"] != {"unit": "degF", "value": 54}:
-                    return self.respond({}, 422)
-                if len(events) == 2:
-                    events.append(dict(sent, seq=3, actor="tech", actor_user_id="tech", created_at="2026-07-01T12:10:00Z"))
-                    follow = dict(kind="ask", title="Is the fan running?", instruction="Use the status display.",
-                                  safety=[], choices=["Yes", "No"], citations=[], hypotheses=[])
-                    events.append(dict(id="c2", seq=4, kind="step_card", payload=dict(v=1, step_number=2,
-                        for_seq=3, card=follow, validation=events[1]["payload"]["validation"])))
-                results.append(dict(id=mutation["id"], status=201, body=dict(session=visit, event=events[2])))
+            elif mutation["path"] == f"/v1/sessions/{VISIT}/events":
+                with self.change_lock:
+                    results.append(self.sample_event(mutation))
             else:
                 results.append(dict(id=mutation["id"], status=422, problem=dict(detail="Unexpected test action")))
         return self.respond(dict(results=results))
