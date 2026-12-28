@@ -49,6 +49,34 @@ class DeviceServer(ThreadingHTTPServer):
 
 
 class DeviceHandler(Handler):
+    def respond(self, obj, status=200):
+        gate = getattr(self, "held_read", None)
+        if status != 200 or gate is None or gate.is_set():
+            return super().respond(obj, status)
+
+        # A slow simulator can spend longer taking its first accessibility
+        # snapshot than the apps' 35 second idle timeout. Send legal leading
+        # JSON whitespace so the connection stays active, but withhold every
+        # byte of the record until the test releases it. Never wait forever.
+        data = json.dumps(obj).encode()
+        pulses = 12
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data) + pulses))
+        self.end_headers()
+        try:
+            for remaining in reversed(range(pulses)):
+                self.wfile.write(b" ")
+                if gate.wait(timeout=10):
+                    self.wfile.write(b" " * remaining + data)
+                    return
+        except (BrokenPipeError, ConnectionResetError):
+            # Leaving Day can cancel its read while the job opens.
+            return
+        # Fail the incomplete read if the controller never returns.
+        self.close_connection = True
+        gate.set()
+
     def parse_request(self):
         if not super().parse_request():
             return False
@@ -192,16 +220,12 @@ class DeviceHandler(Handler):
                     self.server.refreshed.set()
             if self.path == "/v1/jobs?assigned=me&view=day&include=details&limit=50":
                 self.server.checking_day.set()
-                if not self.server.day_ready.wait(timeout=30):
-                    self.server.day_ready.set()
-                    return self.respond({}, 503)
+                self.held_read = self.server.day_ready
             if self.path == "/v1/jobs/" + JOB:
                 if self.server.checking_day.is_set() and not self.server.day_ready.is_set():
                     self.server.opened_saved.set()
                 self.server.checking_job.set()
-                if not self.server.job_ready.wait(timeout=20):
-                    self.server.job_ready.set()
-                    return self.respond({}, 503)
+                self.held_read = self.server.job_ready
             if self.path == "/v1/me":
                 self.server.checking.set()
                 if not self.server.account_ready.wait(timeout=25):

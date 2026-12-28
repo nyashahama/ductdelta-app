@@ -4,7 +4,7 @@ import json
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from http.client import HTTPConnection, RemoteDisconnected
+from http.client import HTTPConnection, IncompleteRead, RemoteDisconnected
 from threading import Event, Thread
 from unittest.mock import patch
 
@@ -98,6 +98,31 @@ class LostReplyTests(unittest.TestCase):
             self.assertEqual(self.call("/__field/resume-account")[0], 200)
             pending.join(timeout=3)
         self.assertEqual(result, [200])
+
+    def test_slow_day_and_job_do_not_finish_until_released(self):
+        day = "/v1/jobs?assigned=me&view=day&include=details&limit=50"
+        for name, path, gate in (("day", day, self.server.day_ready),
+                                 ("job", "/v1/jobs/" + JOB, self.server.job_ready)):
+            expected = self.call(path)
+            self.call("/__field/hold-" + name)
+            self.assertEqual(self.call(path, token="wrong")[0], 401)
+            with patch.object(gate, "wait", side_effect=[False, False, False, True]) as pause:
+                with closing(HTTPConnection(*self.server.server_address, timeout=3)) as client:
+                    client.request("GET", path, headers={"Authorization": "Bearer synthetic"})
+                    response = client.getresponse()
+                    self.assertEqual(response.read(3), b"   ")
+                    self.assertEqual((response.status, json.load(response)), expected)
+                self.assertEqual(pause.call_count, 4)
+                self.assertTrue(all(0 < call.kwargs["timeout"] < 35 for call in pause.call_args_list))
+            self.call("/__field/resume-" + name)
+
+    def test_lost_controller_never_delivers_a_held_job(self):
+        self.call("/__field/hold-job")
+        with patch.object(self.server.job_ready, "wait", return_value=False) as pause:
+            with self.assertRaises(IncompleteRead):
+                self.call("/v1/jobs/" + JOB)
+            self.assertGreaterEqual(sum(c.kwargs["timeout"] for c in pause.call_args_list), 90)
+        self.assertTrue(self.server.job_ready.is_set())
 
     def test_hold_the_personal_day_while_opening_an_authorized_job(self):
         path = "/v1/jobs?assigned=me&view=day&include=details&limit=50"
