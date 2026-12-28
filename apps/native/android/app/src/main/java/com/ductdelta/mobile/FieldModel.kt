@@ -227,7 +227,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var repairReady by mutableStateOf(false)
     var editingPlan by mutableStateOf(false)
     var checkingPlan by mutableStateOf(false)
-    var copyResult by mutableStateOf("")
+    var copyResult by mutableStateOf<CopyFeedback?>(null)
     var activity = 0
         private set
 
@@ -666,7 +666,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         workspace.manuals.stop()
         flush()
         activity++
-        copyResult = ""
+        copyResult = null
         if (route.page == Page.JOB) results = obj()
         if (route.page in listOf(Page.PLAN, Page.REPLY, Page.INBOX, Page.EVIDENCE)) record = obj()
     }
@@ -855,7 +855,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         editFailure = ""
         editDeadline = null
         editingPlan = false
-        copyResult = ""
+        copyResult = null
         record = obj()
         currentWork = obj()
         results = obj()
@@ -1050,7 +1050,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         }
         if (route.page == Page.JOB || route.page == Page.PLAN) {
             results = obj()
-            copyResult = ""
+            copyResult = null
             if (route.page == Page.PLAN) {
                 checkingPlan = true
                 editingPlan = false
@@ -1241,7 +1241,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             throw ServiceError(0, "Sync the outstanding changes before continuing this job.")
         }
         if (route.page in listOf(Page.EDIT, Page.REPORT, Page.REPAIR)) {
-            copyResult = ""
+            copyResult = null
             prepareReport()
         }
         if (route.page == Page.START) {

@@ -57,14 +57,13 @@ fun FieldModel.PlanSummary(state: Record) {
                 update != null
         ) {
             Heading("Customer update", 20)
-            if (copyResult.isNotEmpty() && copyResult != "Copied")
-                SelectionContainer { Copy(update, Ink) }
+            if (copyResult?.selectUpdate == true) SelectionContainer { Copy(update, Ink) }
             else Copy(update, Ink)
             Copy("Review before sharing. Copying sends nothing.", size = 15)
             Action("Copy customer update", false) {
                 recheckPlan(state) { copyLocally(context, it) }
             }
-            if (copyResult.isNotEmpty()) Copy(copyResult, Ink, 16, true)
+            copyResult?.messageFor(CopyTarget.FOLLOW_UP)?.let { Copy(it, Ink, 16, true) }
         } else {
             Heading(result, 20)
             Copy(plan.str("summary"), Ink)

@@ -168,11 +168,10 @@ fun FieldModel.copyReport(customer: Boolean, copy: (String) -> Boolean) {
     val text = previous.text(customer, workspace.offline) ?: return
     perform {
         if (activity != foreground || route != shown) return@perform
-        copyResult = ""
-        val marker = if (customer) "Customer" else "Office"
+        copyResult = null
         if (workspace.offline) {
             if (customer) return@perform
-            copyResult = marker + if (copy(text)) " notes copied" else " notes available to select"
+            copyResult = CopyFeedback(CopyTarget.OFFICE, copy(text))
             return@perform
         }
         val latest =
@@ -217,6 +216,7 @@ fun FieldModel.copyReport(customer: Boolean, copy: (String) -> Boolean) {
             prepareReport()
             return@perform
         }
-        copyResult = marker + if (copy(text)) " text copied" else " text available to select"
+        val target = if (customer) CopyTarget.CUSTOMER else CopyTarget.OFFICE
+        copyResult = CopyFeedback(target, copy(text))
     }
 }

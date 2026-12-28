@@ -44,7 +44,7 @@ extension FieldScreen {
                 let verified = customerPlanText(state, route.id, asset, m.companyDay())
             {
                 heading("Customer update", 20)
-                if !m.copyResult.isEmpty && m.copyResult != "Copied" {
+                if m.copyResult?.selectUpdate == true {
                     copy(verified, .ink).textSelection(.enabled)
                 } else {
                     copy(verified, .ink)
@@ -53,7 +53,7 @@ extension FieldScreen {
                 action("Copy customer update", primary: false, symbol: "doc.on.doc") {
                     m.recheckPlan(state) { text in copyLocally(text) }
                 }
-                if !m.copyResult.isEmpty { copy(m.copyResult, .ink, 16, true) }
+                if let message = m.copyResult?.message(for: .followUp) { copy(message, .ink, 16, true) }
             } else {
                 heading(result, 20)
                 copy(plan.str("summary"), .ink)

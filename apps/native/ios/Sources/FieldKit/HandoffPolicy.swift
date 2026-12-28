@@ -56,6 +56,26 @@ extension FieldModel {
     }
 }
 
+enum CopyTarget {
+    case office, customer, followUp
+}
+
+struct CopyFeedback {
+    let target: CopyTarget
+    let copied: Bool
+
+    var selectUpdate: Bool { target == .followUp && !copied }
+
+    func message(for section: CopyTarget) -> String? {
+        guard target == section else { return nil }
+        switch target {
+        case .office: return copied ? "Office notes copied" : "Select the notes above to copy them."
+        case .customer: return copied ? "Customer update copied" : "Select the update above to copy it."
+        case .followUp: return copied ? "Copied" : "Select the update below to copy it."
+        }
+    }
+}
+
 // Reopening a job can retire a report without changing its version. Compare
 // the status and both displayed messages before copying either one.
 struct ReportHandoff: Equatable {

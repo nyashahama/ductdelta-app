@@ -144,11 +144,10 @@ extension FieldModel {
         else { return }
         perform { [self] in
             guard activity == foreground, route == shown else { return }
-            copyResult = ""
-            let marker = customer ? "Customer" : "Office"
+            copyResult = nil
             if workspace.offline {
                 guard !customer else { return }
-                copyResult = marker + (copy(text) ? " notes copied" : " notes available to select")
+                copyResult = CopyFeedback(target: .office, copied: copy(text))
                 return
             }
             let latest: Record
@@ -192,7 +191,7 @@ extension FieldModel {
                 try await prepareReport()
                 return
             }
-            copyResult = marker + (copy(text) ? " text copied" : " text available to select")
+            copyResult = CopyFeedback(target: customer ? .customer : .office, copied: copy(text))
         }
     }
 }

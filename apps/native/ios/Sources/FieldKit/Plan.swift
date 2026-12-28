@@ -120,7 +120,7 @@ extension FieldModel {
         let asset = shown.page == .plan ? shown.context : record.str("asset_id")
         perform { [self] in
             checkingPlan = true
-            copyResult = ""
+            copyResult = nil
             defer { checkingPlan = false }
             if shown.page == .job { results = [:] } else { record = [:] }
             let fresh = try await workspace.followUp(shown.id)
@@ -131,7 +131,7 @@ extension FieldModel {
                 notice = "The follow-up changed. Review it before copying."
                 return
             }
-            copyResult = copy(update) ? "Copied" : "Select the update below to copy it."
+            copyResult = CopyFeedback(target: .followUp, copied: copy(update))
         }
     }
 }

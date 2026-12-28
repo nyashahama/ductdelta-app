@@ -89,14 +89,14 @@ fun FieldModel.ReportActions() {
     if (office != null) {
         SelectionContainer { Copy(office) }
         Action("Copy office notes", false) { copyReport(false) { copyLocally(context, it) } }
-        if (copyResult.startsWith("Office")) Copy(copyResult, Blue, 16, true)
+        copyResult?.messageFor(CopyTarget.OFFICE)?.let { Copy(it, Blue, 16, true) }
     } else Copy("The office summary is unavailable.")
     Heading("Customer update")
     val update = messages.text(true, workspace.offline)
     if (update != null) {
         SelectionContainer { Copy(update) }
         Action("Copy customer update", false) { copyReport(true) { copyLocally(context, it) } }
-        if (copyResult.startsWith("Customer")) Copy(copyResult, Blue, 16, true)
+        copyResult?.messageFor(CopyTarget.CUSTOMER)?.let { Copy(it, Blue, 16, true) }
     } else if (messages.current == false) Copy("This report is from an earlier visit.")
     else if (workspace.offline) Copy("Reconnect to confirm the customer update.")
     else Copy("Couldn’t confirm the current visit. Refresh the report before sharing.")

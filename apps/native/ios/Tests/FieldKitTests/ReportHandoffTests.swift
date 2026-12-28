@@ -8,6 +8,30 @@ final class ReportHandoffTests: XCTestCase {
         "action": "Replaced filter", "fsm_summary": "Office notes",
     ]
 
+    func testClipboardFeedbackBelongsToOneSection() {
+        for target in [CopyTarget.office, .customer, .followUp] {
+            for copied in [false, true] {
+                let result = CopyFeedback(target: target, copied: copied)
+                for section in [CopyTarget.office, .customer, .followUp] {
+                    XCTAssertEqual(result.message(for: section) != nil, target == section)
+                }
+                XCTAssertEqual(result.selectUpdate, target == .followUp && !copied)
+            }
+        }
+    }
+
+    func testCustomerTextNeverUsesTheOfficeSummaryOrPrivateChecks() {
+        let updated = report.adding([
+            "service_result": "restored", "notes": "Verification: Test passed\nPrivate observation",
+            "fsm_summary": "Service at visit: Repaired and checked\nNotes: Office only",
+        ])
+        let handoff = ReportHandoff(updated)
+        XCTAssertEqual(
+            handoff.text(customer: true, offline: false),
+            "Work performed: Replaced filter\nService was working when we checked it during this visit.")
+        XCTAssertEqual(handoff.text(customer: false, offline: false), updated.str("fsm_summary"))
+    }
+
     func testCustomerRequiresOnlineAndExplicitlyCurrentReport() {
         XCTAssertNotNil(ReportHandoff(report).text(customer: true, offline: false))
         XCTAssertNil(ReportHandoff(report).text(customer: true, offline: true))

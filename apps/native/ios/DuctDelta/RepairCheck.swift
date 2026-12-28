@@ -79,7 +79,7 @@ extension FieldScreen {
             action("Copy office notes", primary: false, symbol: "doc.on.doc") {
                 m.copyReport(customer: false) { copyLocally($0) }
             }
-            if m.copyResult.hasPrefix("Office") { copy(m.copyResult, .cobalt, 16, true) }
+            if let message = m.copyResult?.message(for: .office) { copy(message, .cobalt, 16, true) }
         } else {
             copy("The office summary is unavailable.")
         }
@@ -89,7 +89,7 @@ extension FieldScreen {
             action("Copy customer update", primary: false, symbol: "doc.on.doc") {
                 m.copyReport(customer: true) { copyLocally($0) }
             }
-            if m.copyResult.hasPrefix("Customer") { copy(m.copyResult, .cobalt, 16, true) }
+            if let message = m.copyResult?.message(for: .customer) { copy(message, .cobalt, 16, true) }
         } else if messages.current == false {
             copy("This report is from an earlier visit.")
         } else if workspace.offline {

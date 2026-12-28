@@ -83,6 +83,28 @@ fun FieldModel.reconcileMessages(data: Record) {
     }
 }
 
+enum class CopyTarget {
+    OFFICE,
+    CUSTOMER,
+    FOLLOW_UP,
+}
+
+data class CopyFeedback(val target: CopyTarget, val copied: Boolean) {
+    val selectUpdate
+        get() = target == CopyTarget.FOLLOW_UP && !copied
+
+    fun messageFor(section: CopyTarget): String? {
+        if (target != section) return null
+        return when (target) {
+            CopyTarget.OFFICE ->
+                if (copied) "Office notes copied" else "Select the notes above to copy them."
+            CopyTarget.CUSTOMER ->
+                if (copied) "Customer update copied" else "Select the update above to copy it."
+            CopyTarget.FOLLOW_UP -> if (copied) "Copied" else "Select the update below to copy it."
+        }
+    }
+}
+
 // Reopening a job can retire a report without changing its version. Compare
 // the status and both displayed messages before copying either one.
 data class ReportHandoff(

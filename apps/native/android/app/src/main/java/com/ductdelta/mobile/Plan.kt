@@ -136,7 +136,7 @@ fun FieldModel.recheckPlan(state: Record, copy: (String) -> Boolean) {
     val asset = if (shown.page == Page.PLAN) shown.context else record.str("asset_id")
     perform {
         checkingPlan = true
-        copyResult = ""
+        copyResult = null
         try {
             if (shown.page == Page.JOB) results = obj() else record = obj()
             val fresh = workspace.followUp(shown.id)
@@ -148,7 +148,7 @@ fun FieldModel.recheckPlan(state: Record, copy: (String) -> Boolean) {
                 notice = "The follow-up changed. Review it before copying."
                 return@perform
             }
-            copyResult = if (copy(update)) "Copied" else "Select the update below to copy it."
+            copyResult = CopyFeedback(CopyTarget.FOLLOW_UP, copy(update))
         } finally {
             checkingPlan = false
         }

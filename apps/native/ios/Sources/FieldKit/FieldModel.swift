@@ -159,7 +159,7 @@ final class FieldModel {
     var repairReady = false
     var editingPlan = false
     var checkingPlan = false
-    var copyResult = ""
+    var copyResult: CopyFeedback?
     private(set) var activity = 0
     private var resuming = false
     private var restored = false
@@ -531,7 +531,7 @@ final class FieldModel {
         workspace.manuals.stop()
         flush()
         activity += 1
-        copyResult = ""
+        copyResult = nil
         if route.page == .job { results = [:] }
         if [.plan, .reply, .inbox, .evidence].contains(route.page) { record = [:] }
     }
@@ -690,7 +690,7 @@ final class FieldModel {
         editFailure = ""
         editDeadline = nil
         editingPlan = false
-        copyResult = ""
+        copyResult = nil
         record = [:]
         currentWork = [:]
         results = [:]
@@ -863,7 +863,7 @@ final class FieldModel {
         }
         if route.page == .job || route.page == .plan {
             results = [:]
-            copyResult = ""
+            copyResult = nil
             if route.page == .plan {
                 checkingPlan = true
                 editingPlan = false
@@ -1026,7 +1026,7 @@ final class FieldModel {
             throw ServiceError("Sync the outstanding changes before continuing this job.")
         }
         if [.edit, .report, .repair].contains(route.page) {
-            copyResult = ""
+            copyResult = nil
             try await prepareReport()
         }
         if route.page == .start {

@@ -17,6 +17,37 @@ class ReportHandoffTests {
         )
 
     @Test
+    fun clipboardFeedbackBelongsToOneSection() {
+        for (target in CopyTarget.entries) {
+            for (copied in listOf(false, true)) {
+                val result = CopyFeedback(target, copied)
+                for (section in CopyTarget.entries) {
+                    assertEquals(target == section, result.messageFor(section) != null)
+                }
+                assertEquals(target == CopyTarget.FOLLOW_UP && !copied, result.selectUpdate)
+            }
+        }
+    }
+
+    @Test
+    fun customerTextNeverUsesTheOfficeSummaryOrPrivateChecks() {
+        val updated =
+            report.adding(
+                obj(
+                    "service_result" to "restored",
+                    "notes" to "Verification: Test passed\nPrivate observation",
+                    "fsm_summary" to "Service at visit: Repaired and checked\nNotes: Office only",
+                )
+            )
+        val handoff = ReportHandoff(updated)
+        assertEquals(
+            "Work performed: Replaced filter\nService was working when we checked it during this visit.",
+            handoff.text(customer = true, offline = false),
+        )
+        assertEquals(updated.str("fsm_summary"), handoff.text(customer = false, offline = false))
+    }
+
+    @Test
     fun customerRequiresOnlineAndExplicitlyCurrentReport() {
         assertNotNull(ReportHandoff(report).text(customer = true, offline = false))
         assertNull(ReportHandoff(report).text(customer = true, offline = true))
