@@ -3,6 +3,39 @@ import XCTest
 @testable import FieldKit
 
 final class StepDraftTests: XCTestCase {
+    func testConcernPickerRestoresOnlyThisStepAndShowsWhatWillBeSent() throws {
+        let draft = StepDraft(4)
+        XCTAssertEqual(draft.firstAction(older), .skip)
+        var fields = older
+        fields[draft.feedback] = "already_checked"
+        fields[draft.details] = "PANEL_A"
+        XCTAssertEqual(draft.firstAction(fields), .feedback)
+        XCTAssertEqual(StepAction.feedback.field(draft), draft.feedback)
+        XCTAssertEqual(StepAction.skip.field(draft), draft.skip)
+        let sent = try XCTUnwrap(draft.report(StepAction.feedback.rawValue, visit(4), fields))
+        XCTAssertEqual(sent.note, "PANEL_A")
+        XCTAssertEqual(sent.reason, "already_checked")
+        XCTAssertEqual(StepAction.feedback.button(sent), "Request another check")
+        XCTAssertFalse(sent.stopsChecks)
+        XCTAssertNil(draft.report(StepAction.skip.rawValue, visit(4), fields))
+    }
+
+    func testSavedSafetyConcernAppearsFirstAndNamesTheStop() throws {
+        let draft = StepDraft(4)
+        let skip = [draft.skip: "unsafe", draft.feedback: "already_checked"]
+        let feedback = [draft.skip: "no_tool", draft.feedback: "unsafe_suggestion"]
+        for (fields, action, title) in [
+            (skip, StepAction.skip, "Stop and skip unsafe check"),
+            (feedback, StepAction.feedback, "Stop and report safety concern"),
+        ] {
+            XCTAssertEqual(draft.firstAction(fields), action)
+            let report = try XCTUnwrap(draft.report(action.rawValue, visit(4), fields))
+            XCTAssertTrue(report.stopsChecks)
+            XCTAssertEqual(action.button(report), title)
+            XCTAssertTrue(action.reasons.contains(report.reason))
+        }
+    }
+
     private let older = [
         "skip": "no_tool", "why": "Unlinked", "feedback": "other", "reason": "Legacy",
         "skip-2": "no_access", "why-2": "Roof", "feedback-2": "wrong_unit_type", "reason-2": "Previous",

@@ -87,7 +87,8 @@ struct FieldScreen: View {
             separator: "|")
     }
     @State private var signInHelp = false
-    @State var showSkip = false
+    @State var stepAction: StepAction?
+    @State var showProposalFeedback = false
     @State var showCauses = false
     @State var gallery: PhotoGallery?
     @State var issueImage = 0
@@ -198,13 +199,15 @@ struct FieldScreen: View {
             .onChange(of: visibleCheck) { _, check in
                 guard check > 0 else { return }
                 focus = nil
-                showSkip = false
+                stepAction = nil
+                showProposalFeedback = false
                 showCauses = false
                 proxy.scrollTo("start", anchor: .top)
             }
             .onChange(of: route) { _, _ in
                 focus = nil
-                showSkip = false
+                stepAction = nil
+                showProposalFeedback = false
                 showCauses = false
                 gallery = nil
                 issueImage = 0

@@ -27,6 +27,17 @@ data class StepDraft(val seq: Int) {
             )
     }
 
+    // Restore the relevant form without borrowing choices from another step.
+    // An unsent safety concern takes priority when both reasons were saved.
+    fun firstAction(fields: Map<String, String>): StepAction =
+        when {
+            fields[skip] == "unsafe" -> StepAction.SKIP
+            fields[feedback] == "unsafe_suggestion" -> StepAction.FEEDBACK
+            fields[skip] in skips -> StepAction.SKIP
+            fields[feedback] in reasons -> StepAction.FEEDBACK
+            else -> StepAction.SKIP
+        }
+
     fun report(kind: String, visit: Record, fields: Map<String, String>): StepReport? {
         val reason = fields[if (kind == "skip") skip else feedback] ?: return null
         if (!(kind == "skip" && reason in skips || kind == "feedback" && reason in reasons))
@@ -53,6 +64,28 @@ data class StepDraft(val seq: Int) {
     }
 }
 
+enum class StepAction(val kind: String) {
+    SKIP("skip"),
+    FEEDBACK("feedback");
+
+    val label
+        get() = if (this == SKIP) VisitStrings.skipMode else VisitStrings.reportMode
+
+    val question
+        get() = if (this == SKIP) VisitStrings.skipQuestion else VisitStrings.reportQuestion
+
+    val reasons
+        get() = if (this == SKIP) StepDraft.skips else StepDraft.reasons
+
+    fun field(draft: StepDraft) = if (this == SKIP) draft.skip else draft.feedback
+
+    fun button(report: StepReport?): String {
+        if (report?.stopsChecks == true)
+            return if (this == SKIP) VisitStrings.unsafe else VisitStrings.stopAndReport
+        return if (this == SKIP) VisitStrings.skipCheck else VisitStrings.requestAnother
+    }
+}
+
 data class StepReport(
     val visit: String,
     val job: String,
@@ -61,7 +94,10 @@ data class StepReport(
     val kind: String,
     val reason: String,
     val note: String,
-)
+) {
+    val stopsChecks
+        get() = reason == "unsafe" || reason == "unsafe_suggestion"
+}
 
 fun Workspace.queueStepReport(
     route: Route,
@@ -80,8 +116,7 @@ fun Workspace.queueStepReport(
             "reason" to shown.reason,
             "note" to shown.note.ifBlank { null },
         )
-    if (shown.kind == "feedback")
-        payload.put("request_alternative", shown.reason != "unsafe_suggestion")
+    if (shown.kind == "feedback") payload.put("request_alternative", !shown.stopsChecks)
     val row = event(route.id, shown.kind, payload)
     val keep = remainingVisitFields(fields, row)
     enqueue(listOf(row), route.draft, if (keep.isEmpty()) null else Record(keep))

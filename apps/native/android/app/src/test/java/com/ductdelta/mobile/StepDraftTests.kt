@@ -4,6 +4,40 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StepDraftTests {
+    @Test
+    fun concernPickerRestoresOnlyThisStepAndShowsWhatWillBeSent() {
+        val draft = StepDraft(4)
+        assertEquals(StepAction.SKIP, draft.firstAction(older))
+        val fields = older + mapOf(draft.feedback to "already_checked", draft.details to "PANEL_A")
+        assertEquals(StepAction.FEEDBACK, draft.firstAction(fields))
+        assertEquals(draft.feedback, StepAction.FEEDBACK.field(draft))
+        assertEquals(draft.skip, StepAction.SKIP.field(draft))
+        val sent = draft.report(StepAction.FEEDBACK.kind, visit(4), fields)!!
+        assertEquals("PANEL_A", sent.note)
+        assertEquals("already_checked", sent.reason)
+        assertEquals("Request another check", StepAction.FEEDBACK.button(sent))
+        assertFalse(sent.stopsChecks)
+        assertNull(draft.report(StepAction.SKIP.kind, visit(4), fields))
+    }
+
+    @Test
+    fun savedSafetyConcernAppearsFirstAndNamesTheStop() {
+        val draft = StepDraft(4)
+        val skip = mapOf(draft.skip to "unsafe", draft.feedback to "already_checked")
+        val feedback = mapOf(draft.skip to "no_tool", draft.feedback to "unsafe_suggestion")
+        for ((fields, action, title) in
+            listOf(
+                Triple(skip, StepAction.SKIP, "Stop and skip unsafe check"),
+                Triple(feedback, StepAction.FEEDBACK, "Stop and report safety concern"),
+            )) {
+            assertEquals(action, draft.firstAction(fields))
+            val report = draft.report(action.kind, visit(4), fields)!!
+            assertTrue(report.stopsChecks)
+            assertEquals(title, action.button(report))
+            assertTrue(report.reason in action.reasons)
+        }
+    }
+
     private val older =
         mapOf(
             "skip" to "no_tool",

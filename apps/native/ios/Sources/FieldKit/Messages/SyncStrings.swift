@@ -29,7 +29,6 @@ enum SyncStrings {
     static let selectUnit = "Unit selection"
     static let jobChange = "Job change"
     static let decision = "Diagnosis decision"
-    static let requestCheck = "Request another check"
     static let change = "Unsent change"
     static let empty = "No waiting changes or drafts."
     static let discardChange = "Discard this change"

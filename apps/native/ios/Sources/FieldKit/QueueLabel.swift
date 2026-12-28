@@ -22,7 +22,7 @@ func changeTitle(_ row: Record) -> String {
     case "/v1/sessions/" + id + "/conclusion":
         switch body.str("decision") {
         case "accept": return VisitStrings.accept
-        case "reject": return SyncStrings.requestCheck
+        case "reject": return VisitStrings.requestAnother
         default: return SyncStrings.decision
         }
     default:

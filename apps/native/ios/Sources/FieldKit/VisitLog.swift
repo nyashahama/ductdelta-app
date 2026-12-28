@@ -24,7 +24,7 @@ struct VisitLogEntry {
         switch kind {
         case "audio": title = voiceTitle(payload)
         case "conclusion_accepted" where row.flag("pending"): title = VisitStrings.accept
-        case "conclusion_rejected" where row.flag("pending"): title = SyncStrings.requestCheck
+        case "conclusion_rejected" where row.flag("pending"): title = VisitStrings.requestAnother
         default: title = VisitStrings.entryTitle(kind)
         }
         note = ["skip", "feedback", "abandoned"].contains(kind) ? payload.str("note") : ""

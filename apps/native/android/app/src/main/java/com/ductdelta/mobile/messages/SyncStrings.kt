@@ -30,7 +30,6 @@ object SyncStrings {
     const val selectUnit = "Unit selection"
     const val jobChange = "Job change"
     const val decision = "Diagnosis decision"
-    const val requestCheck = "Request another check"
     const val change = "Unsent change"
     const val empty = "No waiting changes or drafts."
     const val discardChange = "Discard this change"

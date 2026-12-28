@@ -318,7 +318,9 @@ fun FieldModel.Visit() {
 @Composable
 private fun FieldModel.FlagProposal(target: ProposalFeedback) {
     var expanded by remember(target) { mutableStateOf(false) }
-    Link(VisitStrings.reportProblem, Icons.Default.Warning) { expanded = !expanded }
+    Link(VisitStrings.reportProblem, Icons.Default.Warning, expanded = expanded) {
+        expanded = !expanded
+    }
     if (expanded) {
         Copy(VisitStrings.reasonHint)
         val reason = field(target.reason)
@@ -327,6 +329,7 @@ private fun FieldModel.FlagProposal(target: ProposalFeedback) {
         }
         Input(target.note, VisitStrings.optionalDetails, VisitStrings.detailsHint, lines = 2)
         val unsafe = reason == "unsafe_suggestion"
+        if (unsafe) Alert(VisitStrings.stopDetail, true)
         Action(
             if (unsafe) VisitStrings.stopAndReport else VisitStrings.sendFeedback,
             false,
@@ -335,6 +338,30 @@ private fun FieldModel.FlagProposal(target: ProposalFeedback) {
         ) {
             sendProposalFeedback(target)
         }
+    }
+}
+
+@Composable
+private fun FieldModel.StepConcern(seq: Int) {
+    val draft = StepDraft(seq)
+    var selected by remember(seq) { mutableStateOf<StepAction?>(null) }
+    Link(VisitStrings.skipOrReport, Icons.Default.Warning, expanded = selected != null) {
+        selected = if (selected == null) draft.firstAction(fields) else null
+    }
+    val mode = selected ?: return
+    val generation = workspace.epoch
+    val report = draft.report(mode.kind, workspace.displayVisit(record), fields)
+    val key = mode.field(draft)
+    val unsafe = report?.stopsChecks == true
+    Options(StepAction.entries.map { it.kind to it.label }, mode.kind) { choice ->
+        selected = StepAction.entries.first { it.kind == choice }
+    }
+    Heading(mode.question, 19)
+    Options(mode.reasons.map { it to VisitStrings.reason(it) }, field(key)) { set(key, it) }
+    Input(draft.details, VisitStrings.optionalDetails, VisitStrings.detailsHint, lines = 2)
+    if (unsafe) Alert(VisitStrings.stopDetail, true)
+    Action(mode.button(report), false, danger = unsafe, enabled = report != null) {
+        if (report != null) sendStepReport(report, generation)
     }
 }
 
@@ -401,43 +428,7 @@ private fun FieldModel.Step(card: Record) {
                 key(seq) { Photo(PhotoPurpose.Inspect(seq)) }
             }
         }
-        var skipping by remember(seq) { mutableStateOf(false) }
-        Link(VisitStrings.skipOrReport, Icons.Default.Warning) { skipping = !skipping }
-        if (skipping) {
-            val draft = StepDraft(seq)
-            val visit = workspace.displayVisit(record)
-            val generation = workspace.epoch
-            val skipped = draft.report("skip", visit, fields)
-            val feedback = draft.report("feedback", visit, fields)
-            Options(StepDraft.skips.map { it to VisitStrings.reason(it) }, field(draft.skip)) {
-                set(draft.skip, it)
-            }
-            Input(draft.details, VisitStrings.optionalDetails, VisitStrings.detailsHint)
-            val risk = skipped?.reason == "unsafe"
-            Action(
-                if (risk) VisitStrings.unsafe else VisitStrings.skipCheck,
-                false,
-                danger = risk,
-                enabled = skipped != null,
-            ) {
-                if (skipped != null) sendStepReport(skipped, generation)
-            }
-            Options(
-                StepDraft.reasons.map { it to VisitStrings.reason(it) },
-                field(draft.feedback),
-            ) {
-                set(draft.feedback, it)
-            }
-            val unsafe = feedback?.reason == "unsafe_suggestion"
-            Action(
-                if (unsafe) VisitStrings.stopAndReport else VisitStrings.requestAnother,
-                false,
-                danger = unsafe,
-                enabled = feedback != null,
-            ) {
-                if (feedback != null) sendStepReport(feedback, generation)
-            }
-        }
+        StepConcern(seq)
     }
     for (ref in card.rows("citations")) Link(
         ref.str("label").ifBlank { VisitStrings.reference },

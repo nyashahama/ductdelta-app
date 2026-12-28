@@ -30,7 +30,7 @@ fun changeTitle(row: Record): String {
         "/v1/sessions/$id/conclusion" ->
             when (body.str("decision")) {
                 "accept" -> VisitStrings.accept
-                "reject" -> SyncStrings.requestCheck
+                "reject" -> VisitStrings.requestAnother
                 else -> SyncStrings.decision
             }
         else ->

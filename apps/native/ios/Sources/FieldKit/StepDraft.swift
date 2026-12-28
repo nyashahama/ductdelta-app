@@ -14,6 +14,15 @@ struct StepDraft: Equatable {
         "wrong_unit_type", "already_checked", "unsafe_suggestion", "inaccurate_citation", "other",
     ]
 
+    // Restore the relevant form without borrowing choices from another step.
+    // An unsent safety concern takes priority when both reasons were saved.
+    func firstAction(_ fields: [String: String]) -> StepAction {
+        if fields[skip] == "unsafe" { return .skip }
+        if fields[feedback] == "unsafe_suggestion" { return .feedback }
+        if Self.skips.contains(fields[skip] ?? "") { return .skip }
+        return Self.reasons.contains(fields[feedback] ?? "") ? .feedback : .skip
+    }
+
     func report(_ kind: String, _ visit: Record, _ fields: [String: String]) -> StepReport? {
         let reason = fields[kind == "skip" ? skip : feedback] ?? ""
         guard kind == "skip" && Self.skips.contains(reason) || kind == "feedback" && Self.reasons.contains(reason),
@@ -28,9 +37,26 @@ struct StepDraft: Equatable {
     }
 }
 
+enum StepAction: String, CaseIterable {
+    case skip, feedback
+
+    var label: String { self == .skip ? VisitStrings.skipMode : VisitStrings.reportMode }
+    var question: String { self == .skip ? VisitStrings.skipQuestion : VisitStrings.reportQuestion }
+    var reasons: [String] { self == .skip ? StepDraft.skips : StepDraft.reasons }
+    func field(_ draft: StepDraft) -> String { self == .skip ? draft.skip : draft.feedback }
+
+    func button(_ report: StepReport?) -> String {
+        if report?.stopsChecks == true {
+            return self == .skip ? VisitStrings.unsafe : VisitStrings.stopAndReport
+        }
+        return self == .skip ? VisitStrings.skipCheck : VisitStrings.requestAnother
+    }
+}
+
 struct StepReport: Equatable {
     let visit: String, job: String, eventID: String, draft: StepDraft
     let kind: String, reason: String, note: String
+    var stopsChecks: Bool { reason == "unsafe" || reason == "unsafe_suggestion" }
 }
 
 extension Workspace {
@@ -46,7 +72,7 @@ extension Workspace {
         }
         var payload: Record = ["for_card_seq": shown.draft.seq, "reason": shown.reason]
         if !shown.note.isEmpty { payload["note"] = shown.note }
-        if shown.kind == "feedback" { payload["request_alternative"] = shown.reason != "unsafe_suggestion" }
+        if shown.kind == "feedback" { payload["request_alternative"] = !shown.stopsChecks }
         let row = event(route.id, shown.kind, payload)
         let keep = remainingVisitFields(fields, row)
         try enqueue([row], draft: route.draft, retaining: keep.isEmpty ? nil : keep)

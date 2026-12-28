@@ -371,8 +371,10 @@ extension FieldScreen {
                     Photo(m: m, purpose: .inspect(seq)).id(seq)
                 }
             }
-            link(VisitStrings.skipOrReport, "exclamationmark.triangle") { showSkip.toggle() }
-            if showSkip { skip(seq) }
+            link(VisitStrings.skipOrReport, "exclamationmark.triangle", expanded: stepAction != nil) {
+                stepAction = stepAction == nil ? StepDraft(seq).firstAction(m.fields) : nil
+            }
+            if let stepAction { concern(seq, stepAction) }
         }
         ForEach(card.rows("citations").indices, id: \.self) { index in
             let ref = card.rows("citations")[index]
@@ -389,8 +391,10 @@ extension FieldScreen {
     }
 
     @ViewBuilder private func flagProposal(_ target: ProposalFeedback) -> some View {
-        link(VisitStrings.reportProblem, "exclamationmark.shield") { showSkip.toggle() }
-        if showSkip {
+        link(VisitStrings.reportProblem, "exclamationmark.shield", expanded: showProposalFeedback) {
+            showProposalFeedback.toggle()
+        }
+        if showProposalFeedback {
             copy(VisitStrings.reasonHint)
             let reason = field(target.reason)
             options(ProposalFeedback.reasons.map { ($0, VisitStrings.reason($0)) }, reason) {
@@ -398,6 +402,7 @@ extension FieldScreen {
             }
             input(target.note, VisitStrings.optionalDetails, VisitStrings.detailsHint, lines: 2)
             let unsafe = reason == "unsafe_suggestion"
+            if unsafe { warning(VisitStrings.stopDetail, danger: true) }
             action(
                 unsafe ? VisitStrings.stopAndReport : VisitStrings.sendFeedback, primary: false, danger: unsafe,
                 enabled: ProposalFeedback.reasons.contains(reason)
@@ -405,30 +410,21 @@ extension FieldScreen {
         }
     }
 
-    @ViewBuilder func skip(_ seq: Int) -> some View {
+    @ViewBuilder private func concern(_ seq: Int, _ mode: StepAction) -> some View {
         let draft = StepDraft(seq)
-        let visit = workspace.displayVisit(data)
         let generation = workspace.epoch
-        let skipped = draft.report("skip", visit, m.fields)
-        let feedback = draft.report("feedback", visit, m.fields)
-        options(StepDraft.skips.map { ($0, VisitStrings.reason($0)) }, field(draft.skip)) { set(draft.skip, $0) }
-        input(draft.details, VisitStrings.optionalDetails, VisitStrings.detailsHint)
-        let risk = skipped?.reason == "unsafe"
-        action(
-            risk ? VisitStrings.unsafe : VisitStrings.skipCheck, primary: false, danger: risk,
-            enabled: skipped != nil
-        ) {
-            if let skipped { m.sendStepReport(skipped, generation) }
+        let report = draft.report(mode.rawValue, workspace.displayVisit(data), m.fields)
+        let key = mode.field(draft)
+        let unsafe = report?.stopsChecks == true
+        options(StepAction.allCases.map { ($0.rawValue, $0.label) }, mode.rawValue) {
+            stepAction = StepAction(rawValue: $0)
         }
-        options(StepDraft.reasons.map { ($0, VisitStrings.reason($0)) }, field(draft.feedback)) {
-            set(draft.feedback, $0)
-        }
-        let unsafe = feedback?.reason == "unsafe_suggestion"
-        action(
-            unsafe ? VisitStrings.stopAndReport : VisitStrings.requestAnother, primary: false, danger: unsafe,
-            enabled: feedback != nil
-        ) {
-            if let feedback { m.sendStepReport(feedback, generation) }
+        heading(mode.question, 19)
+        options(mode.reasons.map { ($0, VisitStrings.reason($0)) }, field(key)) { set(key, $0) }
+        input(draft.details, VisitStrings.optionalDetails, VisitStrings.detailsHint, lines: 2)
+        if unsafe { warning(VisitStrings.stopDetail, danger: true) }
+        action(mode.button(report), primary: false, danger: unsafe, enabled: report != nil) {
+            if let report { m.sendStepReport(report, generation) }
         }
     }
 

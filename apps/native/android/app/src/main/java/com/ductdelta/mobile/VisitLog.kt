@@ -27,7 +27,7 @@ class VisitLogEntry(row: Record, specs: Map<String, UnitSpec>) {
             when {
                 kind == "audio" -> voiceTitle(payload)
                 kind == "conclusion_accepted" && row.flag("pending") -> VisitStrings.accept
-                kind == "conclusion_rejected" && row.flag("pending") -> SyncStrings.requestCheck
+                kind == "conclusion_rejected" && row.flag("pending") -> VisitStrings.requestAnother
                 else -> VisitStrings.entryTitle(kind)
             }
         note = if (kind in listOf("skip", "feedback", "abandoned")) payload.str("note") else ""
