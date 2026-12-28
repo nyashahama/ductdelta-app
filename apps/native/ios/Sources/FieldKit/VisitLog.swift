@@ -58,6 +58,7 @@ struct VisitLog {
     init(_ events: [Record], limit: Int = batchSize) {
         for index in events.indices.reversed() {
             let row = events[index]
+            if ["local_safety_stop", "pending"].contains(row.str("kind")) { continue }
             if row.str("kind") == "transcript" {
                 // Keep the first transcript for a recording, even after a late duplicate.
                 let payload = row.obj("payload")

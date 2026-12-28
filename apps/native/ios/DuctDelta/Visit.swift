@@ -159,11 +159,16 @@ extension FieldScreen {
             !readOnly && unit.id == m.currentWork.str("asset_id")
             && visitWritable(m.currentWork, session, m.user.id, workspace.queue)
         let stopped = events.contains(where: safetyStop)
+        let delivery = VisitDelivery(session, workspace.queue)
         if session.id != route.id || session.str("job_id") != route.context {
             warning(VisitStrings.wrongJob, danger: true)
         } else if route.page == .reading {
             if active, !stopped, let card, card.str("kind") == "test", card.int("seq") == route.version {
                 ReadingInstrument(m: m, card: card)
+            } else if stopped {
+                warning(VisitStrings.safetyStop, danger: true)
+                copy(delivery.safety, .ink, 16, true)
+                link(VisitStrings.view, "list.bullet") { m.go(.visit, route.id, route.context) }
             } else if let review = workspace.earlierReading(route, m.currentWork, m.record) {
                 compareReading(review)
             } else {
@@ -205,6 +210,7 @@ extension FieldScreen {
             let correcting = canCorrect && m.editingResult != nil
             if stopped {
                 warning(VisitStrings.safetyStop, danger: true)
+                copy(delivery.safety, .ink, 16, true)
             } else if active, !correcting, !missing, let card {
                 ForEach(Array(card.strings("safety").enumerated()), id: \.offset) { _, message in warning(message) }
             }
@@ -246,7 +252,9 @@ extension FieldScreen {
             if active && !correcting { unsentCorrections(latest?.field) }
             if route.page != .log { heading(Page.log.title, 21) }
             VisitEntries(events: events) { row, transcript in
-                logRow(row, events: events, transcript: transcript, active: active, stopped: stopped || missing)
+                logRow(
+                    row, events: events, transcript: transcript, status: delivery.status(row),
+                    active: active, stopped: stopped || missing)
             }
             if active && !correcting, let target = m.visitTarget {
                 heading(VisitStrings.end, 20)
@@ -314,13 +322,15 @@ extension FieldScreen {
         }
     }
 
-    func logRow(_ row: Record, events: [Record], transcript: String, active: Bool, stopped: Bool) -> some View {
+    func logRow(
+        _ row: Record, events: [Record], transcript: String, status: String?, active: Bool, stopped: Bool
+    ) -> some View {
         let kind = row.str("kind")
         let entry = VisitLogEntry(row, specs: m.specs)
         let text = entry.text
         return panel {
             kicker(
-                [entry.title, row.flag("pending") ? VisitStrings.pending : m.format(row.str("created_at"))]
+                [entry.title, status ?? m.format(row.str("created_at"))]
                     .joinedNonEmpty())
             if kind == "audio" {
                 copy(

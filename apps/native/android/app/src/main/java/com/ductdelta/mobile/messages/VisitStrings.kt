@@ -47,7 +47,12 @@ object VisitStrings {
     const val checkChanged = "The check changed. Update the visit to check for a recorded response."
     const val update = "Update visit"
     const val unitChanged = "The equipment on this job has changed since diagnosis."
-    const val safetyStop = "Safety concern reported. Do not perform this check. Consult your lead."
+    const val safetyStop = "Safety stop. Do not perform this check. Consult your lead."
+    const val safetyAttention = "Review the safety report in Sync."
+    const val safetyAwaiting = "Safety report awaiting confirmation."
+    const val safetyWaiting = "Safety report waiting to send."
+    const val safetyRecorded = "Safety report recorded on this visit."
+    const val safetyHeld = "This phone kept the stop. Delivery is unconfirmed."
     const val missingStep =
         "A newer check is missing. Update this visit before following instructions."
     const val causeConfirmed = "Cause confirmed"

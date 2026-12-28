@@ -399,11 +399,7 @@ fun FieldModel.Profile() {
                     for (row in group) {
                         val body = row.obj("body")
                         Kicker(
-                            when {
-                                row.has("error") -> SyncStrings.attention
-                                row.flag("awaiting_confirmation") -> SyncStrings.awaiting
-                                else -> SyncStrings.queued
-                            },
+                            changeStatus(row).label,
                             if (row.has("error")) Red else Blue,
                         )
                         val label = labels[row.id] ?: continue

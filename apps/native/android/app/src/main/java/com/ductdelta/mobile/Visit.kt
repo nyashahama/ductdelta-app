@@ -130,6 +130,7 @@ fun FieldModel.Visit() {
             unit.id == currentWork.str("asset_id") &&
             visitWritable(currentWork, view, user.id, workspace.queue)
     val stopped = events.any(::safetyStop)
+    val delivery = VisitDelivery(view, workspace.queue)
     val confirmed = acceptedCause(view)
     if (view.id != id || view.str("job_id") != route.context) {
         Alert(VisitStrings.wrongJob, true)
@@ -145,6 +146,12 @@ fun FieldModel.Visit() {
                 card.int("seq") == route.version
         ) {
             Reading(card)
+        } else if (stopped) {
+            Alert(VisitStrings.safetyStop, true)
+            Copy(delivery.safety, Ink, 16, true)
+            Link(VisitStrings.view, Icons.AutoMirrored.Filled.List) {
+                go(Page.VISIT, route.id, route.context)
+            }
         } else {
             val review = workspace.earlierReading(route, currentWork, record)
             if (review != null) CompareReading(review)
@@ -202,8 +209,10 @@ fun FieldModel.Visit() {
         if (canCorrect) latestResult(events)?.takeIf { it.unit.isEmpty() || specs[it.unit] != null }
         else null
     val correcting = canCorrect && editingResult != null
-    if (stopped) Alert(VisitStrings.safetyStop, true)
-    else if (active && !correcting && !missing) card?.strings("safety")?.forEach { Alert(it) }
+    if (stopped) {
+        Alert(VisitStrings.safetyStop, true)
+        Copy(delivery.safety, Ink, 16, true)
+    } else if (active && !correcting && !missing) card?.strings("safety")?.forEach { Alert(it) }
     if (!correcting && latest != null) LastResult(latest)
     if (correcting) Correction(latest)
     else if (!stopped) {
@@ -267,12 +276,7 @@ fun FieldModel.Visit() {
         val entry = VisitLogEntry(row, specs)
         val text = entry.text
         Panel {
-            Kicker(
-                joined(
-                    entry.title,
-                    if (row.flag("pending")) VisitStrings.pending else format(row.str("created_at")),
-                )
-            )
+            Kicker(joined(entry.title, delivery.status(row) ?: format(row.str("created_at"))))
             if (kind == "audio") {
                 val words = log.transcripts[row.int("seq")].orEmpty()
                 SelectionContainer {

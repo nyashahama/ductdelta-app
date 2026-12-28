@@ -76,6 +76,7 @@ class VisitLog(events: List<Record>, limit: Int = BATCH_SIZE) {
         var earlier = 0
         for (index in events.indices.reversed()) {
             val row = events[index]
+            if (row.str("kind") in listOf("local_safety_stop", "pending")) continue
             if (row.str("kind") == "transcript") {
                 // Keep the first transcript for a recording, even after a late duplicate.
                 val payload = row.obj("payload")

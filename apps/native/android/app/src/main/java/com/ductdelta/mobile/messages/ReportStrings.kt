@@ -150,7 +150,7 @@ object ReportStrings {
     const val recordChanged = "The record changed. Review the new version before saving."
     const val symptom = "Symptom"
     const val safetyConcern =
-        "Safety concern reported. Do not perform the disputed check. Record only your own findings."
+        "Safety stop. Do not perform the disputed check. Record only your own findings."
     const val staleEvidence =
         "The evidence changed. Review your own work and choose the service result again."
     const val missingEvidence = "Visit evidence is unavailable. Only your own findings can be used."

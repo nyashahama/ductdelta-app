@@ -135,7 +135,7 @@ enum ReportStrings {
     static let recordChanged = "The record changed. Review the new version before saving."
     static let symptom = "Symptom"
     static let safetyConcern =
-        "Safety concern reported. Do not perform the disputed check. Record only your own findings."
+        "Safety stop. Do not perform the disputed check. Record only your own findings."
     static let staleEvidence = "The evidence changed. Review your own work and choose the service result again."
     static let missingEvidence = "Visit evidence is unavailable. Only your own findings can be used."
     static let useCause = "Use accepted cause"

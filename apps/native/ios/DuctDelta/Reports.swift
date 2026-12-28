@@ -82,9 +82,8 @@ extension FieldScreen {
                 }
                 if issue.editable { input("symptom", ReportStrings.symptom, issue.hint, lines: 2) }
                 if m.stopped {
-                    warning(
-                        ReportStrings.safetyConcern,
-                        danger: true)
+                    warning(ReportStrings.safetyConcern, danger: true)
+                    copy(VisitDelivery(m.results, workspace.queue).safety, .ink, 16, true)
                 }
                 if !field("_original").isEmpty {
                     warning(ReportStrings.staleEvidence)

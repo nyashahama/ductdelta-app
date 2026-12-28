@@ -6,6 +6,68 @@ import org.junit.Test
 
 class VisitLogTests {
     @Test
+    fun onlyTheMatchingSafetyReportCanDescribeTheStop() {
+        val local =
+            obj(
+                "kind" to "local_safety_stop",
+                "payload" to obj("validation" to obj("technician_stopped" to true)),
+            )
+        fun view(row: Record) = obj("id" to "v", "events" to JSONArray(listOf(row)))
+        val change = event("v", "feedback", obj("for_card_seq" to 2, "reason" to "unsafe_suggestion"))
+        val waiting = change.obj("body").adding(obj("pending" to true))
+        val other = event("elsewhere", "skip", obj("for_card_seq" to 2, "reason" to "unsafe"))
+        val normal = event("v", "note", obj("text" to "unsafe_suggestion"))
+        val noise =
+            listOf(
+                other,
+                normal,
+                change.adding(obj("resource_id" to "another")),
+                other.adding(obj("resource_id" to "v")),
+            )
+        val held = "This phone kept the stop. Delivery is unconfirmed."
+        assertEquals(held, VisitDelivery(view(local), noise).safety)
+        assertEquals(held, VisitDelivery(view(waiting), emptyList()).safety)
+        val sent = change.adding(obj("awaiting_confirmation" to true))
+        val cases =
+            listOf(
+                Triple(change, "Waiting to send", "Safety report waiting to send."),
+                Triple(sent, "Awaiting confirmation", "Safety report awaiting confirmation."),
+                Triple(
+                    sent.adding(obj("error" to "Rejected")),
+                    "Needs attention",
+                    "Review the safety report in Sync.",
+                ),
+            )
+        for ((queued, status, warning) in cases) {
+            val delivery = VisitDelivery(view(local), noise + queued)
+            assertEquals(status, delivery.status(waiting))
+            assertEquals(warning, delivery.safety)
+            assertNull(delivery.status(change.obj("body")))
+        }
+        assertEquals(
+            "Safety report recorded on this visit.",
+            VisitDelivery(view(change.obj("body")), noise).safety,
+        )
+    }
+
+    @Test
+    fun aSafetyHoldOnThePhoneIsNotAnotherServerEntryOrAPageBreak() {
+        val note = obj("id" to "n", "kind" to "note", "seq" to 1)
+        val hold =
+            obj(
+                "kind" to "local_safety_stop",
+                "seq" to 2,
+                "payload" to obj("validation" to obj("technician_stopped" to true)),
+            )
+        assertTrue(safetyStop(hold))
+        val log = VisitLog(listOf(note, hold), limit = 1)
+        assertEquals(listOf(0), log.indices)
+        assertEquals(0, log.remaining)
+        assertFalse(VisitStrings.safetyStop.contains("reported"))
+        assertFalse(ReportStrings.safetyConcern.contains("reported"))
+    }
+
+    @Test
     fun logSeparatesReasonCodesFromTheTechniciansOwnWords() {
         val note = "AHU_2 is LOCKED.\nCall Jo before trying again."
         for ((kind, reason, label) in

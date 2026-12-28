@@ -3,6 +3,47 @@ import XCTest
 @testable import FieldKit
 
 final class VisitLogTests: XCTestCase {
+    func testOnlyTheMatchingSafetyReportCanDescribeTheStop() {
+        let local: Record = [
+            "kind": "local_safety_stop", "payload": ["validation": ["technician_stopped": true]],
+        ]
+        let visit: Record = ["id": "v", "events": [local]]
+        let change = event("v", "feedback", ["for_card_seq": 2, "reason": "unsafe_suggestion"])
+        let waiting = change.obj("body").adding(["pending": true])
+        let other = event("elsewhere", "skip", ["for_card_seq": 2, "reason": "unsafe"])
+        let normal = event("v", "note", ["text": "unsafe_suggestion"])
+        let noise = [other, normal, change.adding(["resource_id": "another"]), other.adding(["resource_id": "v"])]
+        let held = "This phone kept the stop. Delivery is unconfirmed."
+        XCTAssertEqual(VisitDelivery(visit, noise).safety, held)
+        XCTAssertEqual(VisitDelivery(visit.adding(["events": [waiting]]), []).safety, held)
+        let sent = change.adding(["awaiting_confirmation": true])
+        for (queued, status, warning) in [
+            (change, "Waiting to send", "Safety report waiting to send."),
+            (sent, "Awaiting confirmation", "Safety report awaiting confirmation."),
+            (sent.adding(["error": "Rejected"]), "Needs attention", "Review the safety report in Sync."),
+        ] {
+            let delivery = VisitDelivery(visit, noise + [queued])
+            XCTAssertEqual(delivery.status(waiting), status)
+            XCTAssertEqual(delivery.safety, warning)
+            XCTAssertNil(delivery.status(change.obj("body")))
+        }
+        let recorded = visit.adding(["events": [change.obj("body")]])
+        XCTAssertEqual(VisitDelivery(recorded, noise).safety, "Safety report recorded on this visit.")
+    }
+
+    func testADeviceSafetyHoldIsNotAnotherServerEntryOrAPageBreak() {
+        let note: Record = ["id": "n", "kind": "note", "seq": 1]
+        let hold: Record = [
+            "kind": "local_safety_stop", "seq": 2, "payload": ["validation": ["technician_stopped": true]],
+        ]
+        XCTAssertTrue(safetyStop(hold))
+        let log = VisitLog([note, hold], limit: 1)
+        XCTAssertEqual(log.indices, [0])
+        XCTAssertEqual(log.remaining, 0)
+        XCTAssertFalse(VisitStrings.safetyStop.contains("reported"))
+        XCTAssertFalse(ReportStrings.safetyConcern.contains("reported"))
+    }
+
     func testLogSeparatesReasonCodesFromTheTechniciansOwnWords() {
         let note = "AHU_2 is LOCKED.\nCall Jo before trying again."
         for (kind, reason, label) in [

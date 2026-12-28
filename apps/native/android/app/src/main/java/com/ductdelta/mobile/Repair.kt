@@ -239,7 +239,10 @@ fun FieldModel.Repair() {
             VisitSymptom(issue.reference, false)
         }
         if (issue.editable) Input("symptom", ReportStrings.symptom, issue.hint, lines = 2)
-        if (stopped) Alert(ReportStrings.safetyConcern, true)
+        if (stopped) {
+            Alert(ReportStrings.safetyConcern, true)
+            Copy(VisitDelivery(results, workspace.queue).safety, Ink, 16, true)
+        }
         if (field("_original").isNotEmpty()) Alert(ReportStrings.staleEvidence)
         if (results.flag("missing")) Alert(ReportStrings.missingEvidence)
         if (field("result") != "unverified") RepairPlan()

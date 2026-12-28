@@ -394,8 +394,7 @@ extension FieldScreen {
         let body = change.obj("body")
         let last = change.str("path").components(separatedBy: "/").last ?? ""
         let failed = change["error"] != nil
-        let pending = change.flag("awaiting_confirmation") ? SyncStrings.awaiting : SyncStrings.queued
-        kicker(failed ? SyncStrings.attention : pending, failed ? .danger : .cobalt)
+        kicker(ChangeStatus(change).label, failed ? .danger : .cobalt)
         let review = conflictReview(change)
         let ending = EndRequest(change)
         let closing = last == "close" && change.str("method") == "POST" && body["fix_record"] != nil
