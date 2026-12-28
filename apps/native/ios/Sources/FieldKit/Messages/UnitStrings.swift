@@ -1,0 +1,87 @@
+enum UnitStrings {
+    static let changed = "This job changed. Review it before selecting equipment."
+    static let find = "Find unit"
+    static let add = "Add unit"
+    static let searchHint = "Site, model or serial"
+    static let offlineUnits = "Showing only units saved on this phone."
+    static let retryList = "Retry full list"
+    static let search = "Find units"
+    static let useUnit = "Use this unit"
+    static let noSavedMatch = "No saved matches. Reconnect to search the full list."
+    static let noMatch = "No matches found."
+    static let moreSaved = "More saved results"
+    static let more = "More results"
+    static let duplicate = "This serial is already on file"
+    static let compare = "Compare the site and equipment before linking this job to the existing unit."
+    static let savedMatch = "Showing a match saved on this phone."
+    static let checkNameplate = "Check the manufacturer, model and serial against the original photo."
+    static let existing = "Unit on file"
+    static let yourPhoto = "Your nameplate photo"
+    static let link = "Link this unit"
+    static let checkEntries = "Check my entries"
+    static let photoSaved = "Photo saved with this unit. Check the label and correct any details."
+    static let readNameplate = "Read nameplate"
+    static let removePhoto = "Remove photo"
+    static let confirmRemove = "Remove this label and its equipment details? The selected site stays."
+    static let replacePhoto = "Taking or choosing another photo replaces these equipment details after review."
+    static let siteName = "Site name"
+    static let offlineSites = "Showing only sites saved on this phone."
+    static let findSites = "Find existing sites"
+    static let selectedSite = "Existing site selected"
+    static let address = "New site address"
+    static let manufacturer = "Manufacturer"
+    static let model = "Model"
+    static let matchManuals = "Match model to manuals"
+    static let matched = "Model matched"
+    static let serial = "Serial number"
+    static let refrigerant = "Refrigerant"
+    static let voltage = "Voltage"
+    static let confirm = "Confirm equipment"
+    static let checkSite = "Check the site, model and serial before linking this unit."
+    static let requiredSite = "the site"
+    static let requiredMaker = "the manufacturer"
+    static let requiredModel = "the model"
+    static let missingSite = "Site name unavailable"
+    static let compareExisting =
+        "This serial number is already on file. Check the equipment and location before linking the job."
+    static let yourEntry = "Your entry"
+    static let differentSite = "Different site. Linking uses the address on file."
+    static let differentModel = "Different model. Check the nameplate before continuing."
+    static let hidePhoto = "Hide nameplate photo"
+    static let reviewPhoto = "Review nameplate photo"
+    static let reviewRepair = "Repair to review"
+    static let copyEarlier =
+        "Copy this earlier repair into a draft for the matched unit. The original stays in Saved drafts. Check the copy before sending."
+    static let keepDraft = "This report will stay on this phone as a draft. Check it before sending."
+    static let reconnect = "Connect to verify and link this unit."
+    static let wait = "Wait for sync before linking this unit."
+    static let useExisting = "Use existing unit"
+    static let replaceLocal = "This replaces the unsent unit and links this job to the unit above."
+    static let removeLocalPhoto = "The local nameplate photo will be removed."
+    static let keepReport = "The report will stay in Drafts for review."
+    static let reading = "Reading nameplate"
+    static let missing = "Not found on the label"
+    static let checkLabel = "Check this against the label"
+    static let checkFields = "Review every field against the nameplate."
+    static let possibleMatch = "Possible match. Compare the unit and site before linking."
+    static let chooseNewPhoto = "Choose a new photo."
+    static let offlineLabel = "Photo saved on this phone. Type the details or retry when connected."
+    static let readFailed = "Couldn’t read the label. Type the details or try another photo."
+    static let confirmAgain = "The job or equipment changed. Check the work order and review the unit again."
+
+    static func shortSerial(_ serial: String) -> String {
+        "S/N \(serial)"
+    }
+
+    static func serialLabel(_ serial: String) -> String {
+        "Serial number \(serial)"
+    }
+
+    static func enteredSite(_ site: String) -> String {
+        "You entered \(site). Linking uses the site on file."
+    }
+
+    static func enteredModel(_ model: String) -> String {
+        "The model on file differs from \(model). Check the nameplate."
+    }
+}
