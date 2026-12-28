@@ -222,6 +222,7 @@ final class FieldModel {
     private var browsing = [Route: ([String: String], Record, String)]()
     private var preparing: Task<Void, Never>?
     private var foreground = true
+    private var checkingReply = false
     var modelOptions: [Record] = []
     var deniedSearch = Set<String>()
     var companyManuals = ManualPresence.unknown
@@ -590,24 +591,56 @@ final class FieldModel {
             if workspace.replayDue {
                 replayWaitingWork()
             } else if seconds % 20 == 0 && waitingForReply {
-                perform { try await self.load() }
+                pollReply()
             } else if seconds % 45 == 0 {
                 pollAccount()
             }
         }
     }
 
-    // A scheduled connection check must not disable the app like a cold
-    // launch. A tap, edit or later foreground session owns its own screen.
+    // A newer tap or foreground session owns its own screen. Neither
+    // scheduled check should lock the app while waiting for the network.
+    private func pollContext() -> () -> Bool {
+        let login = workspace.epoch
+        let start = revision
+        let foregroundSession = activity
+        let screen = route
+        return { [self] in
+            foreground && !busy && activity == foregroundSession && workspace.epoch == login
+                && revision == start && route == screen
+        }
+    }
+
+    private func pollReply() {
+        guard !checkingReply else { return }
+        checkingReply = true
+        let current = pollContext()
+        let visit = route.id
+        Task { [self] in
+            defer { checkingReply = false }
+            do {
+                let history = try await workspace.loadHelp(visit, while: current)
+                guard current() else { return }
+                record = history
+                try reconcileMessages(history)
+            } catch {
+                if !workspace.signedIn && signedIn { streamFailed(error) }
+                if workspace.updateRequired { photo = PhotoReview() }
+                guard current(), workspace.signedIn, !workspace.updateRequired, !(error is CancellationError) else {
+                    return
+                }
+                record = [:]
+                self.error = (error as? ServiceError)?.message ?? LeadStrings.checkVisit
+            }
+        }
+    }
+
     private func pollAccount() {
-        let login = workspace.epoch, start = revision, foregroundSession = activity
-        let screen = route, edits = fields
+        let current = pollContext()
+        let edits = fields
         Task { [self] in
             do {
-                let connected = try await workspace.pollAccount { [self] in
-                    foreground && !busy && activity == foregroundSession && workspace.epoch == login
-                        && revision == start && route == screen
-                }
+                let connected = try await workspace.pollAccount(while: current)
                 guard connected, fields == edits else { return }
                 perform { [self] in
                     refreshNumber += 1

@@ -6,7 +6,7 @@ import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 
 /** A saved draft names a session, but it doesn't establish who can work on it. */
-suspend fun Workspace.loadHelp(id: String): Record {
+suspend fun Workspace.loadHelp(id: String, current: () -> Boolean = { true }): Record {
     fun changed(): Nothing = throw ServiceError(403, LeadStrings.checkVisit)
     if (!validReportSession(id)) changed()
     val generation = epoch
@@ -16,12 +16,13 @@ suspend fun Workspace.loadHelp(id: String): Record {
         !row.flag("refused") && (!row.has("tenant_id") || row.str("tenant_id") == tenant)
     val path = "/sessions/$id"
     val history = "$path/help"
-    val visit = get(path) { it.id == id && validReportSession(it.str("job_id")) && inScope(it) }
+    val visit =
+        get(path, current) { it.id == id && validReportSession(it.str("job_id")) && inScope(it) }
     val parent = visit.str("job_id")
     if (visit.id != id || !validReportSession(parent) || !inScope(visit)) changed()
     val job =
         if (visit.flag("saved") && offline) cached("/jobs/$parent")
-        else get("/jobs/$parent") { it.id == parent && inScope(it) }
+        else get("/jobs/$parent", current) { it.id == parent && inScope(it) }
     currentCoroutineContext().ensureActive()
     val unit = job.str("asset_id")
 
@@ -66,7 +67,7 @@ suspend fun Workspace.loadHelp(id: String): Record {
     if (local) return saved()
     val result =
         try {
-            get(history) { data ->
+            get(history, current) { data ->
                 val rows = data.rows("requests")
                 data.opt("active") is Boolean &&
                     data.optJSONArray("requests")?.length() == rows.size &&

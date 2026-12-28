@@ -18,6 +18,116 @@ final class HelpAccessTests: XCTestCase {
     ]
     private let path = "/sessions/visit/help"
 
+    @MainActor private func waitingModel(_ api: ServiceStub) async throws -> FieldModel {
+        let model = FieldModel(workspace: try api.restore(), specs: [:])
+        model.signedIn = true
+        api.request = { [self] url, _ in
+            if url == "/sessions/visit" { return visit }
+            if url == "/jobs/job" { return order }
+            XCTAssertEqual(url, path)
+            return ["active": true, "requests": [answer.adding(["status": "sent", "reply": ""])]]
+        }
+        try await model.open(Route(.help, "visit"))
+        XCTAssertTrue(model.waitingForReply)
+        model.notice = "Question sent"
+        return model
+    }
+
+    @MainActor func testWaitingForAReplyKeepsTheQuestionAndNavigationAvailable() async throws {
+        let api = ServiceStub()
+        let model = try await waitingModel(api)
+        var paths = [String]()
+        var departed = false
+        var finished = false
+        api.request = { url, _ in
+            paths.append(url)
+            try await waitForPoll { departed }
+            finished = true
+            throw URLError(.networkConnectionLost)
+        }
+        model.tick(20)
+        try await waitForPoll { !paths.isEmpty }
+        XCTAssertFalse(model.busy)
+        XCTAssertEqual(model.notice, "Question sent")
+        XCTAssertEqual(model.record.rows("requests").first?.str("status"), "sent")
+        model.tick(40)
+        model.go(.account)
+        try await waitForPoll { model.route == Route(.account) }
+        departed = true
+        try await waitForPoll { finished && !model.busy }
+        XCTAssertEqual(paths, ["/sessions/visit"])
+        XCTAssertEqual(model.route, Route(.account))
+        XCTAssertFalse(model.workspace.offline)
+        XCTAssertTrue(model.record.rows("requests").isEmpty)
+    }
+
+    @MainActor func testCheckForReplyAdvancesToAcknowledgedThenAnsweredWithoutLosingOtherText() async throws {
+        let api = ServiceStub()
+        let model = try await waitingModel(api)
+        model.set("question", "Separate draft")
+        var checks = 0
+        api.request = { [self] url, _ in
+            if url == "/sessions/visit" { return visit }
+            if url == "/jobs/job" { return order }
+            XCTAssertEqual(url, path)
+            checks += 1
+            let row = checks == 1 ? answer.adding(["status": "acknowledged", "reply": ""]) : answer
+            return ["active": true, "requests": [row]]
+        }
+        for (second, state) in [(20, "acknowledged"), (40, "answered")] {
+            model.tick(second)
+            try await waitForPoll { model.record.rows("requests").first?.str("status") == state && !model.busy }
+            XCTAssertEqual(model.field("question"), "Separate draft")
+        }
+        XCTAssertFalse(model.waitingForReply)
+        XCTAssertEqual(checks, 2)
+        XCTAssertEqual(try model.workspace.cached(path).rows("requests").first?.str("reply"), "Confirm the label")
+        XCTAssertTrue(model.workspace.queue.isEmpty)
+    }
+
+    @MainActor func testAReplyRefreshOnTheSameVisitTakesPriorityOverTheOldCheck() async throws {
+        let api = ServiceStub()
+        let model = try await waitingModel(api)
+        var held = false
+        var finished = false
+        var release = false
+        api.request = { [self] url, _ in
+            if url == "/sessions/visit" { return visit }
+            if url == "/jobs/job" { return order }
+            XCTAssertEqual(url, path)
+            if !held {
+                held = true
+                try await waitForPoll { release }
+                finished = true
+                return ["active": true, "requests": [answer.adding(["reply": "Earlier reply"])]]
+            }
+            return ["active": true, "requests": [answer]]
+        }
+        model.tick(20)
+        try await waitForPoll { held }
+        model.perform { try await model.load() }
+        try await waitForPoll { !model.busy && !model.waitingForReply }
+        release = true
+        try await waitForPoll { finished }
+        XCTAssertEqual(model.record.rows("requests").first?.str("reply"), "Confirm the label")
+        XCTAssertEqual(try model.workspace.cached(path).rows("requests").first?.str("reply"), "Confirm the label")
+    }
+
+    @MainActor func testARefusalWhileCheckingForAReplyRemovesPreviouslyShownQuestions() async throws {
+        let api = ServiceStub()
+        let model = try await waitingModel(api)
+        api.request = { [self] url, _ in
+            if url == "/sessions/visit" { return visit }
+            if url == "/jobs/job" { return order }
+            throw ServiceError("Visit unavailable", status: 403)
+        }
+        model.tick(20)
+        try await waitForPoll { !model.busy && !model.error.isEmpty }
+        XCTAssertTrue(model.record.isEmpty)
+        XCTAssertFalse(model.waitingForReply)
+        XCTAssertTrue(model.signedIn)
+    }
+
     @MainActor private func denied(_ work: Workspace) async {
         do {
             _ = try await work.loadHelp("visit")

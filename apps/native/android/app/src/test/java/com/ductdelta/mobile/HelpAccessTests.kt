@@ -1,6 +1,7 @@
 package com.ductdelta.mobile
 
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.junit.Assert.*
@@ -33,6 +34,52 @@ class HelpAccessTests {
             "reply" to "Confirm the label",
         )
     private val path = "/sessions/visit/help"
+
+    @Test
+    fun leavingHelpEndsTheCheckBeforeItCanWriteOrFetchTheNextRecord() = runBlocking {
+        val reads = listOf("/sessions/visit", "/jobs/job", path)
+        for (target in reads) {
+            for (disconnect in listOf(false, true)) {
+                val api = ServiceStub()
+                val work = api.restore()
+                var current = true
+                val requested = mutableListOf<String>()
+                api.request = { url, _ ->
+                    requested += url
+                    if (url == target) {
+                        current = false
+                        if (disconnect) throw IOException()
+                    }
+                    when (url) {
+                        reads[0] -> visit
+                        reads[1] -> order
+                        else -> obj("active" to true, "requests" to JSONArray(listOf(answer)))
+                    }
+                }
+                val result = runCatching { work.loadHelp("visit") { current } }
+                assertTrue(result.exceptionOrNull() is CancellationException)
+                assertFalse(work.offline)
+                assertEquals(reads.take(reads.indexOf(target) + 1), requested)
+                assertEquals(0, work.cached(target).length())
+            }
+        }
+    }
+
+    @Test
+    fun aLateHelpCheckStillAppliesSessionRevocationAndRequiredUpdates() = runBlocking {
+        for (status in listOf(401, 426)) {
+            val api = ServiceStub()
+            val work = api.restore()
+            var current = true
+            api.request = { _, _ ->
+                current = false
+                throw ServiceError(status, "Cannot continue")
+            }
+            assertTrue(runCatching { work.loadHelp("visit") { current } }.isFailure)
+            assertEquals(status == 426, work.signedIn)
+            assertEquals(status == 426, work.updateRequired)
+        }
+    }
 
     private suspend fun denied(work: Workspace) {
         assertTrue(

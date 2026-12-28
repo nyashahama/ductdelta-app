@@ -321,7 +321,7 @@ class Workspace(
         key: String = "",
         version: Int = 0,
         anonymous: Boolean = false,
-        accountCurrent: (() -> Boolean)? = null,
+        readCurrent: (() -> Boolean)? = null,
     ): Record {
         if (updateRequired && path != "/me") throw ServiceError(426, refusal(426, obj()))
         if (!anonymous) {
@@ -342,11 +342,11 @@ class Workspace(
                     version,
                 )
             if (epoch != session) throw CancellationException()
-            if (accountCurrent?.invoke() != false) offline = false
+            if (readCurrent?.invoke() != false) offline = false
             return data
         } catch (error: ServiceError) {
             if (epoch != session) throw CancellationException()
-            if (accountCurrent?.invoke() != false) offline = false
+            if (readCurrent?.invoke() != false) offline = false
             if (error.status == 401 && !anonymous) end(false)
             if (error.status == 426) requireUpdate()
             if (error.status in listOf(403, 404, 410) && signedIn && method == "GET") {
@@ -358,7 +358,7 @@ class Workspace(
             throw error
         } catch (error: IOException) {
             if (epoch != session) throw CancellationException()
-            if (accountCurrent?.invoke() != false) offline = true
+            if (readCurrent?.invoke() != false) offline = true
             throw error
         }
     }
@@ -475,7 +475,7 @@ class Workspace(
     suspend fun refreshAccount(current: () -> Boolean = { true }) {
         val ticket = ++accountRead
         val accept = { accountRead == ticket && current() }
-        val latest = request("/me", accountCurrent = accept)
+        val latest = request("/me", readCurrent = accept)
         if (
             runCatching { profileScope(origin, latest) }.getOrNull() != scope ||
                 latest.obj("user").str("role") != profile.obj("user").str("role")
@@ -1020,12 +1020,17 @@ class Workspace(
         validating: ((Record) -> Boolean)? = null,
     ): Record = loadRecord(path, save, true, validating)
 
+    suspend fun get(path: String, current: () -> Boolean, validating: (Record) -> Boolean): Record =
+        loadRecord(path, true, true, validating, current)
+
     private suspend fun loadRecord(
         path: String,
         save: Boolean,
         recheck: Boolean,
         validating: ((Record) -> Boolean)?,
+        current: (() -> Boolean)? = null,
     ): Record {
+        if (current?.invoke() == false) throw CancellationException()
         val keep = save && cacheAllowed(path)
         val cache = reads ?: throw ServiceError(401, refusal(401, obj()))
         val generation = epoch
@@ -1038,8 +1043,9 @@ class Workspace(
                     if (generation != epoch) throw CancellationException()
                     return copy
                 }
-                request(path)
+                request(path, readCurrent = current)
             } catch (error: IOException) {
+                if (current?.invoke() == false) throw CancellationException()
                 val status = (error as? ServiceError)?.status ?: 0
                 if (
                     keep &&
@@ -1053,6 +1059,7 @@ class Workspace(
                 }
                 throw error
             }
+        if (current?.invoke() == false) throw CancellationException()
         // Never install a mismatched response in the shared offline directory.
         if (validating?.invoke(result) == false) throw ServiceError(0, SyncStrings.mismatchedRecord)
         if (filter.path == "/library/search") return cache.restored(path, result, start)
@@ -1062,7 +1069,7 @@ class Workspace(
         val saved = withContext(Dispatchers.IO) { cache.write(path, copy, start) }
         if (generation != epoch) throw CancellationException()
         if (recheck && visit == null && path.startsWith("/sessions/") && missingStep(saved))
-            return loadRecord(path, save, false, validating)
+            return loadRecord(path, save, false, validating, current)
         return if (visit == null) saved else result
     }
 

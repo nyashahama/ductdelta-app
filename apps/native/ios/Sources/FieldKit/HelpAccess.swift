@@ -2,7 +2,7 @@ import Foundation
 
 extension Workspace {
     /// A saved draft names a session, but it doesn't establish who can work on it.
-    func loadHelp(_ id: String) async throws -> Record {
+    func loadHelp(_ id: String, while current: @escaping () -> Bool = { true }) async throws -> Record {
         let changed = ServiceError(LeadStrings.checkVisit, status: 403)
         guard validReportSession(id) else { throw changed }
         let generation = epoch
@@ -13,7 +13,9 @@ extension Workspace {
         }
         let path = "/sessions/" + id
         let history = path + "/help"
-        let visit = try await get(path) { $0.id == id && validReportSession($0.str("job_id")) && inScope($0) }
+        let visit = try await get(path, while: current) {
+            $0.id == id && validReportSession($0.str("job_id")) && inScope($0)
+        }
         let parent = visit.str("job_id")
         guard visit.id == id, validReportSession(parent), inScope(visit) else { throw changed }
         let jobPath = "/jobs/" + parent
@@ -21,7 +23,7 @@ extension Workspace {
         if visit.flag("saved") && offline {
             job = try cached(jobPath)
         } else {
-            job = try await get(jobPath) { $0.id == parent && inScope($0) }
+            job = try await get(jobPath, while: current) { $0.id == parent && inScope($0) }
         }
         try Task.checkCancellation()
         let unit = job.str("asset_id")
@@ -55,7 +57,7 @@ extension Workspace {
         if local { return try saved() }
         let result: Record
         do {
-            result = try await get(history) { data in
+            result = try await get(history, while: current) { data in
                 guard data.bool("active") != nil, let rows = data["requests"] as? [Record] else { return false }
                 return inScope(data) && data.rows("recipients").allSatisfy(inScope) && rows.allSatisfy(belongs)
                     && allowed()

@@ -319,6 +319,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     private val browsing = mutableMapOf<Route, Triple<Map<String, String>, Record, String>>()
     private var preparing: Job? = null
     private var foreground = true
+    private var checkingReply = false
     var modelOptions by mutableStateOf(emptyList<Record>())
     val deniedSearch = mutableStateListOf<String>()
     var companyManuals by mutableStateOf(ManualPresence.UNKNOWN)
@@ -729,31 +730,59 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         } else if (foreground && !busy && signedIn) {
             when {
                 workspace.replayDue -> replayWaitingWork()
-                seconds % 20 == 0 && waitingForReply -> perform { load() }
+                seconds % 20 == 0 && waitingForReply -> pollReply()
                 seconds % 45 == 0 -> pollAccount()
             }
         }
     }
 
-    // Do not take the foreground action lock for a scheduled network check.
-    // A newer tap, edit or foreground session owns its own screen.
-    private fun pollAccount() {
+    // A newer tap or foreground session owns its own screen. Neither
+    // scheduled check should lock the app while waiting for the network.
+    private fun pollContext(): () -> Boolean {
         val login = workspace.epoch
         val start = revision
         val foregroundSession = activity
         val screen = route
+        return {
+            foreground &&
+                !busy &&
+                activity == foregroundSession &&
+                workspace.epoch == login &&
+                revision == start &&
+                route == screen
+        }
+    }
+
+    private fun pollReply() {
+        if (checkingReply) return
+        checkingReply = true
+        val current = pollContext()
+        val visit = route.id
+        viewModelScope.launch {
+            try {
+                val history = workspace.loadHelp(visit, current)
+                if (!current()) return@launch
+                record = history
+                reconcileMessages(history)
+            } catch (issue: Exception) {
+                if (!workspace.signedIn && signedIn) streamFailed(issue)
+                if (workspace.updateRequired) photo = PhotoReview()
+                if (issue is CancellationException) throw issue
+                if (!current() || !workspace.signedIn || workspace.updateRequired) return@launch
+                record = obj()
+                error = (issue as? ServiceError)?.message ?: LeadStrings.checkVisit
+            } finally {
+                checkingReply = false
+            }
+        }
+    }
+
+    private fun pollAccount() {
+        val current = pollContext()
         val edits = fields
         viewModelScope.launch {
             try {
-                val connected =
-                    workspace.pollAccount {
-                        foreground &&
-                            !busy &&
-                            activity == foregroundSession &&
-                            workspace.epoch == login &&
-                            revision == start &&
-                            route == screen
-                    }
+                val connected = workspace.pollAccount(current)
                 if (!connected || fields != edits) return@launch
                 perform {
                     refreshNumber++

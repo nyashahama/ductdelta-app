@@ -253,7 +253,7 @@ final class Workspace {
     @discardableResult
     func request(
         _ path: String, method: String = "GET", body: Record? = nil, key: String = "",
-        version: Int = 0, anonymous: Bool = false, accountCurrent: (() -> Bool)? = nil
+        version: Int = 0, anonymous: Bool = false, readCurrent: (() -> Bool)? = nil
     ) async throws -> Record {
         if updateRequired && path != "/me" { throw ServiceError(refusal(426, [:]), status: 426) }
         if !anonymous {
@@ -265,11 +265,11 @@ final class Workspace {
         do {
             let data = try await sendWithRetry(session, path, method, anonymous ? "" : token, body, key, version)
             guard epoch == session else { throw CancellationError() }
-            if accountCurrent?() != false { offline = false }
+            if readCurrent?() != false { offline = false }
             return data
         } catch let error as ServiceError {
             guard epoch == session else { throw CancellationError() }
-            if accountCurrent?() != false { offline = false }
+            if readCurrent?() != false { offline = false }
             if error.status == 401 && !anonymous { try end(discard: false) }
             if error.status == 426 { try requireUpdate() }
             if [403, 404, 410].contains(error.status), signedIn, method == "GET", let cache = reads {
@@ -278,7 +278,7 @@ final class Workspace {
             throw error
         } catch let error as URLError {
             guard epoch == session, error.code != .cancelled else { throw CancellationError() }
-            if accountCurrent?() != false { offline = true }
+            if readCurrent?() != false { offline = true }
             throw error
         }
     }
@@ -374,7 +374,7 @@ final class Workspace {
         accountRead += 1
         let ticket = accountRead
         let accept = { self.accountRead == ticket && current() }
-        let latest = try await request("/me", accountCurrent: accept)
+        let latest = try await request("/me", readCurrent: accept)
         var updated = profile.adding(latest)
         guard profileScope(origin, latest) == scope,
             latest.obj("user").str("role") == profile.obj("user").str("role"),
@@ -754,9 +754,16 @@ final class Workspace {
         try await loadRecord(path, save: save, recheck: true, validating: validating)
     }
 
-    private func loadRecord(_ path: String, save: Bool, recheck: Bool, validating: ((Record) -> Bool)?) async throws
-        -> Record
+    func get(_ path: String, while current: @escaping () -> Bool, validating: @escaping (Record) -> Bool)
+        async throws -> Record
     {
+        try await loadRecord(path, save: true, recheck: true, current: current, validating: validating)
+    }
+
+    private func loadRecord(
+        _ path: String, save: Bool, recheck: Bool, current: (() -> Bool)? = nil, validating: ((Record) -> Bool)?
+    ) async throws -> Record {
+        guard current?() != false else { throw CancellationError() }
         let keep = save && cacheAllowed(path)
         guard let cache = reads else { throw ServiceError(refusal(401, [:]), status: 401) }
         let generation = epoch
@@ -769,8 +776,9 @@ final class Workspace {
                 guard generation == epoch else { throw CancellationError() }
                 return copy
             }
-            result = try await request(path)
+            result = try await request(path, readCurrent: current)
         } catch {
+            guard current?() != false else { throw CancellationError() }
             let status = (error as? ServiceError)?.status ?? 0
             if keep && signedIn && !updateRequired && (offline || status >= 500 || status == 429) {
                 let copy = try await Task.detached { try cache.read(path) }.value
@@ -779,6 +787,7 @@ final class Workspace {
             }
             throw error
         }
+        guard current?() != false else { throw CancellationError() }
         // Never install a mismatched response in the shared offline directory.
         guard validating?(result) != false else { throw ServiceError(SyncStrings.mismatchedRecord) }
         if filter.path == "/library/search" { return try cache.restored(path, result, ticket: start) }
@@ -789,7 +798,7 @@ final class Workspace {
         try Task.checkCancellation()
         guard generation == epoch else { throw CancellationError() }
         if recheck, visit == nil, path.hasPrefix("/sessions/"), missingStep(saved) {
-            return try await loadRecord(path, save: save, recheck: false, validating: validating)
+            return try await loadRecord(path, save: save, recheck: false, current: current, validating: validating)
         }
         return visit == nil ? saved : result
     }
