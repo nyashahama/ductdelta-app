@@ -91,52 +91,52 @@ struct SupplyRows {
             let raw = value(field)
             let number = amount(raw)
             if raw.isEmpty {
-                warn(field, part ? "Enter a quantity." : "Enter an amount or 0.")
+                warn(field, part ? ReportStrings.missingQuantity : ReportStrings.missingAmount)
             } else if raw.hasPrefix("-") || (part && number == 0) {
-                warn(field, part ? "Use at least 0.01." : "Use at least 0.")
+                warn(field, part ? ReportStrings.minQuantity : ReportStrings.minAmount)
             } else if let number {
                 if number <= (part ? 99_999_999.99 : 999_999.99) { return number }
-                warn(field, part ? "Maximum 99,999,999.99." : "Maximum 999,999.99 lb.")
+                warn(field, part ? ReportStrings.maxQuantity : ReportStrings.maxAmount)
             } else {
-                warn(field, "Use up to 2 decimal places.")
+                warn(field, ReportStrings.decimalLimit)
             }
             return nil
         }
         if nextPart == nil {
-            warn("parts", "Check the number of parts in this draft.")
+            warn("parts", ReportStrings.checkPartCount)
         } else if parts.count > Self.partLimit {
-            warn("parts", "Use up to 30 parts.")
+            warn("parts", ReportStrings.partLimit)
         }
         for i in parts {
             let number = value("part\(i)")
             let description = value("desc\(i)")
             if number.isEmpty {
-                warn("part\(i)", "Enter a part number or remove this part.")
+                warn("part\(i)", ReportStrings.removeEmptyPart)
             } else if number.utf8.contains(0) {
-                warn("part\(i)", "Re-enter the part number.")
+                warn("part\(i)", ReportStrings.invalidNumber)
             } else if number.unicodeScalars.count > 60 {
-                warn("part\(i)", "Use at most 60 characters for the part number.")
+                warn("part\(i)", ReportStrings.numberLimit)
             }
             if description.utf8.contains(0) {
-                warn("desc\(i)", "Re-enter the description.")
+                warn("desc\(i)", ReportStrings.invalidDescription)
             } else if description.unicodeScalars.count > 200 {
-                warn("desc\(i)", "Use at most 200 characters for the description.")
+                warn("desc\(i)", ReportStrings.descriptionLimit)
             }
             checkAmount("qty\(i)", part: true)
         }
         if nextGas == nil {
-            warn("gas", "Check the number of refrigerant entries in this draft.")
+            warn("gas", ReportStrings.checkGasCount)
         } else if gas.count > Self.gasLimit {
-            warn("gas", "Use up to 5 refrigerant entries.")
+            warn("gas", ReportStrings.gasLimit)
         }
         for i in gas {
             let type = value("type\(i)").uppercased()
             if type.utf8.count > 20 || type.range(of: #"^R-?[0-9A-Z]+$"#, options: .regularExpression) == nil {
-                warn("type\(i)", "Enter the type, for example R-410A.")
+                warn("type\(i)", ReportStrings.enterType)
             }
             let recovered = checkAmount("recovered\(i)")
             let charged = checkAmount("charged\(i)")
-            if recovered == 0 && charged == 0 { warn("charged\(i)", "Enter lb recovered or charged.") }
+            if recovered == 0 && charged == 0 { warn("charged\(i)", ReportStrings.enterAmount) }
         }
         return issues
     }

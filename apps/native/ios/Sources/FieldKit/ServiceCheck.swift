@@ -121,10 +121,10 @@ func confirmedResult(_ report: Record, _ evidence: RepairEvidence? = nil) -> Str
 }
 
 func customerReport(_ report: Record, _ evidence: RepairEvidence? = nil) -> String {
-    let work = "Work performed: " + report.str("action")
+    let work = OfficeStrings.work(report.str("action"))
     switch confirmedResult(report, evidence) {
-    case "restored": return work + "\nService was working when we checked it during this visit."
-    case "unverified": return work + "\nWe were unable to verify service during this visit."
+    case "restored": return work + "\n" + OfficeStrings.working
+    case "unverified": return work + "\n" + OfficeStrings.unverified
     default: return work
     }
 }

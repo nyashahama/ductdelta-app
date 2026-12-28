@@ -19,19 +19,19 @@ struct RepairValidation {
             if value.isEmpty && !missing.isEmpty {
                 warn(key, missing)
             } else if value.utf8.contains(0) {
-                warn(key, "Remove the unsupported character.")
+                warn(key, CommonStrings.unsupported)
             } else if value.unicodeScalars.count > limit {
-                warn(key, "Use at most \(limit) characters.")
+                warn(key, ReportStrings.limit(limit))
             }
         }
         if !edit {
             let required =
                 record.str("reported_fault").trimmed.isEmpty
                 && !["active", "concluded"].contains(record.obj("session").str("status"))
-            text("symptom", 4000, required ? "Enter the symptom." : "")
+            text("symptom", 4000, required ? ReportStrings.symptomRequired : "")
         }
-        text("root_cause", 2000, "Enter the confirmed cause.")
-        text("action", 4000, "Enter the completed work.")
+        text("root_cause", 2000, ReportStrings.enterCause)
+        text("action", 4000, ReportStrings.enterWork)
 
         let old = edit ? record.str("notes") : ""
         var reading = ""
@@ -39,7 +39,7 @@ struct RepairValidation {
         if !value.isEmpty {
             if let evidence, let after = evidence.spec.parse(value) {
                 if evidence.spec.unusual(after) && field("confirmAfter") != value {
-                    warn("after", "Confirm the unusual follow-up reading.")
+                    warn("after", ReportStrings.confirmUnusual)
                 } else {
                     reading = evidence.line(after, original: old)
                 }
@@ -47,8 +47,8 @@ struct RepairValidation {
                 warn(
                     "after",
                     evidence == nil
-                        ? "Remove the reading or check the original unit."
-                        : "Enter a reading within the physical limits for this unit.")
+                        ? ReportStrings.checkUnit
+                        : ReadingStrings.limits)
             }
         }
         let result = field("result")
@@ -56,23 +56,23 @@ struct RepairValidation {
         let check = selected ? singleLine(field(result)) : ""
         let original = record.str("service_result")
         if !selected {
-            warn("result", "Choose the service result.")
+            warn("result", ReportStrings.chooseResult)
         } else if check.utf8.contains(0) {
-            warn(result, "Remove the unsupported character.")
+            warn(result, CommonStrings.unsupported)
         } else if check.unicodeScalars.count > 500 {
-            warn(result, "Use at most 500 characters.")
+            warn(result, ReportStrings.checkLimit)
         } else if !verificationAllowed(result, check, measured: !reading.isEmpty) {
             warn(
                 result,
                 result == "unverified"
-                    ? "Explain why service could not be checked."
-                    : "Enter a successful check or a follow-up reading.")
+                    ? ReportStrings.explainMissing
+                    : ReportStrings.enterCheck)
         } else if edit && !original.isEmpty && original != result {
             let prior = singleLine(serviceCheck(old, evidence).verification)
             let fresh =
                 result == "restored" && !reading.isEmpty && reading != old.components(separatedBy: "\n").first
             if !fresh && (check.isEmpty || prior.caseInsensitiveCompare(check) == .orderedSame) {
-                warn(result, "Record new evidence for the changed service result.")
+                warn(result, ReportStrings.newEvidence)
             }
         }
         let submitted = ReportCodes(fields)
@@ -82,9 +82,9 @@ struct RepairValidation {
         issues += rows.warnings()
         notes = [reading, check.isEmpty ? "" : "Verification: " + check, field("notes")].joinedNonEmpty("\n")
         if field("notes").utf8.contains(0) {
-            warn("notes", "Remove the unsupported character.")
+            warn("notes", CommonStrings.unsupported)
         } else if notes.unicodeScalars.count > 4000 {
-            warn("notes", "Shorten the notes. The check, reading and notes can use 4,000 characters in total.")
+            warn("notes", ReportStrings.notesLimit)
         }
         warnings = issues
     }

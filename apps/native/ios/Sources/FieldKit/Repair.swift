@@ -1,6 +1,6 @@
 import Foundation
 
-let serviceResults = [("restored", "Repaired and checked"), ("unverified", "Unable to verify")]
+let serviceResults = [("restored", ReportStrings.restored), ("unverified", ReportStrings.unverified)]
 
 extension FieldModel {
     func reportBody(edit: Bool) throws -> Record {
@@ -15,7 +15,7 @@ extension FieldModel {
         func number(_ name: String) throws -> Double {
             guard let value = amount(field(name)), value <= (name.hasPrefix("qty") ? 99_999_999.99 : 999_999.99)
             else {
-                throw ServiceError("Enter a valid quantity with up to two decimal places.")
+                throw ServiceError(ReportStrings.quantityHint)
             }
             return value
         }
@@ -31,8 +31,8 @@ extension FieldModel {
             ])
         }
         var body: Record = [
-            "root_cause": try required("root_cause", "the confirmed cause"),
-            "action": try required("action", "the completed work"),
+            "root_cause": try required("root_cause", ReportStrings.requiredCause),
+            "action": try required("action", ReportStrings.requiredWork),
             "notes": notes, "service_result": result, "parts_used": parts, "refrigerant": gas, "fault_codes": codes,
         ]
         if !edit {
@@ -45,7 +45,7 @@ extension FieldModel {
             } else if record.str("reported_fault").isEmpty
                 && !["active", "concluded"].contains(record.obj("session").str("status"))
             {
-                throw ServiceError("Enter the symptom.")
+                throw ServiceError(ReportStrings.symptomRequired)
             }
         }
         return body
@@ -58,12 +58,12 @@ extension FieldModel {
     func closeOut() async throws {
         let edit = route.page == .edit
         guard edit || (route.page == .repair && repairReady) else {
-            throw ServiceError("Check the visit again before saving.")
+            throw ServiceError(ReportStrings.checkVisit)
         }
         if edit {
             let reason = editProblem
             guard reason.isEmpty, actionWait == 0 else {
-                throw ServiceError(reason.fallback("Wait before saving again."))
+                throw ServiceError(reason.fallback(ReportStrings.wait))
             }
             if !editChanged {
                 try workspace.saveDraft(route.draft, fields: nil)
@@ -74,7 +74,7 @@ extension FieldModel {
         }
         guard record.id == route.id, record.str("asset_id") == route.context, record.int("version") == route.version
         else {
-            throw ServiceError("Review the updated work order before saving.")
+            throw ServiceError(ReportStrings.reviewBeforeSave)
         }
         if !edit { try reconcileRepair() }
         let fix = try reportBody(edit: edit)
@@ -92,7 +92,7 @@ extension FieldModel {
             }
             clearForm()
             try await open(reportDestination, replace: true)
-            notice = "Report updated"
+            notice = ReportStrings.updated
             return
         }
         let row: Record

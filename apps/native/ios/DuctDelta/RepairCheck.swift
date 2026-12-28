@@ -11,12 +11,14 @@ struct RepairChart: View {
         let signed = source.before < 0 || (after ?? 0) < 0
         let outside = range?.outside == true
         panel(.navy) {
-            kicker("Step \(source.card.int("step")) · Repair check", .accentMint)
+            kicker(ReadingStrings.repairCheck(source.card.int("step")), .accentMint)
             heading(source.title, 21, .white)
-            bar("Before", source.before, maximum, signed, Color(rgb: 0xFFBB61))
-            if let after { bar("After", after, maximum, signed, outside ? Color(rgb: 0xFFBB61) : .accentMint) }
+            bar(ReadingStrings.before, source.before, maximum, signed, Color(rgb: 0xFFBB61))
+            if let after {
+                bar(ReadingStrings.after, after, maximum, signed, outside ? Color(rgb: 0xFFBB61) : .accentMint)
+            }
             if let range {
-                copy("Expected " + range.expected(source.spec.label), .white, 15)
+                copy(ReadingStrings.expected(range.expected(source.spec.label)), .white, 15)
                 if after != nil {
                     copy(
                         range.comparison(source.spec.label), outside ? Color(rgb: 0xFFBB61) : .accentMint, 16, true)
@@ -46,25 +48,25 @@ extension FieldScreen {
         let entered = field("after")
         let value = source.spec.parse(entered)
         RepairChart(source: source, after: value)
-        input("after", "After repair (\(source.spec.label))", "Optional follow-up reading")
+        input("after", ReadingStrings.afterRepair(source.spec.label), ReadingStrings.optional)
         if let value {
             if source.spec.unusual(value) && field("confirmAfter") != entered {
                 if !m.reportWarnings.contains(where: { $0.field == "after" }) {
-                    warning("This reading is unusual. Check the value and unit.")
+                    warning(ReadingStrings.unusualFollowUp)
                 }
-                action("Confirm unusual reading", primary: false) { set("confirmAfter", entered) }
+                action(ReadingStrings.unusualTitle, primary: false) { set("confirmAfter", entered) }
             }
         } else if !entered.isEmpty, !m.reportWarnings.contains(where: { $0.field == "after" }) {
-            warning("Enter a reading within the physical limits for this unit.")
+            warning(ReadingStrings.limits)
         }
         if !entered.isEmpty {
-            link("Remove reading", "minus.circle") {
+            link(ReadingStrings.remove, "minus.circle") {
                 set("previousAfter", entered)
                 set("after", "")
                 set("confirmAfter", "")
             }
         } else if !field("previousAfter").isEmpty {
-            link("Restore reading", "arrow.uturn.backward") {
+            link(ReadingStrings.restore, "arrow.uturn.backward") {
                 set("after", field("previousAfter"))
                 set("previousAfter", "")
             }
@@ -73,29 +75,29 @@ extension FieldScreen {
 
     @ViewBuilder var reportActions: some View {
         let messages = ReportHandoff(data, m.evidence)
-        heading("Office notes")
+        heading(OfficeStrings.notesTitle)
         if let office = messages.text(customer: false, offline: workspace.offline) {
             copy(office).textSelection(.enabled)
-            action("Copy office notes", primary: false, symbol: "doc.on.doc") {
+            action(ReportStrings.copyOffice, primary: false, symbol: "doc.on.doc") {
                 m.copyReport(customer: false) { copyLocally($0) }
             }
             if let message = m.copyResult?.message(for: .office) { copy(message, .cobalt, 16, true) }
         } else {
-            copy("The office summary is unavailable.")
+            copy(OfficeStrings.unavailable)
         }
-        heading("Customer update")
+        heading(PlanStrings.customerUpdate)
         if let update = messages.text(customer: true, offline: workspace.offline) {
             copy(update).textSelection(.enabled)
-            action("Copy customer update", primary: false, symbol: "doc.on.doc") {
+            action(PlanStrings.copy, primary: false, symbol: "doc.on.doc") {
                 m.copyReport(customer: true) { copyLocally($0) }
             }
             if let message = m.copyResult?.message(for: .customer) { copy(message, .cobalt, 16, true) }
         } else if messages.current == false {
-            copy("This report is from an earlier visit.")
+            copy(OfficeStrings.earlier)
         } else if workspace.offline {
-            copy("Reconnect to confirm the customer update.")
+            copy(OfficeStrings.reconnect)
         } else {
-            copy("Couldn’t confirm the current visit. Refresh the report before sharing.")
+            copy(OfficeStrings.unverifiedVisit)
         }
     }
 }

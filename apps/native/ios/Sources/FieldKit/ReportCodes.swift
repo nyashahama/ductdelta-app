@@ -7,7 +7,7 @@ struct ReportCodes {
     let values: [String]
     let warning: String?
     let canAdd: Bool
-    var entryLabel: String { codes.isEmpty ? "Code on display" : "Next code" }
+    var entryLabel: String { codes.isEmpty ? ReportStrings.code : ReportStrings.nextCode }
 
     init(_ fields: [String: String]) {
         func parse(_ key: String) -> [String] {
@@ -20,11 +20,11 @@ struct ReportCodes {
         var seen = Set(codes)
         values = codes + pending.filter { seen.insert($0).inserted }
         if values.count > 20 {
-            warning = "Remove a code before adding another. You can save up to 20 fault codes."
+            warning = ReportStrings.tooManyCodes
         } else if values.contains(where: { $0.unicodeScalars.count > 40 }) {
-            warning = "Use up to 40 characters per uppercase code."
+            warning = ReportStrings.codeLimit
         } else if values.contains(where: { $0.utf8.contains(0) }) {
-            warning = "Re-enter the fault code."
+            warning = ReportStrings.invalidCode
         } else {
             warning = nil
         }

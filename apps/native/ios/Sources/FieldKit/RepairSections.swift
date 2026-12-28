@@ -1,9 +1,15 @@
 import Foundation
 
 enum RepairSection: String, CaseIterable {
-    case codes = "Fault codes"
-    case parts = "Parts"
-    case gas = "Refrigerant"
+    case codes, parts, gas
+
+    var title: String {
+        switch self {
+        case .codes: return CommonStrings.faults
+        case .parts: return ReportStrings.partsTitle
+        case .gas: return UnitStrings.refrigerant
+        }
+    }
 
     var anchor: String { "section-" + rawValue }
 
@@ -22,7 +28,7 @@ enum RepairSection: String, CaseIterable {
 
     func summary(_ fields: [String: String], _ issues: [ReportWarning], suggested: Bool = false) -> String {
         let errors = issues.filter { Self.field($0.field) == self }.count
-        if errors > 0 { return errors == 1 ? "Check 1 field" : "Check \(errors) fields" }
+        if errors > 0 { return ReportStrings.checkFields(errors) }
         func short(_ description: String, _ fallback: String) -> String {
             let compact = singleLine(description)
             return (1...24).contains(compact.unicodeScalars.count) ? compact : fallback
@@ -30,22 +36,24 @@ enum RepairSection: String, CaseIterable {
         switch self {
         case .codes:
             let entry = ReportCodes(fields)
-            if entry.warning != nil { return "Check fault codes" }
-            guard let code = entry.values.first else { return "None added" }
-            return entry.values.count == 1 ? short(code, "1 code") : "\(entry.values.count) codes"
+            if entry.warning != nil { return ReportStrings.checkCodes }
+            guard let code = entry.values.first else { return ReportStrings.none }
+            return entry.values.count == 1
+                ? short(code, ReportStrings.oneCode) : ReportStrings.codes(entry.values.count)
         case .parts:
             let parts = SupplyRows(fields).parts
-            guard let index = parts.first else { return suggested ? "Suggestions available" : "None added" }
-            guard parts.count == 1 else { return "\(parts.count) parts" }
+            guard let index = parts.first else { return suggested ? ReportStrings.suggestions : ReportStrings.none }
+            guard parts.count == 1 else { return ReportStrings.parts(parts.count) }
             let number = fields["part\(index)", default: ""].trimmed
-            if number.isEmpty { return "Part number needed" }
-            return short([fields["qty\(index)", default: ""].trimmed, number].joinedNonEmpty(" × "), "1 part")
+            if number.isEmpty { return ReportStrings.missingNumber }
+            return short(
+                [fields["qty\(index)", default: ""].trimmed, number].joinedNonEmpty(" × "), ReportStrings.onePart)
         case .gas:
             let gas = SupplyRows(fields).gas
-            guard let index = gas.first else { return "None added" }
-            guard gas.count == 1 else { return "\(gas.count) entries" }
+            guard let index = gas.first else { return ReportStrings.none }
+            guard gas.count == 1 else { return ReportStrings.entries(gas.count) }
             let type = fields["type\(index)", default: ""].trimmed
-            return type.isEmpty ? "Type needed" : short(type, "1 entry")
+            return type.isEmpty ? ReportStrings.missingType : short(type, ReportStrings.oneEntry)
         }
     }
 }
