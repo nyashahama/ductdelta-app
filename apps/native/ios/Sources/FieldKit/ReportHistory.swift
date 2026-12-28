@@ -7,7 +7,7 @@ struct ReportLink: Equatable {
     let number, total: Int
     let current: Bool
     fileprivate let scope: String
-    var label: String { "Report \(number) of \(total)" }
+    var label: String { ReportStrings.position(number, total) }
 
     func verified(_ record: Record, _ profile: Record) -> Record? {
         guard reportScope(profile) == scope, record.id == id, record.str("job_id") == job,

@@ -20,9 +20,9 @@ private func journalText(_ record: Record) throws -> String {
     return String(decoding: bytes, as: UTF8.self)
 }
 
-private let changedReport = "Another edit was saved. Copy your edits before opening the latest report."
-private let refusedEdit = "This report can no longer be edited. Copy your edits before opening the latest report."
-private let unconfirmedEdit = "Couldn’t confirm the change. Your edits are saved on this phone."
+private let changedReport = ReportStrings.concurrentEdit
+private let refusedEdit = ReportStrings.noLongerEditable
+private let unconfirmedEdit = ReportStrings.editNotConfirmed
 
 extension Workspace {
     func readableReport(_ report: Record, _ id: String) -> Bool {

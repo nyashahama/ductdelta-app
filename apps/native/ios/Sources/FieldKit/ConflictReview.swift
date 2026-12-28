@@ -57,33 +57,36 @@ func conflictReview(_ row: Record) -> ConflictReview? {
         if !value.trimmed.isEmpty { lines.append(label + "\n" + value) }
     }
     for (key, label) in [
-        ("name", "Site"), ("reported_fault", "Reported issue"), ("manufacturer_text", "Manufacturer"),
-        ("model_text", "Model"), ("serial", "Serial number"), ("voltage", "Voltage"), ("text", "Observation"),
-        ("choice", "Answer"), ("decision", "Decision"), ("reason", "Reason"), ("note", "Note"),
-        ("symptom", "Symptom"), ("root_cause", "Confirmed cause"), ("action", "Work completed"),
+        ("name", CommonStrings.site), ("reported_fault", JobStrings.issue),
+        ("manufacturer_text", UnitStrings.manufacturer),
+        ("model_text", UnitStrings.model), ("serial", UnitStrings.serial), ("voltage", UnitStrings.voltage),
+        ("text", VisitStrings.observation),
+        ("choice", CommonStrings.answer), ("decision", CommonStrings.decision), ("reason", CommonStrings.reason),
+        ("note", VisitStrings.noteTitle),
+        ("symptom", ReportStrings.symptom), ("root_cause", ReportStrings.cause), ("action", CommonStrings.work),
     ] {
         add(label, key == "reason" ? EndRequest(row)?.reason ?? visible.str(key) : visible.str(key))
     }
-    if new && body.id == id { add("Site", row.obj("site_preview").str("name")) }
-    if unit { add("Refrigerant", body.str("refrigerant")) }
+    if new && body.id == id { add(CommonStrings.site, row.obj("site_preview").str("name")) }
+    if unit { add(UnitStrings.refrigerant, body.str("refrigerant")) }
     let quantity = visible.obj("quantity")
     if !quantity.decimalText("value").isEmpty {
-        add("Reading", quantity.decimalText("value") + " " + quantity.str("unit"))
+        add(CommonStrings.reading, quantity.decimalText("value") + " " + quantity.str("unit"))
     }
     if edit || manual || guided {
         let result = confirmedResult(fix)
-        add("Service result", serviceResults.first(where: { $0.0 == result })?.1 ?? "Needs review")
-        add("Service notes", fix.str("notes"))
-        add("Fault codes", fix.strings("fault_codes").joined(separator: ", "))
+        add(CommonStrings.serviceResult, serviceResults.first(where: { $0.0 == result })?.1 ?? CommonStrings.review)
+        add(CommonStrings.notes, fix.str("notes"))
+        add(CommonStrings.faults, fix.strings("fault_codes").joined(separator: ", "))
         for (i, part) in fix.rows("parts_used").enumerated() {
             add(
-                "Part \(i + 1)",
+                ReportStrings.part(i + 1),
                 [part.str("part_number"), part.str("description"), part.decimalText("quantity")].joinedNonEmpty())
         }
         for (i, gas) in fix.rows("refrigerant").enumerated() {
-            add("Refrigerant \(i + 1)", gas.str("refrigerant"))
-            add("Recovered (lb)", gas.decimalText("recovered_lb"))
-            add("Charged (lb)", gas.decimalText("charged_lb"))
+            add(ReportStrings.refrigerant(i + 1), gas.str("refrigerant"))
+            add(ReportStrings.recoveredLabel, gas.decimalText("recovered_lb"))
+            add(ReportStrings.chargedLabel, gas.decimalText("charged_lb"))
         }
     }
     let target = localID(id) && ![401, 403, 404, 410].contains(status) ? id : ""

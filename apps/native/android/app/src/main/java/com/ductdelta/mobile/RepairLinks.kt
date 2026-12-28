@@ -3,7 +3,7 @@ package com.ductdelta.mobile
 data class RepairLinks(val title: String, val earlier: List<Route>)
 
 fun Workspace.repairLinks(job: Record): RepairLinks {
-    val empty = RepairLinks("Record repair", emptyList())
+    val empty = RepairLinks(JobStrings.recordRepair, emptyList())
     if (
         !assignedWork(job, profile.obj("user").id) ||
             job.flag("pending") ||
@@ -15,7 +15,7 @@ fun Workspace.repairLinks(job: Record): RepairLinks {
     val form = drafts.obj(current.draft)
     val title =
         if (form.length() == 0) empty.title
-        else if (earlierReport(form, job)) "Earlier repair draft" else "Resume repair draft"
+        else if (earlierReport(form, job)) JobStrings.earlierRepair else JobStrings.resumeRepair
     val earlier =
         drafts
             .keys()
@@ -63,12 +63,12 @@ fun reportSymptom(job: Record, visit: Record, fields: Map<String, String>): Repo
         else ""
     val issue = job.str("reported_fault").trim()
     val source = symptom.ifEmpty { issue }
-    val label = if (symptom.isEmpty()) "Reported issue" else "Diagnosis symptom"
+    val label = if (symptom.isEmpty()) JobStrings.issue else ReportStrings.diagnosisSymptom
     return ReportSymptom(
         if (source == fields["symptom"]?.trim()) "" else source,
         label,
-        if (active) "Use diagnosis symptom"
-        else if (issue.isEmpty()) "What did you observe?" else "Use reported issue",
+        if (active) ReportStrings.useDiagnosis
+        else if (issue.isEmpty()) ReportStrings.observed else IssueStrings.useReported,
         !active || "symptom" in fields,
     )
 }

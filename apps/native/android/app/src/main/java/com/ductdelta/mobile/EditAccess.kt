@@ -31,7 +31,7 @@ fun reportEditAccess(
     updateRequired: Boolean = false,
     now: Instant = Instant.now(),
 ): EditAccess {
-    if (updateRequired) return EditAccess("Update DuctDelta to continue.")
+    if (updateRequired) return EditAccess(AccountStrings.update)
     val user = profile.obj("user")
     val tenant = profile.obj("tenant").id
     if (
@@ -43,14 +43,14 @@ fun reportEditAccess(
             profile.str("token").isBlank() ||
             reportTime(profile.str("expires_at"))?.isAfter(now) != true
     ) {
-        return EditAccess("Sign in again to edit this report.")
+        return EditAccess(ReportStrings.signIn)
     }
     if (
         listOf(profile, user, report).any {
             it.has("tenant_id") && it.str("tenant_id") != tenant
         } || report.has("refused") && report.opt("refused") != false
     ) {
-        return EditAccess("You no longer have access to this report.")
+        return EditAccess(ReportStrings.access)
     }
     val job = report.str("job_id")
     val unit = report.str("asset_id")
@@ -64,28 +64,23 @@ fun reportEditAccess(
             !listOf(report.id, job, unit, report.str("confirmed_by")).all(::validEditID) ||
             !report.isNull("session_id") && !validEditID(report.str("session_id"))
     ) {
-        return EditAccess("Open the latest report to check the visit, equipment and version.")
+        return EditAccess(ReportStrings.latest)
     }
     if (offline || listOf("saved", "pending").any { report.has(it) && report.opt(it) != false }) {
-        return EditAccess("Reconnect and refresh this report before editing.")
+        return EditAccess(ReportStrings.reconnect)
     }
 
     // PATCH follows the original confirmer even after reopening or reassignment.
     // A job link or customer copy has separate access rules.
     if (user.str("role") in listOf("lead", "admin")) return EditAccess()
     if (report.str("confirmed_by") != user.id) {
-        return EditAccess(
-            "You can only edit reports you confirmed. Ask a lead to make any changes."
-        )
+        return EditAccess(ReportStrings.notYours)
     }
     if (!report.isNull("reviewed_at") || !report.isNull("reviewed_by")) {
-        return EditAccess("A lead reviewed this report. Ask a lead to make any changes.")
+        return EditAccess(ReportStrings.leadReviewed)
     }
-    val end =
-        reportTime(report.str("editable_until"))
-            ?: return EditAccess("Refresh the report to check its editing deadline.")
-    if (now >= end)
-        return EditAccess("The 24-hour editing window has closed. Ask a lead to make any changes.")
+    val end = reportTime(report.str("editable_until")) ?: return EditAccess(ReportStrings.deadline)
+    if (now >= end) return EditAccess(ReportStrings.expired)
     return EditAccess(deadline = end)
 }
 

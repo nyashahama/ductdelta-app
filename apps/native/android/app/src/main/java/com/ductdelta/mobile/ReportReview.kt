@@ -77,8 +77,7 @@ suspend fun FieldModel.prepareReport(acceptedVisit: Record? = null) {
     val active = summary.str("status") in listOf("active", "concluded")
     val id = if (closing) (if (active) summary.id else "") else record.str("session_id")
     results = obj()
-    if (id.isNotEmpty() && !validReportSession(id))
-        throw ServiceError(0, "The visit does not match this report.")
+    if (id.isNotEmpty() && !validReportSession(id)) throw ServiceError(0, ReportStrings.wrongVisit)
     if (
         acceptedVisit != null &&
             closing &&
@@ -90,7 +89,7 @@ suspend fun FieldModel.prepareReport(acceptedVisit: Record? = null) {
         try {
             val visit = workspace.get("/sessions/$id")
             if (visit.id != id || visit.str("job_id") != job)
-                throw ServiceError(0, "The visit does not match this report.")
+                throw ServiceError(0, ReportStrings.wrongVisit)
             results =
                 if (closing) workspace.displayVisit(keepingSteps(visit, summary))
                 else workspace.displayVisit(visit, readOnly = true)
@@ -144,7 +143,7 @@ val FieldModel.editProblem: String
         if (route.page != Page.EDIT) return ""
         if (editFailure.isNotEmpty()) return editFailure
         if ("_editContext" in fields && fields["_editContext"] != editContext)
-            return "The original visit changed. Copy your edits before opening the latest report."
+            return ReportStrings.originalChanged
         return workspace.editLinkIssue(record, route).orEmpty()
     }
 
@@ -187,18 +186,18 @@ fun FieldModel.copyReport(customer: Boolean, copy: (String) -> Boolean) {
         if (activity != foreground || route != shown || previous != ReportHandoff(record, evidence))
             return@perform
         val fresh = ReportHandoff(latest, evidence)
-        if (!fresh.verifies(previous)) throw ServiceError(0, "Couldn’t verify this report.")
+        if (!fresh.verifies(previous)) throw ServiceError(0, OfficeStrings.verifyFailed)
         // A later receipt may have arrived while the request was in flight.
         val saved = workspace.cached(shown.path)
         val local = ReportHandoff(saved, evidence)
         if (!local.verifies(previous)) {
             record = obj()
             results = obj()
-            throw ServiceError(0, "Couldn’t verify this report.")
+            throw ServiceError(0, OfficeStrings.verifyFailed)
         }
         if (local != previous) {
             record = saved
-            notice = "The saved report changed. Review it before copying."
+            notice = OfficeStrings.savedChanged
             prepareReport()
             return@perform
         }
@@ -207,11 +206,9 @@ fun FieldModel.copyReport(customer: Boolean, copy: (String) -> Boolean) {
         if (fresh != previous) {
             notice =
                 when {
-                    customer && fresh.current == false ->
-                        "Nothing copied. This is an earlier visit."
-                    customer && fresh.current == null ->
-                        "Nothing copied. Couldn’t confirm this visit."
-                    else -> "The report changed. Review the update before copying."
+                    customer && fresh.current == false -> OfficeStrings.copiedEarlier
+                    customer && fresh.current == null -> OfficeStrings.copiedUnconfirmed
+                    else -> OfficeStrings.changed
                 }
             prepareReport()
             return@perform

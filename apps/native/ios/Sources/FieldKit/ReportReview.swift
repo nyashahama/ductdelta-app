@@ -64,7 +64,7 @@ extension FieldModel {
         let id = closing ? (active ? summary.id : "") : record.str("session_id")
         results = [:]
         guard id.isEmpty || validReportSession(id) else {
-            throw ServiceError("The visit does not match this report.")
+            throw ServiceError(ReportStrings.wrongVisit)
         }
         if let acceptedVisit, closing, acceptedVisit.id == id, acceptedVisit.str("job_id") == job {
             results = acceptedVisit
@@ -72,7 +72,7 @@ extension FieldModel {
             do {
                 let visit = try await workspace.get("/sessions/" + id)
                 guard visit.id == id, visit.str("job_id") == job else {
-                    throw ServiceError("The visit does not match this report.")
+                    throw ServiceError(ReportStrings.wrongVisit)
                 }
                 results =
                     closing
@@ -116,7 +116,7 @@ extension FieldModel {
         guard route.page == .edit else { return "" }
         if !editFailure.isEmpty { return editFailure }
         if let context = fields["_editContext"], context != editContext {
-            return "The original visit changed. Copy your edits before opening the latest report."
+            return ReportStrings.originalChanged
         }
         return workspace.editLinkIssue(record, route) ?? ""
     }
@@ -162,18 +162,18 @@ extension FieldModel {
                 return
             }
             let fresh = ReportHandoff(latest, evidence)
-            guard fresh.verifies(previous) else { throw ServiceError("Couldn’t verify this report.") }
+            guard fresh.verifies(previous) else { throw ServiceError(OfficeStrings.verifyFailed) }
             // A later receipt may have arrived while the request was in flight.
             let saved = try workspace.cached(shown.path)
             let local = ReportHandoff(saved, evidence)
             guard local.verifies(previous) else {
                 record = [:]
                 results = [:]
-                throw ServiceError("Couldn’t verify this report.")
+                throw ServiceError(OfficeStrings.verifyFailed)
             }
             if local != previous {
                 record = saved
-                notice = "The saved report changed. Review it before copying."
+                notice = OfficeStrings.savedChanged
                 try await prepareReport()
                 return
             }
@@ -183,10 +183,10 @@ extension FieldModel {
                 if customer && fresh.current != true {
                     notice =
                         fresh.current == false
-                        ? "Nothing copied. This is an earlier visit."
-                        : "Nothing copied. Couldn’t confirm this visit."
+                        ? OfficeStrings.copiedEarlier
+                        : OfficeStrings.copiedUnconfirmed
                 } else {
-                    notice = "The report changed. Review the update before copying."
+                    notice = OfficeStrings.changed
                 }
                 try await prepareReport()
                 return

@@ -44,20 +44,16 @@ class RepairPrompt(
     saving: Boolean,
     failed: Boolean,
 ) {
-    val label = if (offline) "Save report offline" else "Confirm and close"
-    val shortLabel = if (offline) "Save offline" else "Close job"
-    val confirmation =
-        if (offline)
-            "This report will send when you reconnect. The job stays open until the server confirms the repair."
-        else
-            "Check the equipment, work and service result before sending this report and closing the job."
+    val label = if (offline) ReportStrings.saveOffline else ReportStrings.confirmAndClose
+    val shortLabel = if (offline) ReportStrings.saveLater else ReportStrings.close
+    val confirmation = if (offline) ReportStrings.offlineInfo else ReportStrings.reviewInfo
     val canKeepOpen = job.obj("session").str("status") !in listOf("active", "concluded")
     val status =
         when {
-            failed -> "Draft not saved"
-            saving -> "Saving draft…"
-            saved -> "Draft saved on this phone. Nothing sent."
-            offline -> "Offline. Drafts stay on this phone until you save the report."
+            failed -> DraftStrings.notSaved
+            saving -> NewJobStrings.saving
+            saved -> ReportStrings.draftSaved
+            offline -> ReportStrings.offlineDraft
             else -> ""
         }
 
@@ -66,9 +62,9 @@ class RepairPrompt(
     val typingStatus =
         when {
             failed || saving -> status
-            saved -> "Saved on phone"
-            offline -> "Offline"
-            else -> "No saved draft"
+            saved -> ReportStrings.localDraft
+            offline -> CommonStrings.offline
+            else -> ReportStrings.noDraft
         }
 }
 

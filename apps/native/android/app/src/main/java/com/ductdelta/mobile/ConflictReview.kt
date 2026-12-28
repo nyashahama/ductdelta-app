@@ -53,38 +53,41 @@ fun conflictReview(row: Record): ConflictReview? {
     }
     for ((key, label) in
         listOf(
-            "name" to "Site",
-            "reported_fault" to "Reported issue",
-            "manufacturer_text" to "Manufacturer",
-            "model_text" to "Model",
-            "serial" to "Serial number",
-            "voltage" to "Voltage",
-            "text" to "Observation",
-            "choice" to "Answer",
-            "decision" to "Decision",
-            "reason" to "Reason",
-            "note" to "Note",
-            "symptom" to "Symptom",
-            "root_cause" to "Confirmed cause",
-            "action" to "Work completed",
+            "name" to CommonStrings.site,
+            "reported_fault" to JobStrings.issue,
+            "manufacturer_text" to UnitStrings.manufacturer,
+            "model_text" to UnitStrings.model,
+            "serial" to UnitStrings.serial,
+            "voltage" to UnitStrings.voltage,
+            "text" to VisitStrings.observation,
+            "choice" to CommonStrings.answer,
+            "decision" to CommonStrings.decision,
+            "reason" to CommonStrings.reason,
+            "note" to VisitStrings.noteTitle,
+            "symptom" to ReportStrings.symptom,
+            "root_cause" to ReportStrings.cause,
+            "action" to CommonStrings.work,
         )) {
         add(
             label,
             if (key == "reason") endRequest(row)?.reason ?: visible.str(key) else visible.str(key),
         )
     }
-    if (new && body.id == id) add("Site", row.obj("site_preview").str("name"))
-    if (unit) add("Refrigerant", body.str("refrigerant"))
+    if (new && body.id == id) add(CommonStrings.site, row.obj("site_preview").str("name"))
+    if (unit) add(UnitStrings.refrigerant, body.str("refrigerant"))
     val quantity = visible.obj("quantity")
     if (quantity.decimalText("value").isNotEmpty())
-        add("Reading", quantity.decimalText("value") + " " + quantity.str("unit"))
+        add(CommonStrings.reading, quantity.decimalText("value") + " " + quantity.str("unit"))
     if (edit || manual || guided) {
-        add("Service result", serviceResults.toMap()[confirmedResult(fix)] ?: "Needs review")
-        add("Service notes", fix.str("notes"))
-        add("Fault codes", fix.strings("fault_codes").joinToString(", "))
+        add(
+            CommonStrings.serviceResult,
+            serviceResults.toMap()[confirmedResult(fix)] ?: CommonStrings.review,
+        )
+        add(CommonStrings.notes, fix.str("notes"))
+        add(CommonStrings.faults, fix.strings("fault_codes").joinToString(", "))
         for ((i, part) in fix.rows("parts_used").withIndex()) {
             add(
-                "Part " + (i + 1),
+                ReportStrings.part(i + 1),
                 joined(
                     part.str("part_number"),
                     part.str("description"),
@@ -93,9 +96,9 @@ fun conflictReview(row: Record): ConflictReview? {
             )
         }
         for ((i, gas) in fix.rows("refrigerant").withIndex()) {
-            add("Refrigerant " + (i + 1), gas.str("refrigerant"))
-            add("Recovered (lb)", gas.decimalText("recovered_lb"))
-            add("Charged (lb)", gas.decimalText("charged_lb"))
+            add(ReportStrings.refrigerant(i + 1), gas.str("refrigerant"))
+            add(ReportStrings.recoveredLabel, gas.decimalText("recovered_lb"))
+            add(ReportStrings.chargedLabel, gas.decimalText("charged_lb"))
         }
     }
     val target = if (id.matches(localID) && status !in listOf(401, 403, 404, 410)) id else ""

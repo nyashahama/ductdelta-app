@@ -9,8 +9,8 @@ struct RepairConflict: Hashable {
 
     var message: String {
         reopened
-            ? "The job was reopened after another repair. Your report wasn’t sent."
-            : "Another repair closed this job. Your report wasn’t sent."
+            ? ReportStrings.reopened
+            : ReportStrings.closed
     }
 
     var summary: Record {

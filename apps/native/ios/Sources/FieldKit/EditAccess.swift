@@ -33,19 +33,19 @@ func reportEditAccess(
     _ report: Record, _ route: Route, _ origin: String, _ profile: Record,
     offline: Bool = false, updateRequired: Bool = false, now: Date = Date()
 ) -> EditAccess {
-    if updateRequired { return EditAccess("Update DuctDelta to continue.") }
+    if updateRequired { return EditAccess(AccountStrings.update) }
     let user = profile.obj("user")
     let tenant = profile.obj("tenant").id
     guard !origin.trimmed.isEmpty, profile.str("origin") == origin, profileScope(origin, profile) != nil,
         validEditID(user.id), validEditID(tenant), !profile.str("token").trimmed.isEmpty,
         let expiry = reportTime(profile.str("expires_at")), expiry > now
     else {
-        return EditAccess("Sign in again to edit this report.")
+        return EditAccess(ReportStrings.signIn)
     }
     guard [profile, user, report].allSatisfy({ $0["tenant_id"] == nil || $0.str("tenant_id") == tenant }),
         report["refused"] == nil || report.bool("refused") == false
     else {
-        return EditAccess("You no longer have access to this report.")
+        return EditAccess(ReportStrings.access)
     }
     let job = report.str("job_id")
     let unit = report.str("asset_id")
@@ -56,26 +56,26 @@ func reportEditAccess(
         [report.id, job, unit, report.str("confirmed_by")].allSatisfy(validEditID),
         report["session_id"] == nil || report["session_id"] is NSNull || validEditID(report.str("session_id"))
     else {
-        return EditAccess("Open the latest report to check the visit, equipment and version.")
+        return EditAccess(ReportStrings.latest)
     }
     guard !offline, ["saved", "pending"].allSatisfy({ report[$0] == nil || report.bool($0) == false }) else {
-        return EditAccess("Reconnect and refresh this report before editing.")
+        return EditAccess(ReportStrings.reconnect)
     }
 
     // PATCH follows the original confirmer even after reopening or reassignment.
     // A job link or customer copy has separate access rules.
     if ["lead", "admin"].contains(user.str("role")) { return EditAccess() }
     guard report.str("confirmed_by") == user.id else {
-        return EditAccess("You can only edit reports you confirmed. Ask a lead to make any changes.")
+        return EditAccess(ReportStrings.notYours)
     }
     guard ["reviewed_at", "reviewed_by"].allSatisfy({ report[$0] == nil || report[$0] is NSNull }) else {
-        return EditAccess("A lead reviewed this report. Ask a lead to make any changes.")
+        return EditAccess(ReportStrings.leadReviewed)
     }
     guard let end = reportTime(report.str("editable_until")) else {
-        return EditAccess("Refresh the report to check its editing deadline.")
+        return EditAccess(ReportStrings.deadline)
     }
     guard now < end else {
-        return EditAccess("The 24-hour editing window has closed. Ask a lead to make any changes.")
+        return EditAccess(ReportStrings.expired)
     }
     return EditAccess(deadline: end)
 }

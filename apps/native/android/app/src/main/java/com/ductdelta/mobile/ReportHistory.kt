@@ -12,7 +12,7 @@ data class ReportLink(
     private val scope: String,
 ) {
     val label
-        get() = "Report $number of $total"
+        get() = ReportStrings.position(number, total)
 
     fun verified(record: Record, profile: Record): Record? {
         if (

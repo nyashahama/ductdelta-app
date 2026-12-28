@@ -12,9 +12,7 @@ data class RepairConflict(
     val count: Int,
 ) {
     val message
-        get() =
-            if (reopened) "The job was reopened after another repair. Your report wasn’t sent."
-            else "Another repair closed this job. Your report wasn’t sent."
+        get() = if (reopened) ReportStrings.reopened else ReportStrings.closed
 
     val summary
         get() =

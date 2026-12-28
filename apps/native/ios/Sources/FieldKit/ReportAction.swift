@@ -26,21 +26,21 @@ struct RepairPrompt {
     let label: String, shortLabel: String, confirmation: String, status: String
     let canKeepOpen: Bool
     init(_ job: Record, offline: Bool, saved: Bool, saving: Bool, failed: Bool) {
-        label = offline ? "Save report offline" : "Confirm and close"
-        shortLabel = offline ? "Save offline" : "Close job"
+        label = offline ? ReportStrings.saveOffline : ReportStrings.confirmAndClose
+        shortLabel = offline ? ReportStrings.saveLater : ReportStrings.close
         confirmation =
             offline
-            ? "This report will send when you reconnect. The job stays open until the server confirms the repair."
-            : "Check the equipment, work and service result before sending this report and closing the job."
+            ? ReportStrings.offlineInfo
+            : ReportStrings.reviewInfo
         canKeepOpen = !["active", "concluded"].contains(job.obj("session").str("status"))
         if failed {
-            status = "Draft not saved"
+            status = DraftStrings.notSaved
         } else if saving {
-            status = "Saving draft…"
+            status = NewJobStrings.saving
         } else if saved {
-            status = "Draft saved on this phone. Nothing sent."
+            status = ReportStrings.draftSaved
         } else {
-            status = offline ? "Offline. Drafts stay on this phone until you save the report." : ""
+            status = offline ? ReportStrings.offlineDraft : ""
         }
     }
 }

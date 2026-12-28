@@ -31,12 +31,9 @@ private fun journalText(value: Any?): String =
         else -> value.toString()
     }
 
-private const val changedReport =
-    "Another edit was saved. Copy your edits before opening the latest report."
-private const val refusedEdit =
-    "This report can no longer be edited. Copy your edits before opening the latest report."
-private const val unconfirmedEdit =
-    "Couldn’t confirm the change. Your edits are saved on this phone."
+private const val changedReport = ReportStrings.concurrentEdit
+private const val refusedEdit = ReportStrings.noLongerEditable
+private const val unconfirmedEdit = ReportStrings.editNotConfirmed
 
 fun Workspace.readableReport(report: Record, id: String): Boolean {
     val tenant = profile.obj("tenant").id
