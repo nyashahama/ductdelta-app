@@ -236,6 +236,15 @@ function DataLayer({ children, onFailure, refusals, store }: LayerProps & { stor
         checkAccess();
         void data.engine.trigger('online');
       } else {
+        // Reconnect normally joins an unfinished read. An interrupted refresh
+        // could then restore a saved copy instead of checking the live record.
+        // Keep the visible data. A first load still needs its offline fallback.
+        void queryClient.cancelQueries({
+          type: 'active', fetchStatus: 'fetching',
+          predicate: ({ queryKey, state }) => !!state.data && queryKey.length === 2 && (
+            queryKey[0] === 'job' || queryKey[0] === 'asset' || queryKey[0] === 'session' || queryKey[0] === 'fix-record'
+          ),
+        });
         data.engine.connectionLost();
         void data.engine.refreshCounts();
       }

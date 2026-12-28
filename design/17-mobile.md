@@ -1509,8 +1509,11 @@ refresh fails after a successful load, label the last good Day, job, visit,
 unit, report, transcript or History as saved. When signal drops during a
 visit, show the saved time on the open job, unit and report and mark a
 saved transcript. Keep those labels through reconnect until a fresh read
-or receipt updates the record. Refresh open equipment even after a short
-outage. Hide the edit action on a saved report.
+or receipt updates the record. In the earlier client, cancel a refresh
+interrupted by loss of signal when an open job, visit, unit or report
+already has data. Reconnect with a fresh read. Let a first load finish
+opening its saved copy and leave local draft reads alone. Refresh open
+equipment even after a short outage. Hide the edit action on a saved report.
 A denied visit must stay hidden during a retry. If the server refuses the workday,
 forget the list and all its saved pages for that assignment filter. Keep
 other lists, individually authorized visits and unsent changes separate.

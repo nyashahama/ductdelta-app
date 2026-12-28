@@ -159,9 +159,14 @@ def check_delayed_speech(page, context, session_id):
     # The other client should write while this phone shows Offline, even
     # if the page takes a moment to process the change of connection.
     connection = page.get_by_test_id("visit-connection")
+    job_url = f"{base}/v1/jobs/{session['job_id']}"
+    interrupted = []
     context.set_offline(True)
     try:
         expect(connection).to_contain_text("Offline", timeout=WAIT)
+        # The first reconnect gets the saved recording, but the job
+        # refresh is still in flight when the phone loses signal again.
+        page.route(job_url, lambda route: interrupted.append(route), times=1)
         api("POST", path + "/events", token, {
             "id": "01999724-7596-7707-8a20-fd53f31d5792", "kind": "audio",
             "payload": {"v": 1, "for_card_seq": card["seq"], "key": slot["key"], "duration_ms": 1000},
@@ -176,6 +181,8 @@ def check_delayed_speech(page, context, session_id):
     fallback.scroll_into_view_if_needed()
     expect(page.get_by_text("Voice answer saved", exact=True)).to_be_visible()
     expect(page.get_by_test_id("choice-Spins freely")).to_be_visible()
+    expect(connection).to_contain_text("Saved visit", timeout=WAIT)
+    assert len(interrupted) == 1
     shot(page, "07aa-voice")
     audit(page, "typed response to delayed speech")
 
@@ -193,12 +200,15 @@ def check_delayed_speech(page, context, session_id):
             "payload": {"v": 1, "for_card_seq": card["seq"], "choice": "Could not check"},
         })
     finally:
-        context.set_offline(False)
+        with page.expect_response(job_url, timeout=WAIT) as refreshed:
+            context.set_offline(False)
+    assert refreshed.value.status == 200
+    interrupted[0].abort("internetdisconnected")
     review = page.get_by_test_id("previous-answer")
     expect(review).to_contain_text(text, timeout=WAIT)
     expect(review).to_contain_text("Could not check")
     expect(page.get_by_test_id("text-answer-submit")).to_have_count(0)
-    expect(page.get_by_test_id("visit-connection")).to_contain_text("Online", timeout=WAIT)
+    expect(connection).to_contain_text("Online", timeout=WAIT)
     shot(page, "07ab-changed-answer")
     audit(page, "unsent typed answer")
     review.get_by_role("button", name="Save as note", exact=True).click()
