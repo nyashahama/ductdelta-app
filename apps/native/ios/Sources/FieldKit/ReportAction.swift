@@ -78,6 +78,10 @@ func clippedCorrection(top: Double, height: Double, viewport: Double) -> Bool {
 // Only a correction that fits as a whole can be brought into view.
 // The keyboard may finish moving the caret after the focus scroll.
 struct ReportScroll {
+    // Bounded checks at 160, 480 and 980 ms, even when the keyboard
+    // restores the same caret offset between layout samples.
+    static let settleDelays: [Duration] = [.milliseconds(160), .milliseconds(320), .milliseconds(500)]
+
     struct Adjustment: Equatable, Sendable {
         let field: String
         // A later keyboard movement can obscure a different part of the

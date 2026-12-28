@@ -105,6 +105,27 @@ final class ReportActionTests: XCTestCase {
         XCTAssertEqual(scroll.adjustment(for: field), request)
     }
 
+    func testUnchangedClippedCorrectionCanRetryUntilItFitsOrTheTechnicianScrolls() throws {
+        let field = "root_cause"
+        // The compact phone left the label at y=235 and the divider at
+        // y=285. The caret fit, but the validation message was below it.
+        let clipped = try XCTUnwrap(ReportScroll.Adjustment(field, top: 171, height: 124, viewport: 221))
+        var scroll = ReportScroll()
+        scroll.measure(clipped, for: field, focus: field)
+        let delays = ReportScroll.settleDelays
+        XCTAssertGreaterThan(delays.count, 1)
+        XCTAssertLessThanOrEqual(delays.reduce(Duration.zero, +), .seconds(1))
+        for _ in delays {
+            XCTAssertEqual(scroll.adjustment(for: field), clipped)
+            scroll.measure(clipped, for: field, focus: field)
+        }
+        scroll.measure(.init(field, top: 48, height: 124, viewport: 221), for: field, focus: field)
+        XCTAssertNil(scroll.adjustment(for: field))
+        scroll.measure(clipped, for: field, focus: field)
+        scroll.movedByHand = true
+        XCTAssertNil(scroll.adjustment(for: field))
+    }
+
     func testReportCorrectionNeverOverridesAnIntentionalScrollOrAnotherField() {
         let field = "pendingCode"
         var scroll = ReportScroll()

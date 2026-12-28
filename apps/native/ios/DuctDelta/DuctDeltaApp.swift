@@ -176,7 +176,9 @@ struct FieldScreen: View {
     private func formScroll(_ size: CGSize, inList: Bool, proxy: ScrollViewProxy) -> some View {
         ScrollView {
             fieldPage(size, inList: inList)
-        }.scrollDismissesKeyboard(.interactively)
+        }
+            .coordinateSpace(.named("field-form"))
+            .scrollDismissesKeyboard(.interactively)
             .modifier(
                 UserScrollObserver(enabled: isReport || route.page == .library) {
                     if isReport { reportScroll.movedByHand = true } else { m.stopManualReturn() }
@@ -262,12 +264,15 @@ struct FieldScreen: View {
                 proxy.scrollTo(value, anchor: .center)
             }
             .task(id: adjustment) {
-                // UIKit can move the caret again without changing the keyboard
-                // height. Wait for the measured group to stop moving.
                 guard let adjustment else { return }
-                try? await Task.sleep(for: .milliseconds(160))
-                guard !Task.isCancelled, reportScroll.adjustment(for: focus) == adjustment else { return }
-                proxy.scrollTo(adjustment.field, anchor: .center)
+                // A caret reveal can consume a scroll request without changing
+                // the measured offset. In that case SwiftUI won't restart this
+                // task. Retry only while the same group is still clipped.
+                for delay in ReportScroll.settleDelays {
+                    try? await Task.sleep(for: delay)
+                    guard !Task.isCancelled, reportScroll.adjustment(for: focus) == adjustment else { return }
+                    proxy.scrollTo(adjustment.field, anchor: .center)
+                }
             }
     }
 
@@ -599,7 +604,7 @@ struct FieldScreen: View {
         }
         .onGeometryChange(for: ReportScroll.Adjustment?.self) { geometry in
             guard checkPosition else { return nil }
-            let frame = geometry.frame(in: .scrollView)
+            let frame = geometry.frame(in: .named("field-form"))
             return ReportScroll.Adjustment(name, top: frame.minY, height: frame.height, viewport: viewport)
         } action: { adjustment in
             reportScroll.measure(adjustment, for: name, focus: focus)
