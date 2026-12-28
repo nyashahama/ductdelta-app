@@ -65,7 +65,7 @@ private struct SyncStrip: View {
         }.buttonStyle(.plain)
             .accessibilityLabel(status)
             .accessibilityValue(saved)
-            .accessibilityHint("Opens Sync to review changes")
+            .accessibilityHint(CommonStrings.openSync)
     }
 }
 
@@ -119,14 +119,14 @@ struct FieldScreen: View {
                 warning(m.error, danger: true)
             }
             if !workspace.updateRequired && !m.notice.isEmpty
-                && !(route.page == .visit && m.notice == "Saved")
+                && !(route.page == .visit && m.notice == CommonStrings.saved)
             {
                 panel(.sky) { copy(m.notice, .onSecondary, 15, true) }
             }
             if workspace.origin.isEmpty {
-                heading("Setup incomplete")
+                heading(AccountStrings.setupIncomplete)
                 copy(
-                    "This build needs a valid DuctDelta server address. Contact your administrator."
+                    AccountStrings.missingServer
                 )
             } else if workspace.updateRequired {
                 updateGate()
@@ -134,14 +134,14 @@ struct FieldScreen: View {
                 VStack(spacing: 18) {
                     logo
                     ProgressView().accessibilityHidden(true)
-                    Text("Checking access and saved work…")
+                    Text(AccountStrings.checking)
                         .font(.custom("Geist-Regular", size: 16, relativeTo: .body))
                         .foregroundStyle(Color.muted).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, minHeight: size.height * 0.72)
             } else if m.locked {
-                action("Retry") { m.start() }
+                action(CommonStrings.retry) { m.start() }
             } else if !m.signedIn {
                 login(size.height)
             } else {
@@ -278,7 +278,7 @@ struct FieldScreen: View {
         {
             Divider()
             HStack(spacing: 8) {
-                action("Retry saving draft") { m.flush() }
+                action(CommonStrings.retryDraft) { m.flush() }
                 formKeyboardButton
             }.padding(.horizontal, 12).padding(.vertical, 6)
         } else if m.signedIn && !workspace.updateRequired && !m.locked
@@ -299,7 +299,7 @@ struct FieldScreen: View {
                 Button {
                     focus = nil
                 } label: {
-                    Text("Done").frame(minWidth: 70, minHeight: 48).contentShape(Rectangle())
+                    Text(CommonStrings.done).frame(minWidth: 70, minHeight: 48).contentShape(Rectangle())
                 }.accessibilityIdentifier("dismiss-keyboard")
             }.background(Color.mist)
         } else if m.signedIn && !nested && !workspace.updateRequired {
@@ -313,9 +313,9 @@ struct FieldScreen: View {
             let inList = showsTabs && focus == nil && scrollDayShortcut(route.page, geometry.size.height, fieldSize)
             VStack(spacing: 0) {
                 if m.signedIn && !workspace.updateRequired { topBar }
-                if m.checkingPlan { copy("Checking the office plan…", .muted, 15) }
+                if m.checkingPlan { copy(CommonStrings.checkingPlan, .muted, 15) }
                 if m.busy && (!m.opening || workspace.updateRequired) {
-                    ProgressView().controlSize(.small).accessibilityLabel("Loading")
+                    ProgressView().controlSize(.small).accessibilityLabel(CommonStrings.loading)
                 }
                 scrollingContent(geometry.size, inList: inList)
                 if showsTabs && focus == nil && !inList { DayDock(model: m) }
@@ -327,39 +327,45 @@ struct FieldScreen: View {
                     Color.navy.opacity(0.36).ignoresSafeArea()
                     panel(.mist) {
                         ProgressView(m.transferProgress)
-                        action(route.page == .identify ? "Cancel scan" : "Stop sending", primary: false) {
+                        action(
+                            route.page == .identify ? CommonStrings.cancelScan : CommonStrings.stopSending,
+                            primary: false
+                        ) {
                             m.stopTransfer()
                         }
                     }.padding(25)
                 }.accessibilityAddTraits(.isModal)
             }
         }.alert(
-            "Leave this issue?", isPresented: Binding(get: { m.showLeaveIssue }, set: { m.showLeaveIssue = $0 })
+            DraftStrings.leaveIssue, isPresented: Binding(get: { m.showLeaveIssue }, set: { m.showLeaveIssue = $0 })
         ) {
-            Button("Save for later") { m.leaveIssue(discard: false) }
-            Button("Discard changes", role: .destructive) { m.leaveIssue(discard: true) }
-            Button("Keep editing", role: .cancel) {}
+            Button(DraftStrings.saveLater) { m.leaveIssue(discard: false) }
+            Button(DraftStrings.discardChanges, role: .destructive) { m.leaveIssue(discard: true) }
+            Button(DraftStrings.keepEditing, role: .cancel) {}
         } message: {
-            Text("Save the issue and attachments on this phone or discard your changes.")
+            Text(DraftStrings.leaveInfo)
         }
         .overlay { if phase != .active { Color.white.ignoresSafeArea() } }
         .alert(
-            "Draft not saved",
+            DraftStrings.notSaved,
             isPresented: Binding(
                 get: {
                     m.draftExit != nil && m.signedIn && workspace.signedIn && !workspace.updateRequired && !m.locked
                 }, set: { if !$0 { m.draftExit = nil } }), presenting: m.draftExit
         ) { review in
-            Button("Keep editing", role: .cancel) {}
-            Button("Leave without saving", role: .destructive) { m.leaveFailedDraft(review) }
+            Button(DraftStrings.keepEditing, role: .cancel) {}
+            Button(DraftStrings.leaveWithoutSaving, role: .destructive) { m.leaveFailedDraft(review) }
         } message: { _ in
-            Text("Leaving loses your latest edits. Any earlier draft stays on this phone.")
+            Text(DraftStrings.loseEdits)
         }
-        .alert("Discard report edits?", isPresented: Binding(get: { m.showDiscard }, set: { m.showDiscard = $0 })) {
-            Button("Keep editing", role: .cancel) {}
-            Button("Discard edits", role: .destructive) { m.leaveEditor() }
+        .alert(
+            DraftStrings.discardEditsQuestion,
+            isPresented: Binding(get: { m.showDiscard }, set: { m.showDiscard = $0 })
+        ) {
+            Button(DraftStrings.keepEditing, role: .cancel) {}
+            Button(DraftStrings.discardEdits, role: .destructive) { m.leaveEditor() }
         } message: {
-            Text("Your changes have not been sent.")
+            Text(DraftStrings.unsent)
         }
         .fullScreenCover(item: $gallery) { selection in
             EvidenceViewer(workspace: workspace, source: selection) { gallery = nil }
@@ -402,7 +408,7 @@ struct FieldScreen: View {
                 focus = nil
             } label: {
                 toolbarIcon("keyboard.chevron.compact.down")
-            }.accessibilityLabel("Hide keyboard").accessibilityIdentifier("dismiss-keyboard")
+            }.accessibilityLabel(CommonStrings.hideKeyboard).accessibilityIdentifier("dismiss-keyboard")
         }
     }
 
@@ -410,7 +416,8 @@ struct FieldScreen: View {
         HStack(spacing: 8) {
             Image("LaunchMark").renderingMode(.original).resizable().frame(width: 34, height: 34)
                 .clipShape(RoundedRectangle(cornerRadius: 9)).accessibilityHidden(true)
-            Text("DuctDelta").font(.custom("Geist-SemiBold", size: 23)).tracking(-1).foregroundStyle(Color.ink)
+            Text(AccountStrings.appName).font(.custom("Geist-SemiBold", size: 23)).tracking(-1).foregroundStyle(
+                Color.ink)
         }
     }
 
@@ -421,14 +428,14 @@ struct FieldScreen: View {
                     m.back()
                 } label: {
                     toolbarIcon("chevron.left")
-                }.accessibilityLabel("Back")
+                }.accessibilityLabel(CommonStrings.back)
                 if route.page == .find {
-                    input("q", "Find a job", "Find a job", done: m.retryLookup).padding(.vertical, 4)
+                    input("q", Page.find.title, Page.find.title, done: m.retryLookup).padding(.vertical, 4)
                 } else if m.visitTarget != nil {
                     ViewThatFits(in: .horizontal) {
-                        copy("Diagnosis", .ink, 18, true).fixedSize(horizontal: true, vertical: true)
-                        copy("Visit", .ink, 18, true)
-                    }.frame(maxWidth: .infinity, alignment: .leading).accessibilityLabel("Diagnosis")
+                        copy(Page.visit.title, .ink, 18, true).fixedSize(horizontal: true, vertical: true)
+                        copy(CommonStrings.visit, .ink, 18, true)
+                    }.frame(maxWidth: .infinity, alignment: .leading).accessibilityLabel(Page.visit.title)
                 } else {
                     copy(route.page.title, .ink, 18, true)
                 }
@@ -442,7 +449,7 @@ struct FieldScreen: View {
                     m.go(.find, "", field("assigned"))
                 } label: {
                     toolbarIcon("magnifyingglass")
-                }.accessibilityLabel("Find a job")
+                }.accessibilityLabel(Page.find.title)
             }
             if let target = m.visitTarget {
                 VisitMenu(m: m, target: target)
@@ -451,13 +458,14 @@ struct FieldScreen: View {
                     m.perform { try await m.refresh() }
                 } label: {
                     toolbarIcon("arrow.clockwise")
-                }.accessibilityLabel("Refresh")
+                }.accessibilityLabel(CommonStrings.refresh)
             }
         }.padding(.horizontal, 8).frame(minHeight: 54)
         let saved = workspace.savedDetail(route, data)
         if route.page != .sync && (workspace.offline || !workspace.queue.isEmpty) {
             let status =
-                workspace.queue.isEmpty && !saved.isEmpty ? "Offline" : workspace.counts.status(workspace.offline)
+                workspace.queue.isEmpty && !saved.isEmpty
+                ? CommonStrings.offline : workspace.counts.status(workspace.offline)
             SyncStrip(status: status, saved: saved) { m.go(.sync) }
                 .zIndex(1)
         } else if !saved.isEmpty {
@@ -537,7 +545,7 @@ struct FieldScreen: View {
                     } label: {
                         Image(systemName: "xmark.circle.fill").frame(width: 48, height: 48).contentShape(
                             Rectangle())
-                    }.accessibilityLabel("Clear search").accessibilityIdentifier("clear-" + name)
+                    }.accessibilityLabel(CommonStrings.clearSearch).accessibilityIdentifier("clear-" + name)
                 }
             }
             .frame(minHeight: 55).background(Color.white, in: RoundedRectangle(cornerRadius: 14))
@@ -580,7 +588,7 @@ struct FieldScreen: View {
             }
         }
         if m.codeSent {
-            if !typing { heading("Check your email", 32) }
+            if !typing { heading(SignInStrings.checkEmail, 32) }
             HStack(spacing: 8) {
                 if typing {
                     Button {
@@ -589,11 +597,11 @@ struct FieldScreen: View {
                     } label: {
                         Image(systemName: "chevron.left").frame(width: 48, height: 48).background(
                             Color.sky, in: Circle())
-                    }.accessibilityLabel("Change email")
+                    }.accessibilityLabel(SignInStrings.changeEmail)
                 }
                 copy(field("email"), .ink, 17, true)
             }
-            input("code", "Email code", "6 digits", done: { m.login() })
+            input("code", SignInStrings.code, SignInStrings.length, done: { m.login() })
             if !m.error.isEmpty {
                 warning(layout.feedback(m.error), danger: true)
             } else {
@@ -601,48 +609,50 @@ struct FieldScreen: View {
             }
             if layout.showVerify {
                 action(
-                    m.verifySeconds > 0 ? "Retry in \(m.verifySeconds) s" : "Verify & sign in",
+                    m.verifySeconds > 0 ? CommonStrings.retryIn(m.verifySeconds) : SignInStrings.verify,
                     enabled: field("code").count == 6 && m.verifySeconds == 0
                 ) { m.login() }
             }
             if m.resendSeconds > 0 {
-                copy("Resend in \(m.resendSeconds) s", .muted, 15, true)
+                copy(SignInStrings.resendIn(m.resendSeconds), .muted, 15, true)
             } else {
-                link("Send a new code", "envelope") { m.login(resend: true) }
+                link(SignInStrings.resend, "envelope") { m.login(resend: true) }
             }
-            if !typing { link("Change email", "pencil") { m.back() } }
+            if !typing { link(SignInStrings.changeEmail, "pencil") { m.back() } }
         } else {
             if workspace.serverChanged {
                 if layout.showWelcome {
-                    heading("Server changed", 30)
+                    heading(SignInStrings.serverChanged, 30)
                     copy(
-                        "Keep this app installed. Ask your lead to restore the original server connection to finish earlier work.",
+                        SignInStrings.restoreEarlier,
                         .ink, 17)
                 } else {
-                    warning("Server changed. Earlier work needs the original server.")
+                    warning(SignInStrings.needsOriginal)
                 }
             } else if layout.showWelcome {
-                heading("Welcome back", 34)
-                copy("Enter your work email to receive a sign-in code.", .muted, 17)
+                heading(SignInStrings.welcome, 34)
+                copy(SignInStrings.instructions, .muted, 17)
             }
-            input("email", "Work email", narrow ? "me@work.test" : "you@company.com", done: { m.login() })
+            input(
+                "email", SignInStrings.email, narrow ? SignInStrings.compactExample : SignInStrings.example,
+                done: { m.login() })
             if !m.error.isEmpty { warning(layout.feedback(m.error), danger: true) }
             action(
-                m.resendSeconds > 0 ? "Retry in \(m.resendSeconds) s" : "Send code",
+                m.resendSeconds > 0 ? CommonStrings.retryIn(m.resendSeconds) : SignInStrings.send,
                 enabled: m.resendSeconds == 0 && !field("email").isEmpty
             ) { m.login() }
         }
         if focus == nil {
-            link("No invite or code?", "questionmark.circle") { signInHelp.toggle() }
+            link(SignInStrings.missingCode, "questionmark.circle") { signInHelp.toggle() }
             if signInHelp {
                 copy(
-                    "Check your work email and spam folder. Ask your company administrator to check your invitation."
+                    SignInStrings.checkInvite
                 )
-                action("Email your administrator", primary: false) {
+                action(SignInStrings.emailAdmin, primary: false) {
                     if let url = URL(string: "mailto:?subject=DuctDelta%20invitation") {
                         openURL(url) { accepted in
                             if !accepted {
-                                m.error = "Couldn’t open email. Contact your company administrator directly."
+                                m.error = SignInStrings.mailUnavailable
                             }
                         }
                     }
@@ -658,9 +668,9 @@ struct FieldScreen: View {
                 LoadingDetail(workspace: workspace, route: route)
             }
             if route.page == .day && !m.busy {
-                link("History", "clock.arrow.circlepath") { m.go(.history, "", field("assigned")) }
+                link(Page.history.title, "clock.arrow.circlepath") { m.go(.history, "", field("assigned")) }
             }
-            if !m.busy { action("Try again") { m.perform { try await m.load() } } }
+            if !m.busy { action(CommonStrings.tryAgain) { m.perform { try await m.load() } } }
         } else {
             switch route.page {
             case .day: jobs
@@ -683,7 +693,7 @@ private struct LoadingDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            copy("Checking for updates…", .muted, 15)
+            copy(CommonStrings.checkingUpdates, .muted, 15)
             if let preview {
                 kicker(preview.stamp)
                 heading(preview.title, 27)

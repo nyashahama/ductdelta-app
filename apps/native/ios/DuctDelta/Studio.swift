@@ -124,7 +124,7 @@ func link(
                 .accessibilityHidden(true)
         }.frame(maxWidth: .infinity, minHeight: 52).contentShape(Rectangle())
     }.buttonStyle(.plain).accessibilityLabel(title).accessibilityValue(
-        [expanded.map { $0 ? "Expanded" : "Collapsed" } ?? "", detail].joinedNonEmpty())
+        [expanded.map { $0 ? CommonStrings.expanded : CommonStrings.collapsed } ?? "", detail].joinedNonEmpty())
 }
 
 func warning(_ message: String, danger: Bool = false) -> some View {
@@ -208,7 +208,7 @@ struct Confirm: View {
     var body: some View {
         trigger.alert(text + "?", isPresented: $showing) {
             Button(text, role: danger ? .destructive : nil, action: confirm)
-            Button("Go back", role: .cancel) {}
+            Button(CommonStrings.goBack, role: .cancel) {}
         } message: {
             Text([removalContext ?? "", detail].joinedNonEmpty("\n\n"))
         }
@@ -254,7 +254,7 @@ struct CopyButton: View {
         self.text = text
     }
     var body: some View {
-        action(copied ? "Copied" : title, primary: false, symbol: "doc.on.doc") {
+        action(copied ? CommonStrings.copied : title, primary: false, symbol: "doc.on.doc") {
             copied = copyLocally(text)
         }
     }

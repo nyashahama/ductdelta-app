@@ -162,7 +162,10 @@ private fun FieldModel.FieldApp() {
             title = { Heading(transferProgress, 20) },
             text = { LinearProgressIndicator(Modifier.fillMaxWidth()) },
             confirmButton = {
-                AlertChoice(if (route.page == Page.IDENTIFY) "Cancel scan" else "Stop sending") {
+                AlertChoice(
+                    if (route.page == Page.IDENTIFY) CommonStrings.cancelScan
+                    else CommonStrings.stopSending
+                ) {
                     stopTransfer()
                 }
             },
@@ -170,15 +173,17 @@ private fun FieldModel.FieldApp() {
     if (showLeaveIssue)
         FieldAlert(
             onDismissRequest = { showLeaveIssue = false },
-            title = { Heading("Leave this issue?") },
-            text = {
-                Copy("Save the issue and attachments on this phone or discard your changes.")
-            },
+            title = { Heading(DraftStrings.leaveIssue) },
+            text = { Copy(DraftStrings.leaveInfo) },
             confirmButton = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Action("Save for later") { leaveIssue(false) }
-                    Action("Keep editing", false) { showLeaveIssue = false }
-                    AlertChoice("Discard changes", Modifier.fillMaxWidth(), danger = true) {
+                    Action(DraftStrings.saveLater) { leaveIssue(false) }
+                    Action(DraftStrings.keepEditing, false) { showLeaveIssue = false }
+                    AlertChoice(
+                        DraftStrings.discardChanges,
+                        Modifier.fillMaxWidth(),
+                        danger = true,
+                    ) {
                         leaveIssue(true)
                     }
                 }
@@ -188,30 +193,28 @@ private fun FieldModel.FieldApp() {
     if (unsaved != null && signedIn && workspace.signedIn && !workspace.updateRequired && !locked)
         FieldAlert(
             onDismissRequest = { draftExit = null },
-            title = { Heading("Draft not saved") },
-            text = {
-                Copy("Leaving loses your latest edits. Any earlier draft stays on this phone.")
-            },
+            title = { Heading(DraftStrings.notSaved) },
+            text = { Copy(DraftStrings.loseEdits) },
             confirmButton = {
-                AlertChoice("Leave without saving", danger = true) {
+                AlertChoice(DraftStrings.leaveWithoutSaving, danger = true) {
                     leaveFailedDraft(unsaved)
                     draftExit = null
                 }
             },
-            dismissButton = { AlertChoice("Keep editing") { draftExit = null } },
+            dismissButton = { AlertChoice(DraftStrings.keepEditing) { draftExit = null } },
         )
     if (showDiscard)
         FieldAlert(
             onDismissRequest = { showDiscard = false },
-            title = { Heading("Discard report edits?") },
-            text = { Copy("Your changes have not been sent.") },
+            title = { Heading(DraftStrings.discardEditsQuestion) },
+            text = { Copy(DraftStrings.unsent) },
             confirmButton = {
-                AlertChoice("Discard edits", danger = true) {
+                AlertChoice(DraftStrings.discardEdits, danger = true) {
                     showDiscard = false
                     leaveEditor()
                 }
             },
-            dismissButton = { AlertChoice("Keep editing") { showDiscard = false } },
+            dismissButton = { AlertChoice(DraftStrings.keepEditing) { showDiscard = false } },
         )
     revision // recompose the shell after a workspace transaction
     val header: @Composable () -> Unit = {
@@ -226,7 +229,9 @@ private fun FieldModel.FieldApp() {
                 ) {
                     val target = visitTarget
                     if (nested) {
-                        IconButton({ back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                        IconButton({ back() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, CommonStrings.back)
+                        }
                         val shortTitle =
                             target != null &&
                                 with(LocalDensity.current) {
@@ -235,11 +240,16 @@ private fun FieldModel.FieldApp() {
                                 }
                         if (page == Page.FIND)
                             Box(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                                Input("q", "Find a job", "Find a job", onSearch = ::retryLookup)
+                                Input(
+                                    "q",
+                                    Page.FIND.title,
+                                    Page.FIND.title,
+                                    onSearch = ::retryLookup,
+                                )
                             }
                         else if (shortTitle)
                             Copy(
-                                "Visit",
+                                CommonStrings.visit,
                                 Ink,
                                 18,
                                 true,
@@ -257,25 +267,25 @@ private fun FieldModel.FieldApp() {
                     }
                     if (!nested || page == Page.HISTORY) {
                         IconButton({ go(Page.FIND, context = field("assigned")) }) {
-                            Icon(Icons.Default.Search, "Find a job", tint = Ink)
+                            Icon(Icons.Default.Search, Page.FIND.title, tint = Ink)
                         }
                     }
                     if (target != null) VisitMenu(target)
                     else if (page != Page.READING && page != Page.FIND)
                         IconButton({ perform { refresh() } }) {
-                            Icon(Icons.Default.Refresh, "Refresh", tint = Blue)
+                            Icon(Icons.Default.Refresh, CommonStrings.refresh, tint = Blue)
                         }
                 }
             }
             val saved = workspace.savedDetail(route, record)
             if (page != Page.SYNC && (workspace.offline || workspace.queue.isNotEmpty())) {
                 val status =
-                    if (workspace.queue.isEmpty() && saved.isNotEmpty()) "Offline"
+                    if (workspace.queue.isEmpty() && saved.isNotEmpty()) CommonStrings.offline
                     else workspace.counts.status(workspace.offline)
                 Column(
                     Modifier.fillMaxWidth()
                         .background(Navy)
-                        .clickable(role = Role.Button, onClickLabel = "Review changes in Sync") {
+                        .clickable(role = Role.Button, onClickLabel = CommonStrings.reviewChanges) {
                             go(Page.SYNC)
                         }
                         .heightIn(min = 48.dp)
@@ -315,7 +325,7 @@ private fun FieldModel.FieldApp() {
         if (!scrollHeader) header()
         if (busy && (!opening || workspace.updateRequired))
             LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (checkingPlan) Copy("Checking the office plan…", size = 15)
+        if (checkingPlan) Copy(CommonStrings.checkingPlan, size = 15)
         val scroll = rememberScrollState()
         var manualViewport by remember(scroll) { mutableStateOf<ManualViewport?>(null) }
         val measureList =
@@ -397,15 +407,13 @@ private fun FieldModel.FieldApp() {
                     if (
                         !workspace.updateRequired &&
                             notice.isNotEmpty() &&
-                            !(page == Page.VISIT && notice == "Saved")
+                            !(page == Page.VISIT && notice == CommonStrings.saved)
                     )
                         Panel(Sky) { Copy(notice, OnSecondary, 15, true) }
                     when {
                         origin.isEmpty() -> {
-                            Heading("Setup incomplete")
-                            Copy(
-                                "This build needs a valid DuctDelta server address. Contact your administrator."
-                            )
+                            Heading(AccountStrings.setupIncomplete)
+                            Copy(AccountStrings.missingServer)
                         }
                         workspace.updateRequired -> UpdateGate()
                         opening -> {
@@ -424,7 +432,7 @@ private fun FieldModel.FieldApp() {
                                     strokeWidth = 3.dp,
                                 )
                                 Text(
-                                    "Checking access and saved work…",
+                                    AccountStrings.checking,
                                     fontFamily = Face,
                                     fontSize = 16.sp,
                                     color = Muted,
@@ -432,7 +440,7 @@ private fun FieldModel.FieldApp() {
                                 )
                             }
                         }
-                        locked -> Action("Retry") { start() }
+                        locked -> Action(CommonStrings.retry) { start() }
                         !signedIn -> Login(typing, signIn)
                         else ->
                             CompositionLocalProvider(
@@ -464,9 +472,9 @@ private fun FieldModel.FieldApp() {
                         .padding(12.dp, if (tight) 2.dp else 6.dp)
                 ) {
                     Action(
-                        "Retry saving draft",
+                        CommonStrings.retryDraft,
                         enabled = !busy,
-                        shortLabel = if (brief) "Retry draft" else null,
+                        shortLabel = if (brief) CommonStrings.retrySaving else null,
                     ) {
                         flush()
                     }
@@ -486,7 +494,7 @@ private fun Logo() {
     ) {
         Image(painterResource(R.drawable.launcher), null, Modifier.size(34.dp))
         Text(
-            "DuctDelta",
+            AccountStrings.appName,
             color = Ink,
             fontFamily = Face,
             fontSize = 23.sp,
@@ -521,18 +529,18 @@ private fun FieldModel.Login(typing: Boolean, insets: SignInInsets) {
     if (!codeSent) {
         if (workspace.serverChanged) {
             if (layout.showWelcome) {
-                Heading("Server changed", 30)
-                Copy(
-                    "Keep this app installed. Ask your lead to restore the original server connection to finish earlier work.",
-                    Ink,
-                    17,
-                )
-            } else Alert("Server changed. Earlier work needs the original server.")
+                Heading(SignInStrings.serverChanged, 30)
+                Copy(SignInStrings.restoreEarlier, Ink, 17)
+            } else Alert(SignInStrings.needsOriginal)
         } else if (layout.welcomeForEmail(error.isNotEmpty())) {
-            Heading("Welcome back", 34)
-            Copy("Enter your work email to receive a sign-in code.", size = 17)
+            Heading(SignInStrings.welcome, 34)
+            Copy(SignInStrings.instructions, size = 17)
         }
-        WorkEmail(insets, layout.brief, if (compactCode) "me@work.test" else "you@company.com")
+        WorkEmail(
+            insets,
+            layout.brief,
+            if (compactCode) SignInStrings.compactExample else SignInStrings.example,
+        )
         if (error.isNotEmpty()) {
             if (layout.brief)
                 Copy(
@@ -545,44 +553,47 @@ private fun FieldModel.Login(typing: Boolean, insets: SignInInsets) {
             else Alert(error, true)
         }
         Action(
-            if (resendSeconds > 0) "Retry in $resendSeconds s" else "Send code",
+            if (resendSeconds > 0) CommonStrings.retryIn(resendSeconds) else SignInStrings.send,
             enabled = !busy && resendSeconds == 0 && field("email").isNotBlank(),
         ) {
             login()
         }
     } else {
-        if (!typing) Heading("Check your email", 32)
+        if (!typing) Heading(SignInStrings.checkEmail, 32)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (typing)
                 IconButton({ back() }, enabled = !busy) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Change email", tint = Blue)
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        SignInStrings.changeEmail,
+                        tint = Blue,
+                    )
                 }
             Copy(field("email"), Ink, 17, true)
         }
-        Input("code", "Email code", "6 digits") { login() }
+        Input("code", SignInStrings.code, SignInStrings.length) { login() }
         if (error.isNotEmpty()) Alert(layout.feedback(error), true)
         else Copy(layout.expiry, Muted, 15)
         if (layout.showVerify)
             Action(
-                if (verifySeconds > 0) "Retry in $verifySeconds s" else "Verify & sign in",
+                if (verifySeconds > 0) CommonStrings.retryIn(verifySeconds)
+                else SignInStrings.verify,
                 enabled = !busy && field("code").length == 6 && verifySeconds == 0,
             ) {
                 login()
             }
-        if (resendSeconds > 0) Copy("Resend in $resendSeconds s", Muted, 15, true)
-        else Link("Send a new code", Icons.Default.Email) { login(true) }
-        if (!typing) Link("Change email", Icons.Default.Edit) { back() }
+        if (resendSeconds > 0) Copy(SignInStrings.resendIn(resendSeconds), Muted, 15, true)
+        else Link(SignInStrings.resend, Icons.Default.Email) { login(true) }
+        if (!typing) Link(SignInStrings.changeEmail, Icons.Default.Edit) { back() }
     }
     if (!typing) {
-        Link("No invite or code?", Icons.Default.Info) { help = !help }
+        Link(SignInStrings.missingCode, Icons.Default.Info) { help = !help }
         if (help) {
-            Copy(
-                "Check your work email and spam folder. Ask your company administrator to check your invitation."
-            )
-            Action("Email your administrator", false) {
+            Copy(SignInStrings.checkInvite)
+            Action(SignInStrings.emailAdmin, false) {
                 runCatching {
                         context.startActivity(
                             Intent(
@@ -591,7 +602,7 @@ private fun FieldModel.Login(typing: Boolean, insets: SignInInsets) {
                             )
                         )
                     }
-                    .onFailure { error = "Contact your company administrator directly." }
+                    .onFailure { error = SignInStrings.contactDirectly }
             }
         }
         DataUse()
@@ -614,7 +625,7 @@ private fun LoadingDetail(workspace: Workspace, route: Route) {
             }
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Copy("Checking for updates…", Muted, 15)
+        Copy(CommonStrings.checkingUpdates, Muted, 15)
         preview?.let {
             Kicker(it.stamp)
             Heading(it.title, 27)
@@ -631,10 +642,10 @@ private fun FieldModel.Content(page: Page, revision: Int) {
         if (busy && page in listOf(Page.JOB, Page.REPORT, Page.VISIT, Page.LOG))
             LoadingDetail(workspace, route)
         if (page == Page.DAY && !busy)
-            Link("History", Icons.Default.DateRange) {
+            Link(Page.HISTORY.title, Icons.Default.DateRange) {
                 go(Page.HISTORY, context = field("assigned"))
             }
-        if (!busy) Action("Try again") { perform { load() } }
+        if (!busy) Action(CommonStrings.tryAgain) { perform { load() } }
         return
     }
     when (page) {

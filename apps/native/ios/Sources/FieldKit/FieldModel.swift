@@ -183,21 +183,21 @@ final class FieldModel {
         guard let link = pendingLink, restored, foreground, !busy else { return }
         pendingLink = nil
         guard workspace.signedIn, !workspace.updateRequired else {
-            if !workspace.signedIn { notice = "Sign in, then open the link again." }
+            if !workspace.signedIn { notice = AccountStrings.linkSignIn }
             return
         }
         guard link.epoch == nil || link.epoch == workspace.epoch else { return }
         guard !photo.pending, !editChanged, !showDiscard, !showLeaveIssue, draftExit == nil,
             route.page != .start || !issueChanged
         else {
-            notice = "Finish reviewing your changes, then open the link again."
+            notice = AccountStrings.finishReview
             return
         }
         let epoch = workspace.epoch
         perform { [self] in
             guard epoch == workspace.epoch, flush() else { return }
             guard let next = try await workspace.resolveLink(link.address, scheme: link.scheme) else {
-                notice = "This link is unavailable for this account."
+                notice = AccountStrings.linkUnavailable
                 return
             }
             guard epoch == workspace.epoch else { return }
@@ -250,7 +250,7 @@ final class FieldModel {
     }
     private(set) var draftWriteFailed = false
     var draftExit: DraftExit?
-    private let draftFailureMessage = "Couldn't save this draft. Free some space and try again."
+    private let draftFailureMessage = DraftStrings.noSpace
     private var pendingSave: Task<Void, Never>?
 
     init(workspace: Workspace, specs: [String: UnitSpec]) {
@@ -306,8 +306,8 @@ final class FieldModel {
                     actionRetryUntil = Int(Date().timeIntervalSince1970) + actionWait
                 }
                 error = issue.message
-            } catch is URLError { error = "No connection. Check your network and try again." } catch {
-                self.error = "Couldn’t complete this action. Check your entries and try again."
+            } catch is URLError { error = CommonStrings.connection } catch {
+                self.error = CommonStrings.actionFailed
             }
         }
     }
@@ -365,7 +365,7 @@ final class FieldModel {
 
     func field(_ name: String) -> String { fields[name]?.trimmed ?? "" }
     func required(_ key: String, _ label: String) throws -> String {
-        guard !field(key).isEmpty else { throw ServiceError("Enter \(label).") }
+        guard !field(key).isEmpty else { throw ServiceError(CommonStrings.enter(label)) }
         return field(key)
     }
     func set(_ name: String, _ value: String) {
@@ -445,9 +445,9 @@ final class FieldModel {
             let email = field("email").lowercased()
             let code = codeSent && !resend ? field("code") : ""
             guard email.range(of: #"^[^\s@]+@[^\s@]+\.[^\s@]+$"#, options: .regularExpression) != nil else {
-                throw ServiceError("Enter a valid work email.")
+                throw ServiceError(SignInStrings.invalidEmail)
             }
-            if codeSent && !resend && code.count != 6 { throw ServiceError("Enter all six digits.") }
+            if codeSent && !resend && code.count != 6 { throw ServiceError(SignInStrings.invalidCode) }
             loginTime = Int(Date().timeIntervalSince1970)
             if (code.isEmpty ? resendSeconds : verifySeconds) > 0 { return }
             do { try await workspace.authenticate(email, code: code) } catch let issue as ServiceError {
@@ -477,7 +477,7 @@ final class FieldModel {
             signedIn = false
             reset()
             if try await !workspace.signOut() {
-                notice = "Signed out on this phone. Review signed-in devices when you reconnect."
+                notice = SignInStrings.signedOut
             }
         }
     }
@@ -519,7 +519,7 @@ final class FieldModel {
             if !workspace.signedIn {
                 streamFailed(error)
             } else if showing() {
-                self.error = (error as? ServiceError)?.message ?? "Couldn’t check your workday. Try again."
+                self.error = (error as? ServiceError)?.message ?? DayStrings.unavailable
             }
         }
     }
@@ -652,7 +652,7 @@ final class FieldModel {
         _ next: Route, replace: Bool = false, review: RepairStart? = nil, keepParent: Bool = false,
         cachedDay: Bool = false, savedJob: Record? = nil
     ) async throws {
-        guard !photo.pending else { throw ServiceError("Use or discard the photo first.") }
+        guard !photo.pending else { throw ServiceError(MediaStrings.reviewPhoto) }
         if next.page == .repair, let item = workspace.corrections(for: next.id).first,
             let job = try? workspace.cached("/jobs/" + next.id),
             job.str("asset_id") == next.context, job.int("version") == next.version
@@ -664,7 +664,7 @@ final class FieldModel {
             guard next == review.target, next.version > 0, review.job.obj("asset").id == next.context,
                 visitWritable(review.job, review.visit, user.id, workspace.queue),
                 acceptedProposal(review.visit) != nil
-            else { throw ServiceError("Review the current diagnosis before recording a repair.") }
+            else { throw ServiceError(ReportStrings.reviewDiagnosis) }
         }
         guard flush() else { return }
         if [.library, .find, .history].contains(route.page) { browsing[route] = (fields, results, searchPath) }
@@ -729,14 +729,14 @@ final class FieldModel {
 
     func saveCorrection() async throws {
         guard let item = correction, route == Route(.correct, item.id, item.job) else {
-            throw ServiceError("Review the unsent report in Sync.")
+            throw ServiceError(ReportStrings.reviewUnsent)
         }
         let result = field("result")
         let row = try workspace.correct(item, correctionEpoch, result, field(result))
         correction = nil
         clearForm()
         if workspace.offline {
-            notice = "Saved on this phone. Waiting to sync."
+            notice = SyncStrings.saved
             try await open(Route(.sync, row.id), replace: true)
         } else {
             try await finishSave([row], Route(.report, row.obj("body").obj("fix_record").id))
@@ -890,7 +890,7 @@ final class FieldModel {
                 do {
                     let job = try await workspace.get("/jobs/" + route.context)
                     guard !job.id.isEmpty, job.id == route.context else {
-                        throw ServiceError("Return to the current work order.")
+                        throw ServiceError(JobStrings.returnToJob)
                     }
                     currentWork = job
                     // Lock a superseded check even if the subsequent visit read fails.
@@ -911,7 +911,7 @@ final class FieldModel {
                     workspace.readableReport(row, id)
                 }
                 guard workspace.readableReport(fromServer, id) else {
-                    throw ServiceError("This report is no longer available.", status: 403)
+                    throw ServiceError(ReportStrings.unavailable, status: 403)
                 }
             } else {
                 fromServer = try await workspace.get(path, save: cacheable)
@@ -931,7 +931,7 @@ final class FieldModel {
         }
         if let selected = devices.review, workspace.deviceReview(fromServer, selected.target.id) != selected {
             devices.review = nil
-            notice = "The device list changed. Review it before signing out a device."
+            notice = DevicesStrings.listChanged
         }
         let detail = [Page.report, .edit, .log, .unit, .job, .visit, .reading, .evidence].contains(route.page)
         guard
@@ -941,7 +941,7 @@ final class FieldModel {
         else {
             record = [:]
             results = [:]
-            throw ServiceError("This record does not match the visit.")
+            throw ServiceError(JobStrings.wrongVisit)
         }
         if route.page == .log {
             currentWork = (try? workspace.cached("/jobs/" + route.context)) ?? [:]
@@ -957,7 +957,7 @@ final class FieldModel {
                 record = [:]
                 results = [:]
                 reportLinks = nil
-                throw ServiceError("The job or original equipment changed. Return to the work order.")
+                throw ServiceError(JobStrings.originalUnitChanged)
             }
             if let source = reportLinks?.source, let verified = source.verified(data, workspace.profile) {
                 data = verified
@@ -988,7 +988,7 @@ final class FieldModel {
                 _ = try await workspace.get("/sessions/" + visit.id)
             }
             guard selected == route, workspace.earlierRepair(selected) != nil else {
-                throw ServiceError("The visit changed. Return to the work order to review it.")
+                throw ServiceError(JobStrings.visitChanged)
             }
             record = data
             return
@@ -1006,7 +1006,7 @@ final class FieldModel {
             else {
                 record = [:]
                 results = [:]
-                throw ServiceError("This assignment or unit changed. Return to the work order to review it.")
+                throw ServiceError(JobStrings.assignmentChanged)
             }
         }
         if route.page == .edit, workspace.newerReport(data, record) { competingEdit = data }
@@ -1023,7 +1023,7 @@ final class FieldModel {
         }
         if data.flag("pending") && !initialRepair && ![Page.job, .identify].contains(route.page) {
             record = [:]
-            throw ServiceError("Sync the outstanding changes before continuing this job.")
+            throw ServiceError(JobStrings.syncRequired)
         }
         if [.edit, .report, .repair].contains(route.page) {
             copyResult = nil
@@ -1081,7 +1081,7 @@ final class FieldModel {
             }
             results = [:]
             searchPath = key.path
-            lookupFailure = (error as? ServiceError)?.message ?? "Couldn’t check these jobs. Try again."
+            lookupFailure = (error as? ServiceError)?.message ?? JobStrings.searchFailed
         }
     }
 
@@ -1134,7 +1134,7 @@ final class FieldModel {
             do {
                 data = try await workspace.get(request)
                 if route.page == .library && data.str("equipment_model_id") != libraryModel {
-                    throw ServiceError("These results don't match the selected model. Try again.")
+                    throw ServiceError(JobStrings.wrongModel)
                 }
                 deniedSearch.remove(base)
             } catch {
@@ -1187,9 +1187,9 @@ final class FieldModel {
         }
         notice =
             waiting.isEmpty
-            ? "Saved"
+            ? CommonStrings.saved
             : waiting.allSatisfy({ $0["speech_after"] != nil })
-                ? "Recording saved. Waiting for a transcript." : "Saved on this phone. Waiting to sync."
+                ? MediaStrings.waiting : SyncStrings.saved
         let receipt = destination.page == .report ? waiting.first.map { Route(.sync, $0.id) } : nil
         try await open(receipt ?? destination, replace: true)
     }
@@ -1242,7 +1242,7 @@ final class FieldModel {
             let data = try await workspace.get(
                 query("/equipment-models", [("q", field("modelQuery"))]), save: false)
             modelOptions = data.rows("items")
-            if modelOptions.isEmpty { notice = "No matching models." }
+            if modelOptions.isEmpty { notice = JobStrings.noModels }
         }
     }
     func clearManualSearch() {

@@ -102,10 +102,10 @@ private fun FieldModel.FieldTabs(
     val scale = LocalDensity.current.fontScale
     val factor = minOf(scale, if (compact) 1.2f else 1.5f) / scale
     listOf(
-            Triple(Page.DAY, "Day", Icons.Default.DateRange),
-            Triple(Page.LIBRARY, "Library", Icons.AutoMirrored.Filled.List),
-            Triple(Page.PROFILE, "Profile", Icons.Default.Person),
-            Triple(Page.NEW, "New job", Icons.Default.Add),
+            Triple(Page.DAY, Page.DAY.title, Icons.Default.DateRange),
+            Triple(Page.LIBRARY, Page.LIBRARY.title, Icons.AutoMirrored.Filled.List),
+            Triple(Page.PROFILE, Page.PROFILE.title, Icons.Default.Person),
+            Triple(Page.NEW, Page.NEW.title, Icons.Default.Add),
         )
         .forEach { (target, title, icon) ->
             val active = route.page == target

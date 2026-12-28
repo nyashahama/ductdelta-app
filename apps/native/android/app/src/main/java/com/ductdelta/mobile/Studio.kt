@@ -200,7 +200,9 @@ fun Link(
             .clip(rounded)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics {
-                if (expanded != null) stateDescription = if (expanded) "Expanded" else "Collapsed"
+                if (expanded != null)
+                    stateDescription =
+                        if (expanded) CommonStrings.expanded else CommonStrings.collapsed
             }
             .heightIn(min = 52.dp)
             .padding(vertical = 5.dp),
@@ -310,7 +312,7 @@ fun FieldModel.Input(
             },
             enabled = !busy,
         ) {
-            Icon(Icons.Default.Close, "Clear search")
+            Icon(Icons.Default.Close, CommonStrings.clearSearch)
         }
     }
     var focused by remember { mutableStateOf(false) }
@@ -577,6 +579,6 @@ fun Confirm(
                     confirm()
                 }
             },
-            dismissButton = { AlertChoice("Go back") { visible = false } },
+            dismissButton = { AlertChoice(CommonStrings.goBack) { visible = false } },
         )
 }

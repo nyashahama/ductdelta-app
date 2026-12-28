@@ -114,7 +114,7 @@ internal suspend fun Workspace.loadVisit(
         try {
             val order = get("/jobs/" + route.context)
             if (order.id.isEmpty() || order.id != route.context)
-                throw ServiceError(0, "Return to the current work order.")
+                throw ServiceError(0, JobStrings.returnToJob)
             order
         } catch (error: Exception) {
             publish(obj(), obj())
@@ -254,7 +254,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (!restored || !foreground || busy) return
         pendingLink = null
         if (!workspace.signedIn || workspace.updateRequired) {
-            if (!workspace.signedIn) notice = "Sign in, then open the link again."
+            if (!workspace.signedIn) notice = AccountStrings.linkSignIn
             return
         }
         if (link.epoch != null && link.epoch != workspace.epoch) return
@@ -266,14 +266,14 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 draftExit != null ||
                 route.page == Page.START && issueChanged
         ) {
-            notice = "Finish reviewing your changes, then open the link again."
+            notice = AccountStrings.finishReview
             return
         }
         val epoch = workspace.epoch
         perform {
             if (epoch != workspace.epoch || !flush()) return@perform
             val next = workspace.resolveLink(link.address, link.scheme)
-            if (next == null) notice = "This link is unavailable for this account."
+            if (next == null) notice = AccountStrings.linkUnavailable
             else if (epoch == workspace.epoch) openLink(next)
         }
     }
@@ -366,7 +366,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         private set
 
     var draftExit by mutableStateOf<DraftExit?>(null)
-    private val draftFailureMessage = "Couldn't save this draft. Free some space and try again."
+    private val draftFailureMessage = DraftStrings.noSpace
     val user
         get() = workspace.profile.obj("user")
 
@@ -423,10 +423,10 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                     error = e.message.orEmpty()
                 } catch (_: IOException) {
                     error =
-                        if (workspace.offline) "No connection. Check your network and try again."
-                        else "Couldn't open this data. Try again."
+                        if (workspace.offline) CommonStrings.connection
+                        else CommonStrings.openFailed
                 } catch (_: Exception) {
-                    error = "Couldn’t complete this action. Check your entries and try again."
+                    error = CommonStrings.actionFailed
                 } finally {
                     transferProgress = ""
                     if (signedIn && !workspace.signedIn) reset()
@@ -566,9 +566,9 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         val email = field("email").lowercase()
         val code = if (codeSent && !resend) field("code") else ""
         if (!android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches())
-            throw ServiceError(0, "Enter a valid work email.")
+            throw ServiceError(0, SignInStrings.invalidEmail)
         if (codeSent && !resend && !code.matches(Regex("[0-9]{6}")))
-            throw ServiceError(0, "Enter all six digits.")
+            throw ServiceError(0, SignInStrings.invalidCode)
         loginTime = Instant.now().epochSecond
         if ((if (code.isEmpty()) resendSeconds else verifySeconds) > 0) return@perform
         try {
@@ -597,8 +597,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     fun logout() = perform {
         signedIn = false
         reset()
-        if (!workspace.signOut())
-            notice = "Signed out on this phone. Review signed-in devices when you reconnect."
+        if (!workspace.signOut()) notice = SignInStrings.signedOut
     }
 
     suspend fun refresh(restoring: Boolean = false) {
@@ -652,8 +651,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             throw e
         } catch (e: Exception) {
             if (!workspace.signedIn) streamFailed(e)
-            else if (showing())
-                error = (e as? ServiceError)?.message ?: "Couldn’t check your workday. Try again."
+            else if (showing()) error = (e as? ServiceError)?.message ?: DayStrings.unavailable
         } finally {
             if (context.isActive && dayCheck == key) dayCheck = null
         }
@@ -808,7 +806,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         cachedDay: Boolean = false,
         savedJob: Record? = null,
     ) {
-        if (photo.pending) throw ServiceError(0, "Use or discard the photo first.")
+        if (photo.pending) throw ServiceError(0, MediaStrings.reviewPhoto)
         if (next.page == Page.REPAIR) {
             val item = workspace.corrections(next.id).firstOrNull()
             if (item != null) {
@@ -827,7 +825,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                     !visitWritable(review.job, review.visit, user.id, workspace.queue) ||
                     acceptedProposal(review.visit) == null)
         )
-            throw ServiceError(0, "Review the current diagnosis before recording a repair.")
+            throw ServiceError(0, ReportStrings.reviewDiagnosis)
         if (!flush()) return
         if (route.page in listOf(Page.LIBRARY, Page.FIND, Page.HISTORY))
             browsing[route] = Triple(fields, results, searchPath)
@@ -894,14 +892,14 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     suspend fun saveCorrection() {
         val item = correction
         if (item == null || route != Route(Page.CORRECT, item.id, item.job))
-            throw ServiceError(0, "Review the unsent report in Sync.")
+            throw ServiceError(0, ReportStrings.reviewUnsent)
         val result = field("result")
         val row = workspace.correct(item, correctionEpoch, result, field(result))
         correction = null
         editingResult = null
         clearForm()
         if (workspace.offline) {
-            notice = "Saved on this phone. Waiting to sync."
+            notice = SyncStrings.saved
             open(Route(Page.SYNC, row.id), replace = true)
         } else {
             finishSave(listOf(row), Route(Page.REPORT, row.obj("body").obj("fix_record").id))
@@ -1088,7 +1086,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                     val response =
                         workspace.get(path, save = cacheable) { workspace.readableReport(it, id) }
                     if (!workspace.readableReport(response, id))
-                        throw ServiceError(403, "This report is no longer available.")
+                        throw ServiceError(403, ReportStrings.unavailable)
                     response
                 } else workspace.get(path, save = cacheable)
             } catch (e: IOException) {
@@ -1109,7 +1107,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             selected != null && workspace.deviceReview(fromServer, selected.target.id) != selected
         ) {
             devices.review = null
-            notice = "The device list changed. Review it before signing out a device."
+            notice = DevicesStrings.listChanged
         }
         val detail =
             route.page in
@@ -1131,7 +1129,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         ) {
             record = obj()
             results = obj()
-            throw ServiceError(0, "This record does not match the visit.")
+            throw ServiceError(0, JobStrings.wrongVisit)
         }
         if (route.page == Page.LOG)
             currentWork =
@@ -1151,10 +1149,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 record = obj()
                 results = obj()
                 reportLinks = null
-                throw ServiceError(
-                    0,
-                    "The job or original equipment changed. Return to the work order.",
-                )
+                throw ServiceError(0, JobStrings.originalUnitChanged)
             }
             reportLinks?.source?.verified(data, workspace.profile)?.let { data = it }
         }
@@ -1188,10 +1183,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 )
                     workspace.get("/sessions/" + visit.id)
                 if (selected != route || workspace.earlierRepair(selected) == null)
-                    throw ServiceError(
-                        0,
-                        "The visit changed. Return to the work order to review it.",
-                    )
+                    throw ServiceError(0, JobStrings.visitChanged)
                 record = data
                 return
             }
@@ -1210,10 +1202,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         ) {
             record = obj()
             results = obj()
-            throw ServiceError(
-                0,
-                "This assignment or unit changed. Return to the work order to review it.",
-            )
+            throw ServiceError(0, JobStrings.assignmentChanged)
         }
         if (route.page == Page.EDIT && workspace.newerReport(data, record)) competingEdit = data
         record = data
@@ -1238,7 +1227,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             data.flag("pending") && !initialRepair && route.page !in listOf(Page.JOB, Page.IDENTIFY)
         ) {
             record = obj()
-            throw ServiceError(0, "Sync the outstanding changes before continuing this job.")
+            throw ServiceError(0, JobStrings.syncRequired)
         }
         if (route.page in listOf(Page.EDIT, Page.REPORT, Page.REPAIR)) {
             copyResult = null
@@ -1307,8 +1296,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 deniedSearch.add(key.path)
             results = obj()
             searchPath = key.path
-            lookupFailure =
-                (error as? ServiceError)?.message ?: "Couldn’t check these jobs. Try again."
+            lookupFailure = (error as? ServiceError)?.message ?: JobStrings.searchFailed
         } finally {
             if (showing()) checkingJobs = false
         }
@@ -1367,10 +1355,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             try {
                 val answer = workspace.get(request)
                 if (route.page == Page.LIBRARY && answer.str("equipment_model_id") != libraryModel)
-                    throw ServiceError(
-                        0,
-                        "These results don't match the selected model. Try again.",
-                    )
+                    throw ServiceError(0, JobStrings.wrongModel)
                 deniedSearch.remove(base)
                 answer
             } catch (e: IOException) {
@@ -1428,10 +1413,9 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 return
             }
         notice =
-            if (waiting.isEmpty()) "Saved"
-            else if (waiting.all { it.has("speech_after") })
-                "Recording saved. Waiting for a transcript."
-            else "Saved on this phone. Waiting to sync."
+            if (waiting.isEmpty()) CommonStrings.saved
+            else if (waiting.all { it.has("speech_after") }) MediaStrings.waiting
+            else SyncStrings.saved
         open(
             if (waiting.isNotEmpty() && destination.page == Page.REPORT)
                 Route(Page.SYNC, waiting.first().id)
@@ -1504,7 +1488,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         val data =
             workspace.get(query("/equipment-models", "q" to field("modelQuery")), save = false)
         modelOptions = data.rows("items")
-        if (modelOptions.isEmpty()) notice = "No matching models."
+        if (modelOptions.isEmpty()) notice = JobStrings.noModels
     }
 
     fun clearManualSearch() {
