@@ -96,7 +96,7 @@ func unsentStepFields(_ fields: [String: String], _ card: Record?, _ proposal: P
             guard !current.contains(name), let value = fields[name]?.trimmed, !value.isEmpty else { continue }
             names.append(name)
             let choice = ["skip", "feedback", "proposal-reason"].contains(key)
-            lines.append(label + " · " + (choice ? value.words : value))
+            lines.append(label + " · " + (choice ? VisitStrings.reason(value).fallback(value) : value))
         }
         return names.isEmpty ? nil : UnsentStepFields(seq: seq, names: names, text: lines.joined(separator: "\n"))
     }

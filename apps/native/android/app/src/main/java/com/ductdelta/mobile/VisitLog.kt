@@ -13,6 +13,47 @@ fun visitRecordLabel(status: String, evidence: Boolean = false): String {
     return VisitStrings.readOnlyTitle(label)
 }
 
+// Only display the fields belonging to this kind of visit event. A rejected
+// conclusion has free text, while skip and feedback reasons are API codes.
+class VisitLogEntry(row: Record, specs: Map<String, UnitSpec>) {
+    val title: String
+    val text: String
+    val note: String
+
+    init {
+        val kind = row.str("kind")
+        val payload = row.obj("payload")
+        title = if (kind == "audio") voiceTitle(payload) else VisitStrings.entryTitle(kind)
+        note = if (kind in listOf("skip", "feedback", "abandoned")) payload.str("note") else ""
+        text =
+            when (kind) {
+                "symptom",
+                "note" -> payload.str("text")
+                "photo" -> payload.str("caption")
+                "skip",
+                "feedback" -> VisitStrings.reason(payload.str("reason"))
+                "conclusion_rejected" -> payload.str("reason")
+                "abandoned" -> {
+                    val reason = payload.str("reason")
+                    if (reason == "idle_timeout") VisitStrings.expired else endReason(reason)
+                }
+                "answer",
+                "reading",
+                "correction" -> {
+                    val result = if (kind == "correction") payload.obj("replacement") else payload
+                    val quantity = result.obj("quantity")
+                    val unit = quantity.str("unit")
+                    val reading =
+                        (quantity.opt("value") as? Number)?.let {
+                            it.toString().removeSuffix(".0") + " " + (specs[unit]?.label ?: unit)
+                        }
+                    joined(result.str("text"), result.str("choice"), reading.orEmpty())
+                }
+                else -> ""
+            }
+    }
+}
+
 // Only limit rendering. Safety checks and photo galleries still use the full visit.
 class VisitLog(events: List<Record>, limit: Int = BATCH_SIZE) {
     companion object {

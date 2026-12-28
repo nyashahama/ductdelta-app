@@ -1,6 +1,7 @@
 package com.ductdelta.mobile
 
 object VisitStrings {
+    const val expired = "Ended after 7 days without activity"
     const val changed = "The visit or assignment changed. Check the work order and try again."
     const val reasonRequired = "Enter a reason to continue."
     const val decisionSaved = "Decision saved on this phone. Waiting to sync."
@@ -139,4 +140,47 @@ object VisitStrings {
     fun originalUnit(equipment: String) = "At diagnosis · $equipment"
 
     fun currentUnit(equipment: String) = "Current unit · $equipment"
+
+    fun reason(code: String) =
+        when (code) {
+            "unsafe" -> "Not safe to do"
+            "no_access" -> "Can’t reach it"
+            "no_tool" -> "Don’t have the tool"
+            "not_applicable" -> "Doesn’t apply to this unit"
+            "wrong_unit_type" -> "Wrong for this type of unit"
+            "already_checked" -> "Already checked this"
+            "unsafe_suggestion" -> "Unsafe suggestion"
+            "inaccurate_citation" -> "Source does not say that"
+            "other" -> "Something else"
+            else -> ""
+        }
+
+    fun entryTitle(kind: String) =
+        when (kind) {
+            "symptom" -> ReportStrings.symptom
+            "note" -> noteTitle
+            "reading" -> CommonStrings.reading
+            "answer" -> CommonStrings.answer
+            "skip" -> skip
+            "correction" -> "Correction"
+            "feedback" -> feedback
+            "photo" -> "Photo"
+            "step_card" -> "Step"
+            "superseded_card" -> "Replaced step"
+            "conclusion_rejected" -> "Requested another check"
+            "conclusion_accepted" -> causeConfirmed
+            "abandoned" -> ended
+            "resumed" -> "Diagnosis resumed"
+            "error" -> "Guidance unavailable"
+            else -> "Visit entry"
+        }
+
+    fun stepKind(kind: String) =
+        when (kind) {
+            "test" -> "Test"
+            "ask" -> "Ask"
+            "inspect" -> "Inspect"
+            "conclude" -> "Conclude"
+            else -> "Check"
+        }
 }

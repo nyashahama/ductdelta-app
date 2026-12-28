@@ -38,7 +38,7 @@ fun changeTitle(row: Record): String {
                 "skip",
                 "correction",
                 "feedback",
-                "note" -> kind.words()
+                "note" -> VisitStrings.entryTitle(kind)
                 else -> SyncStrings.change
             }
     }

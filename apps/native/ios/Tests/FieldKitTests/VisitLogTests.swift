@@ -3,6 +3,45 @@ import XCTest
 @testable import FieldKit
 
 final class VisitLogTests: XCTestCase {
+    func testLogSeparatesReasonCodesFromTheTechniciansOwnWords() {
+        let note = "AHU_2 is LOCKED.\nCall Jo before trying again."
+        for (kind, reason, label) in [
+            ("skip", "no_access", "Can’t reach it"),
+            ("feedback", "inaccurate_citation", "Source does not say that"),
+            ("abandoned", "idle_timeout", "Ended after 7 days without activity"),
+        ] {
+            let row: Record = ["kind": kind, "payload": ["reason": reason, "note": note]]
+            let entry = VisitLogEntry(row, specs: [:])
+            XCTAssertEqual(entry.text, label)
+            XCTAssertEqual(entry.note, note)
+        }
+        let rejection: Record = ["kind": "conclusion_rejected", "payload": ["reason": note]]
+        XCTAssertEqual(VisitLogEntry(rejection, specs: [:]).text, note)
+    }
+
+    func testVisitLogUsesOnlySupportedContentForTheEvent() {
+        let hidden: Record = ["text": "Provider diagnostic", "reason": "secret", "note": "Token", "key": "file"]
+        for kind in ["unknown", "error", "superseded_card", "step_card", "audio", "skip", "feedback"] {
+            let entry = VisitLogEntry(["kind": kind, "payload": hidden], specs: [:])
+            XCTAssertTrue(entry.text.isEmpty)
+            XCTAssertEqual(entry.note, ["skip", "feedback"].contains(kind) ? "Token" : "")
+        }
+        let correction = hidden.adding(["replacement": ["quantity": ["value": 54, "unit": "V"] as Record]])
+        XCTAssertEqual(
+            VisitLogEntry(["kind": "correction", "payload": correction], specs: [:]).text, "54 V")
+    }
+
+    func testEveryReasonPickerHasDistinctLabelsAndKeepsTheOriginalCodes() {
+        for codes in [StepDraft.skips, StepDraft.reasons, ProposalFeedback.reasons] {
+            let labels = codes.map { VisitStrings.reason($0) }
+            XCTAssertEqual(Set(labels).count, codes.count)
+            XCTAssertFalse(labels.contains(""))
+        }
+        let draft = StepDraft(6)
+        let saved = unsentStepFields([draft.skip: "no_tool", draft.rejection: "Check RTU_2"], nil, nil)
+        XCTAssertEqual(saved.first?.text, "Skip · Don’t have the tool\nReason for rejecting · Check RTU_2")
+    }
+
     func testReadOnlyHeaderDistinguishesEndingADiagnosisFromClosingAVisit() {
         XCTAssertEqual(visitRecordLabel("active"), "Diagnosis active · Read only")
         XCTAssertEqual(visitRecordLabel("abandoned"), "Diagnosis ended · Read only")

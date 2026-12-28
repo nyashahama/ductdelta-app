@@ -25,7 +25,7 @@ func changeTitle(_ row: Record) -> String {
         switch kind {
         case "audio": return voiceTitle(payload)
         case "photo": return payload.int("for_card_seq") > 0 ? MediaStrings.step : MediaStrings.visit
-        case "reading", "answer", "skip", "correction", "feedback", "note": return kind.words
+        case "reading", "answer", "skip", "correction", "feedback", "note": return VisitStrings.entryTitle(kind)
         default: return SyncStrings.change
         }
     }

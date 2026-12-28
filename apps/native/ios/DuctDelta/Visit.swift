@@ -272,20 +272,12 @@ extension FieldScreen {
     }
 
     func logRow(_ row: Record, events: [Record], transcript: String, active: Bool, stopped: Bool) -> some View {
-        let p = row.obj("payload")
         let kind = row.str("kind")
-        let content = kind == "correction" ? p.obj("replacement") : p
-        let q = content.obj("quantity")
-        let quantity = (q["value"] as? NSNumber).map { $0.stringValue + " " + displayUnit(q.str("unit")) } ?? ""
-        let text = [
-            content.str("text"), content.str("choice"), content.str("caption"),
-            kind == "abandoned" ? endReason(content.str("reason")) : content.str("reason").words,
-            quantity,
-        ].joinedNonEmpty()
+        let entry = VisitLogEntry(row, specs: m.specs)
+        let text = entry.text
         return panel {
-            let title = kind == "audio" ? voiceTitle(p) : kind == "abandoned" ? VisitStrings.ended : kind.words
             kicker(
-                [title, row.flag("pending") ? VisitStrings.pending : m.format(row.str("created_at"))]
+                [entry.title, row.flag("pending") ? VisitStrings.pending : m.format(row.str("created_at"))]
                     .joinedNonEmpty())
             if kind == "audio" {
                 copy(
@@ -303,8 +295,8 @@ extension FieldScreen {
             } else if !text.isEmpty {
                 copy(text, .ink).textSelection(.enabled)
             }
-            if ["feedback", "abandoned"].contains(kind), !p.str("note").isEmpty {
-                copy(p.str("note"), .ink).textSelection(.enabled)
+            if !entry.note.trimmed.isEmpty {
+                copy(entry.note, .ink).textSelection(.enabled)
             }
             evidenceImages(row, events)
         }
@@ -322,7 +314,7 @@ extension FieldScreen {
         let seq = card.int("seq")
         let kind = card.str("kind")
         let expected = card.obj("expected")
-        kicker(VisitStrings.stepTitle(card.int("step"), kind.words))
+        kicker(VisitStrings.stepTitle(card.int("step"), VisitStrings.stepKind(kind)))
         heading(card.str("title"), 28)
         copy(card.str("instruction"), .ink, 18)
         let unit = preferredUnit(expected.str("unit"), m.company.str("unit_system"))
@@ -401,7 +393,9 @@ extension FieldScreen {
         if showSkip {
             copy(VisitStrings.reasonHint)
             let reason = field(target.reason)
-            options(ProposalFeedback.reasons.map { ($0, $0.words) }, reason) { set(target.reason, $0) }
+            options(ProposalFeedback.reasons.map { ($0, VisitStrings.reason($0)) }, reason) {
+                set(target.reason, $0)
+            }
             input(target.note, VisitStrings.optionalDetails, VisitStrings.detailsHint, lines: 2)
             let unsafe = reason == "unsafe_suggestion"
             action(
@@ -417,7 +411,7 @@ extension FieldScreen {
         let generation = workspace.epoch
         let skipped = draft.report("skip", visit, m.fields)
         let feedback = draft.report("feedback", visit, m.fields)
-        options(StepDraft.skips.map { ($0, $0.words) }, field(draft.skip)) { set(draft.skip, $0) }
+        options(StepDraft.skips.map { ($0, VisitStrings.reason($0)) }, field(draft.skip)) { set(draft.skip, $0) }
         input(draft.details, VisitStrings.optionalDetails, VisitStrings.detailsHint)
         let risk = skipped?.reason == "unsafe"
         action(
@@ -426,7 +420,9 @@ extension FieldScreen {
         ) {
             if let skipped { m.sendStepReport(skipped, generation) }
         }
-        options(StepDraft.reasons.map { ($0, $0.words) }, field(draft.feedback)) { set(draft.feedback, $0) }
+        options(StepDraft.reasons.map { ($0, VisitStrings.reason($0)) }, field(draft.feedback)) {
+            set(draft.feedback, $0)
+        }
         let unsafe = feedback?.reason == "unsafe_suggestion"
         action(
             unsafe ? VisitStrings.stopAndReport : VisitStrings.requestAnother, primary: false, danger: unsafe,

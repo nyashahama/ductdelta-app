@@ -13,6 +13,35 @@ func visitRecordLabel(_ status: String, evidence: Bool = false) -> String {
     return VisitStrings.readOnlyTitle(label)
 }
 
+// Only display the fields belonging to this kind of visit event. A rejected
+// conclusion has free text, while skip and feedback reasons are API codes.
+struct VisitLogEntry {
+    let title, text, note: String
+
+    init(_ row: Record, specs: [String: UnitSpec]) {
+        let kind = row.str("kind")
+        let payload = row.obj("payload")
+        title = kind == "audio" ? voiceTitle(payload) : VisitStrings.entryTitle(kind)
+        note = ["skip", "feedback", "abandoned"].contains(kind) ? payload.str("note") : ""
+        switch kind {
+        case "symptom", "note": text = payload.str("text")
+        case "photo": text = payload.str("caption")
+        case "skip", "feedback": text = VisitStrings.reason(payload.str("reason"))
+        case "conclusion_rejected": text = payload.str("reason")
+        case "abandoned":
+            let reason = payload.str("reason")
+            text = reason == "idle_timeout" ? VisitStrings.expired : endReason(reason)
+        case "answer", "reading", "correction":
+            let result = kind == "correction" ? payload.obj("replacement") : payload
+            let quantity = result.obj("quantity")
+            let unit = quantity.str("unit")
+            let reading = quantity.number("value").map { $0.stringValue + " " + (specs[unit]?.label ?? unit) }
+            text = [result.str("text"), result.str("choice"), reading ?? ""].joinedNonEmpty()
+        default: text = ""
+        }
+    }
+}
+
 /// Only limit rendering. Safety checks and photo galleries still use the full visit.
 struct VisitLog {
     static let batchSize = 12

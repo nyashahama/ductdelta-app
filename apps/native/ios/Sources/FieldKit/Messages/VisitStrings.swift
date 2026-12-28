@@ -1,4 +1,5 @@
 enum VisitStrings {
+    static let expired = "Ended after 7 days without activity"
     static let changed = "The visit or assignment changed. Check the work order and try again."
     static let reasonRequired = "Enter a reason to continue."
     static let decisionSaved = "Decision saved on this phone. Waiting to sync."
@@ -149,5 +150,51 @@ enum VisitStrings {
 
     static func currentUnit(_ equipment: String) -> String {
         "Current unit · \(equipment)"
+    }
+
+    static func reason(_ code: String) -> String {
+        switch code {
+        case "unsafe": return "Not safe to do"
+        case "no_access": return "Can’t reach it"
+        case "no_tool": return "Don’t have the tool"
+        case "not_applicable": return "Doesn’t apply to this unit"
+        case "wrong_unit_type": return "Wrong for this type of unit"
+        case "already_checked": return "Already checked this"
+        case "unsafe_suggestion": return "Unsafe suggestion"
+        case "inaccurate_citation": return "Source does not say that"
+        case "other": return "Something else"
+        default: return ""
+        }
+    }
+
+    static func entryTitle(_ kind: String) -> String {
+        switch kind {
+        case "symptom": return ReportStrings.symptom
+        case "note": return noteTitle
+        case "reading": return CommonStrings.reading
+        case "answer": return CommonStrings.answer
+        case "skip": return skip
+        case "correction": return "Correction"
+        case "feedback": return feedback
+        case "photo": return "Photo"
+        case "step_card": return "Step"
+        case "superseded_card": return "Replaced step"
+        case "conclusion_rejected": return "Requested another check"
+        case "conclusion_accepted": return causeConfirmed
+        case "abandoned": return ended
+        case "resumed": return "Diagnosis resumed"
+        case "error": return "Guidance unavailable"
+        default: return "Visit entry"
+        }
+    }
+
+    static func stepKind(_ kind: String) -> String {
+        switch kind {
+        case "test": return "Test"
+        case "ask": return "Ask"
+        case "inspect": return "Inspect"
+        case "conclude": return "Conclude"
+        default: return "Check"
+        }
     }
 }

@@ -19,9 +19,6 @@ import androidx.compose.ui.unit.sp
 
 private fun FieldModel.displayUnit(unit: String) = specs[unit]?.label ?: unit
 
-private fun Record.decimal(key: String) =
-    (opt(key) as? Number)?.toString()?.removeSuffix(".0").orEmpty()
-
 private fun FieldModel.observation(kind: String, payload: Record) =
     submit(event(route.id, kind, payload), Route(Page.VISIT, route.id, route.context))
 
@@ -261,26 +258,13 @@ fun FieldModel.Visit() {
     val log = VisitLog(events, limit)
     for (index in log.indices) key(index) {
         val row = events[index]
-        val p = row.obj("payload")
         val kind = row.str("kind")
-        val content = if (kind == "correction") p.obj("replacement") else p
-        val q = content.obj("quantity")
-        val text =
-            joined(
-                content.str("text"),
-                content.str("choice"),
-                content.str("caption"),
-                if (kind == "abandoned") endReason(content.str("reason"))
-                else content.str("reason").words(),
-                if (q.length() > 0) "${q.decimal("value")} ${displayUnit(q.str("unit"))}" else "",
-            )
+        val entry = VisitLogEntry(row, specs)
+        val text = entry.text
         Panel {
-            val title =
-                if (kind == "audio") voiceTitle(p)
-                else if (kind == "abandoned") VisitStrings.ended else kind.words()
             Kicker(
                 joined(
-                    title,
+                    entry.title,
                     if (row.flag("pending")) VisitStrings.pending else format(row.str("created_at")),
                 )
             )
@@ -306,8 +290,7 @@ fun FieldModel.Visit() {
                 )
             } else if (kind == "symptom" && text.isNotBlank()) VisitSymptom(text, true)
             else if (text.isNotBlank()) SelectionContainer { Copy(text, Ink) }
-            if (kind in listOf("feedback", "abandoned") && p.str("note").isNotBlank())
-                SelectionContainer { Copy(p.str("note"), Ink) }
+            if (entry.note.isNotBlank()) SelectionContainer { Copy(entry.note, Ink) }
             for (number in 1..photoCount(row)) {
                 val group = photoGallery(id, events, row, number, workspace.queue) ?: continue
                 Link(VisitStrings.viewGroup(group.label.lowercase()), Icons.Default.Search) {
@@ -339,7 +322,7 @@ private fun FieldModel.FlagProposal(target: ProposalFeedback) {
     if (expanded) {
         Copy(VisitStrings.reasonHint)
         val reason = field(target.reason)
-        Options(ProposalFeedback.reasons.map { it to it.words() }, reason) {
+        Options(ProposalFeedback.reasons.map { it to VisitStrings.reason(it) }, reason) {
             set(target.reason, it)
         }
         Input(target.note, VisitStrings.optionalDetails, VisitStrings.detailsHint, lines = 2)
@@ -361,7 +344,7 @@ private fun FieldModel.Step(card: Record) {
     val seq = card.int("seq")
     val kind = card.str("kind")
     val expected = card.obj("expected")
-    Kicker(VisitStrings.stepTitle(card.int("step"), kind.words()))
+    Kicker(VisitStrings.stepTitle(card.int("step"), VisitStrings.stepKind(kind)))
     Heading(card.str("title"), 28)
     Copy(card.str("instruction"), Ink, 18)
     if (expected.has("value"))
@@ -426,7 +409,7 @@ private fun FieldModel.Step(card: Record) {
             val generation = workspace.epoch
             val skipped = draft.report("skip", visit, fields)
             val feedback = draft.report("feedback", visit, fields)
-            Options(StepDraft.skips.map { it to it.words() }, field(draft.skip)) {
+            Options(StepDraft.skips.map { it to VisitStrings.reason(it) }, field(draft.skip)) {
                 set(draft.skip, it)
             }
             Input(draft.details, VisitStrings.optionalDetails, VisitStrings.detailsHint)
@@ -439,7 +422,10 @@ private fun FieldModel.Step(card: Record) {
             ) {
                 if (skipped != null) sendStepReport(skipped, generation)
             }
-            Options(StepDraft.reasons.map { it to it.words() }, field(draft.feedback)) {
+            Options(
+                StepDraft.reasons.map { it to VisitStrings.reason(it) },
+                field(draft.feedback),
+            ) {
                 set(draft.feedback, it)
             }
             val unsafe = feedback?.reason == "unsafe_suggestion"

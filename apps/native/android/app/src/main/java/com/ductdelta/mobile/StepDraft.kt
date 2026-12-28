@@ -138,7 +138,8 @@ fun unsentStepFields(
             if (name in current || value.isEmpty()) continue
             names += name
             val choice = key in listOf("skip", "feedback", "proposal-reason")
-            lines += label + " · " + if (choice) value.words() else value
+            lines +=
+                label + " · " + if (choice) VisitStrings.reason(value).ifEmpty { value } else value
         }
         if (names.isEmpty()) null else UnsentStepFields(seq, names, lines.joinToString("\n"))
     }

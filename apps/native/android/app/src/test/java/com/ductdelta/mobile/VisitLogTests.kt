@@ -6,6 +6,77 @@ import org.junit.Test
 
 class VisitLogTests {
     @Test
+    fun logSeparatesReasonCodesFromTheTechniciansOwnWords() {
+        val note = "AHU_2 is LOCKED.\nCall Jo before trying again."
+        for ((kind, reason, label) in
+            listOf(
+                Triple("skip", "no_access", "Can’t reach it"),
+                Triple("feedback", "inaccurate_citation", "Source does not say that"),
+                Triple("abandoned", "idle_timeout", "Ended after 7 days without activity"),
+            )) {
+            val row = obj("kind" to kind, "payload" to obj("reason" to reason, "note" to note))
+            val entry = VisitLogEntry(row, emptyMap())
+            assertEquals(label, entry.text)
+            assertEquals(note, entry.note)
+        }
+        val rejection = obj("kind" to "conclusion_rejected", "payload" to obj("reason" to note))
+        assertEquals(note, VisitLogEntry(rejection, emptyMap()).text)
+    }
+
+    @Test
+    fun visitLogUsesOnlySupportedContentForTheEvent() {
+        val hidden =
+            obj(
+                "text" to "Provider diagnostic",
+                "reason" to "secret",
+                "note" to "Token",
+                "key" to "file",
+            )
+        for (kind in
+            listOf(
+                "unknown",
+                "error",
+                "superseded_card",
+                "step_card",
+                "audio",
+                "skip",
+                "feedback",
+            )) {
+            val entry = VisitLogEntry(obj("kind" to kind, "payload" to hidden), emptyMap())
+            assertTrue(entry.text.isEmpty())
+            assertEquals(if (kind in listOf("skip", "feedback")) "Token" else "", entry.note)
+        }
+        val correction =
+            hidden.adding(
+                obj("replacement" to obj("quantity" to obj("value" to 54, "unit" to "V")))
+            )
+        assertEquals(
+            "54 V",
+            VisitLogEntry(obj("kind" to "correction", "payload" to correction), emptyMap()).text,
+        )
+    }
+
+    @Test
+    fun everyReasonPickerHasDistinctLabelsAndKeepsTheOriginalCodes() {
+        for (codes in listOf(StepDraft.skips, StepDraft.reasons, ProposalFeedback.reasons)) {
+            val labels = codes.map { VisitStrings.reason(it) }
+            assertEquals(codes.size, labels.toSet().size)
+            assertFalse(labels.contains(""))
+        }
+        val draft = StepDraft(6)
+        val saved =
+            unsentStepFields(
+                mapOf(draft.skip to "no_tool", draft.rejection to "Check RTU_2"),
+                null,
+                null,
+            )
+        assertEquals(
+            "Skip · Don’t have the tool\nReason for rejecting · Check RTU_2",
+            saved.first().text,
+        )
+    }
+
+    @Test
     fun readOnlyHeaderDistinguishesEndingADiagnosisFromClosingAVisit() {
         assertEquals("Diagnosis active · Read only", visitRecordLabel("active"))
         assertEquals("Diagnosis ended · Read only", visitRecordLabel("abandoned"))
