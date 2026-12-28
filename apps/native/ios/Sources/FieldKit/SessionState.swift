@@ -82,25 +82,25 @@ func acceptedIdentity(_ visit: Record) -> String {
 
 func progressLabel(_ stage: String) -> String {
     switch stage {
-    case "looking_up_fault_code": return "Looking up the fault code…"
-    case "searching_manual": return "Searching the manual…"
-    case "reading_pages": return "Reading reference pages…"
-    case "checking_prior_fixes": return "Checking prior repairs…"
-    case "checking_asset_history": return "Checking unit history…"
-    case "writing": return "Preparing the next check…"
-    default: return "Waiting for the next check…"
+    case "looking_up_fault_code": return VisitStrings.findingCode
+    case "searching_manual": return VisitStrings.searchingManual
+    case "reading_pages": return VisitStrings.readingPages
+    case "checking_prior_fixes": return VisitStrings.checkingRepairs
+    case "checking_asset_history": return VisitStrings.checkingUnit
+    case "writing": return VisitStrings.preparing
+    default: return VisitStrings.waiting
     }
 }
 
 func visitPreview(_ visit: Record, _ stage: String) -> String {
     let events = visit.rows("events")
-    if events.contains(where: safetyStop) { return "Safety stop · Consult your lead" }
-    if missingStep(visit) { return "Update visit · New check available" }
-    if acceptedCause(visit) != nil { return "Cause confirmed" }
-    if let card = currentCard(visit) { return "Step \(card.int("step")) · \(card.str("title"))" }
+    if events.contains(where: safetyStop) { return VisitStrings.stopped }
+    if missingStep(visit) { return VisitStrings.nextCheck }
+    if acceptedCause(visit) != nil { return VisitStrings.causeConfirmed }
+    if let card = currentCard(visit) { return VisitStrings.step(card.int("step"), card.str("title")) }
     if awaitingCheck(visit) { return progressLabel(stage) }
-    if events.contains(where: { $0.flag("pending") || $0.str("kind") == "pending" }) { return "Waiting to sync" }
-    return events.isEmpty ? "" : "Open visit to review"
+    if events.contains(where: { $0.flag("pending") || $0.str("kind") == "pending" }) { return VisitStrings.pending }
+    return events.isEmpty ? "" : VisitStrings.review
 }
 
 func waitingForSpeech(_ visit: Record, _ card: Int) -> Bool {
@@ -116,9 +116,9 @@ func waitingForSpeech(_ visit: Record, _ card: Int) -> Bool {
 
 func voiceTitle(_ payload: Record) -> String {
     let ms = payload.int("duration_ms")
-    let label = payload.int("for_card_seq") > 0 ? "Voice answer" : "Voice note"
+    let label = payload.int("for_card_seq") > 0 ? VoiceStrings.answer : VoiceStrings.note
     guard (1...120000).contains(ms) else { return label }
-    if ms < 1000 { return label + " · Under 1 s" }
+    if ms < 1000 { return VoiceStrings.underSecond(label) }
     let seconds = (ms + 500) / 1000
     return label + String(format: " · %d:%02d", seconds / 60, seconds % 60)
 }

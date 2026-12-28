@@ -6,9 +6,9 @@ private struct FontLicense: View {
         .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
 
     var body: some View {
-        link(reading ? "Hide font license" : "Geist font license", "doc.text") { reading.toggle() }
+        link(reading ? AccountStrings.hideFontLicense : AccountStrings.fontLicense, "doc.text") { reading.toggle() }
         if reading {
-            copy(Self.license ?? "Geist uses the SIL Open Font License, Version 1.1.", .ink, 15)
+            copy(Self.license ?? AccountStrings.licenseSummary, .ink, 15)
                 .textSelection(.enabled)
         }
     }
@@ -16,8 +16,8 @@ private struct FontLicense: View {
 
 extension CheckCorrection {
     fileprivate var assignmentLabel: String {
-        [site, serial.isEmpty ? "" : "S/N " + serial].joinedNonEmpty()
-            .fallback(session.isEmpty ? "Job report" : "Diagnosis report")
+        [site, serial.isEmpty ? "" : UnitStrings.shortSerial(serial)].joinedNonEmpty()
+            .fallback(session.isEmpty ? ReportStrings.job : ReportStrings.diagnosis)
     }
 }
 
@@ -27,16 +27,16 @@ private struct QueuedReportPreview: View {
     @State private var result = ""
 
     var body: some View {
-        copy("Saved on this phone. The server hasn’t confirmed this repair yet.")
+        copy(ReportStrings.waiting)
         copy(report.office, .ink).textSelection(.enabled)
-        action("Copy office notes", primary: false, symbol: "doc.on.doc", enabled: !m.busy) {
+        action(ReportStrings.copyOffice, primary: false, symbol: "doc.on.doc", enabled: !m.busy) {
             guard m.route.page == .sync, !m.locked, !m.busy,
                 let text = m.workspace.queuedOffice(report, m.specs)
             else {
-                result = "The report changed. Review Sync before copying."
+                result = ReportStrings.changed
                 return
             }
-            result = copyLocally(text) ? "Office notes copied" : "Select the notes above to copy them."
+            result = copyLocally(text) ? ReportStrings.copied : ReportStrings.selectOffice
         }
         if !result.isEmpty { copy(result, .cobalt, 16, true) }
     }
@@ -45,34 +45,34 @@ private struct QueuedReportPreview: View {
 extension FieldScreen {
     @ViewBuilder private var signedInDevices: some View {
         if let review = m.devices.review {
-            let button = RetryAction("Sign it out", wait: m.devices.wait, enabled: !workspace.offline)
-            heading("Sign this device out?", 26)
+            let button = RetryAction(DevicesStrings.confirm, wait: m.devices.wait, enabled: !workspace.offline)
+            heading(DevicesStrings.signOutQuestion, 26)
             panel {
                 copy(review.target.name, .ink, 18, true)
                 copy(m.deviceDetail(review.target))
             }
-            copy("They’ll need a new code to sign in. You’ll stay signed in here.")
-            if workspace.offline { warning("Reconnect to sign this device out.") }
+            copy(DevicesStrings.signOutInfo)
+            if workspace.offline { warning(DevicesStrings.reconnect) }
             action(button.label, danger: true, enabled: button.enabled) { m.signOutDevice(review) }
-            action("Keep signed in", primary: false) { m.back() }
+            action(DevicesStrings.keepSignedIn, primary: false) { m.back() }
         } else if let rows = deviceRows(data), let mine = rows.first {
             panel {
-                kicker("This device")
+                kicker(DevicesStrings.thisDevice)
                 copy(mine.name, .ink, 18, true)
                 copy(m.deviceDetail(mine))
             }
             if rows.count > 1 {
-                heading("Other devices", 22)
-                copy("Select a device to review and sign it out.")
+                heading(DevicesStrings.others, 22)
+                copy(DevicesStrings.select)
                 ForEach(rows.dropFirst()) { device in
                     link(device.name, nil, m.deviceDetail(device)) { m.selectDevice(device.id) }
                 }
             } else {
-                copy("You’re only signed in on this phone.")
+                copy(DevicesStrings.onlyDevice)
             }
         } else {
-            warning("Couldn’t verify the device list.")
-            action("Try again") { m.perform { try await m.load() } }
+            warning(DevicesStrings.unverified)
+            action(CommonStrings.tryAgain) { m.perform { try await m.load() } }
         }
     }
 
@@ -80,7 +80,7 @@ extension FieldScreen {
         let pending = workspace.counts.summary
         switch route.page {
         case .profile:
-            heading("Profile", 30)
+            heading(Page.profile.title, 30)
             panel(.navy) {
                 HStack(spacing: 12) {
                     technicianBadge.accessibilityHidden(true)
@@ -94,61 +94,62 @@ extension FieldScreen {
             previousWork
             unsentReports
             syncStatus
-            link("Saved drafts", "pencil") { m.go(.drafts) }
-            link("Job history", "calendar") { m.go(.history) }
-            if m.lead { link("Lead inbox", "envelope") { m.go(.inbox) } }
-            link("Saved manuals", "book") { m.go(.library) }
-            link("Signed-in devices", "lock") { m.go(.devices) }
-            link("App details", "info.circle") { m.go(.account) }
-            link("Sign out", "rectangle.portrait.and.arrow.right", danger: true) { m.go(.signOut) }
+            link(Page.drafts.title, "pencil") { m.go(.drafts) }
+            link(AccountStrings.history, "calendar") { m.go(.history) }
+            if m.lead { link(Page.inbox.title, "envelope") { m.go(.inbox) } }
+            link(AccountStrings.manuals, "book") { m.go(.library) }
+            link(Page.devices.title, "lock") { m.go(.devices) }
+            link(Page.account.title, "info.circle") { m.go(.account) }
+            link(Page.signOut.title, "rectangle.portrait.and.arrow.right", danger: true) { m.go(.signOut) }
         case .account:
-            heading("DuctDelta")
+            heading(AccountStrings.appName)
             copy(
-                "iOS · " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                AccountStrings.iOS(
+                    Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
             )
             if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
-                copy("Build " + build)
+                copy(AccountStrings.buildNumber(build))
             }
             copy([m.company.str("name"), m.zone.identifier, m.company.str("unit_system").words].joinedNonEmpty())
             copy(workspace.origin)
             DataUse()
             FontLicense()
         case .signOut:
-            heading("Sign out of DuctDelta?")
+            heading(AccountStrings.signOutQuestion)
             copy(pending)
             previousWork
             if let risk = workspace.counts.signOutWarning {
                 warning(risk)
                 if !workspace.queue.isEmpty {
-                    action("Check sync") { m.perform { try await m.open(Route(.sync), replace: true) } }
+                    action(AccountStrings.checkSync) { m.perform { try await m.open(Route(.sync), replace: true) } }
                 }
                 if !workspace.drafts.isEmpty {
-                    action("Saved drafts", primary: workspace.queue.isEmpty) {
+                    action(Page.drafts.title, primary: workspace.queue.isEmpty) {
                         m.perform { try await m.open(Route(.drafts), replace: true) }
                     }
                 }
             }
             Confirm(
-                "Sign out", "Remove this account’s saved data and unsent changes from this phone?", danger: true,
+                Page.signOut.title, AccountStrings.signOutWarning, danger: true,
                 m.logout)
         case .devices:
             signedInDevices
         case .drafts:
             let choices = workspace.draftChoices(m.zone)
             previousWork
-            if workspace.drafts.isEmpty && workspace.earlierClear { copy("No unfinished drafts on this phone.") }
+            if workspace.drafts.isEmpty && workspace.earlierClear { copy(DraftStrings.empty) }
             ForEach(orderedDraftKeys(workspace.drafts), id: \.self) { key in
                 if key.hasPrefix("earlier:") {
                     let note = EarlierNote(workspace.drafts.obj(key))
                     panel {
-                        kicker("Earlier draft")
+                        kicker(DraftStrings.earlier)
                         DisclosureGroup(note.title) {
                             copy(note.text, .ink).textSelection(.enabled)
-                            if note.canCopy { CopyButton("Copy draft", note.text) }
+                            if note.canCopy { CopyButton(DraftStrings.copy, note.text) }
                             if let snapshot = workspace.recovery(key) {
                                 Confirm(
-                                    "Resume draft",
-                                    "Check your current assignment and copy these entries to a new draft? The earlier copy stays here. Nothing is sent."
+                                    DraftStrings.resume,
+                                    DraftStrings.copyQuestion
                                 ) {
                                     m.perform {
                                         let target = try await workspace.recoverNote(snapshot, m.specs)
@@ -184,7 +185,7 @@ extension FieldScreen {
     @ViewBuilder private func discardControl(_ key: String, _ context: String, earlier: Bool = false) -> some View {
         if let review = workspace.draftRemoval(key) {
             Confirm(
-                earlier ? "Discard earlier draft" : "Discard draft", "Remove this draft from this phone?",
+                earlier ? DraftStrings.discardEarlier : DraftStrings.discard, DraftStrings.discardQuestion,
                 danger: true, removalContext: context
             ) {
                 m.perform { try workspace.discardDraft(review) }
@@ -194,44 +195,46 @@ extension FieldScreen {
 
     @ViewBuilder var unsentReports: some View {
         ForEach(workspace.corrections(), id: \.id) { item in
-            link("Open unsent report", "doc.text", item.assignmentLabel) { m.go(.correct, item.id, item.job) }
+            link(ReportStrings.openUnsent, "doc.text", item.assignmentLabel) { m.go(.correct, item.id, item.job) }
         }
     }
 
     @ViewBuilder private var correctServiceCheck: some View {
         if let item = m.correction, item.id == route.id, item.job == route.context {
-            heading("Correct service check")
+            heading(ReportStrings.correctCheck)
             panel {
-                kicker("Original report")
+                kicker(ReportStrings.original)
                 copy(item.assignmentLabel, .ink, 18, true)
                 copy(item.text, .ink).textSelection(.enabled)
-                CopyButton("Copy report", item.text)
-                if !item.session.isEmpty { link("Visit log", "list.bullet") { m.go(.log, item.session, item.job) } }
+                CopyButton(ReportStrings.copy, item.text)
+                if !item.session.isEmpty {
+                    link(Page.log.title, "list.bullet") { m.go(.log, item.session, item.job) }
+                }
             }
             let result = field("result")
             let check = singleLine(field(result))
             let tooLong = check.unicodeScalars.count > 500
             let valid = !tooLong && !check.utf8.contains(0) && verificationAllowed(result, check)
-            let save = workspace.offline ? "Save report offline" : "Close & save report"
-            heading("Service at visit", 21)
-            copy("Choose the result again. Enter a new test or reason, even if the report includes a reading.")
+            let save = workspace.offline ? ReportStrings.saveOffline : ReportStrings.saveAndClose
+            heading(ReportStrings.service, 21)
+            copy(ReportStrings.chooseAgain)
             options(serviceResults, result) { set("result", $0) }
             if result == "restored" {
-                input("restored", "How did you verify service?", "Test performed and result", lines: 2)
+                input("restored", ReportStrings.verify, ReportStrings.test, lines: 2)
             }
-            if result == "unverified" { input("unverified", "Why couldn’t you verify service?", lines: 2) }
+            if result == "unverified" { input("unverified", ReportStrings.reason, lines: 2) }
             if tooLong {
-                warning("Shorten the check to 500 characters or fewer.")
+                warning(ReportStrings.checkTooLong)
             } else if !check.isEmpty && !valid {
                 warning(
                     result == "restored"
-                        ? "Describe the successful test or choose Unable to verify."
-                        : "Explain why service could not be checked.")
+                        ? ReportStrings.describeTest
+                        : ReportStrings.explainMissing)
             }
             if valid {
                 Confirm(
                     save,
-                    "Replace the service check and close the job when this report syncs? Your work, readings, parts and team notes stay the same."
+                    ReportStrings.replaceCheck
                 ) {
                     m.perform { try await m.saveCorrection() }
                 }
@@ -239,10 +242,10 @@ extension FieldScreen {
                 action(save, enabled: false) {}
             }
         } else {
-            warning("This report is no longer available to correct. Review the saved changes in Sync.")
-            link("Check sync", "arrow.triangle.2.circlepath") { m.go(.sync) }
+            warning(ReportStrings.cannotCorrect)
+            link(AccountStrings.checkSync, "arrow.triangle.2.circlepath") { m.go(.sync) }
         }
-        action("Cancel", primary: false) { m.back() }
+        action(CommonStrings.cancel, primary: false) { m.back() }
     }
 
     var technicianBadge: some View {
@@ -273,44 +276,44 @@ extension FieldScreen {
         } label: {
             panel(.mist) {
                 HStack {
-                    kicker(workspace.offline ? "Sync · Offline" : "Sync")
+                    kicker(workspace.offline ? SyncStrings.offlineTitle : Page.sync.title)
                     Image(systemName: "chevron.right").foregroundStyle(Color.ink)
                 }
                 HStack(alignment: .top, spacing: 9) {
-                    syncNumber("Waiting", counts.waiting)
-                    syncNumber("Needs attention", counts.attention, danger: counts.attention > 0)
-                    syncNumber("Drafts", counts.drafts)
+                    syncNumber(SyncStrings.waiting, counts.waiting)
+                    syncNumber(SyncStrings.attention, counts.attention, danger: counts.attention > 0)
+                    syncNumber(SyncStrings.drafts, counts.drafts)
                 }
             }
-        }.buttonStyle(.plain).accessibilityLabel(workspace.offline ? "Sync status, offline" : "Sync status")
+        }.buttonStyle(.plain).accessibilityLabel(workspace.offline ? SyncStrings.offlineStatus : SyncStrings.status)
             .accessibilityValue(counts.summary)
     }
 
     @ViewBuilder var previousWork: some View {
         if workspace.unscopedEarlier {
             warning(
-                "Earlier work has no confirmed server. Keep this app installed. Ask your lead to help recover it before changing phones."
+                UpgradeStrings.unknownServer
             )
         }
         if !workspace.moveProblem.isEmpty { warning(workspace.moveProblem) }
         if !workspace.earlierClear && workspace.previous == nil {
             if workspace.moveProblem.isEmpty && !workspace.unscopedEarlier {
-                copy("Reconnect to check for earlier work.")
+                copy(UpgradeStrings.reconnect)
             }
-            action("Check earlier work", primary: false) { m.perform { try await workspace.retryEarlier() } }
+            action(UpgradeStrings.check, primary: false) { m.perform { try await workspace.retryEarlier() } }
         }
         if let previous = workspace.previous {
             panel {
-                kicker("Earlier version")
-                heading("Unsent work on this phone", 21)
-                let changes = previous.changes.count == 1 ? "1 change" : "\(previous.changes.count) changes"
-                let drafts = previous.notes.count == 1 ? "1 draft" : "\(previous.notes.count) drafts"
-                let captures = previous.files.count == 1 ? "1 attachment" : "\(previous.files.count) attachments"
+                kicker(UpgradeStrings.version)
+                heading(UpgradeStrings.heading, 21)
+                let changes = SyncStrings.changes(previous.changes.count)
+                let drafts = SyncStrings.draftsCount(previous.notes.count)
+                let captures = SyncStrings.attachments(previous.files.count)
                 copy([changes, drafts, captures].joinedNonEmpty())
-                copy("You can review older notes in Saved drafts. Any newer drafts stay unchanged.")
+                copy(UpgradeStrings.review)
                 Confirm(
-                    "Move and sync",
-                    "Move this account’s work into DuctDelta, remove the earlier copies and send waiting changes when connected?"
+                    UpgradeStrings.move,
+                    UpgradeStrings.confirm
                 ) {
                     m.perform {
                         try await workspace.moveEarlier()
@@ -335,21 +338,22 @@ extension FieldScreen {
         if workspace.earlierClear || !workspace.queue.isEmpty {
             heading(
                 failed > 0
-                    ? (failed == 1 ? "1 needs attention" : "\(failed) need attention")
+                    ? SyncStrings.issues(failed)
                     : workspace.waitingOnSpeech
-                        ? "Saved recordings"
-                        : workspace.queue.isEmpty ? "All changes sent" : "\(workspace.queue.count) waiting")
+                        ? SyncStrings.recordings
+                        : workspace.queue.isEmpty
+                            ? SyncStrings.sent : SyncStrings.waitingCount(workspace.queue.count))
         }
         if !workspace.drafts.isEmpty {
-            link("Saved drafts", "pencil", String(workspace.drafts.count)) { m.go(.drafts) }
+            link(Page.drafts.title, "pencil", String(workspace.drafts.count)) { m.go(.drafts) }
         }
         copy(
             workspace.offline
-                ? "Offline · Changes are saved on this phone." : "Connected to " + m.company.str("name"))
-        if !workspace.lastSync.isEmpty { copy("Last sent " + m.format(workspace.lastSync), .muted, 15) }
-        if m.retrySeconds > 0 { warning("The server asked us to wait. Retrying in \(m.retrySeconds) s.") }
+                ? SyncStrings.offline : SyncStrings.connected(m.company.str("name")))
+        if !workspace.lastSync.isEmpty { copy(SyncStrings.sentAt(m.format(workspace.lastSync)), .muted, 15) }
+        if m.retrySeconds > 0 { warning(SyncStrings.retryAfter(m.retrySeconds)) }
         if workspace.counts.waiting > 0 {
-            action("Sync now", symbol: "arrow.clockwise", enabled: m.retrySeconds == 0) {
+            action(SyncStrings.now, symbol: "arrow.clockwise", enabled: m.retrySeconds == 0) {
                 m.perform {
                     try workspace.retrySpeech()
                     try await m.refresh()
@@ -391,8 +395,8 @@ extension FieldScreen {
         let contents = body.adding(body.obj("payload")).adding(body.obj("fix_record"))
         let last = change.str("path").components(separatedBy: "/").last ?? ""
         let failed = change["error"] != nil
-        let pending = change.flag("awaiting_confirmation") ? "Awaiting confirmation" : "Waiting to send"
-        kicker(failed ? "Needs attention" : pending, failed ? .danger : .cobalt)
+        let pending = change.flag("awaiting_confirmation") ? SyncStrings.awaiting : SyncStrings.queued
+        kicker(failed ? SyncStrings.attention : pending, failed ? .danger : .cobalt)
         let review = conflictReview(change)
         let ending = EndRequest(change)
         let closing = last == "close" && change.str("method") == "POST" && body["fix_record"] != nil
@@ -403,7 +407,7 @@ extension FieldScreen {
         }.accessibilityElement(children: .combine).accessibilityLabel(label.summary)
         if refusedCancellation(change, resource) {
             Confirm(
-                "Dismiss cancellation", "Remove this refused cancellation? The job and all other changes stay.",
+                SyncStrings.dismissCancellation, SyncStrings.confirmDismiss,
                 danger: true
             ) {
                 m.perform { try workspace.dismissCancellation(change.id, resource) }
@@ -412,7 +416,7 @@ extension FieldScreen {
         if change["existing_unit"] == nil && (change.str("blob") == "photo" || change["capture_issue"] != nil) {
             SavedUpload(m: m, row: change, snapshot: snapshot).id(snapshot).id(change.id)
         }
-        if change["speech_after"] != nil { copy("Saved. Waiting for a transcript. You can type instead.") }
+        if change["speech_after"] != nil { copy(SyncStrings.transcriptPending) }
         if let snapshot, snapshot.heldReport == change.id {
             WaitingReport(m: m, row: change, snapshot: snapshot).id(snapshot)
         } else if let review {
@@ -425,36 +429,36 @@ extension FieldScreen {
             if let comparison {
                 warning(comparison.message, danger: true)
                 panel(.sky) {
-                    kicker("Confirmed report")
+                    kicker(ReportStrings.confirmedReport)
                     copy(m.format(comparison.confirmed, "d MMM yyyy · HH:mm:ss"), .ink, 15)
                     copy(comparison.cause, .ink, 17, true)
                     copy(comparison.action, .ink)
                 }
-                kicker("Your unsent report")
+                kicker(ReportStrings.unsent)
             } else if refusedClose {
                 warning(
-                    "This repair wasn’t sent. Check the work order in Day before starting another report.",
+                    ReportStrings.checkWorkOrder,
                     danger: true)
             } else if change["capture_issue"] == nil {
                 warning(change.str("error"), danger: true)
             }
             if let item {
-                action("Correct service check", symbol: "pencil") { m.go(.correct, item.id, item.job) }
+                action(ReportStrings.correctCheck, symbol: "pencil") { m.go(.correct, item.id, item.job) }
             } else if refused {
-                copy("We couldn’t confirm this report matches a saved assignment. Check the latest visit.")
+                copy(ReportStrings.unmatched)
             }
             if review.text != review.title {
                 copy(review.text, .ink).textSelection(.enabled)
                 if let ending, !ending.note.trimmed.isEmpty {
-                    CopyButton("Copy end note", ending.note)
+                    CopyButton(ReportStrings.copyEndNote, ending.note)
                 } else {
-                    CopyButton(refusedClose ? "Copy unsent report" : "Copy details", review.text)
+                    CopyButton(refusedClose ? ReportStrings.copyUnsent : ReportStrings.copyDetails, review.text)
                 }
             }
             if !refused && review.canRecover && change["existing_unit"] == nil {
                 Confirm(
-                    "Move to draft",
-                    "Move this rejected work into an editable draft? Any linked unit selection moves with it. Nothing is sent."
+                    SyncStrings.moveToDraft,
+                    SyncStrings.confirmMove
                 ) {
                     m.perform {
                         let target = try await workspace.recoverChange(change, generation: generation)
@@ -462,23 +466,25 @@ extension FieldScreen {
                     }
                 }
             }
-            if !review.report.isEmpty { link("Review latest report", "doc.text") { m.go(.report, review.report) } }
+            if !review.report.isEmpty {
+                link(ReportStrings.reviewReport, "doc.text") { m.go(.report, review.report) }
+            }
             if let comparison {
-                link("View job", "briefcase") { m.go(.job, comparison.job) }
+                link(ReportStrings.viewJob, "briefcase") { m.go(.job, comparison.job) }
             } else if !review.job.isEmpty && !refusedClose {
-                link("Review latest job", "briefcase") { m.go(.job, review.job) }
+                link(ReportStrings.reviewJob, "briefcase") { m.go(.job, review.job) }
             }
             if repairConflict(change) != nil {
                 Confirm(
-                    "Discard unsent report",
-                    "Remove only this unsent report? The confirmed repair and any newer work stay.", danger: true,
+                    ReportStrings.discard,
+                    ReportStrings.confirmDiscard, danger: true,
                     removalContext: label.summary
                 ) {
                     m.perform { try workspace.discardReport(change.id, epoch: generation) }
                 }.id(change.id).id(label)
             }
             if let snapshot, snapshot.retryID == change.id, change["capture_issue"] == nil {
-                action("Retry this change", primary: false) {
+                action(SyncStrings.retry, primary: false) {
                     m.perform {
                         try workspace.retry(change.id, snapshot)
                         try await m.refresh()
@@ -486,13 +492,14 @@ extension FieldScreen {
                 }
             }
             if let discard, discard.id == change.id {
-                let file = change["blob"] == nil ? "" : "This also removes its file from this phone."
-                let stop = safetyStop(body) ? "Guidance stays paused for safety." : ""
+                let file = change["blob"] == nil ? "" : SyncStrings.removeFile
+                let stop = safetyStop(body) ? SyncStrings.paused : ""
                 let detail = [
                     ending?.reason ?? "", file, stop,
-                    "Your other changes and drafts stay saved. This cannot be undone.",
+                    SyncStrings.keepOthers,
                 ].joinedNonEmpty("\n")
-                let title = ending == nil ? "Discard this " + review.title.lowercased() : "Discard end request"
+                let title =
+                    ending == nil ? SyncStrings.discardItem(review.title.lowercased()) : SyncStrings.discardEnd
                 Confirm(title, detail, danger: true, removalContext: label.summary) {
                     m.perform {
                         try workspace.discardRefusedEvent(discard)
@@ -504,13 +511,13 @@ extension FieldScreen {
             copy(ending.reason, .ink)
             if !ending.note.trimmed.isEmpty {
                 copy(ending.note).textSelection(.enabled)
-                CopyButton("Copy end note", ending.note)
+                CopyButton(ReportStrings.copyEndNote, ending.note)
             }
         } else if closing, let report = workspace.queuedReport(change.id, m.specs) {
             QueuedReportPreview(m: m, report: report).id(report)
         } else {
             if closing {
-                copy("We couldn’t match this report to a saved assignment. Check the latest visit before sharing.")
+                copy(ReportStrings.unmatchedBeforeSharing)
             }
             copy(
                 [

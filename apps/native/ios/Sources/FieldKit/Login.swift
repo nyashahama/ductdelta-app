@@ -10,8 +10,8 @@ struct LoginFailure {
     let rejected: Bool
     let seconds: Int
     let message: String
-    private static let requestLimit = "Too many code requests."
-    private static let attemptLimit = "Too many attempts."
+    private static let requestLimit = SignInStrings.requestLimit
+    private static let attemptLimit = SignInStrings.verificationLimit
 
     init(_ issue: ServiceError, verifying: Bool) {
         rejected = verifying && issue.status == 401
@@ -20,7 +20,7 @@ struct LoginFailure {
             message = verifying ? Self.attemptLimit : Self.requestLimit
         } else {
             seconds = 0
-            message = rejected ? "Enter the newest code sent to the address above." : issue.message
+            message = rejected ? SignInStrings.newestCode : issue.message
         }
     }
 
@@ -54,13 +54,13 @@ struct CodeLayout {
     let wait: Int
     var showWelcome: Bool { !typing || !compact }
     var showVerify: Bool { !typing || digits == 6 || wait > 0 }
-    var expiry: String { typing && compact ? "Use within 10 min" : "Enter the six digits within 10 minutes." }
+    var expiry: String { typing && compact ? SignInStrings.expires : SignInStrings.instructionsLong }
     func feedback(_ message: String) -> String {
         guard typing && compact else { return message }
         switch message {
-        case "Enter the newest code sent to the address above.": return "Try the latest code."
-        case "Enter a valid work email.": return "Invalid email."
-        case "No connection. Check your network and try again.": return "No connection."
+        case SignInStrings.newestCode: return SignInStrings.latestCode
+        case SignInStrings.invalidEmail: return SignInStrings.invalid
+        case CommonStrings.connection: return SignInStrings.offline
         default: return message
         }
     }

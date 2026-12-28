@@ -15,27 +15,28 @@ private func deviceName(_ kind: String, _ agent: String) -> String {
     let ua = agent.lowercased()
     func has(_ words: String...) -> Bool { words.contains { ua.contains($0) } }
     if kind == "bearer" {
-        if has("android", "okhttp") { return "Android phone" }
-        if has("ipad") { return "iPad" }
-        return has("iphone", "cfnetwork", "darwin") ? "iPhone" : "Phone"
+        if has("android", "okhttp") { return DevicesStrings.androidPhone }
+        if has("ipad") { return DevicesStrings.tablet }
+        return has("iphone", "cfnetwork", "darwin") ? DevicesStrings.iphone : DevicesStrings.phone
     }
     let browser: String
     if has("edg/", "edga/", "edgios/") {
-        browser = "Edge"
+        browser = DevicesStrings.edge
     } else if has("firefox/", "fxios/") {
-        browser = "Firefox"
+        browser = DevicesStrings.firefox
     } else if has("chrome/", "crios/") {
-        browser = "Chrome"
+        browser = DevicesStrings.chrome
     } else if has("safari/") {
-        browser = "Safari"
+        browser = DevicesStrings.safari
     } else {
-        return "Web browser"
+        return DevicesStrings.browser
     }
     for (match, name) in [
-        ("android", "Android"), ("iphone", "iPhone"), ("ipad", "iPad"),
-        ("windows", "Windows"), ("macintosh", "Mac"), ("mac os x", "Mac"), ("linux", "Linux"), ("x11", "Linux"),
+        ("android", DevicesStrings.android), ("iphone", DevicesStrings.iphone), ("ipad", DevicesStrings.tablet),
+        ("windows", DevicesStrings.windows), ("macintosh", DevicesStrings.mac), ("mac os x", DevicesStrings.mac),
+        ("linux", DevicesStrings.linux), ("x11", DevicesStrings.linux),
     ] {
-        if has(match) { return browser + " on " + name }
+        if has(match) { return DevicesStrings.browserOn(browser, name) }
     }
     return browser
 }
@@ -67,7 +68,9 @@ func deviceRows(_ response: Record) -> [SignedDevice]? {
         rows[$0].device.name + "/" + String(Int(floor(rows[$0].start.timeIntervalSince1970)))
     }
     for group in ties.values where group.count > 1 {
-        for (index, i) in group.enumerated() { rows[i].device.distinction = "\(index + 1) of \(group.count)" }
+        for (index, i) in group.enumerated() {
+            rows[i].device.distinction = CommonStrings.position(index + 1, group.count)
+        }
     }
     return rows.sorted { lhs, rhs in
         if lhs.device.current != rhs.device.current { return lhs.device.current }
@@ -95,7 +98,7 @@ extension Workspace {
 
     func revokeDevice(_ review: DeviceReview, _ response: Record) async throws -> Record {
         guard !offline, deviceReview(response, review.target.id) == review else {
-            throw ServiceError("Refresh signed-in devices before trying again.")
+            throw ServiceError(DevicesStrings.refreshBeforeRetry)
         }
         // A lost reply or an already expired session can also mean success.
         // Never replay DELETE automatically. Only the live list can confirm it.
@@ -108,7 +111,7 @@ extension Workspace {
         guard let rows = deviceRows(fresh), rows.first?.id == review.current,
             !rows.contains(where: { $0.id == review.target.id })
         else {
-            throw ServiceError("Couldn’t confirm sign-out. Refresh signed-in devices.")
+            throw ServiceError(DevicesStrings.unconfirmed)
         }
         return fresh
     }
