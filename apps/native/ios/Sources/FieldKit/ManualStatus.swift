@@ -19,11 +19,11 @@ func validManualQuery(_ text: String) -> Bool {
 extension ManualState {
     func summary(_ asset: Record) -> String? {
         guard !asset.id.isEmpty else { return nil }
-        guard let route = unitManualRoute(asset.id, asset) else { return "No matching manual" }
+        guard let route = unitManualRoute(asset.id, asset) else { return ManualStrings.noMatchForUnit }
         guard revision > 0 else { return nil }
-        if changed.contains(route.id) { return "Check manual match" }
+        if changed.contains(route.id) { return ManualStrings.checkMatch }
         let ids = index.model(route.context).strings("ids")
-        guard !ids.isEmpty else { return "No pages saved" }
+        guard !ids.isEmpty else { return ManualStrings.none }
         var scans = 0
         var saved = 0
         var text = 0
@@ -35,11 +35,14 @@ extension ManualState {
             }
             if page.str("text").contains(where: { !$0.isWhitespace }) { text += 1 }
         }
-        if scans == 0 { return text == ids.count ? "Text saved" : text > 0 ? "Some text saved" : "No pages saved" }
-        if saved == scans { return text == ids.count ? "Text and scans saved" : "Scans saved" }
-        if saved > 0 { return "\(saved) of \(scans) scans saved" }
-        let need = scans == 1 ? "Scan needs a connection" : "Scans need a connection"
-        return text == ids.count ? "Text saved · " + need : need
+        if scans == 0 {
+            return text == ids.count
+                ? ManualStrings.textSaved : text > 0 ? ManualStrings.partialText : ManualStrings.none
+        }
+        if saved == scans { return text == ids.count ? ManualStrings.textAndScans : ManualStrings.scansSaved }
+        if saved > 0 { return ManualStrings.scanCount(saved, scans) }
+        let need = scans == 1 ? ManualStrings.scanOnline : ManualStrings.scansOffline
+        return text == ids.count ? ManualStrings.textAnd(need) : need
     }
 }
 
@@ -60,13 +63,13 @@ extension Workspace {
     }
 
     func manualAdvice() async throws -> String {
-        let fallback = "Ask your lead to add the manual or check the model match."
+        let fallback = ManualStrings.askLead
         guard signedIn, !offline, !updateRequired else { return fallback }
         do {
             let person = try await get("/library/contact", save: false)
             let name = singleLine(person.str("name"))
             guard ["lead", "admin"].contains(person.str("role")), !name.isEmpty else { return fallback }
-            return "Ask " + name + " to add the manual or check the model match."
+            return ManualStrings.ask(name)
         } catch {
             if error is CancellationError || !signedIn || updateRequired { throw error }
             return fallback

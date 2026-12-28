@@ -38,21 +38,22 @@ extension ManualState {
         let scans = pages.filter { $0.flag("scan") }
         let saved = scans.filter { available.contains($0.id) }.count
         let textStatus =
-            text == 0 ? "No text saved" : text == count ? "Text saved" : "Text saved for \(text) of \(count)"
+            text == 0
+            ? ManualStrings.noText : text == count ? ManualStrings.textSaved : ManualStrings.textCount(text, count)
         let scanStatus: String
         switch scans.count {
         case 0: scanStatus = ""
-        case 1: scanStatus = saved == 1 ? "Scan saved" : "Scan needs a connection"
-        default: scanStatus = "\(saved) of \(scans.count) scans saved"
+        case 1: scanStatus = saved == 1 ? ManualStrings.scanSaved : ManualStrings.scanOnline
+        default: scanStatus = ManualStrings.scanCount(saved, scans.count)
         }
-        let summary = [count == 1 ? "1 page" : "\(count) pages", textStatus, scanStatus].joinedNonEmpty()
+        let summary = [ManualStrings.pages(count), textStatus, scanStatus].joinedNonEmpty()
         return (summary, saved < scans.count)
     }
     fileprivate func pageStatus(_ id: String) -> String {
         guard let page = index.byID[id] else { return "" }
-        if available.contains(id) { return "Scan saved" }
-        if page.str("text").contains(where: { !$0.isWhitespace }) { return "Text saved" }
-        return page.flag("scan") ? "Scan needs a connection" : ""
+        if available.contains(id) { return ManualStrings.scanSaved }
+        if page.str("text").contains(where: { !$0.isWhitespace }) { return ManualStrings.textSaved }
+        return page.flag("scan") ? ManualStrings.scanOnline : ""
     }
 }
 
@@ -67,16 +68,16 @@ extension FieldScreen {
 
     @ViewBuilder var manualHelp: some View {
         if workspace.offline {
-            copy("Ask your lead to add the manual or check the model match.")
+            copy(ManualStrings.askLead)
         } else if let upload = workspace.manualUpload, let url = URL(string: upload) {
-            link("Upload a manual", "arrow.up.right.square", "Sign in separately in your browser") {
+            link(ManualStrings.upload, "arrow.up.right.square", ManualStrings.signIn) {
                 guard workspace.manualUpload == upload, !workspace.offline else { return }
                 openURL(url) { accepted in
-                    if !accepted { m.error = "Couldn’t open the upload page." }
+                    if !accepted { m.error = ManualStrings.cannotUpload }
                 }
             }
         } else {
-            action("Find the manual contact", primary: false) {
+            action(ManualStrings.contact, primary: false) {
                 m.perform { m.notice = try await workspace.manualAdvice() }
             }
         }
@@ -85,45 +86,49 @@ extension FieldScreen {
     @ViewBuilder var library: some View {
         if let source = m.unitLibrary, !m.manualAccess {
             if shelf.state.revision == 0 && m.busy {
-                copy("Checking unit references…")
+                copy(ManualStrings.checking)
             } else {
-                warning("The manual match has changed. Check this unit before using its references.")
-                action("Refresh unit") { m.go(.unit, source.id) }
+                warning(ManualStrings.matchChanged)
+                action(ManualStrings.refresh) { m.go(.unit, source.id) }
             }
         } else if route.page == .document {
             if !route.id.isEmpty && data.id == route.id { manualPage }
         } else {
             if route.id.isEmpty {
-                heading("Library", 34)
+                heading(Page.library.title, 34)
                 unsentReports
             }
-            if route.context.isEmpty { modelPicker } else { heading(modelTitle.fallback("Unit references"), 24) }
+            if route.context.isEmpty {
+                modelPicker
+            } else {
+                heading(modelTitle.fallback(ManualStrings.references), 24)
+            }
             if !modelID.isEmpty { downloadStatus }
             let document = field("document")
             if !document.isEmpty {
                 if let book = catalog.pages(modelID, document).first {
-                    kicker("Searching this saved manual")
+                    kicker(ManualStrings.searchingSaved)
                     copy(book.str("document_title"), .ink, 17, true)
                 } else {
-                    warning("This manual is no longer saved.")
+                    warning(ManualStrings.removed)
                 }
-                action("Search all manuals", primary: false) {
+                action(ManualStrings.searchAll, primary: false) {
                     set("document", "")
                     set("jump", "")
                     searchLibrary()
                 }
             }
-            input("q", "Search manuals", "Fault code, part or keyword", done: searchLibrary)
-            libraryMenu("Page type", manualPageTypes, field("kind")) { set("kind", $0) }
+            input("q", ManualStrings.searchTitle, ManualStrings.hint, done: searchLibrary)
+            libraryMenu(ManualStrings.pageType, manualPageTypes, field("kind")) { set("kind", $0) }
             let term = field("q")
             if validManualQuery(term) && document.isEmpty {
-                action("Search", symbol: "magnifyingglass", searchLibrary)
+                action(ManualStrings.search, symbol: "magnifyingglass", searchLibrary)
             }
             if !term.isEmpty && !validManualQuery(term) {
-                warning("Use up to 300 characters for a manual search.")
-                action("Clear search", primary: false, m.clearManualSearch)
+                warning(ManualStrings.limit)
+                action(CommonStrings.clearSearch, primary: false, m.clearManualSearch)
             } else if m.deniedSearch.contains(m.libraryRequest) {
-                warning("Reconnect and retry to check access to these references.")
+                warning(ManualStrings.reconnect)
             } else if field("q").isEmpty && field("kind").isEmpty {
                 savedManuals
             } else {
@@ -133,15 +138,15 @@ extension FieldScreen {
                         document: document)
                 } else {
                     let list = m.results.rows("fault_codes") + m.results.rows("parts") + m.results.rows("hits")
-                    kicker("Search results")
+                    kicker(ManualStrings.results)
                     if list.isEmpty {
-                        copy("No matching references. Try another code or keyword.")
+                        copy(ManualStrings.noResults)
                         manualHelp
                     } else {
                         referenceRows(list)
                     }
                 }
-                action("Clear search", primary: false, m.clearManualSearch)
+                action(CommonStrings.clearSearch, primary: false, m.clearManualSearch)
             }
         }
     }
@@ -174,18 +179,18 @@ extension FieldScreen {
 
     @ViewBuilder private var manualPage: some View {
         let saved = shelf.state.available.contains(route.id)
-        let page = "Page " + String(data.int("number"))
+        let page = ManualStrings.page(data.int("number"))
         kicker([page, manualPageType(data.str("kind")), shelf.state.pageStatus(route.id)].joinedNonEmpty())
         heading(data.str("document_title"))
         ForEach(Array(data.strings("warnings").enumerated()), id: \.offset) { _, text in warning(text) }
         if data.flag("temporary") {
-            copy("Showing recently opened text. Reconnect to check for updates and diagrams.")
+            copy(ManualStrings.recentText)
         }
-        if data.flag("saved") { copy("Showing the last saved copy. Reconnect to check for updates.") }
+        if data.flag("saved") { copy(ManualStrings.savedText) }
         if saved || !data.str("image_url").isEmpty {
             MediaImage(workspace: workspace, id: route.id, address: data.str("image_url"), manual: true)
         } else if data.flag("scan") {
-            copy("This scan needs a connection.")
+            copy(ManualStrings.scanUnavailable)
         }
         copy(data.str("text"), .ink, 17).textSelection(.enabled)
         let previous = catalog.neighbour(route.id, -1, modelID: route.context)
@@ -195,8 +200,8 @@ extension FieldScreen {
                 textSize >= .xLarge
                 ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
             controls {
-                if let previous { action("Previous page", primary: false) { m.turnPage(previous.id) } }
-                if let next { action("Next page", primary: false) { m.turnPage(next.id) } }
+                if let previous { action(ManualStrings.previousPage, primary: false) { m.turnPage(previous.id) } }
+                if let next { action(ManualStrings.nextPage, primary: false) { m.turnPage(next.id) } }
             }
         }
     }
@@ -206,14 +211,16 @@ extension FieldScreen {
         let coverage = shelf.state.coverage(ids.compactMap { catalog.byID[$0] })
         let active = shelf.isDownloading(modelID)
         let stale = shelf.stale.contains(modelID)
-        if stale && !active { warning("Couldn’t refresh these manuals. Saved copies may be out of date.") }
+        if stale && !active { warning(ManualStrings.stale) }
         if !ids.isEmpty { copy(coverage.summary) }
         let unit =
             route.id.isEmpty ? shelf.assigned.first(where: { $0.model == modelID }) : workspace.linkedManual(route)
         if active {
-            copy("Updating unit references…", .cobalt, 15, true)
+            copy(ManualStrings.updating, .cobalt, 15, true)
         } else if let unit {
-            action(stale || coverage.needsDownload ? "Retry download" : "Update references", primary: false) {
+            action(
+                stale || coverage.needsDownload ? ManualStrings.retryDownload : ManualStrings.update, primary: false
+            ) {
                 m.saveManuals(unit)
             }
         }
@@ -242,15 +249,15 @@ extension FieldScreen {
     @ViewBuilder private var modelPicker: some View {
         let open = field("selectModel") == "yes"
         link(
-            modelTitle.fallback("All models"), "wrench.and.screwdriver",
-            open ? "Hide filters" : "Filter by equipment"
+            modelTitle.fallback(ManualStrings.allModels), "wrench.and.screwdriver",
+            open ? ManualStrings.hideFilters : ManualStrings.filterByEquipment
         ) {
             set("selectModel", open ? "" : "yes")
         }
         if open {
-            if !modelID.isEmpty { link("All models") { selectModel("", "") } }
-            input("modelQuery", "Make or model", "Manufacturer and family", done: m.otherModels)
-            action("Find model", primary: false, enabled: !field("modelQuery").isEmpty, m.otherModels)
+            if !modelID.isEmpty { link(ManualStrings.allModels) { selectModel("", "") } }
+            input("modelQuery", ManualStrings.modelHint, ManualStrings.family, done: m.otherModels)
+            action(ManualStrings.findModel, primary: false, enabled: !field("modelQuery").isEmpty, m.otherModels)
             ForEach(availableModels, id: \.0) { id, name in
                 link(name) { selectModel(id, name) }
             }
@@ -263,7 +270,7 @@ extension FieldScreen {
         let documents = books(pages)
         let selected = field("document")
         if !model.isEmpty && pages.count < catalog.byID.count {
-            action("View saved pages", primary: false) {
+            action(ManualStrings.savedPages, primary: false) {
                 if route.id.isEmpty { selectModel("", "") } else { m.go(.library) }
             }
         }
@@ -278,18 +285,18 @@ extension FieldScreen {
                     heading(book.str("document_title"), 22, .white)
                     copy(summary, .sky, 15)
                     HStack {
-                        copy("Open manual", .accentMint, 16, true)
+                        copy(ManualStrings.open, .accentMint, 16, true)
                         Image(systemName: "chevron.right").foregroundStyle(Color.accentMint).accessibilityHidden(
                             true)
                     }
                 }
-            }.buttonStyle(.plain).accessibilityLabel("Open manual")
+            }.buttonStyle(.plain).accessibilityLabel(ManualStrings.open)
                 .accessibilityValue([book.str("document_title"), summary].joinedNonEmpty())
             if documents.count > 1 {
                 let choices =
-                    [("", "All saved manuals")]
+                    [("", ManualStrings.allSaved)]
                     + documents.map { ($0.str("document_id"), $0.str("document_title")) }
-                libraryMenu("Manual", choices, selected) {
+                libraryMenu(ManualStrings.manual, choices, selected) {
                     set("document", $0)
                     set("jump", "")
                     set("pageCount", "")
@@ -297,28 +304,28 @@ extension FieldScreen {
             }
             if rows.count > 6 {
                 let jump = { openSavedPage(model, document, Int(field("jump"))) }
-                input("jump", "Go to page", "Page number", done: jump)
-                if !field("jump").isEmpty { action("Open page", primary: false, jump) }
+                input("jump", ManualStrings.goToPage, ManualStrings.pageNumber, done: jump)
+                if !field("jump").isEmpty { action(ManualStrings.openPage, primary: false, jump) }
             }
             referenceRows(rows, inBook: true)
         } else if selected.isEmpty {
-            kicker("Saved on this phone")
+            kicker(ManualStrings.saved)
             if !model.isEmpty {
                 if !shelf.isDownloading(model) {
-                    copy("No pages saved for this model. Connect to update its references.")
+                    copy(ManualStrings.emptyModel)
                     manualHelp
                 }
             } else if !shelf.downloads.isEmpty {
-                copy("Downloading unit references…")
+                copy(ManualStrings.downloading)
             } else if workspace.offline {
-                copy("No pages saved on this phone. Connect to download references from a linked unit.")
+                copy(ManualStrings.noReferences)
             } else if m.companyManuals == .processing {
-                copy("A manual is processing. Check again when it’s ready.")
+                copy(ManualStrings.processing)
             } else if !m.busy {
                 copy(
                     m.companyManuals == .empty
-                        ? "Your company hasn’t added manuals yet."
-                        : "No pages saved on this phone. Search online or open a unit to save its manual.")
+                        ? ManualStrings.noManuals
+                        : ManualStrings.noPages)
                 manualHelp
             }
         }
@@ -333,7 +340,7 @@ extension FieldScreen {
         if let number, let page = catalog.exact(model, document, number), expected == nil || expected == page.id {
             m.go(.document, page.id, model)
         } else {
-            m.error = "That page is not saved in this manual."
+            m.error = ManualStrings.pageMissing
         }
     }
 
@@ -349,7 +356,9 @@ extension FieldScreen {
                 reference(item, inBook: inBook).id(index)
             }
         }.preference(key: ManualRowTarget.self, value: m.busy ? nil : target)
-        if matches.count > count { action("Show more", primary: false) { set("pageCount", String(count + 12)) } }
+        if matches.count > count {
+            action(CommonStrings.showMore, primary: false) { set("pageCount", String(count + 12)) }
+        }
     }
     private func reference(_ item: Record, inBook: Bool) -> some View {
         let id = item.str("page_id").fallback(item.id)
@@ -390,18 +399,18 @@ private struct LocalResults: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            kicker("Saved on this phone")
+            kicker(ManualStrings.saved)
             if let matches, displayed == identity {
                 if matches.isEmpty {
                     copy(
                         document.isEmpty
-                            ? "No saved matches. Search online or try another keyword."
-                            : "No matching pages in this manual.")
+                            ? ManualStrings.noSavedMatches
+                            : ManualStrings.noMatch)
                 } else {
                     screen.referenceRows(matches)
                 }
             } else {
-                copy("Checking saved pages…")
+                copy(ManualStrings.checkingSaved)
             }
         }.task(id: identity) {
             let target = identity

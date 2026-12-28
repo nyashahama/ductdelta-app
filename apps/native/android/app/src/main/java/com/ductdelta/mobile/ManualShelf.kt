@@ -15,7 +15,7 @@ fun manualUnit(asset: Record): ManualUnit? {
         listOf(asset.str("manufacturer_text"), asset.str("model_text"))
             .filter { it.isNotEmpty() }
             .joinToString(" ")
-    return ManualUnit(asset.id, model, title.ifEmpty { "Unit manual" })
+    return ManualUnit(asset.id, model, title.ifEmpty { ManualStrings.unitManual })
 }
 
 fun unitManualRoute(id: String, asset: Record): Route? {
@@ -179,7 +179,7 @@ class ManualShelf(private val store: ManualStore? = null) {
             }
         if (data.str("equipment_model_id") != unit.model) {
             update(withContext(NonCancellable + Dispatchers.IO) { disk.checkUnit(unit.id, true) })
-            throw ServiceError(0, "The manual match changed. Refresh this unit.")
+            throw ServiceError(0, ManualStrings.refreshMatch)
         }
         update(
             withContext(Dispatchers.IO) {
@@ -239,7 +239,7 @@ class ManualShelf(private val store: ManualStore? = null) {
     suspend fun page(id: String, service: Workspace): Record {
         val disk = store ?: throw CancellationException()
         if (service.manuals !== this || closed) throw CancellationException()
-        val invalid = ServiceError(0, "Check the source page and try again.")
+        val invalid = ServiceError(0, ManualStrings.checkPage)
         if (!validEditID(id)) throw invalid
         load()
         val epoch = service.epoch
@@ -339,14 +339,14 @@ class ManualShelf(private val store: ManualStore? = null) {
                     link.epoch != epoch ||
                     link.refusal != refusal
             )
-                throw ServiceError(0, "Reopen the manual page to check the scan.")
+                throw ServiceError(0, ManualStrings.reopen)
         }
         validate()
         val cached = withContext(Dispatchers.IO) { disk.read(id) }
         load()
         validate()
         if (cached != null && id in state.available) return cached
-        if (address.isEmpty()) throw ServiceError(0, "This scan needs a connection.")
+        if (address.isEmpty()) throw ServiceError(0, ManualStrings.scanUnavailable)
         val bytes = service.image(address)
         validate()
         val protect = protected

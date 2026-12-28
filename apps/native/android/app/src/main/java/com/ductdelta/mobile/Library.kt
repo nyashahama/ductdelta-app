@@ -45,26 +45,26 @@ private fun ManualState.coverage(pages: List<Record>): Coverage {
     val saved = scans.count { it.id in available }
     val textStatus =
         when (text) {
-            0 -> "No text saved"
-            count -> "Text saved"
-            else -> "Text saved for $text of $count"
+            0 -> ManualStrings.noText
+            count -> ManualStrings.textSaved
+            else -> ManualStrings.textCount(text, count)
         }
     val scanStatus =
         when (scans.size) {
             0 -> ""
-            1 -> if (saved == 1) "Scan saved" else "Scan needs a connection"
-            else -> "$saved of ${scans.size} scans saved"
+            1 -> if (saved == 1) ManualStrings.scanSaved else ManualStrings.scanOnline
+            else -> ManualStrings.scanCount(saved, scans.size)
         }
-    val summary = joined(if (count == 1) "1 page" else "$count pages", textStatus, scanStatus)
+    val summary = joined(ManualStrings.pages(count), textStatus, scanStatus)
     return Coverage(summary, saved < scans.size)
 }
 
 private fun ManualState.pageStatus(id: String): String {
     val page = index.byID[id] ?: return ""
     return when {
-        id in available -> "Scan saved"
-        page.str("text").isNotBlank() -> "Text saved"
-        page.flag("scan") -> "Scan needs a connection"
+        id in available -> ManualStrings.scanSaved
+        page.str("text").isNotBlank() -> ManualStrings.textSaved
+        page.flag("scan") -> ManualStrings.scanOnline
         else -> ""
     }
 }
@@ -73,16 +73,15 @@ private fun ManualState.pageStatus(id: String): String {
 fun FieldModel.ManualHelp() {
     val upload = workspace.manualUpload
     val opener = androidx.compose.ui.platform.LocalUriHandler.current
-    if (workspace.offline) Copy("Ask your lead to add the manual or check the model match.")
+    if (workspace.offline) Copy(ManualStrings.askLead)
     else if (upload != null) {
-        Link("Upload a manual", Icons.Default.Add, "Sign in separately in your browser") {
+        Link(ManualStrings.upload, Icons.Default.Add, ManualStrings.signIn) {
             if (workspace.manualUpload == upload && !workspace.offline) {
                 runCatching { opener.openUri(upload) }
-                    .onFailure { error = "Couldn’t open the upload page." }
+                    .onFailure { error = ManualStrings.cannotUpload }
             }
         }
-    } else
-        Action("Find the manual contact", false) { perform { notice = workspace.manualAdvice() } }
+    } else Action(ManualStrings.contact, false) { perform { notice = workspace.manualAdvice() } }
 }
 
 @Composable
@@ -91,10 +90,10 @@ fun FieldModel.Library() {
     val state = shelf.state
     val source = unitLibrary
     if (source != null && !manualAccess) {
-        if (state.revision == 0 && busy) Copy("Checking unit references…")
+        if (state.revision == 0 && busy) Copy(ManualStrings.checking)
         else {
-            Alert("The manual match has changed. Check this unit before using its references.")
-            Action("Refresh unit") { go(Page.UNIT, source.id) }
+            Alert(ManualStrings.matchChanged)
+            Action(ManualStrings.refresh) { go(Page.UNIT, source.id) }
         }
         return
     }
@@ -103,17 +102,19 @@ fun FieldModel.Library() {
         val number = record.int("number")
         val saved = route.id in state.available
         Kicker(
-            joined("Page $number", manualPageType(record.str("kind")), state.pageStatus(route.id))
+            joined(
+                ManualStrings.page(number),
+                manualPageType(record.str("kind")),
+                state.pageStatus(route.id),
+            )
         )
         Heading(record.str("document_title"))
         record.strings("warnings").forEach { Alert(it) }
-        if (record.flag("temporary"))
-            Copy("Showing recently opened text. Reconnect to check for updates and diagrams.")
-        if (record.flag("saved"))
-            Copy("Showing the last saved copy. Reconnect to check for updates.")
+        if (record.flag("temporary")) Copy(ManualStrings.recentText)
+        if (record.flag("saved")) Copy(ManualStrings.savedText)
         if (saved || record.str("image_url").isNotBlank())
             MediaImage(route.id, record.str("image_url"), manual = true)
-        else if (record.flag("scan")) Copy("This scan needs a connection.")
+        else if (record.flag("scan")) Copy(ManualStrings.scanUnavailable)
         SelectionContainer { Copy(record.str("text"), Ink, 17) }
         val previous = state.index.neighbour(route.id, -1, route.context)
         val next = state.index.neighbour(route.id, 1, route.context)
@@ -122,26 +123,27 @@ fun FieldModel.Library() {
                 // Give each label its own row when the body type outgrows two buttons.
                 if (maxWidth < with(LocalDensity.current) { 17.sp.toDp() * 18 }) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Action("Previous page", false) { turnPage(previous.id) }
-                        Action("Next page", false) { turnPage(next.id) }
+                        Action(ManualStrings.previousPage, false) { turnPage(previous.id) }
+                        Action(ManualStrings.nextPage, false) { turnPage(next.id) }
                     }
                 } else
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.weight(1f)) {
-                            Action("Previous page", false) { turnPage(previous.id) }
+                            Action(ManualStrings.previousPage, false) { turnPage(previous.id) }
                         }
                         Box(Modifier.weight(1f)) {
-                            Action("Next page", false) { turnPage(next.id) }
+                            Action(ManualStrings.nextPage, false) { turnPage(next.id) }
                         }
                     }
             }
-        } else if (previous != null) Action("Previous page", false) { turnPage(previous.id) }
-        else if (next != null) Action("Next page", false) { turnPage(next.id) }
+        } else if (previous != null)
+            Action(ManualStrings.previousPage, false) { turnPage(previous.id) }
+        else if (next != null) Action(ManualStrings.nextPage, false) { turnPage(next.id) }
         return
     }
     val model = libraryModel
     if (route.id.isEmpty()) {
-        Heading("Library", 34)
+        Heading(Page.LIBRARY.title, 34)
         UnsentReports()
     }
     val title =
@@ -150,22 +152,21 @@ fun FieldModel.Library() {
                 ?: state.index.model(model).str("title")
         }
     if (route.context.isEmpty()) ModelPicker(title)
-    else Heading(title.ifEmpty { "Unit references" }, 24)
+    else Heading(title.ifEmpty { ManualStrings.references }, 24)
     if (model.isNotEmpty()) {
         val ids = state.index.model(model).strings("ids")
         val coverage = state.coverage(ids.mapNotNull { state.index.byID[it] })
         val active = shelf.isDownloading(model)
-        if (model in shelf.stale && !active)
-            Alert("Couldn’t refresh these manuals. Saved copies may be out of date.")
+        if (model in shelf.stale && !active) Alert(ManualStrings.stale)
         if (ids.isNotEmpty()) Copy(coverage.summary)
         val unit =
             if (route.id.isEmpty()) shelf.assigned.firstOrNull { it.model == model }
             else workspace.linkedManual(route)
-        if (active) Copy("Updating unit references…", Blue, 15, true)
+        if (active) Copy(ManualStrings.updating, Blue, 15, true)
         else if (unit != null)
             Action(
-                if (model in shelf.stale || coverage.needsDownload) "Retry download"
-                else "Update references",
+                if (model in shelf.stale || coverage.needsDownload) ManualStrings.retryDownload
+                else ManualStrings.update,
                 false,
             ) {
                 saveManuals(unit)
@@ -179,10 +180,10 @@ fun FieldModel.Library() {
                 state.index.pages(model, document).firstOrNull()
             }
         if (book != null) {
-            Kicker("Searching this saved manual")
+            Kicker(ManualStrings.searchingSaved)
             Copy(book.str("document_title"), Ink, 17, true)
-        } else Alert("This manual is no longer saved.")
-        Action("Search all manuals", false) {
+        } else Alert(ManualStrings.removed)
+        Action(ManualStrings.searchAll, false) {
             set("document", "")
             set("jump", "")
             if (validManualQuery(term)) search(libraryRequest)
@@ -198,14 +199,15 @@ fun FieldModel.Library() {
             search(libraryRequest)
         } else results = obj()
     }
-    Input("q", "Search manuals", "Fault code, part or keyword", onSearch = find)
-    LibraryMenu("Page type", manualPageTypes, field("kind")) { set("kind", it) }
-    if (valid && document.isEmpty()) Action("Search", icon = Icons.Default.Search, onClick = find)
+    Input("q", ManualStrings.searchTitle, ManualStrings.hint, onSearch = find)
+    LibraryMenu(ManualStrings.pageType, manualPageTypes, field("kind")) { set("kind", it) }
+    if (valid && document.isEmpty())
+        Action(ManualStrings.search, icon = Icons.Default.Search, onClick = find)
     if (term.isNotEmpty() && !valid) {
-        Alert("Use up to 300 characters for a manual search.")
-        Action("Clear search", false) { clearManualSearch() }
+        Alert(ManualStrings.limit)
+        Action(CommonStrings.clearSearch, false) { clearManualSearch() }
     } else if (libraryRequest in deniedSearch) {
-        Alert("Reconnect and retry to check access to these references.")
+        Alert(ManualStrings.reconnect)
     } else if (term.isEmpty() && field("kind").isEmpty()) {
         Manuals(state, model)
     } else {
@@ -233,7 +235,7 @@ fun FieldModel.Library() {
                 .semantics(mergeDescendants = true) { heading() }
                 .focusable()
         ) {
-            Kicker(if (local) "Saved on this phone" else "Search results")
+            Kicker(if (local) ManualStrings.saved else ManualStrings.results)
         }
         if (submitted && !busy) {
             LaunchedEffect(Unit) {
@@ -245,18 +247,18 @@ fun FieldModel.Library() {
                 }
             }
         }
-        if (rows == null) Copy("Checking saved pages…")
+        if (rows == null) Copy(ManualStrings.checkingSaved)
         else if (rows.isEmpty()) {
             Copy(
                 when {
-                    document.isNotEmpty() -> "No matching pages in this manual."
-                    local -> "No saved matches. Search online or try another keyword."
-                    else -> "No matching references. Try another code or keyword."
+                    document.isNotEmpty() -> ManualStrings.noMatch
+                    local -> ManualStrings.noSavedMatches
+                    else -> ManualStrings.noResults
                 }
             )
             if (!local) ManualHelp()
         } else ReferenceRows(rows, model)
-        Action("Clear search", false) { clearManualSearch() }
+        Action(CommonStrings.clearSearch, false) { clearManualSearch() }
     }
 }
 
@@ -274,7 +276,10 @@ private fun LibraryMenu(
             Modifier.fillMaxWidth()
                 .clip(rounded)
                 .background(Sky)
-                .clickable(role = Role.Button, onClickLabel = "Choose ${label.lowercase()}") {
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = ManualStrings.choose(label.lowercase()),
+                ) {
                     expanded = true
                 }
                 .heightIn(min = 48.dp)
@@ -307,9 +312,9 @@ private fun FieldModel.ModelPicker(title: String) {
     val shelf = workspace.manuals
     val open = field("selectModel") == "yes"
     Link(
-        title.ifEmpty { "All models" },
+        title.ifEmpty { ManualStrings.allModels },
         Icons.Default.Build,
-        if (open) "Hide filters" else "Filter by equipment",
+        if (open) ManualStrings.hideFilters else ManualStrings.filterByEquipment,
     ) {
         set("selectModel", if (open) "" else "yes")
     }
@@ -322,9 +327,11 @@ private fun FieldModel.ModelPicker(title: String) {
         set("selectModel", "")
         set("modelQuery", "")
     }
-    if (libraryModel.isNotEmpty()) Link("All models") { select("", "") }
-    Input("modelQuery", "Make or model", "Manufacturer and family", onSearch = { otherModels() })
-    Action("Find model", false, enabled = field("modelQuery").isNotEmpty()) { otherModels() }
+    if (libraryModel.isNotEmpty()) Link(ManualStrings.allModels) { select("", "") }
+    Input("modelQuery", ManualStrings.modelHint, ManualStrings.family, onSearch = { otherModels() })
+    Action(ManualStrings.findModel, false, enabled = field("modelQuery").isNotEmpty()) {
+        otherModels()
+    }
     val options =
         modelOptions.map {
             it.id to listOf(it.str("manufacturer"), it.str("family")).joinToString(" ")
@@ -343,7 +350,7 @@ private fun FieldModel.Manuals(state: ManualState, model: String) {
     val books = pages.distinctBy { it.str("document_id") }
     val selected = field("document")
     if (model.isNotEmpty() && pages.size < state.index.byID.size) {
-        Action("View saved pages", false) {
+        Action(ManualStrings.savedPages, false) {
             if (route.id.isEmpty()) {
                 listOf("filter", "filterName", "document", "jump", "selectModel", "modelQuery")
                     .forEach { set(it, "") }
@@ -353,26 +360,20 @@ private fun FieldModel.Manuals(state: ManualState, model: String) {
     val book = books.firstOrNull { selected.isEmpty() || it.str("document_id") == selected }
     if (book == null) {
         if (selected.isNotEmpty()) return
-        Kicker("Saved on this phone")
+        Kicker(ManualStrings.saved)
         when {
             model.isNotEmpty() ->
                 if (!workspace.manuals.isDownloading(model)) {
-                    Copy("No pages saved for this model. Connect to update its references.")
+                    Copy(ManualStrings.emptyModel)
                     ManualHelp()
                 }
-            workspace.manuals.downloads.isNotEmpty() -> Copy("Downloading unit references…")
-            workspace.offline ->
-                Copy(
-                    "No pages saved on this phone. Connect to download references from a linked unit."
-                )
-            companyManuals == ManualPresence.PROCESSING ->
-                Copy("A manual is processing. Check again when it’s ready.")
+            workspace.manuals.downloads.isNotEmpty() -> Copy(ManualStrings.downloading)
+            workspace.offline -> Copy(ManualStrings.noReferences)
+            companyManuals == ManualPresence.PROCESSING -> Copy(ManualStrings.processing)
             !busy -> {
                 Copy(
-                    if (companyManuals == ManualPresence.EMPTY)
-                        "Your company hasn’t added manuals yet."
-                    else
-                        "No pages saved on this phone. Search online or open a unit to save its manual."
+                    if (companyManuals == ManualPresence.EMPTY) ManualStrings.noManuals
+                    else ManualStrings.noPages
                 )
                 ManualHelp()
             }
@@ -386,22 +387,22 @@ private fun FieldModel.Manuals(state: ManualState, model: String) {
             return
         val target = number?.let { workspace.manuals.state.index.exact(model, doc, it) }
         if (target == null || expected != null && target.id != expected)
-            error = "That page is not saved in this manual."
+            error = ManualStrings.pageMissing
         else go(Page.DOCUMENT, target.id, model)
     }
     Panel(Navy, onClick = { openSavedPage(book.int("number"), book.id) }) {
         Heading(book.str("document_title"), 22, White)
         Copy(state.coverage(rows).summary, Sky, 15)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Copy("Open manual", Mint, 16, true, Modifier.weight(1f))
+            Copy(ManualStrings.open, Mint, 16, true, Modifier.weight(1f))
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Mint)
         }
     }
     if (books.size > 1) {
         val choices =
-            listOf("" to "All saved manuals") +
+            listOf("" to ManualStrings.allSaved) +
                 books.map { it.str("document_id") to it.str("document_title") }
-        LibraryMenu("Manual", choices, selected) {
+        LibraryMenu(ManualStrings.manual, choices, selected) {
             set("document", it)
             set("jump", "")
             set("pageCount", "")
@@ -409,8 +410,14 @@ private fun FieldModel.Manuals(state: ManualState, model: String) {
     }
     if (rows.size > 6) {
         val jump = { openSavedPage(field("jump").toIntOrNull()) }
-        Input("jump", "Go to page", "Page number", keyboard = KeyboardType.Number, onDone = jump)
-        if (field("jump").isNotEmpty()) Action("Open page", false, onClick = jump)
+        Input(
+            "jump",
+            ManualStrings.goToPage,
+            ManualStrings.pageNumber,
+            keyboard = KeyboardType.Number,
+            onDone = jump,
+        )
+        if (field("jump").isNotEmpty()) Action(ManualStrings.openPage, false, onClick = jump)
     }
     ReferenceRows(rows, model, inBook = true)
 }
@@ -446,7 +453,8 @@ private fun FieldModel.ReferenceRows(rows: List<Record>, model: String, inBook: 
             }
         }
     }
-    if (rows.size > count) Action("Show more", false) { set("pageCount", (count + 12).toString()) }
+    if (rows.size > count)
+        Action(CommonStrings.showMore, false) { set("pageCount", (count + 12).toString()) }
 }
 
 internal data class ManualViewport(val scroll: ScrollState, val top: Int)

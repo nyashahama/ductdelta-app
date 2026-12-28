@@ -19,7 +19,8 @@ struct ManualUnit: Equatable {
         else { return nil }
         id = asset.id
         model = asset.str("equipment_model_id")
-        name = [asset.str("manufacturer_text"), asset.str("model_text")].joinedNonEmpty(" ").fallback("Unit manual")
+        name = [asset.str("manufacturer_text"), asset.str("model_text")].joinedNonEmpty(" ").fallback(
+            ManualStrings.unitManual)
     }
 }
 
@@ -159,7 +160,7 @@ final class ManualShelf {
         }
         guard data.str("equipment_model_id") == unit.model else {
             try update(await Task.detached { try store.checkUnit(unit.id, changed: true) }.value)
-            throw ServiceError("The manual match changed. Refresh this unit.")
+            throw ServiceError(ManualStrings.refreshMatch)
         }
         try Task.checkCancellation()
         try update(
@@ -200,7 +201,7 @@ final class ManualShelf {
     }
     func page(_ id: String, _ service: Workspace) async throws -> Record {
         guard let store, service.manuals === self, !closed else { throw CancellationError() }
-        let invalid = ServiceError("Check the source page and try again.")
+        let invalid = ServiceError(ManualStrings.checkPage)
         guard validEditID(id) else { throw invalid }
         try await load()
         let epoch = service.epoch
@@ -278,7 +279,7 @@ final class ManualShelf {
             guard let link = scanLink, link.id == id, link.address == address,
                 link.epoch == epoch, link.refusal == refusal
             else {
-                throw ServiceError("Reopen the manual page to check the scan.")
+                throw ServiceError(ManualStrings.reopen)
             }
         }
         try validate()
@@ -286,7 +287,7 @@ final class ManualShelf {
         try await load()
         try validate()
         if let cached, state.available.contains(id) { return cached }
-        guard !address.isEmpty else { throw ServiceError("This scan needs a connection.") }
+        guard !address.isEmpty else { throw ServiceError(ManualStrings.scanUnavailable) }
         let bytes = try await service.image(address)
         try validate()
         let protect = protected

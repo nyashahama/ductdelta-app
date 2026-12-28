@@ -117,7 +117,7 @@ struct ManualIndex {
     }
     func accept(_ bundle: Record, model id: String, title: String) throws -> ManualIndex {
         let invalid = ServiceError(
-            "These references don't match the unit or source pages. Refresh the unit and try again.")
+            ManualStrings.wrongPages)
         guard !id.isEmpty, bundle.str("equipment_model_id") == id, let items = bundle["pages"] as? [Record],
             bundle["fault_codes"] is [Record], bundle["parts"] is [Record]
         else { throw invalid }

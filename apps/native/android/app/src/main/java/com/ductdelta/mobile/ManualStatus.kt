@@ -29,11 +29,11 @@ fun validManualQuery(text: String): Boolean {
 
 fun ManualState.summary(asset: Record): String? {
     if (asset.id.isEmpty()) return null
-    val route = unitManualRoute(asset.id, asset) ?: return "No matching manual"
+    val route = unitManualRoute(asset.id, asset) ?: return ManualStrings.noMatchForUnit
     if (revision == 0) return null
-    if (route.id in changed) return "Check manual match"
+    if (route.id in changed) return ManualStrings.checkMatch
     val ids = index.model(route.context).strings("ids")
-    if (ids.isEmpty()) return "No pages saved"
+    if (ids.isEmpty()) return ManualStrings.none
     var scans = 0
     var saved = 0
     var text = 0
@@ -46,12 +46,13 @@ fun ManualState.summary(asset: Record): String? {
         if (page.str("text").isNotBlank()) text++
     }
     if (scans == 0)
-        return if (text == ids.size) "Text saved"
-        else if (text > 0) "Some text saved" else "No pages saved"
-    if (saved == scans) return if (text == ids.size) "Text and scans saved" else "Scans saved"
-    if (saved > 0) return "$saved of $scans scans saved"
-    val need = if (scans == 1) "Scan needs a connection" else "Scans need a connection"
-    return if (text == ids.size) "Text saved · $need" else need
+        return if (text == ids.size) ManualStrings.textSaved
+        else if (text > 0) ManualStrings.partialText else ManualStrings.none
+    if (saved == scans)
+        return if (text == ids.size) ManualStrings.textAndScans else ManualStrings.scansSaved
+    if (saved > 0) return ManualStrings.scanCount(saved, scans)
+    val need = if (scans == 1) ManualStrings.scanOnline else ManualStrings.scansOffline
+    return if (text == ids.size) ManualStrings.textAnd(need) else need
 }
 
 suspend fun Workspace.checkManualPresence(): ManualPresence {
@@ -78,13 +79,13 @@ val Workspace.manualUpload: String?
     }
 
 suspend fun Workspace.manualAdvice(): String {
-    val fallback = "Ask your lead to add the manual or check the model match."
+    val fallback = ManualStrings.askLead
     if (!signedIn || offline || updateRequired) return fallback
     return try {
         val person = get("/library/contact", false)
         val name = singleLine(person.str("name"))
         if (person.str("role") in listOf("lead", "admin") && name.isNotEmpty())
-            "Ask $name to add the manual or check the model match."
+            ManualStrings.ask(name)
         else fallback
     } catch (error: IOException) {
         if (!signedIn || updateRequired) throw error

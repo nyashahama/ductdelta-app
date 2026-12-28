@@ -169,11 +169,7 @@ class ManualIndex(saved: Record = obj()) {
     }
 
     fun accept(bundle: Record, model: String, title: String): ManualIndex {
-        val invalid =
-            ServiceError(
-                0,
-                "These references don't match the unit or source pages. Refresh the unit and try again.",
-            )
+        val invalid = ServiceError(0, ManualStrings.wrongPages)
         if (
             model.isEmpty() ||
                 bundle.str("equipment_model_id") != model ||
