@@ -4,6 +4,7 @@ import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
+from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
@@ -230,6 +231,10 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path.removeprefix("/v1")
         if self.headers.get("Authorization") != "Bearer synthetic":
             return self.respond({}, 401)
+        if path == f"/sessions/{VISIT}/help":
+            with self.change_lock:
+                history = self.sample_history()
+            return self.respond(history)
         if path == "/auth/sessions":
             return self.respond(dict(items=self.devices()))
         if path == f"/fix-records/{REPORT}":
@@ -307,6 +312,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(dict(profile, token="synthetic"))
         if self.headers.get("Authorization") != "Bearer synthetic":
             return self.respond({}, 401)
+        help_path = f"/v1/sessions/{VISIT}/help"
+        if self.path == help_path or self.path.startswith(help_path + "/"):
+            with self.change_lock:
+                receipt, status = self.sample_question(body, self.path[len(help_path):])
+            return self.respond(receipt, status)
         if self.path == "/v1/auth/sign-out":
             return self.respond({})
         if self.path == "/v1/sessions":
@@ -328,13 +338,62 @@ class Handler(BaseHTTPRequestHandler):
             resource = "/sessions/" + session["id"]
             routes[resource] = dict(session, equipment_at_start=job["asset"], events=[issue])
             self.first_check(session, routes[resource], step)
-            routes[resource+"/help"] = routes[f"/sessions/{VISIT}/help"]
+            routes[resource+"/help"] = dict(routes[f"/sessions/{VISIT}/help"], requests=[])
             return self.respond(dict(session=session, event=issue), 201)
         if self.path == "/v1/sync":
             return self.sync(body)
         self.respond({}, 404)
 
     change_lock = Lock()
+
+    def question_age(self):
+        return monotonic() - self.server.question_started
+
+    def sample_history(self):
+        # Jo is a scripted recipient on the loopback service. Only a deliberate
+        # question starts the clock. A safety report never creates a request.
+        history = routes[f"/sessions/{VISIT}/help"]
+        rows = history["requests"]
+        if rows and rows[0]["status"] in ("sent", "acknowledged"):
+            age = self.question_age()
+            if age >= 15:
+                rows[0] = dict(rows[0], status="acknowledged", acknowledged_at="2026-07-01T12:21:00Z")
+            if age >= 30:
+                rows[0] = dict(rows[0], status="answered", answered_at="2026-07-01T12:22:00Z",
+                               reply="Call me to review the panel.")
+        return dict(history, requests=rows.copy())
+
+    def sample_question(self, body, suffix):
+        rows = routes[f"/sessions/{VISIT}/help"]["requests"]
+        self.sample_history()
+        if suffix:
+            if not rows or suffix != "/"+rows[0]["id"]+"/cancel":
+                return {}, 404
+            if body or rows[0]["status"] == "answered":
+                return {}, 409
+            rows[0] = dict(rows[0], status="cancelled", cancelled_at="2026-07-01T12:21:00Z")
+            return rows[0], 200
+        try:
+            key = UUID(str(body.get("id")))
+        except (ValueError, AttributeError):
+            return {}, 422
+        question = body.get("question")
+        if (key.version != 7 or str(key) != body["id"] or body.get("recipient_id") != "lead"
+                or not isinstance(question, str) or not question.strip() or len(question) > 1000):
+            return {}, 422
+        for previous in rows:
+            if previous["id"] == str(key):
+                return (previous, 200) if previous["question"] == question else ({}, 409)
+        if rows and rows[0]["status"] in ("sent", "acknowledged"):
+            return {}, 409
+        request = dict(id=str(key), session_id=VISIT, job_id=JOB, status="sent",
+                       requested_by=user["id"], requester_name=user["name"], recipient_id="lead",
+                       recipient_name="Jo Field", recipient_active=True, question=question,
+                       requested_at="2026-07-01T12:20:00Z", reference=order["external_ref"],
+                       site=asset["site_name"], serial=asset["serial"], equipment="Aero AR-48")
+        self.server.question_started = monotonic()
+        rows.insert(0, request)
+        return request, 201
 
     @staticmethod
     def end_visit(row):

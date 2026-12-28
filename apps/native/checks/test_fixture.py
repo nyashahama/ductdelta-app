@@ -38,6 +38,53 @@ class SignInFixtureTests(unittest.TestCase):
                     self.assertEqual(UUID(report).version,7)
                     self.assertEqual(fixture.routes["/fix-records/"+report]["asset_id"],row["asset_id"])
 
+    def test_sample_lead_requires_explicit_send_and_keeps_one_request_per_id(self):
+        path = f"/sessions/{fixture.VISIT}/help"
+
+        def call(body=None, suffix="", token="synthetic"):
+            with closing(HTTPConnection(*self.server.server_address, timeout=3)) as conn:
+                conn.request("POST" if body is not None else "GET", "/v1"+path+suffix,
+                             None if body is None else json.dumps(body),
+                             headers={"Authorization": "Bearer "+token, "Content-Type": "application/json"})
+                response = conn.getresponse()
+                return response.status, json.load(response)
+
+        request_id = fixture.record_id(845)
+        body = dict(id=request_id, recipient_id="lead", question="Review panel access")
+        cancel = "/"+request_id+"/cancel"
+        with patch.object(fixture, "routes", copy.deepcopy(fixture.routes)):
+            self.assertEqual(call()[1]["requests"], [])
+            self.assertEqual(call(body, token="other")[0], 401)
+            for change in [dict(id="bad"), dict(recipient_id="tech"), dict(question="  "),
+                           dict(question="a"*1001), dict(question=None)]:
+                self.assertEqual(call(dict(body, **change))[0], 422)
+            self.assertEqual(call()[1]["requests"], [])
+            code, sent = call(body)
+            self.assertEqual(code, 201)
+            self.assertEqual(sent["status"], "sent")
+            self.assertEqual(sent["requested_by"], "tech")
+            self.assertEqual(sent["job_id"], fixture.JOB)
+            self.assertEqual(sent["session_id"], fixture.VISIT)
+            self.assertEqual(sent["recipient_id"], "lead")
+            self.assertEqual(call(body)[1], sent)
+            self.assertEqual(call(dict(body, question="Another question"))[0], 409)
+            self.assertEqual(call(dict(body, id=fixture.record_id(846)))[0], 409)
+            self.assertEqual(call()[1]["requests"], [sent])
+            self.assertEqual(call({}, cancel, "other")[0], 401)
+            self.assertEqual(call({}, cancel)[1]["status"], "cancelled")
+            self.assertEqual(call({}, cancel)[1]["status"], "cancelled")
+            self.assertEqual(call(body)[1]["status"], "cancelled")
+
+            next_question = dict(body, id=fixture.record_id(846))
+            self.assertEqual(call(next_question)[0], 201)
+            for age, status in [(14, "sent"), (16, "acknowledged"), (31, "answered")]:
+                with patch.object(fixture.Handler, "question_age", return_value=age):
+                    messages = call()[1]["requests"]
+                    self.assertEqual([q["status"] for q in messages], [status, "cancelled"])
+                    self.assertEqual(messages[0].get("reply") is not None, status == "answered")
+            self.assertEqual(call({}, "/"+next_question["id"]+"/cancel")[0], 409)
+            self.assertEqual(call()[1]["requests"][0]["reply"], "Call me to review the panel.")
+
     def test_a_safety_report_stops_the_sample_visit_and_replays_once(self):
         visit = fixture.VISIT
         path = "/sessions/" + visit
