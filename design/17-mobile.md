@@ -2643,8 +2643,15 @@ Only a deliberate send to another active lead or administrator creates a
 request. Explain that this is an in-app inbox. For urgent help, use the
 company's direct contact procedure. Show the recipient and distinguish a
 server receipt, an explicit acknowledgement and a reply. Refresh while a
-question is waiting. Cancellation requires confirmation. A closed visit or
-an unavailable recipient must never cause automatic rerouting.
+question is waiting. On native phones check every 20 seconds while this
+screen is open and online. Keep the current message and cancellation
+action available during the check. Recheck the visit, assignment and
+question history, with only one automatic check at a time. A newer
+action, screen or foreground session supersedes the read. Drop refused
+records and honor revocation even after leaving the screen.
+
+Cancellation requires confirmation. A closed visit or an unavailable
+recipient must never cause automatic rerouting.
 
 Day and Profile link leads and administrators to requests addressed to them.
 Opening a request changes nothing. Show the latest synced evidence read-only,

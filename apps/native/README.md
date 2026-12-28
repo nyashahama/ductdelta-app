@@ -306,6 +306,19 @@ the disputed instruction is gone. You can also submit either type of
 safety concern to the sample service before or after the 54 °F reading.
 Restart the sample service with fresh app data to reset the example.
 
+Only an explicit question reaches a lead. In the local sample open Ask a
+lead, choose Jo Field, type **Review panel access** and send. Jo is a
+scripted recipient who acknowledges after 15 seconds and replies after
+30 seconds. The phone checks every 20 seconds, so both changes can
+arrive together. No external message is sent. The device tours control
+those two transitions to check behavior with a slow connection.
+
+In 103, a scheduled check is waiting for the assignment. Open Cancel
+request and choose Go back while it waits. In 104, verify that Jo has
+acknowledged the question. In 105, look for the reply without refreshing
+manually. Restart offline for 106. Check that the saved question and
+reply are still readable without offering a directory or a send button.
+
 The seeded upgrade in both iPhone simulators and on Android 16 imports
 a visit photo with an expired upload, a new job draft, a refused creation
 and a duplicate equipment group from the earlier SQLite schema. The tests
