@@ -360,6 +360,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 saved = workspace.drafts.has(route.draft),
                 saving = dirty,
                 failed = draftWriteFailed,
+                drafts = workspace.drafts,
             )
 
     var draftWriteFailed by mutableStateOf(false)

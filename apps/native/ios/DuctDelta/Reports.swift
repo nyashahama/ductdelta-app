@@ -182,9 +182,12 @@ extension FieldScreen {
                             return m.validatedReport(edit: shown.page == .edit).warnings.isEmpty
                         }
                     ) {
-                        guard m.route == shown, choice != .close || label == m.repairPrompt.label else { return }
+                        guard m.route == shown,
+                            choice != .close
+                                || (label == m.repairPrompt.label && confirmation == m.repairPrompt.confirmation)
+                        else { return }
                         m.perform { try await m.closeOut() }
-                    }.id(label)
+                    }.id([label, confirmation])
                 }
                 formKeyboardButton
             }.padding(.horizontal, 12).padding(.vertical, 6)

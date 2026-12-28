@@ -25,14 +25,21 @@ func emptyRepair(_ fields: [String: String]) -> Bool {
 struct RepairPrompt {
     let label: String, shortLabel: String, confirmation: String, status: String
     let canKeepOpen: Bool
-    init(_ job: Record, offline: Bool, saved: Bool, saving: Bool, failed: Bool) {
+    init(_ job: Record, offline: Bool, saved: Bool, saving: Bool, failed: Bool, drafts: Record = [:]) {
         label = offline ? ReportStrings.saveOffline : ReportStrings.confirmAndClose
         shortLabel = offline ? ReportStrings.saveLater : ReportStrings.close
-        confirmation =
-            offline
-            ? ReportStrings.offlineInfo
-            : ReportStrings.reviewInfo
-        canKeepOpen = !["active", "concluded"].contains(job.obj("session").str("status"))
+        let session = job.obj("session")
+        canKeepOpen = !["active", "concluded"].contains(session.str("status"))
+        let message = offline ? ReportStrings.offlineInfo : ReportStrings.reviewInfo
+        let key = Route(.visit, session.id, job.id).draft
+        if !canKeepOpen, !session.id.isEmpty, !job.id.isEmpty,
+            let visit = drafts[key] as? [String: String], VisitDraftSummary(visit).safety
+        {
+            confirmation = [EndVisitStrings.unsentSafety, ReportStrings.closingDiscards, message].joined(
+                separator: " ")
+        } else {
+            confirmation = message
+        }
         if failed {
             status = DraftStrings.notSaved
         } else if saving {

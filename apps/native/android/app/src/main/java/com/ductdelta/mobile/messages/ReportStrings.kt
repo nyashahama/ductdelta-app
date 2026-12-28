@@ -123,6 +123,7 @@ object ReportStrings {
     const val close = "Close job"
     const val offlineInfo =
         "This report will send when you reconnect. The job stays open until the server confirms the repair."
+    const val closingDiscards = "Closing this job will discard that draft."
     const val reviewInfo =
         "Check the equipment, work and service result before sending this report and closing the job."
     const val draftSaved = "Draft saved on this phone. Nothing sent."

@@ -112,6 +112,7 @@ enum ReportStrings {
     static let close = "Close job"
     static let offlineInfo =
         "This report will send when you reconnect. The job stays open until the server confirms the repair."
+    static let closingDiscards = "Closing this job will discard that draft."
     static let reviewInfo =
         "Check the equipment, work and service result before sending this report and closing the job."
     static let draftSaved = "Draft saved on this phone. Nothing sent."

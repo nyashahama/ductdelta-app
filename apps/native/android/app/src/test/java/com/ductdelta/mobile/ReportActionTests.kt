@@ -80,4 +80,39 @@ class ReportActionTests {
         assertFalse(emptyRepair(mapOf("_original" to "saved reference")))
         assertFalse(emptyRepair(mapOf("qty0" to "1.")))
     }
+
+    @Test
+    fun warnOnlyForTheCurrentVisitsSafetyDraft() {
+        val key = Route(Page.VISIT, "visit", "job").draft
+        val entry = obj("feedback-2" to "unsafe_suggestion", "why-2" to "Inspect PANEL_A")
+        fun review(
+            drafts: Record,
+            offline: Boolean = false,
+            status: String = "active",
+        ): RepairPrompt {
+            val job = obj("id" to "job", "session" to obj("id" to "visit", "status" to status))
+            return RepairPrompt(job, offline, true, false, false, drafts)
+        }
+        val live = review(obj()).confirmation
+        for (offline in listOf(false, true)) {
+            for (status in listOf("active", "concluded")) {
+                val prompt = review(obj(key to entry), offline, status)
+                assertTrue(prompt.confirmation.contains("Your safety concern won’t be sent."))
+                assertTrue(prompt.confirmation.contains("discard"))
+                assertFalse(prompt.confirmation.contains("PANEL_A"))
+                assertFalse(prompt.confirmation.contains("unsafe_suggestion"))
+            }
+        }
+        assertEquals(live, review(obj(key to entry), status = "ended").confirmation)
+        assertEquals(
+            live,
+            review(obj(Route(Page.VISIT, "other", "job").draft to entry)).confirmation,
+        )
+        assertEquals(
+            live,
+            review(obj(Route(Page.VISIT, "visit", "other").draft to entry)).confirmation,
+        )
+        assertEquals(live, review(obj(key to obj("note" to "unsafe_suggestion"))).confirmation)
+        assertEquals(live, review(obj(key to obj("feedback-2" to "other"))).confirmation)
+    }
 }

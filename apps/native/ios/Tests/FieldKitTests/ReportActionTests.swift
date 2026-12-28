@@ -88,4 +88,28 @@ final class ReportActionTests: XCTestCase {
         XCTAssertFalse(emptyRepair(["_original": "saved reference"]))
         XCTAssertFalse(emptyRepair(["qty0": "1."]))
     }
+
+    func testWarnOnlyForTheCurrentVisitsSafetyDraft() {
+        let key = Route(.visit, "visit", "job").draft
+        let entry = ["feedback-2": "unsafe_suggestion", "why-2": "Inspect PANEL_A"]
+        func review(_ drafts: Record, offline: Bool = false, status: String = "active") -> RepairPrompt {
+            let job = data.adding(["session": ["id": "visit", "status": status]])
+            return RepairPrompt(job, offline: offline, saved: true, saving: false, failed: false, drafts: drafts)
+        }
+        let live = review([:]).confirmation
+        for offline in [false, true] {
+            for status in ["active", "concluded"] {
+                let prompt = review([key: entry], offline: offline, status: status)
+                XCTAssertTrue(prompt.confirmation.contains("Your safety concern won’t be sent."))
+                XCTAssertTrue(prompt.confirmation.contains("discard"))
+                XCTAssertFalse(prompt.confirmation.contains("PANEL_A"))
+                XCTAssertFalse(prompt.confirmation.contains("unsafe_suggestion"))
+            }
+        }
+        XCTAssertEqual(review([key: entry], status: "ended").confirmation, live)
+        XCTAssertEqual(review([Route(.visit, "other", "job").draft: entry]).confirmation, live)
+        XCTAssertEqual(review([Route(.visit, "visit", "other").draft: entry]).confirmation, live)
+        XCTAssertEqual(review([key: ["note": "unsafe_suggestion"]]).confirmation, live)
+        XCTAssertEqual(review([key: ["feedback-2": "other"]]).confirmation, live)
+    }
 }

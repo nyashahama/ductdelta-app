@@ -43,11 +43,32 @@ class RepairPrompt(
     saved: Boolean,
     saving: Boolean,
     failed: Boolean,
+    drafts: Record = obj(),
 ) {
     val label = if (offline) ReportStrings.saveOffline else ReportStrings.confirmAndClose
     val shortLabel = if (offline) ReportStrings.saveLater else ReportStrings.close
-    val confirmation = if (offline) ReportStrings.offlineInfo else ReportStrings.reviewInfo
     val canKeepOpen = job.obj("session").str("status") !in listOf("active", "concluded")
+    val confirmation: String
+
+    init {
+        val session = job.obj("session")
+        val message = if (offline) ReportStrings.offlineInfo else ReportStrings.reviewInfo
+        val key = Route(Page.VISIT, session.id, job.id).draft
+        val safety =
+            !canKeepOpen &&
+                session.id.isNotEmpty() &&
+                job.id.isNotEmpty() &&
+                drafts.optJSONObject(key)?.let { visit ->
+                    val values = visit.keys().asSequence().associateWith { visit.str(it) }
+                    VisitDraftSummary(values).safety
+                } == true
+        confirmation =
+            if (safety)
+                listOf(EndVisitStrings.unsentSafety, ReportStrings.closingDiscards, message)
+                    .joinToString(" ")
+            else message
+    }
+
     val status =
         when {
             failed -> DraftStrings.notSaved

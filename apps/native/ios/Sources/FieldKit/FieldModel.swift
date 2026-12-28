@@ -246,7 +246,7 @@ final class FieldModel {
     var repairPrompt: RepairPrompt {
         RepairPrompt(
             record, offline: workspace.offline, saved: workspace.drafts[route.draft] != nil, saving: dirty,
-            failed: draftWriteFailed)
+            failed: draftWriteFailed, drafts: workspace.drafts)
     }
     private(set) var draftWriteFailed = false
     var draftExit: DraftExit?

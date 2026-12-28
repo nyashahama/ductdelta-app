@@ -330,7 +330,7 @@ fun FieldModel.ReportFooter(typing: Boolean, brief: Boolean, tight: Boolean) {
                 busy || action == ReportAction.DONE ->
                     Action(label, enabled = false, shortLabel = short) {}
                 else ->
-                    key(label) {
+                    key(label, confirmation) {
                         Confirm(
                             label,
                             confirmation,
@@ -342,7 +342,9 @@ fun FieldModel.ReportFooter(typing: Boolean, brief: Boolean, tight: Boolean) {
                         ) {
                             if (
                                 route == shown &&
-                                    (action != ReportAction.CLOSE || label == repairPrompt.label)
+                                    (action != ReportAction.CLOSE ||
+                                        (label == repairPrompt.label &&
+                                            confirmation == repairPrompt.confirmation))
                             )
                                 closeOut()
                         }
