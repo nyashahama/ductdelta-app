@@ -76,6 +76,21 @@ to invite a technician and assign synthetic work. On physical iPhones,
 loopback reaches the phone itself. Set `DUCTDELTA_ORIGIN` to a reachable
 HTTPS origin when building for a phone.
 
+## Editing field wording
+
+Use the English message groups in [FieldKit](ios/Sources/FieldKit/Messages)
+and [Android](android/app/src/main/java/com/ductdelta/mobile/messages).
+The groups follow the task, such as VisitStrings for checks and
+ReportStrings for service reports. Keep complete phrases together, including
+accessibility labels, grammatical number and any values they display.
+Use separate keys for platform-specific actions.
+
+ScreenStrings provides the titles. Keep draft keys, section identifiers,
+API values, existing report markers and the technician’s own comments
+independent of any label change. For example, a skip can send the reason
+code `no_access` while a technician may type those same characters into a note.
+Only the former should appear as “Can’t reach it”.
+
 ## Verify
 
 Use `just native-check` for the three host commands below. Use
@@ -90,7 +105,9 @@ python3 -m unittest discover -s apps/native/checks
 (cd apps/native/android && ./gradlew testDebugUnitTest assembleDebug lintDebug)
 ```
 
-Python checks the upgrade helper, packaging and theme. SwiftPM tests FieldKit on
+Python checks the upgrade helper, packaging, theme and shared wording.
+[Message tests](checks/test_messages.py) compare common labels, screen
+titles and reason codes, and flag English literals in common UI controls. SwiftPM tests FieldKit on
 macOS 14+ or Linux (Swift tools 5.9+, plus `pkg-config` and `libsqlite3-dev`
 on Linux). Linux excludes SwiftUI and the Apple event stream implementation.
 Android unit tests run on the JVM. Both suites skip live cases outside the harness.
@@ -156,6 +173,10 @@ holds the personal list response while the technician opens a saved work
 order. It holds the detail request too, checks that only the saved
 summary appears without a diagnosis action, then releases both requests.
 The current job must replace that summary before the technician continues.
+For those two reads the test server sends only JSON whitespace while it
+waits for the walkthrough. The first record byte is withheld until release.
+This keeps the connection active on a slow simulator without changing the
+production timeouts. An unreleased read ends as an incomplete response.
 
 The device fixture drops the first reply after storing a visit note.
 After the offline restart it keeps background retries disconnected.
@@ -255,6 +276,13 @@ add it with Return and remove the full-width entry. On iPhone the test
 checks the invalid field, its message, the full report action and the
 keyboard dismissal button together, including after Return. It does not
 scroll the page or tap the field again to bring those controls back.
+
+Both tours open the visit log from a completed report and check that its
+part count, reason for skipping a step, note and rejection explanation
+survive the round trip. Capture 98 shows the original note. On the new
+diagnosis, capture 99 shows the reasons for reporting a concern after the
+technician switches away from Skip this check. Browsing these options
+must leave the earlier repair draft and visit intact.
 
 The seeded upgrade in both iPhone simulators and on Android 16 imports
 a visit photo with an expired upload, a new job draft, a refused creation

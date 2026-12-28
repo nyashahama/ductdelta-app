@@ -9,6 +9,17 @@ unit catalog, data use explanation and branded artwork. The [API contract](opena
 rules and field workflows below apply to both targets. The Expo-specific
 source paths, schema and web checks describe the earlier client.
 
+### English messages
+
+Use the corresponding message groups in
+[FieldKit](../apps/native/ios/Sources/FieldKit/Messages) and
+[Compose](../apps/native/android/app/src/main/java/com/ductdelta/mobile/messages)
+for visible labels, accessibility text and errors. Use named functions
+for sentences with values. Give a system-specific action its own name.
+Both clients use the same titles, independently of the identifiers for
+drafts, navigation, requests, anchors and report data. Changing a heading
+must leave saved work, the meaning of a chart and its scroll target intact.
+
 ### State and access
 
 - `FieldModel` owns the navigation stack and forms. `Workspace` owns the
@@ -106,6 +117,9 @@ source paths, schema and web checks describe the earlier client.
   and serial. Use saved company time and the original queue order to
   distinguish entries. Keep voice answers separate from voice notes.
   Round clip lengths to seconds and label a shorter clip Under 1 s.
+  Show the selected reason using the words on the check, alongside any
+  note. Keep both available after a refusal. Show the replacement value
+  for a correction. Keep private text out of titles and discard labels.
   Leave out impossible lengths. Give discard a quiet trash action. Name
   the specific entry for a single change or the assignment for a group.
   Repeat the group count and warn if a server receipt is still pending.
@@ -269,6 +283,17 @@ source paths, schema and web checks describe the earlier client.
   In the read-only log, distinguish **At diagnosis** from **Current unit**.
   With no snapshot, show the linked unit only for the assigned, matching active
   visit. An ended visit never inherits today's unit.
+- Offer Skip this check and Report a concern together. Show one set of
+  reasons and one submit action at a time. Switching between them must
+  neither queue a change nor erase the optional details for this step.
+  When the form reopens, prioritize a safety concern saved for this step.
+  Explain before sending that a safety stop ends guided checks for the
+  visit and does not contact a lead. Apply the stop as soon as it is saved.
+- In the visit log, keep each decision with its proposed cause when loading
+  older entries. Mark an unsent decision as waiting. Distinguish a coded
+  skip or feedback reason from a typed explanation for rejecting a diagnosis.
+  Preserve equipment codes, capitalization and line breaks in comments.
+  Show only the fields intended for the event. Never show internal metadata.
 - For a reading, show the expected range, unit and exact entered digits.
   On a compact screen use the linear scale and keep the sign, decimal,
   correction and save controls in reach. When the value cannot be saved,
@@ -407,6 +432,12 @@ source paths, schema and web checks describe the earlier client.
   the current job and plan before copying. An authorized technician can
   copy a clearly marked pending office report in Sync. A refused change
   stays available for review against the original job and equipment.
+
+- Show parts quantities and refrigerant amounts as plain numbers. Keep
+  fractions and measured zeros. Mark an absent or invalid amount unavailable.
+  Attach copy confirmations to the office notes, customer update or follow-up
+  action that was used. If the clipboard is unavailable, identify the text
+  the technician can select for that action.
 
 ### Moving an installed app
 
