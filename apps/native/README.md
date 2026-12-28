@@ -8,7 +8,7 @@ Run commands from the repository root. Both apps bundle
 | Client | Tools |
 | --- | --- |
 | SwiftUI for iPhone, iOS 17+ | Use macOS with Xcode, an iPhone simulator runtime and XcodeGen 2.44.1. [CI](../../.github/workflows/native.yml) prefers stable Xcode 26 on Apple silicon and uses the Intel host default for a compact phone. |
-| Jetpack Compose, Android 8+ (API 26) | Use JDK 17, Android SDK platform 36 (compile and target), platform tools and the Gradle 8.11.1 wrapper. Export `ANDROID_HOME` or set `sdk.dir` in `apps/native/android/local.properties`. |
+| Jetpack Compose, Android 8+ (API 26) | Use JDK 17, Android SDK platform 37.2 (compile), platform tools and the Gradle 9.9.4 wrapper. The target remains API 36. Export `ANDROID_HOME` or set `sdk.dir` in `apps/native/android/local.properties`. |
 
 ## Run a preview
 

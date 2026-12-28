@@ -28,6 +28,8 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
       - name: Check helper scripts, package settings and theme
         run: python3 -m unittest discover -s apps/native/checks
+      - name: Install the Android compile platform
+        run: sdkmanager "platforms;android-37.2"
       - working-directory: apps/native/android
         run: ./gradlew testDebugUnitTest assembleDebug lintDebug
       - name: Check the unsigned Android release

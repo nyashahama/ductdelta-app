@@ -1,9 +1,8 @@
 import java.net.URI
 
 plugins {
-    id("com.android.application") version "8.10.1"
-    id("org.jetbrains.kotlin.android") version "2.1.20"
-    id("org.jetbrains.kotlin.plugin.compose") version "2.1.20"
+    id("com.android.application") version "9.5.3"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.2.10"
 }
 
 val buildNumber = providers.environmentVariable("DUCTDELTA_BUILD_NUMBER").orElse("2").get()
@@ -26,7 +25,7 @@ if (configuredOrigin.isNotEmpty()) {
 
 android {
     namespace = "com.ductdelta.mobile"
-    compileSdk = 36
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
         applicationId = "com.ductdelta.mobile"
         minSdk = 26
@@ -58,23 +57,23 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
-    sourceSets["main"].assets.srcDir("../../shared")
+    sourceSets["main"].assets.directories.add("../../shared")
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2025.07.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.exifinterface:exifinterface:1.4.2")
-    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
 
 // Package the same Studio art and typefaces as the web client.
+val brandDirectory = layout.buildDirectory.dir("generated/brand").get().asFile
 val brand = tasks.register<Sync>("prepareBrand") {
     from("../../../mobile/assets") {
         include("studio.png", "icon.png","android-icon-background.png","android-icon-foreground.png")
@@ -91,9 +90,9 @@ val brand = tasks.register<Sync>("prepareBrand") {
         rename { "geist_license.txt" }
         into("raw")
     }
-    into(layout.buildDirectory.dir("generated/brand"))
+    into(brandDirectory)
 }
-android.sourceSets["main"].res.srcDir(layout.buildDirectory.dir("generated/brand"))
+android.sourceSets["main"].res.directories.add(brandDirectory.absolutePath)
 tasks.named("preBuild") { dependsOn(brand) }
 
 // Compare the requested channel with the generated BuildConfig in each variant.
