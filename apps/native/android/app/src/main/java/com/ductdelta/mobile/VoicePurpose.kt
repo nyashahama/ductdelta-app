@@ -2,12 +2,12 @@ package com.ductdelta.mobile
 
 // The microphone has the same gesture in three places, with different outcomes.
 enum class VoicePurpose(val subject: String, private val verb: String, val commit: String) {
-    SYMPTOM("symptom", "transcribe", "Transcribe recording"),
-    ANSWER("voice answer", "send", "Send recording"),
-    NOTE("voice note", "save", "Save voice note");
+    SYMPTOM(VoiceStrings.symptom, VoiceStrings.transcribeVerb, VoiceStrings.transcribe),
+    ANSWER(VoiceStrings.answerLabel, VoiceStrings.sendVerb, VoiceStrings.send),
+    NOTE(VoiceStrings.noteLabel, VoiceStrings.saveVerb, VoiceStrings.save);
 
     val hint
-        get() = "Tap to record hands-free. When holding, release to $verb or slide away to cancel."
+        get() = VoiceStrings.hint(verb)
 
-    fun recording(held: Boolean) = if (held) "Release to $verb" else "Stop and $verb"
+    fun recording(held: Boolean) = if (held) VoiceStrings.release(verb) else VoiceStrings.stop(verb)
 }

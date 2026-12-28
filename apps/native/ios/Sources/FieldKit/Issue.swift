@@ -36,7 +36,7 @@ extension Workspace {
     func stageIssuePhoto(_ route: Route, _ fields: [String: String], _ data: Data) throws -> [String: String] {
         let used = issuePhotos(fields)
         guard route.page == .start, let slot = photoSlots.first(where: { !used.contains($0) }) else {
-            throw ServiceError("Review your photos. You can attach up to 10.")
+            throw ServiceError(IssueStrings.tooMany)
         }
         return try stageMedia(route.draft, fields: fields, bytes: data, key: slot)
     }
@@ -54,7 +54,7 @@ extension Workspace {
             }
         }
         guard !file.isEmpty, let data = try stagedMedia(file) else {
-            throw ServiceError("Attachment unavailable. Remove it or capture it again.")
+            throw ServiceError(IssueStrings.attachmentMissing)
         }
         let key = try await upload(data, kind: slot == "issueAudio" ? "audio" : "photo")
         try Task.checkCancellation()
@@ -79,7 +79,7 @@ extension Workspace {
                 guard current["pendingAudio"] == key else { throw CancellationError() }
                 let text = result.str("text").trimmed
                 guard !text.isEmpty else {
-                    throw ServiceError("No words transcribed. Try again or type the symptom.")
+                    throw ServiceError(IssueStrings.noWords)
                 }
                 current["transcript"] = text
                 try saveDraft(route.draft, fields: current)
@@ -93,21 +93,21 @@ extension Workspace {
     func sendIssue(_ route: Route, _ issue: String, progress: (String) throws -> Void) async throws -> StartedIssue
     {
         guard !issue.isEmpty, issue.unicodeScalars.count <= 4000 else {
-            throw ServiceError("Enter a symptom of up to 4,000 characters.")
+            throw ServiceError(IssueStrings.tooLong)
         }
         try checkJob(cached(route.path), route.id, route.context)
         let fields = issueFields(route)
-        guard !reviewingAudio(fields) else { throw ServiceError("Review or discard the recording first.") }
+        guard !reviewingAudio(fields) else { throw ServiceError(IssueStrings.reviewRecording) }
         let slots = issuePhotos(fields)
         for renew in [false, true] {
             var keys = [String]()
             var audio = ""
             if !(fields["issueAudio"] ?? "").isEmpty {
-                try progress("Preparing recording")
+                try progress(IssueStrings.preparing)
                 audio = try await issueUpload(route, "issueAudio", "issueAudio", renew: renew)
             }
             for (index, slot) in slots.enumerated() {
-                try progress("Sending photo \(index + 1) of \(slots.count)")
+                try progress(IssueStrings.sendingPhoto(index + 1, slots.count))
                 keys.append(try await issueUpload(route, slot, slot, renew: renew))
             }
             try Task.checkCancellation()
@@ -124,14 +124,14 @@ extension Workspace {
                 && (!keys.isEmpty || !audio.isEmpty)
             { continue }
         }
-        throw ServiceError("Check these attachments and try again.")
+        throw ServiceError(IssueStrings.checkAttachments)
     }
 
     func addObservations(_ route: Route, _ visit: Record, _ issue: String) throws -> [Record] {
         guard visit.str("job_id") == route.id, visit.str("status") == "active", !visit.id.isEmpty,
             !reviewingAudio(issueFields(route)), issue.unicodeScalars.count <= 4000
         else {
-            throw ServiceError("Review the visit and the unsent issue before continuing.")
+            throw ServiceError(IssueStrings.reviewVisit)
         }
         let fields = issueFields(route)
         let events = visit.rows("events")

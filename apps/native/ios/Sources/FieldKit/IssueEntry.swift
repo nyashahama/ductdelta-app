@@ -15,7 +15,7 @@ struct IssueEntry {
     var canRestore: Bool { changed && !reported.isEmpty }
     var needsConfirmation: Bool { canRestore && !symptom.isEmpty }
     var prompt: String {
-        "Replace your text with the issue from the work order?\n\n" + visitSymptomPreview(reported)
+        IssueStrings.replaceText(visitSymptomPreview(reported))
     }
 }
 

@@ -42,8 +42,7 @@ fun Workspace.stageIssuePhoto(
 ): Map<String, String> {
     val used = issuePhotos(fields)
     val slot = photoSlots.firstOrNull { it !in used }
-    if (route.page != Page.START || slot == null)
-        throw ServiceError(0, "Review your photos. You can attach up to 10.")
+    if (route.page != Page.START || slot == null) throw ServiceError(0, IssueStrings.tooMany)
     return stageMedia(route.draft, fields, data, slot)
 }
 
@@ -61,9 +60,7 @@ private suspend fun Workspace.issueUpload(
         val stamp = fields["_time$slot"]?.toLongOrNull()
         if (stamp == null || stamp in 0..now && now - stamp < 86400L) return saved
     }
-    val bytes =
-        stagedMedia(file)
-            ?: throw ServiceError(0, "Attachment unavailable. Remove it or capture it again.")
+    val bytes = stagedMedia(file) ?: throw ServiceError(0, IssueStrings.attachmentMissing)
     val key = upload(bytes, if (slot == "issueAudio") "audio" else "photo")
     currentCoroutineContext().ensureActive()
     val current = issueFields(route)
@@ -87,8 +84,7 @@ suspend fun Workspace.transcribeIssue(route: Route) {
             val current = issueFields(route)
             if (current["pendingAudio"] != key) throw CancellationException()
             val text = result.str("text").trim()
-            if (text.isEmpty())
-                throw ServiceError(0, "No words transcribed. Try again or type the symptom.")
+            if (text.isEmpty()) throw ServiceError(0, IssueStrings.noWords)
             saveDraft(route.draft, Record(current + ("transcript" to text)))
             return
         } catch (e: ServiceError) {
@@ -103,20 +99,20 @@ suspend fun Workspace.sendIssue(
     progress: (String) -> Unit,
 ): StartedIssue {
     if (issue.isBlank() || issue.codePointCount(0, issue.length) > 4000)
-        throw ServiceError(0, "Enter a symptom of up to 4,000 characters.")
+        throw ServiceError(0, IssueStrings.tooLong)
     checkJob(cached(route.path), route.id, route.context)
     val fields = issueFields(route)
-    if (reviewingAudio(fields)) throw ServiceError(0, "Review or discard the recording first.")
+    if (reviewingAudio(fields)) throw ServiceError(0, IssueStrings.reviewRecording)
     val slots = issuePhotos(fields)
     for (renew in listOf(false, true)) {
         val keys = mutableListOf<String>()
         var audio = ""
         if (!fields["issueAudio"].isNullOrEmpty()) {
-            progress("Preparing recording")
+            progress(IssueStrings.preparing)
             audio = issueUpload(route, "issueAudio", "issueAudio", renew)
         }
         slots.forEachIndexed { index, slot ->
-            progress("Sending photo " + (index + 1) + " of " + slots.size)
+            progress(IssueStrings.sendingPhoto(index + 1, slots.size))
             keys.add(issueUpload(route, slot, slot, renew))
         }
         currentCoroutineContext().ensureActive()
@@ -137,7 +133,7 @@ suspend fun Workspace.sendIssue(
                 throw e
         }
     }
-    throw ServiceError(0, "Check these attachments and try again.")
+    throw ServiceError(0, IssueStrings.checkAttachments)
 }
 
 fun Workspace.addObservations(route: Route, visit: Record, issue: String): List<Record> {
@@ -149,7 +145,7 @@ fun Workspace.addObservations(route: Route, visit: Record, issue: String): List<
             reviewingAudio(fields) ||
             issue.codePointCount(0, issue.length) > 4000
     )
-        throw ServiceError(0, "Review the visit and the unsent issue before continuing.")
+        throw ServiceError(0, IssueStrings.reviewVisit)
     val events = visit.rows("events")
     val symptom = events.firstOrNull { it.str("kind") == "symptom" }?.obj("payload") ?: obj()
     val known =

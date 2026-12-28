@@ -14,17 +14,16 @@ class TranscriptReview(reported: String, private val fields: Map<String, String>
     val replacePrompt: String?
         get() =
             if (canUse && offersAppend && current.changed)
-                "Replace your observation with this transcription?\n\n" + visitSymptomPreview(words)
+                VoiceStrings.replace(visitSymptomPreview(words))
             else null
 
     val warning: String?
         get() =
             when {
-                audio.isEmpty() -> "Retry transcription to confirm the recording."
-                words.isEmpty() -> "Enter the words to use or discard the recording."
-                length > 4000 -> "Shorten the transcription to 4,000 characters."
-                offersAppend && !canAppend ->
-                    "Together these exceed 4,000 characters. Shorten either field to append the words."
+                audio.isEmpty() -> VoiceStrings.retry
+                words.isEmpty() -> VoiceStrings.missingText
+                length > 4000 -> VoiceStrings.limit
+                offersAppend && !canAppend -> VoiceStrings.combinedLimit
                 else -> null
             }
 

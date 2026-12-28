@@ -23,26 +23,26 @@ struct Voice: View {
 
     private var label: String {
         if audio != nil { return purpose.recording(held: gate.held) }
-        if take != nil { return "Preparing microphone…" }
-        return "Record \(purpose.name)"
+        if take != nil { return VoiceStrings.preparing }
+        return VoiceStrings.record(purpose.name)
     }
 
     var body: some View {
         VStack(spacing: 10) {
             if let review {
-                copy("Recording limit reached. Your \(purpose.name) is ready.", .ink)
+                copy(VoiceStrings.ready(purpose.name), .ink)
                 action(purpose.commit) {
                     guard phase == .active else { return }
                     send(review, duration)
                     self.review = nil
                 }
-                action("Discard recording", primary: false) { self.review = nil }
+                action(VoiceStrings.discard, primary: false) { self.review = nil }
             } else if denied {
-                warning("Microphone access is off. You can type instead.")
-                action("Open Settings", primary: false) {
+                warning(VoiceStrings.denied)
+                action(VoiceStrings.settings, primary: false) {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
-                action("Continue without voice", primary: false) { denied = false }
+                action(VoiceStrings.continueWithout, primary: false) { denied = false }
             } else {
                 Button {
                     guard Date() > suppressTap, !isHolding else { return }
@@ -78,11 +78,11 @@ struct Voice: View {
                     }
                 }
                 if audio != nil {
-                    copy("Recording \(purpose.name) · \(elapsed) of 59 seconds. \(label).", .ink, 16, true)
+                    copy(VoiceStrings.recording(purpose.name, elapsed, label), .ink, 16, true)
                 } else if take == nil {
                     copy(purpose.hint, .muted, 15)
                 }
-                if take != nil { action("Cancel recording", primary: false) { finish(.cancel) } }
+                if take != nil { action(VoiceStrings.cancel, primary: false) { finish(.cancel) } }
             }
             if !failure.isEmpty { warning(failure) }
         }
@@ -173,10 +173,10 @@ struct Voice: View {
                     AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 1,
                     AVEncoderBitRateKey: 64000,
                 ])
-            guard recorder.prepareToRecord() else { throw ServiceError("Recording unavailable.") }
+            guard recorder.prepareToRecord() else { throw ServiceError(VoiceStrings.unavailable) }
             try FileManager.default.setAttributes(
                 [.protectionKey: FileProtectionType.complete], ofItemAtPath: recorder.url.path)
-            guard recorder.record(forDuration: 60) else { throw ServiceError("Recording unavailable.") }
+            guard recorder.record(forDuration: 60) else { throw ServiceError(VoiceStrings.unavailable) }
             audio = recorder
             elapsed = 0
             timer = Task { @MainActor in
@@ -195,14 +195,14 @@ struct Voice: View {
             try? AVAudioSession.sharedInstance().setActive(false)
             try? FileManager.default.removeItem(at: url)
             finish(.cancel)
-            failure = "Microphone unavailable. You can type instead."
+            failure = VoiceStrings.noMicrophone
         }
     }
 
     private func interrupt() {
         guard take != nil else { return }
         finish(.cancel)
-        failure = "Recording interrupted. Try again or type instead."
+        failure = VoiceStrings.interrupted
     }
 
     private func finish(_ reason: TakeEnd) {
@@ -219,10 +219,10 @@ struct Voice: View {
         audio = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         defer { try? FileManager.default.removeItem(at: recorder.url) }
-        if !recording && reason != .cancel { failure = "Recording interrupted. Try again or type instead." }
+        if !recording && reason != .cancel { failure = VoiceStrings.interrupted }
         guard result != .discard else { return }
         guard seconds >= 0.5, seconds <= 60, let bytes = try? Data(contentsOf: recorder.url), !bytes.isEmpty else {
-            failure = "Recording too short or interrupted. Try again or type instead."
+            failure = VoiceStrings.tooShort
             return
         }
         let ms = Int(seconds * 1000)

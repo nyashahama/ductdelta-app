@@ -67,7 +67,7 @@ fun Workspace.checkJob(job: Record, id: String, unit: String) {
             job.str("asset_id") != unit ||
             !assignedWork(job, profile.obj("user").id)
     )
-        throw ServiceError(409, "The job, assignment or unit changed. Review the work order.")
+        throw ServiceError(409, JobStrings.changed)
 }
 
 // Reuse the body after an uncertain response. Only the same unit and job
@@ -77,7 +77,7 @@ suspend fun Workspace.beginDiagnosis(body: Record): String {
     val unit = body.str("expected_asset_id")
     val path = "/jobs/$job"
     checkJob(cached(path), job, unit)
-    val changed = ServiceError(409, "Review the current visit on the work order.")
+    val changed = ServiceError(409, JobStrings.reviewVisit)
     if (body.id.isBlank()) throw changed
     var recovered: Record? = null
     val result =
@@ -116,7 +116,7 @@ suspend fun Workspace.beginDiagnosis(body: Record): String {
     if (session.id != body.id) return session.id
     val receipt = change(session.id, "/sessions", body)
     if (!validReceipt(receipt, result) || !rememberReceipt(receipt, result))
-        throw ServiceError(409, "Check the current diagnosis before continuing.")
+        throw ServiceError(409, JobStrings.checkDiagnosis)
     return session.id
 }
 
@@ -140,7 +140,7 @@ fun FieldModel.saveIssueFields(next: Map<String, String>) {
         )
         fields = next
     } catch (_: Exception) {
-        error = "Couldn’t save your changes. Free some space and try again."
+        error = CommonStrings.noSpace
     }
 }
 
@@ -165,7 +165,7 @@ fun FieldModel.transcribe(audio: ByteArray? = null) = perform {
     if (!flush()) return@perform
     if (audio != null) fields = workspace.stageMedia(route.draft, fields, audio, "issueAudio")
     if (actionWait > 0) return@perform
-    transferProgress = "Transcribing recording"
+    transferProgress = CommonStrings.transcribing
     try {
         workspace.transcribeIssue(route)
     } catch (refusal: ServiceError) {
@@ -173,8 +173,7 @@ fun FieldModel.transcribe(audio: ByteArray? = null) = perform {
         transferProgress = ""
         load()
         if (results.id.isEmpty()) throw refusal
-        notice =
-            "A diagnosis started while you were recording. The recording wasn’t added. Review the typed issue and any photos."
+        notice = VisitStrings.recordingInterrupted
     } finally {
         if (workspace.signedIn) fields = workspace.issueFields(route)
     }
@@ -215,13 +214,12 @@ fun FieldModel.closeWithoutDiagnosis() = perform {
 
 suspend fun FieldModel.loadComparison(id: String) {
     workspace.checkJob(record, route.id, route.context)
-    if (record.obj("session").id != id)
-        throw ServiceError(409, "Review the current visit on the work order.")
+    if (record.obj("session").id != id) throw ServiceError(409, JobStrings.reviewVisit)
     val visit = workspace.get("/sessions/$id")
     val current = workspace.cached(route.path)
     workspace.checkJob(current, route.id, route.context)
     if (visit.id != id || !visitWritable(current, visit, user.id, workspace.queue))
-        throw ServiceError(409, "This diagnosis is no longer active. Review the work order.")
+        throw ServiceError(409, VisitStrings.inactive)
     results = visit
 }
 
@@ -237,7 +235,7 @@ fun FieldModel.addToCurrent() = perform {
             job.obj("session").str("status") != "active"
     ) {
         results = obj()
-        throw ServiceError(409, "The diagnosis changed. Review the work order.")
+        throw ServiceError(409, VisitStrings.diagnosisChanged)
     }
     val rows = workspace.addObservations(route, visit, issueText)
     if (rows.isEmpty()) finishStart(id)

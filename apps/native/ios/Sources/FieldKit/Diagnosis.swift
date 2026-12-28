@@ -42,7 +42,7 @@ extension Workspace {
         guard !id.trimmed.isEmpty, job.id == id, !unit.trimmed.isEmpty, job.str("asset_id") == unit,
             assignedWork(job, profile.obj("user").id)
         else {
-            throw ServiceError("The job, assignment or unit changed. Review the work order.", status: 409)
+            throw ServiceError(JobStrings.changed, status: 409)
         }
     }
 
@@ -53,7 +53,7 @@ extension Workspace {
         let unit = body.str("expected_asset_id")
         let path = "/jobs/" + job
         try checkJob(cached(path), job, unit)
-        let changed = ServiceError("Review the current visit on the work order.", status: 409)
+        let changed = ServiceError(JobStrings.reviewVisit, status: 409)
         guard !body.id.trimmed.isEmpty else { throw changed }
         let result: Record
         var recovered: Record?
@@ -86,7 +86,7 @@ extension Workspace {
         if session.id != body.id { return session.id }
         let receipt = change(session.id, "/sessions", body)
         guard validReceipt(receipt, result), try rememberReceipt(receipt, result) else {
-            throw ServiceError("Check the current diagnosis before continuing.", status: 409)
+            throw ServiceError(JobStrings.checkDiagnosis, status: 409)
         }
         return session.id
     }
@@ -105,7 +105,7 @@ extension FieldModel {
         do {
             try workspace.saveDraft(route.draft, fields: next.values.allSatisfy { $0.trimmed.isEmpty } ? nil : next)
             fields = next
-        } catch { self.error = "Couldn’t save your changes. Free some space and try again." }
+        } catch { self.error = CommonStrings.noSpace }
     }
 
     func removeIssueAudio() {
@@ -128,7 +128,7 @@ extension FieldModel {
                 fields = try workspace.stageMedia(route.draft, fields: fields, bytes: audio, key: "issueAudio")
             }
             guard actionWait == 0 else { return }
-            transferProgress = "Transcribing recording"
+            transferProgress = CommonStrings.transcribing
             defer { if workspace.signedIn { fields = workspace.issueFields(route) } }
             do { try await workspace.transcribeIssue(route) } catch let refusal as ServiceError
                 where refusal.status == 409
@@ -137,7 +137,7 @@ extension FieldModel {
                 try await load()
                 guard !results.id.isEmpty else { throw refusal }
                 notice =
-                    "A diagnosis started while you were recording. The recording wasn’t added. Review the typed issue and any photos."
+                    VisitStrings.recordingInterrupted
             }
         }
     }
@@ -179,13 +179,13 @@ extension FieldModel {
     func loadComparison(_ id: String) async throws {
         try workspace.checkJob(record, route.id, route.context)
         guard record.obj("session").id == id else {
-            throw ServiceError("Review the current visit on the work order.", status: 409)
+            throw ServiceError(JobStrings.reviewVisit, status: 409)
         }
         let visit = try await workspace.get("/sessions/" + id)
         let current = try workspace.cached(route.path)
         try workspace.checkJob(current, route.id, route.context)
         guard visit.id == id, visitWritable(current, visit, user.id, workspace.queue) else {
-            throw ServiceError("This diagnosis is no longer active. Review the work order.", status: 409)
+            throw ServiceError(VisitStrings.inactive, status: 409)
         }
         results = visit
     }
@@ -201,7 +201,7 @@ extension FieldModel {
                 job.obj("session").str("status") == "active"
             else {
                 results = [:]
-                throw ServiceError("The diagnosis changed. Review the work order.", status: 409)
+                throw ServiceError(VisitStrings.diagnosisChanged, status: 409)
             }
             let rows = try workspace.addObservations(route, visit, issueText)
             if rows.isEmpty {

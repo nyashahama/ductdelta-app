@@ -4,29 +4,29 @@ enum VoicePurpose {
 
     var name: String {
         switch self {
-        case .symptom: return "symptom"
-        case .answer: return "voice answer"
-        case .note: return "voice note"
+        case .symptom: return VoiceStrings.symptom
+        case .answer: return VoiceStrings.answerLabel
+        case .note: return VoiceStrings.noteLabel
         }
     }
     private var verb: String {
         switch self {
-        case .symptom: return "transcribe"
-        case .answer: return "send"
-        case .note: return "save"
+        case .symptom: return VoiceStrings.transcribeVerb
+        case .answer: return VoiceStrings.sendVerb
+        case .note: return VoiceStrings.saveVerb
         }
     }
     var commit: String {
         switch self {
-        case .symptom: return "Transcribe recording"
-        case .answer: return "Send recording"
-        case .note: return "Save voice note"
+        case .symptom: return VoiceStrings.transcribe
+        case .answer: return VoiceStrings.send
+        case .note: return VoiceStrings.save
         }
     }
     var hint: String {
-        "Tap to record hands-free. When holding, release to \(verb) or slide away to cancel."
+        VoiceStrings.hint(verb)
     }
     func recording(held: Bool) -> String {
-        (held ? "Release to " : "Stop and ") + verb
+        held ? VoiceStrings.release(verb) : VoiceStrings.stop(verb)
     }
 }

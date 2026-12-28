@@ -21,15 +21,15 @@ struct TranscriptReview {
 
     var replacePrompt: String? {
         guard canUse, offersAppend, current.changed else { return nil }
-        return "Replace your observation with this transcription?\n\n" + visitSymptomPreview(words)
+        return VoiceStrings.replace(visitSymptomPreview(words))
     }
 
     var warning: String? {
-        if audio.isEmpty { return "Retry transcription to confirm the recording." }
-        if words.isEmpty { return "Enter the words to use or discard the recording." }
-        if words.unicodeScalars.count > 4000 { return "Shorten the transcription to 4,000 characters." }
+        if audio.isEmpty { return VoiceStrings.retry }
+        if words.isEmpty { return VoiceStrings.missingText }
+        if words.unicodeScalars.count > 4000 { return VoiceStrings.limit }
         if offersAppend && !canAppend {
-            return "Together these exceed 4,000 characters. Shorten either field to append the words."
+            return VoiceStrings.combinedLimit
         }
         return nil
     }

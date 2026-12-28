@@ -9,9 +9,7 @@ class IssueEntry(fault: String, entered: String?) {
     val canRestore = changed && reported.isNotEmpty()
     val needsConfirmation = canRestore && symptom.isNotEmpty()
     val prompt: String
-        get() =
-            "Replace your text with the issue from the work order?\n\n" +
-                visitSymptomPreview(reported)
+        get() = IssueStrings.replaceText(visitSymptomPreview(reported))
 }
 
 val FieldModel.issueEntry

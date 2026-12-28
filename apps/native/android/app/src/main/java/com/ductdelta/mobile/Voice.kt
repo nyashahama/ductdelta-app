@@ -72,18 +72,17 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
         val ok = runCatching { device.stop() }.isSuccess
         release(device)
         try {
-            if (!recording && action != TakeEnd.CANCEL)
-                error = "Recording interrupted. Try again or type instead."
+            if (!recording && action != TakeEnd.CANCEL) error = VoiceStrings.interrupted
             if (result == TakeResult.DISCARD) return
             if (!ok || duration !in 500..60000 || !file.isFile || file.length() == 0L) {
-                error = "Recording too short or interrupted. Try again or type instead."
+                error = VoiceStrings.tooShort
                 return
             }
             val bytes = file.readBytes()
             if (result == TakeResult.REVIEW || busy) pending = bytes to duration
             else send(bytes, duration)
         } catch (_: Exception) {
-            error = "Recording unavailable. You can type instead."
+            error = VoiceStrings.notAvailable
         } finally {
             file.delete()
         }
@@ -92,7 +91,7 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
     fun interrupt(id: UUID) {
         if (take != id) return
         end(TakeEnd.CANCEL)
-        error = "Recording interrupted. Try again or type instead."
+        error = VoiceStrings.interrupted
     }
 
     fun start(id: UUID) {
@@ -140,7 +139,7 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
             device?.let { release(it) }
             file.delete()
             end(TakeEnd.CANCEL)
-            error = "Microphone unavailable. You can type instead."
+            error = VoiceStrings.noMicrophone
         }
     }
 
@@ -202,19 +201,19 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
 
     val ready = pending
     if (ready != null) {
-        Copy("Recording ready. Choose what to do with your " + purpose.subject + ".", Ink)
+        Copy(VoiceStrings.choose(purpose.subject), Ink)
         Action(purpose.commit, enabled = !busy) {
             if (active()) {
                 send(ready.first, ready.second)
                 pending = null
             }
         }
-        Action("Discard recording", false) { pending = null }
+        Action(VoiceStrings.discard, false) { pending = null }
         return
     }
     if (denied) {
-        Alert("Microphone access is off. You can type instead.")
-        Action("Open Settings", false) {
+        Alert(VoiceStrings.denied)
+        Action(VoiceStrings.settings, false) {
             context.startActivity(
                 Intent(
                     Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -222,14 +221,14 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
                 )
             )
         }
-        Action("Continue without voice", false) { denied = false }
+        Action(VoiceStrings.continueWithout, false) { denied = false }
         return
     }
     val label =
         when {
             audio != null -> purpose.recording(gate.held)
-            take != null -> "Preparing microphone…"
-            else -> "Record " + purpose.subject
+            take != null -> VoiceStrings.preparing
+            else -> VoiceStrings.record(purpose.subject)
         }
     fun tap() {
         if (audio != null && !busy) end(TakeEnd.SEND) else if (take == null) begin(false)
@@ -245,7 +244,7 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
                     true
                 }
                 if (take == null)
-                    onLongClick("Start hands-free recording") {
+                    onLongClick(VoiceStrings.handsFree) {
                         begin(false)
                         true
                     }
@@ -293,8 +292,7 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
     ) {
         Copy(label, if (audio == null) OnSecondary else White, 17, true)
     }
-    if (audio != null)
-        Copy("Recording " + purpose.subject + " · $elapsed of 59 seconds. $label.", Ink, 16, true)
+    if (audio != null) Copy(VoiceStrings.recording(purpose.subject, elapsed, label), Ink, 16, true)
     else if (take == null) Copy(purpose.hint, size = 15)
-    if (take != null) Action("Cancel recording", false) { end(TakeEnd.CANCEL) }
+    if (take != null) Action(VoiceStrings.cancel, false) { end(TakeEnd.CANCEL) }
 }
