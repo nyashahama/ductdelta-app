@@ -923,10 +923,14 @@ def save_report_edit(suffix):
             shell("wm density 320")
             shell("settings put system font_scale 1.5")
             time.sleep(2)
-        tap("android.widget.EditText",True)
+        tap("input-root_cause",True)
         wait_keyboard(True)
         cause = "Restricted airflow" if suffix == "at filter" else "Restricted airflow at filter"
-        append_report_cause(lambda: find("android.widget.EditText", action=True), shell, cause, suffix)
+        try:
+            append_report_cause(lambda: find("input-root_cause", action=True), shell, cause, suffix)
+        except AssertionError:
+            shot("failed-report-cause")
+            raise
         target = form_action("Save edits", cause + " " + suffix)
         if suffix == "at filter":
             shot("45-typing-report")

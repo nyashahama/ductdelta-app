@@ -54,10 +54,22 @@ def append_report_cause(read, send, previous, suffix):
     """A visible keyboard can precede the selection change from the tap."""
     move_to_end(read, send, previous)
     send("input text %s" + suffix.replace(" ", "%s"))
-    editor = read()
-    if (editor.get("package") != package or editor.get("focused") != "true"
-            or editor.get("text") != previous + " " + suffix):
-        raise AssertionError("Check the complete Confirmed cause before submitting the edit")
+    # A snapshot can arrive between key events. Only a prefix in the same
+    # focused editor can still complete. Never send the suffix twice.
+    expected = previous + " " + suffix
+    for _ in range(3):
+        editor = read()
+        text = editor.get("text", "")
+        if editor.get("package") != package or editor.get("focused") != "true":
+            break
+        if text == expected:
+            return
+        if not text.startswith(previous) or not expected.startswith(text):
+            break
+    raise AssertionError(
+        f"Check the complete Confirmed cause before submitting the edit "
+        f"(focused={editor.get('focused')}, length={len(text)}, expected={len(expected)})"
+    )
 
 
 def keyboard_target(read, action, value, height, density):

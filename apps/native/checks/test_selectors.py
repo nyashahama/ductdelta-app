@@ -288,6 +288,36 @@ class FieldSelectorTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "Confirmed cause"):
             append_report_cause(lambda: next(frames), events.append, first, "at filter")
 
+    def test_second_report_edit_can_arrive_in_several_snapshots_after_one_input(self):
+        from android_controls import append_report_cause
+        prior = "Restricted airflow at filter"
+        values = iter([prior, prior, prior + " Con", prior + " Conflict"])
+        events = []
+
+        def read():
+            return {"package": package, "focused": "true", "text": next(values)}
+
+        append_report_cause(read, events.append, prior, "Conflict")
+        self.assertEqual(events, ["input keyevent KEYCODE_MOVE_END", "input text %sConflict"])
+        self.assertIsNone(next(values, None))
+
+    def test_report_edit_rejects_lost_focus_or_incomplete_or_rearranged_text(self):
+        from android_controls import append_report_cause
+        prior = "Restricted airflow at filter"
+        initial = {"package": package, "focused": "true", "text": prior}
+        done = dict(initial, text=prior + " Conflict")
+        for final in (dict(done, focused="false"), dict(done, package="keyboard"),
+                      dict(initial, text=prior + " Con"), dict(done, text="Restricted Conflict airflow at filter"),
+                      dict(done, text=prior + " Conflict "), initial):
+            with self.subTest(final=final):
+                events = []
+                frames = iter([initial, final, final, final])
+                with self.assertRaisesRegex(AssertionError, "Confirmed cause.*focused=.*length="):
+                    append_report_cause(lambda: next(frames), events.append, prior, "Conflict")
+                self.assertEqual(events, ["input keyevent KEYCODE_MOVE_END", "input text %sConflict"])
+                if final["text"] not in (prior, prior + " Con"):
+                    self.assertIsNotNone(next(frames, None))
+
     def test_microphone_prompt_only_offers_the_system_denial(self):
         from android_controls import decline_microphone
         tree = fromstring("""<hierarchy>
