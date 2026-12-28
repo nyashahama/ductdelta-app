@@ -22,30 +22,30 @@ private fun deviceName(kind: String, agent: String): String {
     fun has(vararg words: String) = words.any { ua.contains(it) }
     if (kind == "bearer")
         return when {
-            has("android", "okhttp") -> "Android phone"
-            has("ipad") -> "iPad"
-            has("iphone", "cfnetwork", "darwin") -> "iPhone"
-            else -> "Phone"
+            has("android", "okhttp") -> DevicesStrings.androidPhone
+            has("ipad") -> DevicesStrings.tablet
+            has("iphone", "cfnetwork", "darwin") -> DevicesStrings.iphone
+            else -> DevicesStrings.phone
         }
     val browser =
         when {
-            has("edg/", "edga/", "edgios/") -> "Edge"
-            has("firefox/", "fxios/") -> "Firefox"
-            has("chrome/", "crios/") -> "Chrome"
-            has("safari/") -> "Safari"
-            else -> return "Web browser"
+            has("edg/", "edga/", "edgios/") -> DevicesStrings.edge
+            has("firefox/", "fxios/") -> DevicesStrings.firefox
+            has("chrome/", "crios/") -> DevicesStrings.chrome
+            has("safari/") -> DevicesStrings.safari
+            else -> return DevicesStrings.browser
         }
     val system =
         when {
-            has("android") -> "Android"
-            has("iphone") -> "iPhone"
-            has("ipad") -> "iPad"
-            has("windows") -> "Windows"
-            has("macintosh", "mac os x") -> "Mac"
-            has("linux", "x11") -> "Linux"
+            has("android") -> DevicesStrings.android
+            has("iphone") -> DevicesStrings.iphone
+            has("ipad") -> DevicesStrings.tablet
+            has("windows") -> DevicesStrings.windows
+            has("macintosh", "mac os x") -> DevicesStrings.mac
+            has("linux", "x11") -> DevicesStrings.linux
             else -> return browser
         }
-    return "$browser on $system"
+    return DevicesStrings.browserOn(browser, system)
 }
 
 fun deviceRows(response: Record): List<SignedDevice>? {
@@ -81,7 +81,7 @@ fun deviceRows(response: Record): List<SignedDevice>? {
         group.sortedWith(compareBy<Row> { it.start }.thenBy { it.device.id }).forEachIndexed {
             i,
             row ->
-            labels[row.device.id] = (i + 1).toString() + " of " + group.size
+            labels[row.device.id] = CommonStrings.position(i + 1, group.size)
         }
     }
     return rows
@@ -110,7 +110,7 @@ fun Workspace.deviceReview(response: Record, id: String): DeviceReview? {
 
 suspend fun Workspace.revokeDevice(review: DeviceReview, response: Record): Record {
     if (offline || deviceReview(response, review.target.id) != review)
-        throw ServiceError(0, "Refresh signed-in devices before trying again.")
+        throw ServiceError(0, DevicesStrings.refreshBeforeRetry)
     // On a dropped response or a session that has already expired, verify
     // with a live list instead of automatically issuing a second DELETE.
     try {
@@ -123,6 +123,6 @@ suspend fun Workspace.revokeDevice(review: DeviceReview, response: Record): Reco
     val fresh = get("/auth/sessions", save = false)
     val rows = deviceRows(fresh)
     if (rows == null || rows.first().id != review.current || rows.any { it.id == review.target.id })
-        throw ServiceError(0, "Couldn’t confirm sign-out. Refresh signed-in devices.")
+        throw ServiceError(0, DevicesStrings.unconfirmed)
     return fresh
 }

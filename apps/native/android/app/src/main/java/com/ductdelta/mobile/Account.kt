@@ -27,25 +27,25 @@ import androidx.compose.ui.unit.sp
 
 private val CheckCorrection.assignmentLabel: String
     get() =
-        joined(site, if (serial.isEmpty()) "" else "S/N $serial").ifEmpty {
-            if (session.isEmpty()) "Job report" else "Diagnosis report"
+        joined(site, if (serial.isEmpty()) "" else UnitStrings.shortSerial(serial)).ifEmpty {
+            if (session.isEmpty()) ReportStrings.job else ReportStrings.diagnosis
         }
 
 @Composable
 private fun FieldModel.QueuedReportPreview(report: QueuedReport) {
     val context = LocalContext.current
     var result by remember(report) { mutableStateOf("") }
-    Copy("Saved on this phone. The server hasn’t confirmed this repair yet.")
+    Copy(ReportStrings.waiting)
     SelectionContainer { Copy(report.office, Ink) }
-    Action("Copy office notes", false, enabled = !busy) {
+    Action(ReportStrings.copyOffice, false, enabled = !busy) {
         val text =
             if (route.page == Page.SYNC && !locked && !busy) workspace.queuedOffice(report, specs)
             else null
         result =
             when {
-                text == null -> "The report changed. Review Sync before copying."
-                copyLocally(context, text) -> "Office notes copied"
-                else -> "Select the notes above to copy them."
+                text == null -> ReportStrings.changed
+                copyLocally(context, text) -> ReportStrings.copied
+                else -> ReportStrings.selectOffice
             }
     }
     if (result.isNotEmpty()) Copy(result, Blue, 16, true)
@@ -54,7 +54,7 @@ private fun FieldModel.QueuedReportPreview(report: QueuedReport) {
 @Composable
 fun FieldModel.UnsentReports() {
     for (item in workspace.corrections()) {
-        Link("Open unsent report", Icons.Default.Edit, item.assignmentLabel) {
+        Link(ReportStrings.openUnsent, Icons.Default.Edit, item.assignmentLabel) {
             go(Page.CORRECT, item.id, item.job)
         }
     }
@@ -64,14 +64,14 @@ fun FieldModel.UnsentReports() {
 private fun FieldModel.CorrectServiceCheck() {
     val item = correction
     if (item != null && item.id == route.id && item.job == route.context) {
-        Heading("Correct service check")
+        Heading(ReportStrings.correctCheck)
         Panel {
-            Kicker("Original report")
+            Kicker(ReportStrings.original)
             Copy(item.assignmentLabel, Ink, 18, true)
             SelectionContainer { Copy(item.text, Ink) }
-            ClipboardAction("Copy report", item.text)
+            ClipboardAction(ReportStrings.copy, item.text)
             if (item.session.isNotEmpty())
-                Link("Visit log", Icons.AutoMirrored.Filled.List) {
+                Link(Page.LOG.title, Icons.AutoMirrored.Filled.List) {
                     go(Page.LOG, item.session, item.job)
                 }
         }
@@ -79,69 +79,49 @@ private fun FieldModel.CorrectServiceCheck() {
         val check = singleLine(field(result))
         val tooLong = check.codePointCount(0, check.length) > 500
         val valid = !tooLong && '\u0000' !in check && verificationAllowed(result, check)
-        val save = if (workspace.offline) "Save report offline" else "Close & save report"
-        Heading("Service at visit", 21)
-        Copy(
-            "Choose the result again. Enter a new test or reason, even if the report includes a reading."
-        )
+        val save = if (workspace.offline) ReportStrings.saveOffline else ReportStrings.saveAndClose
+        Heading(ReportStrings.service, 21)
+        Copy(ReportStrings.chooseAgain)
         Options(serviceResults, result) { set("result", it) }
-        if (result == "restored")
-            Input("restored", "How did you verify service?", "Test performed and result", 2)
-        if (result == "unverified")
-            Input("unverified", "Why couldn’t you verify service?", lines = 2)
+        if (result == "restored") Input("restored", ReportStrings.verify, ReportStrings.test, 2)
+        if (result == "unverified") Input("unverified", ReportStrings.reason, lines = 2)
         if (tooLong) {
-            Alert("Shorten the check to 500 characters or fewer.")
+            Alert(ReportStrings.checkTooLong)
         } else if (check.isNotEmpty() && !valid) {
             Alert(
-                if (result == "restored") "Describe the successful test or choose Unable to verify."
-                else "Explain why service could not be checked."
+                if (result == "restored") ReportStrings.describeTest
+                else ReportStrings.explainMissing
             )
         }
         if (!busy && valid) {
-            Confirm(
-                save,
-                "Replace the service check and close the job when this report syncs? Your work, readings, parts and team notes stay the same.",
-            ) {
-                perform { saveCorrection() }
-            }
+            Confirm(save, ReportStrings.replaceCheck) { perform { saveCorrection() } }
         } else Action(save, enabled = false) {}
     } else {
-        Alert("This report is no longer available to correct. Review the saved changes in Sync.")
-        Link("Check sync", Icons.Default.Refresh) { go(Page.SYNC) }
+        Alert(ReportStrings.cannotCorrect)
+        Link(AccountStrings.checkSync, Icons.Default.Refresh) { go(Page.SYNC) }
     }
-    Action("Cancel", false) { back() }
+    Action(CommonStrings.cancel, false) { back() }
 }
 
 @Composable
 private fun FieldModel.PreviousWork() {
-    if (workspace.unscopedEarlier)
-        Alert(
-            "Earlier work has no confirmed server. Keep this app installed. Ask your lead to help recover it before changing phones."
-        )
+    if (workspace.unscopedEarlier) Alert(UpgradeStrings.unknownServer)
     if (workspace.moveProblem.isNotEmpty()) Alert(workspace.moveProblem)
     if (!workspace.earlierClear && workspace.previous == null) {
         if (workspace.moveProblem.isEmpty() && !workspace.unscopedEarlier)
-            Copy("Reconnect to check for earlier work.")
-        Action("Check earlier work", false) { perform { workspace.retryEarlier() } }
+            Copy(UpgradeStrings.reconnect)
+        Action(UpgradeStrings.check, false) { perform { workspace.retryEarlier() } }
     }
     val previous = workspace.previous ?: return
     Panel {
-        Kicker("Earlier version")
-        Heading("Unsent work on this phone", 21)
-        val changes =
-            if (previous.changes.size == 1) "1 change"
-            else previous.changes.size.toString() + " changes"
-        val drafts =
-            if (previous.notes.size == 1) "1 draft" else previous.notes.size.toString() + " drafts"
-        val captures =
-            if (previous.files.size == 1) "1 attachment"
-            else previous.files.size.toString() + " attachments"
+        Kicker(UpgradeStrings.version)
+        Heading(UpgradeStrings.heading, 21)
+        val changes = SyncStrings.changes(previous.changes.size)
+        val drafts = SyncStrings.draftsCount(previous.notes.size)
+        val captures = SyncStrings.attachments(previous.files.size)
         Copy(joined(changes, drafts, captures))
-        Copy("You can review older notes in Saved drafts. Any newer drafts stay unchanged.")
-        Confirm(
-            "Move and sync",
-            "Move this account’s work into DuctDelta, remove the earlier copies and send waiting changes when connected?",
-        ) {
+        Copy(UpgradeStrings.review)
+        Confirm(UpgradeStrings.move, UpgradeStrings.confirm) {
             perform {
                 workspace.moveEarlier()
                 open(Route(Page.SYNC))
@@ -185,16 +165,18 @@ private fun FieldModel.SyncStatus() {
     val counts = workspace.counts
     Panel(Mist, { go(Page.SYNC) }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { Kicker(if (workspace.offline) "Sync · Offline" else "Sync") }
+            Box(Modifier.weight(1f)) {
+                Kicker(if (workspace.offline) SyncStrings.offlineTitle else Page.SYNC.title)
+            }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Ink)
         }
         Row(
             Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = counts.summary },
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            SyncNumber("Waiting", counts.waiting)
-            SyncNumber("Needs attention", counts.attention, counts.attention > 0)
-            SyncNumber("Drafts", counts.drafts)
+            SyncNumber(SyncStrings.waiting, counts.waiting)
+            SyncNumber(SyncStrings.attention, counts.attention, counts.attention > 0)
+            SyncNumber(SyncStrings.drafts, counts.drafts)
         }
     }
 }
@@ -203,39 +185,39 @@ private fun FieldModel.SyncStatus() {
 private fun FieldModel.SignedInDevices() {
     val review = devices.review
     if (review != null) {
-        val button = RetryAction("Sign it out", devices.wait, !workspace.offline)
-        Heading("Sign this device out?", 26)
+        val button = RetryAction(DevicesStrings.confirm, devices.wait, !workspace.offline)
+        Heading(DevicesStrings.signOutQuestion, 26)
         Panel {
             Copy(review.target.name, Ink, 18, true)
             Copy(deviceDetail(review.target))
         }
-        Copy("They’ll need a new code to sign in. You’ll stay signed in here.")
-        if (workspace.offline) Alert("Reconnect to sign this device out.")
+        Copy(DevicesStrings.signOutInfo)
+        if (workspace.offline) Alert(DevicesStrings.reconnect)
         Action(button.label, danger = true, enabled = button.enabled && !busy) {
             signOutDevice(review)
         }
-        Action("Keep signed in", false, enabled = !busy) { back() }
+        Action(DevicesStrings.keepSignedIn, false, enabled = !busy) { back() }
         return
     }
     val rows = remember(record) { deviceRows(record) }
     if (rows == null) {
-        Alert("Couldn’t verify the device list.")
-        Action("Try again") { perform { load() } }
+        Alert(DevicesStrings.unverified)
+        Action(CommonStrings.tryAgain) { perform { load() } }
         return
     }
     val mine = rows.first()
     Panel {
-        Kicker("This device")
+        Kicker(DevicesStrings.thisDevice)
         Copy(mine.name, Ink, 18, true)
         Copy(deviceDetail(mine))
     }
     if (rows.size > 1) {
-        Heading("Other devices", 22)
-        Copy("Select a device to review and sign it out.")
+        Heading(DevicesStrings.others, 22)
+        Copy(DevicesStrings.select)
         for (device in rows.drop(1)) {
             Link(device.name, detail = deviceDetail(device)) { selectDevice(device.id) }
         }
-    } else Copy("You’re only signed in on this phone.")
+    } else Copy(DevicesStrings.onlyDevice)
 }
 
 @Composable
@@ -243,8 +225,8 @@ private fun FieldModel.DiscardControl(name: String, context: String, earlier: Bo
     val review = workspace.draftRemoval(name) ?: return
     key(review, context) {
         Confirm(
-            if (earlier) "Discard earlier draft" else "Discard draft",
-            "Remove this draft from this phone?",
+            if (earlier) DraftStrings.discardEarlier else DraftStrings.discard,
+            DraftStrings.discardQuestion,
             true,
             removalContext = context,
         ) {
@@ -264,7 +246,7 @@ fun FieldModel.Profile() {
     val pending = workspace.counts.summary
     when (route.page) {
         Page.PROFILE -> {
-            Heading("Profile", 30)
+            Heading(Page.PROFILE.title, 30)
             Panel(Navy) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -282,25 +264,28 @@ fun FieldModel.Profile() {
             PreviousWork()
             UnsentReports()
             SyncStatus()
-            Link("Saved drafts", Icons.Default.Edit) { go(Page.DRAFTS) }
-            Link("Job history", Icons.Default.DateRange) { go(Page.HISTORY) }
-            if (lead) Link("Lead inbox", Icons.Default.Email) { go(Page.INBOX) }
-            Link("Saved manuals", Icons.AutoMirrored.Filled.List) { go(Page.LIBRARY) }
-            Link("Signed-in devices", Icons.Default.Lock) { go(Page.DEVICES) }
-            Link("App details", Icons.Default.Info) { go(Page.ACCOUNT) }
-            Link("Sign out", Icons.AutoMirrored.Filled.ExitToApp, danger = true) {
+            Link(Page.DRAFTS.title, Icons.Default.Edit) { go(Page.DRAFTS) }
+            Link(AccountStrings.history, Icons.Default.DateRange) { go(Page.HISTORY) }
+            if (lead) Link(Page.INBOX.title, Icons.Default.Email) { go(Page.INBOX) }
+            Link(AccountStrings.manuals, Icons.AutoMirrored.Filled.List) { go(Page.LIBRARY) }
+            Link(Page.DEVICES.title, Icons.Default.Lock) { go(Page.DEVICES) }
+            Link(Page.ACCOUNT.title, Icons.Default.Info) { go(Page.ACCOUNT) }
+            Link(Page.SIGNOUT.title, Icons.AutoMirrored.Filled.ExitToApp, danger = true) {
                 go(Page.SIGNOUT)
             }
         }
         Page.ACCOUNT -> {
-            Heading("DuctDelta")
-            Copy("Android · ${BuildConfig.VERSION_NAME}")
-            Copy("Build " + BuildConfig.VERSION_CODE)
+            Heading(AccountStrings.appName)
+            Copy(AccountStrings.android(BuildConfig.VERSION_NAME))
+            Copy(AccountStrings.buildNumber(BuildConfig.VERSION_CODE.toString()))
             Copy(joined(company.str("name"), zone.id, company.str("unit_system").words()))
             Copy(origin)
             DataUse()
             var reading by remember { mutableStateOf(false) }
-            Link(if (reading) "Hide font license" else "Geist font license", Icons.Default.Info) {
+            Link(
+                if (reading) AccountStrings.hideFontLicense else AccountStrings.fontLicense,
+                Icons.Default.Info,
+            ) {
                 reading = !reading
             }
             if (reading) {
@@ -314,48 +299,40 @@ fun FieldModel.Profile() {
             }
         }
         Page.SIGNOUT -> {
-            Heading("Sign out of DuctDelta?")
+            Heading(AccountStrings.signOutQuestion)
             Copy(pending)
             PreviousWork()
             workspace.counts.signOutWarning?.let { risk ->
                 Alert(risk)
                 if (changes.isNotEmpty())
-                    Action("Check sync") { perform { open(Route(Page.SYNC), replace = true) } }
+                    Action(AccountStrings.checkSync) {
+                        perform { open(Route(Page.SYNC), replace = true) }
+                    }
                 if (drafts.isNotEmpty())
-                    Action("Saved drafts", primary = changes.isEmpty()) {
+                    Action(Page.DRAFTS.title, primary = changes.isEmpty()) {
                         perform { open(Route(Page.DRAFTS), replace = true) }
                     }
             }
-            Confirm(
-                "Sign out",
-                "Remove this account’s saved data and unsent changes from this phone?",
-                true,
-            ) {
-                logout()
-            }
+            Confirm(Page.SIGNOUT.title, AccountStrings.signOutWarning, true) { logout() }
         }
         Page.DEVICES -> SignedInDevices()
         Page.DRAFTS -> {
             val choices = workspace.draftChoices(zone)
             PreviousWork()
-            if (drafts.isEmpty() && workspace.earlierClear)
-                Copy("No unfinished drafts on this phone.")
+            if (drafts.isEmpty() && workspace.earlierClear) Copy(DraftStrings.empty)
             for (key in orderedDraftKeys(workspace.drafts)) {
                 if (key.startsWith("earlier:")) {
                     val note = EarlierNote(workspace.drafts.obj(key))
                     var expanded by remember(key) { mutableStateOf(false) }
                     Panel {
-                        Kicker("Earlier draft")
+                        Kicker(DraftStrings.earlier)
                         Link(note.title, Icons.Default.Edit) { expanded = !expanded }
                         if (expanded) {
                             SelectionContainer { Copy(note.text, Ink) }
-                            if (note.canCopy) ClipboardAction("Copy draft", note.text)
+                            if (note.canCopy) ClipboardAction(DraftStrings.copy, note.text)
                             workspace.recovery(key)?.let { snapshot ->
                                 androidx.compose.runtime.key(key, note.text, workspace.epoch) {
-                                    Confirm(
-                                        "Resume draft",
-                                        "Check your current assignment and copy these entries to a new draft? The earlier copy stays here. Nothing is sent.",
-                                    ) {
+                                    Confirm(DraftStrings.resume, DraftStrings.copyQuestion) {
                                         perform { open(workspace.recoverNote(snapshot, specs)) }
                                     }
                                 }
@@ -389,22 +366,24 @@ fun FieldModel.Profile() {
             val failed = changes.count { it.has("error") }
             if (workspace.earlierClear || changes.isNotEmpty())
                 Heading(
-                    if (failed > 0)
-                        (if (failed == 1) "1 needs attention" else "$failed need attention")
-                    else if (workspace.waitingOnSpeech) "Saved recordings"
-                    else if (changes.isEmpty()) "All changes sent" else "${changes.size} waiting"
+                    if (failed > 0) SyncStrings.issues(failed)
+                    else if (workspace.waitingOnSpeech) SyncStrings.recordings
+                    else if (changes.isEmpty()) SyncStrings.sent
+                    else SyncStrings.waitingCount(changes.size)
                 )
             if (drafts.isNotEmpty())
-                Link("Saved drafts", Icons.Default.Edit, drafts.size.toString()) { go(Page.DRAFTS) }
+                Link(Page.DRAFTS.title, Icons.Default.Edit, drafts.size.toString()) {
+                    go(Page.DRAFTS)
+                }
             Copy(
-                if (workspace.offline) "Offline · Changes are saved on this phone."
-                else "Connected to ${company.str("name")}"
+                if (workspace.offline) SyncStrings.offline
+                else SyncStrings.connected(company.str("name"))
             )
             if (workspace.lastSync.isNotEmpty())
-                Copy("Last sent " + format(workspace.lastSync), Muted, 15)
-            if (retrySeconds > 0) Alert("The server asked us to wait. Retrying in $retrySeconds s.")
+                Copy(SyncStrings.sentAt(format(workspace.lastSync)), Muted, 15)
+            if (retrySeconds > 0) Alert(SyncStrings.retryAfter(retrySeconds))
             if (workspace.counts.waiting > 0)
-                Action("Sync now", icon = Icons.Default.Refresh, enabled = retrySeconds == 0) {
+                Action(SyncStrings.now, icon = Icons.Default.Refresh, enabled = retrySeconds == 0) {
                     perform {
                         workspace.retrySpeech()
                         refresh()
@@ -423,9 +402,9 @@ fun FieldModel.Profile() {
                             body.adding(body.obj("payload")).adding(body.obj("fix_record"))
                         Kicker(
                             when {
-                                row.has("error") -> "Needs attention"
-                                row.flag("awaiting_confirmation") -> "Awaiting confirmation"
-                                else -> "Waiting to send"
+                                row.has("error") -> SyncStrings.attention
+                                row.flag("awaiting_confirmation") -> SyncStrings.awaiting
+                                else -> SyncStrings.queued
                             },
                             if (row.has("error")) Red else Blue,
                         )
@@ -451,8 +430,8 @@ fun FieldModel.Profile() {
                         }
                         if (refusedCancellation(row, resource)) {
                             Confirm(
-                                "Dismiss cancellation",
-                                "Remove this refused cancellation? The job and all other changes stay.",
+                                SyncStrings.dismissCancellation,
+                                SyncStrings.confirmDismiss,
                                 true,
                             ) {
                                 perform { workspace.dismissCancellation(row.id, resource) }
@@ -463,8 +442,7 @@ fun FieldModel.Profile() {
                                 (row.str("blob") == "photo" || row.has("capture_issue"))
                         )
                             key(row.id, snapshot) { SavedUpload(row, snapshot) }
-                        if (row.has("speech_after"))
-                            Copy("Saved. Waiting for a transcript. You can type instead.")
+                        if (row.has("speech_after")) Copy(SyncStrings.transcriptPending)
                         if (snapshot != null && snapshot.heldReport == row.id)
                             key(snapshot) { WaitingReport(row, snapshot) }
                         else if (review != null)
@@ -478,7 +456,7 @@ fun FieldModel.Profile() {
                                 if (comparison != null) {
                                     Alert(comparison.message, true)
                                     Panel(Sky) {
-                                        Kicker("Confirmed report")
+                                        Kicker(ReportStrings.confirmedReport)
                                         Copy(
                                             format(comparison.confirmed, "d MMM yyyy · HH:mm:ss"),
                                             Ink,
@@ -487,38 +465,30 @@ fun FieldModel.Profile() {
                                         Copy(comparison.cause, Ink, 17, true)
                                         Copy(comparison.action, Ink)
                                     }
-                                    Kicker("Your unsent report")
+                                    Kicker(ReportStrings.unsent)
                                 } else if (refusedClose) {
-                                    Alert(
-                                        "This repair wasn’t sent. Check the work order in Day before starting another report.",
-                                        true,
-                                    )
+                                    Alert(ReportStrings.checkWorkOrder, true)
                                 } else if (!row.has("capture_issue")) Alert(row.str("error"), true)
                                 if (item != null) {
-                                    Action("Correct service check", icon = Icons.Default.Edit) {
+                                    Action(ReportStrings.correctCheck, icon = Icons.Default.Edit) {
                                         go(Page.CORRECT, item.id, item.job)
                                     }
                                 } else if (refused) {
-                                    Copy(
-                                        "We couldn’t confirm this report matches a saved assignment. Check the latest visit."
-                                    )
+                                    Copy(ReportStrings.unmatched)
                                 }
                                 if (review.text != review.title) {
                                     SelectionContainer { Copy(review.text, Ink) }
                                     if (ending != null && ending.note.isNotBlank())
-                                        ClipboardAction("Copy end note", ending.note)
+                                        ClipboardAction(ReportStrings.copyEndNote, ending.note)
                                     else
                                         ClipboardAction(
-                                            if (refusedClose) "Copy unsent report"
-                                            else "Copy details",
+                                            if (refusedClose) ReportStrings.copyUnsent
+                                            else ReportStrings.copyDetails,
                                             review.text,
                                         )
                                 }
                                 if (!refused && review.canRecover && !row.has("existing_unit"))
-                                    Confirm(
-                                        "Move to draft",
-                                        "Move this rejected work into an editable draft? Any linked unit selection moves with it. Nothing is sent.",
-                                    ) {
+                                    Confirm(SyncStrings.moveToDraft, SyncStrings.confirmMove) {
                                         perform {
                                             open(
                                                 workspace.recoverChange(row, generation),
@@ -527,16 +497,18 @@ fun FieldModel.Profile() {
                                         }
                                     }
                                 if (review.report.isNotEmpty())
-                                    Link("Review latest report") { go(Page.REPORT, review.report) }
+                                    Link(ReportStrings.reviewReport) {
+                                        go(Page.REPORT, review.report)
+                                    }
                                 if (comparison != null) {
-                                    Link("View job") { go(Page.JOB, comparison.job) }
+                                    Link(ReportStrings.viewJob) { go(Page.JOB, comparison.job) }
                                 } else if (review.job.isNotEmpty() && !refusedClose)
-                                    Link("Review latest job") { go(Page.JOB, review.job) }
+                                    Link(ReportStrings.reviewJob) { go(Page.JOB, review.job) }
                                 if (repairConflict(row) != null)
                                     key(row.id, label) {
                                         Confirm(
-                                            "Discard unsent report",
-                                            "Remove only this unsent report? The confirmed repair and any newer work stay.",
+                                            ReportStrings.discard,
+                                            ReportStrings.confirmDiscard,
                                             true,
                                             removalContext = label.summary,
                                         ) {
@@ -548,7 +520,7 @@ fun FieldModel.Profile() {
                                         snapshot.retryID == row.id &&
                                         !row.has("capture_issue")
                                 )
-                                    Action("Retry this change", false) {
+                                    Action(SyncStrings.retry, false) {
                                         perform {
                                             workspace.retry(row.id, snapshot)
                                             refresh()
@@ -557,25 +529,21 @@ fun FieldModel.Profile() {
                                 if (discard != null && discard.id == row.id)
                                     key(discard, label) {
                                         val file =
-                                            if (row.has("blob"))
-                                                "This also removes its file from this phone."
-                                            else null
+                                            if (row.has("blob")) SyncStrings.removeFile else null
                                         val stop =
-                                            if (safetyStop(body))
-                                                "Guidance stays paused for safety."
-                                            else null
+                                            if (safetyStop(body)) SyncStrings.paused else null
                                         val detail =
                                             listOfNotNull(
                                                     ending?.reason,
                                                     file,
                                                     stop,
-                                                    "Your other changes and drafts stay saved. This cannot be undone.",
+                                                    SyncStrings.keepOthers,
                                                 )
                                                 .joinToString("\n")
                                         Confirm(
                                             if (ending == null)
-                                                "Discard this " + review.title.lowercase()
-                                            else "Discard end request",
+                                                SyncStrings.discardItem(review.title.lowercase())
+                                            else SyncStrings.discardEnd,
                                             detail,
                                             true,
                                             removalContext = label.summary,
@@ -595,15 +563,12 @@ fun FieldModel.Profile() {
                             Copy(ending.reason, Ink)
                             if (ending.note.isNotBlank()) {
                                 SelectionContainer { Copy(ending.note) }
-                                ClipboardAction("Copy end note", ending.note)
+                                ClipboardAction(ReportStrings.copyEndNote, ending.note)
                             }
                         } else if (report != null) {
                             QueuedReportPreview(report)
                         } else {
-                            if (closing)
-                                Copy(
-                                    "We couldn’t match this report to a saved assignment. Check the latest visit before sharing."
-                                )
+                            if (closing) Copy(ReportStrings.unmatchedBeforeSharing)
                             SelectionContainer {
                                 Copy(
                                     listOf(
@@ -662,7 +627,7 @@ fun FieldModel.Profile() {
 
 fun copyLocally(context: Context, text: String): Boolean =
     runCatching {
-            val clip = ClipData.newPlainText("DuctDelta", text)
+            val clip = ClipData.newPlainText(AccountStrings.appName, text)
             clip.description.extras =
                 PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
@@ -674,9 +639,11 @@ fun copyLocally(context: Context, text: String): Boolean =
 fun ClipboardAction(label: String, text: String) {
     val context = LocalContext.current
     var copied by remember(text) { mutableStateOf<Boolean?>(null) }
-    Action(if (copied == true) "Copied" else label, false) { copied = copyLocally(context, text) }
+    Action(if (copied == true) CommonStrings.copied else label, false) {
+        copied = copyLocally(context, text)
+    }
     if (copied == false) {
-        Copy("Select the text below to copy it.")
+        Copy(CommonStrings.selectText)
         SelectionContainer { Copy(text, Ink) }
     }
 }

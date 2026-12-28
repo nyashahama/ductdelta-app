@@ -96,26 +96,26 @@ fun acceptedIdentity(visit: Record) =
 
 fun progressLabel(stage: String) =
     when (stage) {
-        "looking_up_fault_code" -> "Looking up the fault code…"
-        "searching_manual" -> "Searching the manual…"
-        "reading_pages" -> "Reading reference pages…"
-        "checking_prior_fixes" -> "Checking prior repairs…"
-        "checking_asset_history" -> "Checking unit history…"
-        "writing" -> "Preparing the next check…"
-        else -> "Waiting for the next check…"
+        "looking_up_fault_code" -> VisitStrings.findingCode
+        "searching_manual" -> VisitStrings.searchingManual
+        "reading_pages" -> VisitStrings.readingPages
+        "checking_prior_fixes" -> VisitStrings.checkingRepairs
+        "checking_asset_history" -> VisitStrings.checkingUnit
+        "writing" -> VisitStrings.preparing
+        else -> VisitStrings.waiting
     }
 
 fun visitPreview(visit: Record, stage: String): String {
     val events = visit.rows("events")
     val card = currentCard(visit)
     return when {
-        events.any(::safetyStop) -> "Safety stop · Consult your lead"
-        missingStep(visit) -> "Update visit · New check available"
-        acceptedCause(visit) != null -> "Cause confirmed"
-        card != null -> "Step ${card.int("step")} · ${card.str("title")}"
+        events.any(::safetyStop) -> VisitStrings.stopped
+        missingStep(visit) -> VisitStrings.nextCheck
+        acceptedCause(visit) != null -> VisitStrings.causeConfirmed
+        card != null -> VisitStrings.step(card.int("step"), card.str("title"))
         awaitingCheck(visit) -> progressLabel(stage)
-        events.any { it.flag("pending") || it.str("kind") == "pending" } -> "Waiting to sync"
-        events.isNotEmpty() -> "Open visit to review"
+        events.any { it.flag("pending") || it.str("kind") == "pending" } -> VisitStrings.pending
+        events.isNotEmpty() -> VisitStrings.review
         else -> ""
     }
 }
@@ -135,9 +135,9 @@ fun waitingForSpeech(visit: Record, card: Int): Boolean {
 
 fun voiceTitle(payload: Record): String {
     val ms = payload.int("duration_ms")
-    val label = if (payload.int("for_card_seq") > 0) "Voice answer" else "Voice note"
+    val label = if (payload.int("for_card_seq") > 0) VoiceStrings.answer else VoiceStrings.note
     if (ms !in 1..120000) return label
-    if (ms < 1000) return label + " · Under 1 s"
+    if (ms < 1000) return VoiceStrings.underSecond(label)
     val seconds = (ms + 500) / 1000
     return label + " · " + seconds / 60 + ":" + (seconds % 60).toString().padStart(2, '0')
 }

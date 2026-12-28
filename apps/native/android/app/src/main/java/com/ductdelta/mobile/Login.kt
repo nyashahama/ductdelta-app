@@ -15,14 +15,14 @@ class LoginFailure(issue: ServiceError, verifying: Boolean) {
         }
     val message =
         when {
-            rejected -> "Enter the newest code sent to the address above."
+            rejected -> SignInStrings.newestCode
             issue.status == 429 -> if (verifying) attemptLimit else requestLimit
             else -> issue.message.orEmpty()
         }
 
     companion object {
-        private const val requestLimit = "Too many code requests."
-        private const val attemptLimit = "Too many attempts."
+        private const val requestLimit = SignInStrings.requestLimit
+        private const val attemptLimit = SignInStrings.verificationLimit
 
         fun expired(message: String, resend: Int, verify: Int) =
             (message == requestLimit && resend == 0) || (message == attemptLimit && verify == 0)
@@ -53,15 +53,15 @@ class CodeLayout(typing: Boolean, private val compact: Boolean, digits: Int, wai
     fun welcomeForEmail(problem: Boolean) = showWelcome && !(compact && problem)
 
     val showVerify = !typing || digits == 6 || wait > 0
-    val expiry = if (brief) "Use within 10 min" else "Enter the six digits within 10 minutes."
+    val expiry = if (brief) SignInStrings.expires else SignInStrings.instructionsLong
 
     fun feedback(message: String) =
         if (!brief) message
         else
             when (message) {
-                "Enter the newest code sent to the address above." -> "Try the latest code."
-                "Enter a valid work email." -> "Invalid email."
-                "No connection. Check your network and try again." -> "No connection."
+                SignInStrings.newestCode -> SignInStrings.latestCode
+                SignInStrings.invalidEmail -> SignInStrings.invalid
+                CommonStrings.connection -> SignInStrings.offline
                 else -> message
             }
 }

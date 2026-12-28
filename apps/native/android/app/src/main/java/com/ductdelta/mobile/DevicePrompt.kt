@@ -27,15 +27,15 @@ class DevicePrompt {
 
 fun FieldModel.deviceDetail(device: SignedDevice): String {
     val precise = "d MMM yyyy · HH:mm:ss z"
-    return joined("Signed in " + format(device.signedIn, precise), device.distinction) +
-        "\nLast active " +
-        format(device.active, precise)
+    return joined(DevicesStrings.signedIn(format(device.signedIn, precise)), device.distinction) +
+        "\n" +
+        DevicesStrings.lastActive(format(device.active, precise))
 }
 
 fun FieldModel.selectDevice(id: String) {
     if (route.page != Page.DEVICES || busy) return
     devices.review = workspace.deviceReview(record, id)
-    error = if (devices.review == null) "Refresh signed-in devices to continue." else ""
+    error = if (devices.review == null) DevicesStrings.refresh else ""
     notice = ""
 }
 
@@ -47,11 +47,11 @@ fun FieldModel.signOutDevice(selection: DeviceReview) {
             if (route.page != Page.DEVICES || devices.review != selection) return@perform
             record = updated
             devices.review = null
-            notice = selection.target.name + " signed out."
+            notice = DevicesStrings.signedOut(selection.target.name)
         } catch (issue: IOException) {
             if (issue is ServiceError && issue.status == 429) {
                 devices.pause(issue.retryAfter)
-                error = "Too many requests. Review this device before trying again."
+                error = DevicesStrings.rateLimited
             } else {
                 // Require a live read before offering another removal.
                 devices.review = null

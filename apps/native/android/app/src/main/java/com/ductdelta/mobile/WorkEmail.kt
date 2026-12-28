@@ -28,7 +28,7 @@ fun FieldModel.WorkEmail(insets: SignInInsets, brief: Boolean, hint: String) {
     val keyboard = LocalSoftwareKeyboardController.current
     var focused by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (!brief) Copy("Work email", Ink, 15, true)
+        if (!brief) Copy(SignInStrings.email, Ink, 15, true)
         BasicTextField(
             value,
             { set("email", it) },
@@ -36,7 +36,7 @@ fun FieldModel.WorkEmail(insets: SignInInsets, brief: Boolean, hint: String) {
                 Modifier.fillMaxWidth()
                     .onFocusChanged { focused = it.isFocused }
                     .semantics {
-                        contentDescription = "Work email"
+                        contentDescription = SignInStrings.email
                         contentType = ContentType.EmailAddress
                     },
             enabled = !busy,
@@ -72,7 +72,7 @@ fun FieldModel.WorkEmail(insets: SignInInsets, brief: Boolean, hint: String) {
                     .padding(horizontal = insets.email.dp, vertical = if (brief) 8.dp else 14.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (value.isEmpty()) Copy(if (brief) "Work email" else hint, Muted, 16)
+                if (value.isEmpty()) Copy(if (brief) SignInStrings.email else hint, Muted, 16)
                 editor()
             }
         }
