@@ -79,6 +79,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   Make Data & privacy available before sign-in and on App details. Bundle
   one offline explanation of work data, queued changes, optional media,
   service providers and who to contact. Leave Done visible while scrolling.
+- The public privacy notice covers both apps. Explain offline drafts, queued work,
+  sign-out, optional media, the Maps handoff and how to request deletion. Verify
+  the published page without signing in before distributing either app.
 - List signed-in devices from a live response only. Identify sessions by
   platform, company-local sign-in time to the second, and a stable number
   for ties. Never offer the current phone as a remote sign-out target.

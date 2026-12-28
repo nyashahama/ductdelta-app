@@ -4,12 +4,12 @@ import { contactEmail } from "../lib/contact";
 
 export const prerender = false;
 const email = contactEmail();
-const updated = "7 December 2026";
+const updated = "28 December 2026";
 ---
 
 <Page
   title="Privacy notice | DuctDelta"
-  description="How DuctDelta collects and uses personal information on this website and in the pilot programme."
+  description="How DuctDelta collects and uses personal information on this website, in the pilot programme and in the iPhone and Android apps."
   eyebrow="Legal"
   heading="Privacy notice"
   intro={`Last updated ${updated}.`}
@@ -17,7 +17,7 @@ const updated = "7 December 2026";
 >
   <section class="doc">
     <div class="container prose">
-      <p>This notice explains what personal information DuctDelta collects through this website and the pilot programme, why we collect it and what choices you have. Use of the DuctDelta application by your company is also covered by the agreement between your company and DuctDelta.</p>
+      <p>This notice explains what personal information DuctDelta collects through this website, the pilot programme and the iPhone and Android apps, why we collect it and what choices you have. Use of the DuctDelta application by your company is also covered by the agreement between your company and DuctDelta.</p>
 
       <h2>What we collect</h2>
       <h3>When you request a pilot call</h3>
@@ -26,6 +26,11 @@ const updated = "7 December 2026";
       <p>Our servers record standard request information such as IP address, browser type, the page requested and the time. We use it to keep the site running and secure, and to limit abuse of the pilot form. This website does not use advertising or analytics cookies and does not track you across other sites.</p>
       <h3>When your company uses DuctDelta</h3>
       <p>Your name, work email and role; the jobs, readings, photos, voice notes and fix records you create; and technical logs. Your company controls this data. We process it to provide the service on your company's behalf.</p>
+
+      <h3>On your phone</h3>
+      <p>The iPhone and Android apps store your sign-in session and copies of assigned work on your phone. Drafts stay on the phone. Work saved offline waits to be sent when you reconnect. Check Sync before you sign out. Signing out removes local drafts and unsent changes. It does not delete records already sent to your company.</p>
+      <p>Use the camera or choose a photo to share equipment details. The microphone lets you record a voice note or answer. You can type instead. Only include information relevant to the job. You can change camera and microphone permissions in your device settings.</p>
+      <p>When you open directions, the selected address goes to your maps app. Its provider handles that address under its own privacy notice.</p>
 
       <h2>How we use it</h2>
       <ul>
@@ -48,7 +53,7 @@ const updated = "7 December 2026";
       <p>We keep pilot requests for up to two years unless you ask us to delete them sooner. Server logs are kept for up to 90 days. Customer records are kept for as long as your company's account is active and are deleted after the company closes its account and receives its export.</p>
 
       <h2>Your choices</h2>
-      <p>You can ask to see, correct or delete the personal information we hold about you, or object to how we use it. If your information is part of your employer's DuctDelta account, we may refer your request to your employer.</p>
+      <p>You can ask to see, correct or delete the personal information we hold about you, or object to how we use it. For a work account, contact your company administrator to request account deletion or removal of your work data. We may refer requests about your employer's records to your employer.</p>
       {
         email ? (
           <p>To make a request or ask a question about this notice, email <a href={`mailto:${email}?subject=Privacy%20request`}>{email}</a>.</p>

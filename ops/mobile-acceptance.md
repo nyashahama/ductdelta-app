@@ -42,7 +42,10 @@ revision, device, OS, network conditions and result of each run.
 
 Before store submission, compare the Apple privacy report and Play Data
 safety answers with the deployed API, service providers and published
-privacy notice. Verify the notice is reachable. Use the signed release
+privacy notice. Run `just mobile-privacy-check` from
+the repository root against https://ductdelta.com/privacy. Stop distribution
+if it fails. Follow the [site deployment guide](../apps/site/README.md#railway)
+to restore the route and verify the public address again. Use the signed release
 builds to check the merged manifests and network destinations.
 
 - The [iPhone manifest](../apps/native/ios/DuctDelta/PrivacyInfo.xcprivacy)

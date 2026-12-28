@@ -14,7 +14,7 @@ const HEADERS = {
   "Cross-Origin-Opener-Policy": "same-origin",
 };
 
-const server = http.createServer((req, res) => {
+export const server = http.createServer((req, res) => {
   for (const [name, value] of Object.entries(HEADERS)) res.setHeader(name, value);
   if (req.url === "/healthz") {
     res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
@@ -30,7 +30,7 @@ const server = http.createServer((req, res) => {
 const port = Number(process.env.PORT ?? 8080);
 const host = process.env.HOST ?? "0.0.0.0";
 server.listen(port, host, () => {
-  console.info(JSON.stringify({ event: "site_listening", host, port }));
+  console.info(JSON.stringify({ event: "site_listening", host, port: server.address().port }));
 });
 
 const shutdown = (signal) => {

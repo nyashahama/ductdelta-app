@@ -1,0 +1,8 @@
+# For the marketing service only. Its Railway root directory is /apps/site.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+healthcheckPath = "/privacy"
+healthcheckTimeout = 120
