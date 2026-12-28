@@ -30,7 +30,13 @@ internal fun noteEditorValue(text: String, current: TextFieldValue?): TextFieldV
 /** Focus is local to this window. Closing it cancels any delayed keyboard request. */
 @Composable
 private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
-    FieldDialog(onDismissRequest = close) {
+    val input = remember(target) { VisitNoteEditor(target) }
+    val dismiss = {
+        input.close()
+        close()
+    }
+    DisposableEffect(input) { onDispose { input.close() } }
+    FieldDialog(onDismissRequest = dismiss) {
         val keyboard = LocalSoftwareKeyboardController.current
         val requester = remember { FocusRequester() }
         val window = LocalWindowInfo.current
@@ -40,10 +46,10 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
         LaunchedEffect(target) {
             snapshotFlow { window.isWindowFocused }.first { it }
             withFrameNanos {}
-            if (visitTarget == target) {
+            if (input.accepts(visitTarget)) {
                 requester.requestFocus()
                 withFrameNanos {}
-                keyboard?.show()
+                if (input.accepts(visitTarget)) keyboard?.show()
             }
         }
         Column(
@@ -56,12 +62,14 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { Heading(VisitStrings.note, 22) }
-                IconButton(close) { Icon(Icons.Default.Close, VisitStrings.closeNote, tint = Ink) }
+                IconButton(dismiss) {
+                    Icon(Icons.Default.Close, VisitStrings.closeNote, tint = Ink)
+                }
             }
             OutlinedTextField(
                 noteEditorValue(text, editor),
                 { next ->
-                    if (visitTarget == target) {
+                    if (input.accepts(visitTarget)) {
                         editor = next
                         if (next.text != fields["note"].orEmpty()) set("note", next.text)
                     }
@@ -78,7 +86,9 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
             )
             if (entry.problem.isNotEmpty()) Alert(entry.problem, true)
             Action(VisitStrings.saveNote, enabled = entry.enabled && !busy) {
-                if (visitTarget == target) saveNote(target)
+                val accepted = input.accepts(visitTarget)
+                input.close()
+                if (accepted) saveNote(target)
                 close()
             }
             Copy(VisitStrings.noteInfo, size = 15)

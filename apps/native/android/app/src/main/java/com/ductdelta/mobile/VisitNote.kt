@@ -12,6 +12,18 @@ class VisitText(value: String) {
         get() = text.isNotEmpty() && problem.isEmpty()
 }
 
+// The same visit can reopen immediately. An old keyboard callback must belong
+// to this opening of the editor as well as the current assignment.
+internal class VisitNoteEditor(private val target: VisitTools) {
+    private var open = true
+
+    fun accepts(current: VisitTools?) = open && target == current
+
+    fun close() {
+        open = false
+    }
+}
+
 // A note belongs to a visit, even if its current question changes.
 data class VisitTools(val id: String, val job: String, val unit: String, val epoch: Long) {
     fun note(value: String, current: VisitTools?): Record? {

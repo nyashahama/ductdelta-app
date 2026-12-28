@@ -3,16 +3,22 @@ import SwiftUI
 /// Both entry points edit the same visit draft. Focus belongs only to this sheet.
 private struct VisitNoteSheet: View {
     let m: FieldModel
-    let target: VisitTools
+    @State private var editor: VisitNoteEditor
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
 
+    init(m: FieldModel, target: VisitTools) {
+        self.m = m
+        _editor = State(initialValue: VisitNoteEditor(target))
+    }
+
     var body: some View {
+        let input = editor
         let entry = VisitText(m.field("note"))
         let text = Binding(
             get: { m.fields["note"] ?? "" },
             set: { value in
-                if m.visitTarget == target { m.set("note", value) }
+                if input.accepts(m.visitTarget) { m.set("note", value) }
             })
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -26,6 +32,7 @@ private struct VisitNoteSheet: View {
                         }.accessibilityLabel(CommonStrings.hideKeyboard)
                     }
                     Button {
+                        input.close()
                         dismiss()
                     } label: {
                         toolbarIcon("xmark")
@@ -47,12 +54,10 @@ private struct VisitNoteSheet: View {
                 .accessibilityIdentifier("visit-note-input")
                 if !entry.problem.isEmpty { warning(entry.problem, danger: true) }
                 action(VisitStrings.saveNote, enabled: entry.enabled && !m.busy) {
-                    guard m.visitTarget == target else {
-                        dismiss()
-                        return
-                    }
+                    let accepted = input.accepts(m.visitTarget)
+                    input.close()
                     focused = false
-                    m.saveNote(target)
+                    if accepted { m.saveNote(input.target) }
                     dismiss()
                 }.accessibilityIdentifier("visit-note-save")
                 copy(VisitStrings.noteInfo, .muted, 15)
@@ -60,8 +65,9 @@ private struct VisitNoteSheet: View {
         }.scrollDismissesKeyboard(.interactively)
             .task {
                 await Task.yield()
-                if !Task.isCancelled, m.visitTarget == target { focused = true }
+                if !Task.isCancelled, input.accepts(m.visitTarget) { focused = true }
             }
+            .onDisappear { input.close() }
     }
 }
 

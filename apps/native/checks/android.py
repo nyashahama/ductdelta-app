@@ -569,7 +569,10 @@ def lost_note_receipt():
         button = saved_sync_button(find(banner, action=True, snapshot=True), banner, stamp, density)
     # Tap the center of the actual control, between the two text runs.
     tap_node(button)
-    find("1 waiting", True)
+    waiting = find("1 waiting", True, snapshot=True)
+    # A closing editor may deliver one last selection or composing-text update.
+    # The observation belongs to the queue alone, even after a process restart.
+    assert all(n.get("text") != "Saved drafts" for n in waiting), "Queued note returned as a draft"
     tap("Back")
     find("Is the fan running?", True)
     tap("Back")
@@ -594,7 +597,8 @@ def lost_note_receipt():
     with urlopen("http://127.0.0.1:8787/__field/sync-on-refresh",timeout=5) as response:
         assert response.status == 200
     tap("Sync now")
-    find("All changes sent")
+    replayed = find("All changes sent", snapshot=True)
+    assert all(n.get("text") != "Saved drafts" for n in replayed), "Sent note returned as a draft"
     with urlopen("http://127.0.0.1:8787/__field/result",timeout=5) as response:
         assert response.status == 200
     shot("36-replayed")

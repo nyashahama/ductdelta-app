@@ -429,6 +429,9 @@ final class FieldUITests: XCTestCase {
         observation.typeText(" checked")
         expectText(observation, "Vent checked")
         tap("Hide keyboard")
+        let dismissed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 10), .completed)
         capture("39-visit-note")
         let directSave = app.buttons["visit-note-save"]
         ready(directSave, "Save note")
@@ -461,6 +464,7 @@ final class FieldUITests: XCTestCase {
         let status = app.buttons[banner].firstMatch
         status.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.staticTexts["1 waiting"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["Saved drafts"].firstMatch.exists, "Queued note returned as a draft")
         tap("Back")
         XCTAssertTrue(app.staticTexts["Is the fan running?"].firstMatch.waitForExistence(timeout: 15))
         tap("Back")
@@ -491,6 +495,7 @@ final class FieldUITests: XCTestCase {
         let data = try Data(contentsOf: host.appendingPathComponent("result"))
         let result = try JSONDecoder().decode([String: Bool].self, from: data)
         XCTAssertEqual(result["replayed"], true)
+        XCTAssertFalse(app.buttons["Saved drafts"].firstMatch.exists, "Sent note returned as a draft")
         capture("36-replayed")
         tap("Back")
         tap("Day")

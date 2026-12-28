@@ -12,6 +12,30 @@ final class VisitNoteTests: XCTestCase {
         ]
     }
 
+    func testLateKeyboardUpdateCannotRestoreASavedNoteOrReplaceNewWork() {
+        let visit = VisitTools(id: "visit", job: "job", unit: "unit", epoch: 7)
+        let editor = VisitNoteEditor(visit)
+        var draft = ""
+        func update(_ text: String) {
+            if editor.accepts(visit) { draft = text }
+        }
+        update("Vent checked")
+        XCTAssertEqual(draft, "Vent checked")
+        XCTAssertFalse(editor.accepts(nil))
+        XCTAssertFalse(editor.accepts(VisitTools(id: "visit", job: "job", unit: "unit", epoch: 8)))
+        editor.close()
+        draft = ""
+        update("Vent checked")
+        XCTAssertEqual(draft, "")
+        let next = VisitNoteEditor(visit)
+        XCTAssertTrue(next.accepts(visit))
+        draft = "Belt replaced"
+        editor.close()
+        update("Vent checked!")
+        XCTAssertEqual(draft, "Belt replaced")
+        XCTAssertTrue(next.accepts(visit))
+    }
+
     func testNoToolsOnLogsOrAfterAnAssignmentChange() throws {
         let current = try XCTUnwrap(visitTools(route, job, visit, "tech", [], 7))
         XCTAssertNil(visitTools(Route(.log, "visit", "job"), job, visit, "tech", [], 7))

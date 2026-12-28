@@ -277,6 +277,10 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   On Android, opening a visit note from either entry point places the
   cursor after the entire draft, including trailing spaces. While editing,
   preserve the technician's selection and the keyboard's composing text.
+  On both phones, closing keeps the unsent observation. Saving moves just
+  that observation into the queue. Ignore late keyboard changes from a
+  dismissed editor, even if the same technician has reopened the same
+  visit. Keep other drafts on the visit intact through a retry or restart.
   Name the dedicated log once in the navigation bar. Pair Read only
   with the diagnosis status. Ending a diagnosis leaves the job open,
   so distinguish it from closing the visit.

@@ -268,7 +268,9 @@ checks the submitted value.
 
 On both phones, type the first part of a note from the toolbar, close it,
 then open it from More actions. Each walkthrough continues typing without
-moving the cursor and checks the full observation in order.
+moving the cursor and checks the full observation in order. After a lost
+reply, the phone restarts offline. Sync must show one queued note and no
+draft. The same note must stay out of drafts after a successful retry.
 
 The walkthrough also saves a visit note, loses the server reply
 and relaunches offline. It checks the saved times on the job and visit

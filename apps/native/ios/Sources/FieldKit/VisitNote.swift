@@ -17,6 +17,19 @@ struct VisitText {
     }
 }
 
+// The same visit can reopen immediately. Keep keyboard callbacks scoped
+// to one presentation of the sheet, even during the dismissal animation.
+final class VisitNoteEditor {
+    let target: VisitTools
+    private var open = true
+
+    init(_ target: VisitTools) { self.target = target }
+
+    func accepts(_ current: VisitTools?) -> Bool { open && current == target }
+
+    func close() { open = false }
+}
+
 // A note belongs to a visit, even if its current question changes.
 struct VisitTools: Hashable {
     let id: String, job: String, unit: String, epoch: Int

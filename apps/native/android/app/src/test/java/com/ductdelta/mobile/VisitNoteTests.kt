@@ -31,6 +31,31 @@ class VisitNoteTests {
     }
 
     @Test
+    fun aLateKeyboardUpdateCannotRestoreASavedNoteOrReplaceNewWork() {
+        val visit = VisitTools("visit", "job", "unit", 7)
+        val editor = VisitNoteEditor(visit)
+        var draft = ""
+        fun update(text: String) {
+            if (editor.accepts(visit)) draft = text
+        }
+        update("Vent checked")
+        assertEquals("Vent checked", draft)
+        assertFalse(editor.accepts(null))
+        assertFalse(editor.accepts(visit.copy(epoch = 8)))
+        editor.close()
+        draft = ""
+        update("Vent checked")
+        assertEquals("", draft)
+        val next = VisitNoteEditor(visit)
+        assertTrue(next.accepts(visit))
+        draft = "Belt replaced"
+        editor.close()
+        update("Vent checked!")
+        assertEquals("Belt replaced", draft)
+        assertTrue(next.accepts(visit))
+    }
+
+    @Test
     fun noToolsOnLogsOrAfterAnAssignmentChange() {
         val current = checkNotNull(visitTools(route, job, visit, "tech", emptyList(), 7))
         assertNull(visitTools(Route(Page.LOG, "visit", "job"), job, visit, "tech", emptyList(), 7))
