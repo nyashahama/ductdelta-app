@@ -290,6 +290,10 @@ add it with Return and remove the full-width entry. On iPhone the test
 checks the invalid field, its message, the full report action and the
 keyboard dismissal button together, including after Return. It does not
 scroll the page or tap the field again to bring those controls back.
+In captures 71 and 74, look for space between the red correction and
+the fixed action. On a small iPhone, also drag away from an error with
+the keyboard open. The form should follow the drag. Try submitting again
+to return to the first remaining correction.
 
 Both tours open the visit log from a completed report and check that its
 part count, reason for skipping a step, note and rejection explanation

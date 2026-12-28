@@ -71,6 +71,58 @@ final class ReportActionTests: XCTestCase {
         XCTAssertFalse(clippedCorrection(top: 188, height: 123, viewport: 0))
     }
 
+    func testLeaveSpaceBetweenAnInlineCorrectionAndTheFixedReportAction() {
+        // On iPhone SE, the keyboard brought the caret into view and the
+        // final warning baseline sat directly on the footer divider.
+        let top = 214.7 - 74
+        let height = 318.4 + 19.5 - 214.7
+        XCTAssertTrue(clippedCorrection(top: top, height: height, viewport: 260.5))
+        XCTAssertTrue(clippedCorrection(top: 134, height: height, viewport: 260.5))
+        XCTAssertFalse(clippedCorrection(top: 129, height: height, viewport: 260.5))
+        // Accept a group that only just fits, even at the largest text size.
+        XCTAssertFalse(clippedCorrection(top: 0, height: 258, viewport: 260.5))
+        XCTAssertTrue(clippedCorrection(top: 3, height: 258, viewport: 260.5))
+    }
+
+    func testAKeyboardAdjustmentAfterTheFocusScrollCanRevealTheSameCorrectionAgain() {
+        let field = "root_cause"
+        var scroll = ReportScroll()
+        func sample(_ top: Double) -> ReportScroll.Adjustment? {
+            ReportScroll.Adjustment(field, top: top, height: 123.2, viewport: 260.5)
+        }
+        scroll.measure(sample(68.5), for: field, focus: field)
+        XCTAssertNil(scroll.adjustment(for: field))
+        scroll.measure(sample(140.7), for: field, focus: field)
+        let request = scroll.adjustment(for: field)
+        XCTAssertEqual(request?.field, field)
+        scroll.measure(sample(140.6), for: field, focus: field)
+        XCTAssertEqual(scroll.adjustment(for: field), request)
+        scroll.measure(sample(188.2), for: field, focus: field)
+        XCTAssertNotEqual(scroll.adjustment(for: field), request)
+        scroll.measure(sample(68.5), for: field, focus: field)
+        XCTAssertNil(scroll.adjustment(for: field))
+        scroll.measure(sample(140.7), for: field, focus: field)
+        XCTAssertEqual(scroll.adjustment(for: field), request)
+    }
+
+    func testReportCorrectionNeverOverridesAnIntentionalScrollOrAnotherField() {
+        let field = "pendingCode"
+        var scroll = ReportScroll()
+        scroll.movedByHand = true
+        scroll.measure(.init(field, top: -12, height: 88, viewport: 195), for: field, focus: field)
+        XCTAssertNil(scroll.adjustment(for: field))
+        scroll.movedByHand = false
+        XCTAssertNil(scroll.adjustment(for: field))
+        scroll.measure(.init(field, top: -12, height: 88, viewport: 195), for: field, focus: field)
+        XCTAssertNil(scroll.adjustment(for: nil))
+        XCTAssertNil(scroll.adjustment(for: "root_cause"))
+        scroll.measure(.init("root_cause", top: 165, height: 126, viewport: 195), for: "root_cause", focus: field)
+        scroll.measure(nil, for: "root_cause", focus: field)
+        XCTAssertEqual(scroll.adjustment(for: field)?.field, field)
+        scroll.measure(.init(field, top: -12, height: 224, viewport: 195), for: field, focus: field)
+        XCTAssertNil(scroll.adjustment(for: field))
+    }
+
     func testReportActionsDistinguishDraftFromQueuedClose() {
         let saving = RepairPrompt(data, offline: true, saved: false, saving: true, failed: false)
         XCTAssertEqual(saving.status, "Saving draft…")

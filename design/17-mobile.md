@@ -1974,8 +1974,13 @@ or scan warning with its own input. In a browser, mark a field invalid
 only while it has an error. Clear the link to the error when corrected.
 When a collapsed row opens on Save, move focus after it appears. Recheck
 that its correction is visible after focus and whenever the space above
-the keyboard changes. Give
-part and refrigerant fields separate lines when the largest valid amounts
+the keyboard changes. On iPhone the keyboard can move the caret again
+without changing height. If that pushes the correction out of view, centre
+the label, input and message together, leaving space above the fixed
+action when possible. Stop automatic repositioning when the technician
+drags the report. Focusing another field or submitting the form again
+starts a new check. Let an oversized group scroll freely.
+Give part and refrigerant fields separate lines when the largest valid amounts
 would be cut off. Keep the view still while the technician types.
 Use short summaries on collapsed sections only.
 Keep a dark surface behind white visit text while a photo loads or is unavailable.

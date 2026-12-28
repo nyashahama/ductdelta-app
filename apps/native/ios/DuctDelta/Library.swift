@@ -11,25 +11,6 @@ struct ManualRowTarget: PreferenceKey, Equatable {
     }
 }
 
-// Let a technician scroll away even while the first visit request is pending.
-// Programmatic scrolling must not count as a gesture.
-struct ManualScrollObserver: ViewModifier {
-    let model: FieldModel
-
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            content.onScrollPhaseChange { _, phase in
-                if phase == .interacting { model.stopManualReturn() }
-            }
-        } else if model.route.page == .library {
-            content.simultaneousGesture(
-                DragGesture(minimumDistance: 12).onChanged { _ in model.stopManualReturn() })
-        } else {
-            content
-        }
-    }
-}
-
 extension ManualState {
     fileprivate func coverage(_ pages: [Record]) -> (summary: String, needsDownload: Bool) {
         let count = pages.count

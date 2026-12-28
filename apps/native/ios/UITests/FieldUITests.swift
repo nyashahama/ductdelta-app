@@ -201,8 +201,11 @@ final class FieldUITests: XCTestCase {
                 let viewport = body.frame
                 let action = submit.frame
                 let dismiss = hide.frame
+                // Allow for rounding of accessible frames, but keep the
+                // message off the divider whenever the group has room.
+                let clearance: CGFloat = viewport.height - (warning.maxY - heading.minY) >= 16 ? 6 : 0
                 return heading.minY >= viewport.minY && heading.maxY <= field.minY
-                    && field.maxY <= warning.minY && warning.maxY <= viewport.maxY
+                    && field.maxY <= warning.minY && warning.maxY + clearance <= viewport.maxY
                     && warning.maxY < action.minY
                     && max(action.maxY, dismiss.maxY) <= bottom + 0.5
                     && abs(action.midY - dismiss.midY) <= 2

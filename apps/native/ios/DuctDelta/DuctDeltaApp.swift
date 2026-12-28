@@ -69,6 +69,25 @@ private struct SyncStrip: View {
     }
 }
 
+// Stop automatic positioning only when the technician takes over.
+// Scrolling to a field or a saved manual row is not a drag.
+private struct UserScrollObserver: ViewModifier {
+    let enabled: Bool
+    let moved: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollPhaseChange { _, phase in
+                if enabled && phase == .interacting { moved() }
+            }
+        } else if enabled {
+            content.simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { _ in moved() })
+        } else {
+            content
+        }
+    }
+}
+
 struct FieldScreen: View {
     let m: FieldModel
     @Environment(\.scenePhase) private var phase
@@ -77,7 +96,7 @@ struct FieldScreen: View {
     @FocusState var focus: String?
     @ScaledMetric(relativeTo: .body) private var fieldSize: CGFloat = 17
     @State private var reportHeight: CGFloat = 0
-    @State private var coveredCorrection: String?
+    @State private var reportScroll = ReportScroll()
     @State private var warningHeights = [String: CGFloat]()
     private var isReport: Bool { route.page == .repair || route.page == .edit }
     private var focusTarget: String {
@@ -158,7 +177,12 @@ struct FieldScreen: View {
         ScrollView {
             fieldPage(size, inList: inList)
         }.scrollDismissesKeyboard(.interactively)
-            .modifier(ManualScrollObserver(model: m))
+            .modifier(
+                UserScrollObserver(enabled: isReport || route.page == .library) {
+                    if isReport { reportScroll.movedByHand = true } else { m.stopManualReturn() }
+                }
+            )
+            .onChange(of: focus) { _, _ in reportScroll.movedByHand = false }
             .onGeometryChange(for: CGFloat.self) {
                 $0.size.height
             } action: { height in
@@ -228,9 +252,28 @@ struct FieldScreen: View {
         }
     }
 
+    private func focusedForm(_ size: CGSize, inList: Bool, proxy: ScrollViewProxy) -> some View {
+        let adjustment = isReport ? reportScroll.adjustment(for: focus) : nil
+        return fieldScroll(size, inList: inList, proxy: proxy)
+            .task(id: focusTarget) {
+                guard let value = focus else { return }
+                try? await Task.sleep(for: .milliseconds(280))
+                guard !Task.isCancelled, focus == value, !isReport || !reportScroll.movedByHand else { return }
+                proxy.scrollTo(value, anchor: .center)
+            }
+            .task(id: adjustment) {
+                // UIKit can move the caret again without changing the keyboard
+                // height. Wait for the measured group to stop moving.
+                guard let adjustment else { return }
+                try? await Task.sleep(for: .milliseconds(160))
+                guard !Task.isCancelled, reportScroll.adjustment(for: focus) == adjustment else { return }
+                proxy.scrollTo(adjustment.field, anchor: .center)
+            }
+    }
+
     private func scrollingContent(_ size: CGSize, inList: Bool) -> some View {
         ScrollViewReader { proxy in
-            fieldScroll(size, inList: inList, proxy: proxy)
+            focusedForm(size, inList: inList, proxy: proxy)
                 .task(id: [Page.find, .history].contains(route.page) ? m.lookup : nil) {
                     guard [Page.find, .history].contains(route.page) else { return }
                     let query = m.lookup
@@ -254,23 +297,10 @@ struct FieldScreen: View {
                     let group =
                         ["result", "parts", "gas"].contains(request)
                         || (request == "after" && m.evidence == nil)
+                    if isReport { reportScroll.movedByHand = false }
                     focus = group ? nil : request
                     m.focusRequest = ""
                     proxy.scrollTo(request, anchor: .center)
-                }
-                .task(id: focusTarget) {
-                    guard let value = focus else { return }
-                    try? await Task.sleep(for: .milliseconds(280))
-                    guard !Task.isCancelled, focus == value else { return }
-                    // Center the group including its correction. The system's
-                    // minimum scroll only guarantees visibility of the caret.
-                    proxy.scrollTo(value, anchor: .center)
-                    guard isReport else { return }
-                    // UIKit can finish its caret scroll after the requested scroll.
-                    // Recheck the measured group once, only during this focus change.
-                    try? await Task.sleep(for: .milliseconds(280))
-                    guard !Task.isCancelled, focus == value, coveredCorrection == value else { return }
-                    proxy.scrollTo(value, anchor: .center)
                 }
         }
     }
@@ -512,6 +542,7 @@ struct FieldScreen: View {
         let problem = inlineWarning ?? m.reportWarnings.first(where: { $0.field == name })?.message
         let viewport = isReport && focus == name ? reportHeight : 0
         let correction = problem == nil ? 0 : warningHeights[name, default: 0]
+        let checkPosition = viewport > 0 && problem != nil && !reportScroll.movedByHand
         let rows = repairLines(lines, viewport, fieldSize * 1.3, correction)
         return VStack(alignment: .leading, spacing: 6) {
             if route.page != .find { copy(label, .ink, 15, true) }
@@ -566,16 +597,12 @@ struct FieldScreen: View {
                     .onDisappear { warningHeights[name] = nil }
             }
         }
-        .onGeometryChange(for: Bool.self) { geometry in
-            guard viewport > 0, problem != nil else { return false }
+        .onGeometryChange(for: ReportScroll.Adjustment?.self) { geometry in
+            guard checkPosition else { return nil }
             let frame = geometry.frame(in: .scrollView)
-            return clippedCorrection(top: frame.minY, height: frame.height, viewport: viewport)
-        } action: { covered in
-            if covered {
-                coveredCorrection = name
-            } else if coveredCorrection == name {
-                coveredCorrection = nil
-            }
+            return ReportScroll.Adjustment(name, top: frame.minY, height: frame.height, viewport: viewport)
+        } action: { adjustment in
+            reportScroll.measure(adjustment, for: name, focus: focus)
         }
         .id(name)
     }

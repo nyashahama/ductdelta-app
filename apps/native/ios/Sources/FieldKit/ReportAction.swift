@@ -69,5 +69,43 @@ func repairLines(_ lines: Int, _ viewport: Double, _ line: Double, _ warning: Do
 // A group taller than the available space still scrolls freely by hand.
 func clippedCorrection(top: Double, height: Double, viewport: Double) -> Bool {
     guard height > 0, height <= viewport else { return false }
-    return top < 0 || top + height > viewport
+    // Protect the last line from the divider when centering leaves
+    // eight points on either side. Keep a near-full-height group usable.
+    let clearance = viewport - height >= 16 ? 8.0 : 0.0
+    return top < 0 || top + height > viewport - clearance
+}
+
+// Only a correction that fits as a whole can be brought into view.
+// The keyboard may finish moving the caret after the focus scroll.
+struct ReportScroll {
+    struct Adjustment: Equatable, Sendable {
+        let field: String
+        // A later keyboard movement can obscure a different part of the
+        // same group. Ignore subpoint motion while it settles.
+        private let distance: Double
+
+        init?(_ field: String, top: Double, height: Double, viewport: Double) {
+            guard clippedCorrection(top: top, height: height, viewport: viewport) else { return nil }
+            self.field = field
+            distance = (top + (height - viewport) / 2).rounded()
+        }
+    }
+
+    var movedByHand = false
+    private var measured: Adjustment?
+
+    mutating func measure(_ value: Adjustment?, for field: String, focus: String?) {
+        // A field that just lost focus can report its final layout after
+        // its replacement has already asked to be shown.
+        if field == focus {
+            measured = movedByHand ? nil : value
+        } else if measured?.field == field {
+            measured = nil
+        }
+    }
+
+    func adjustment(for focus: String?) -> Adjustment? {
+        guard !movedByHand, measured?.field == focus else { return nil }
+        return measured
+    }
 }
