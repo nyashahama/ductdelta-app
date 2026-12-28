@@ -19,12 +19,12 @@ private struct WorkRow {
         let status = job.str("status")
         let completed = search && ["closed", "cancelled"].contains(status) && !job.str("closed_at").isEmpty
         date = job.str(completed ? "closed_at" : "opened_at")
-        action = completed ? (status == "closed" ? "Closed" : "Cancelled") : "Opened"
+        action = completed ? (status == "closed" ? JobStrings.closed : LeadStrings.cancelled) : JobStrings.opened
         short = [singleLine(job.str("external_ref")), singleLine(unit.title)].joinedNonEmpty()
         full = [
             short, singleLine(asset.str("site_address")),
             unit.title == unit.equipment ? "" : singleLine(unit.equipment),
-            unit.serial.isEmpty ? "" : "S/N " + singleLine(unit.serial),
+            unit.serial.isEmpty ? "" : UnitStrings.shortSerial(singleLine(unit.serial)),
         ].joinedNonEmpty()
     }
 }
@@ -59,10 +59,10 @@ func workLabels(_ jobs: [Record], _ zone: TimeZone, search: Bool = false) -> [St
                 ($0.instant ?? .distantPast, $0.row.id) < ($1.instant ?? .distantPast, $1.row.id)
             }
             for (index, item) in sorted.enumerated() {
-                let number = sorted.count > 1 ? "\(index + 1) of \(sorted.count)" : ""
+                let number = sorted.count > 1 ? CommonStrings.position(index + 1, sorted.count) : ""
                 let detail =
                     stamp.isEmpty
-                    ? (number.isEmpty ? "" : "Visit " + number)
+                    ? (number.isEmpty ? "" : JobStrings.visit(number))
                     : [item.row.action + " " + stamp, number].joinedNonEmpty()
                 labels[item.row.id] = WorkLabel(detail: detail, picker: [item.row.full, detail].joinedNonEmpty())
             }

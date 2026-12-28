@@ -17,7 +17,7 @@ func toggledReport(_ text: String, _ label: String) throws -> String {
     if let index = lines.firstIndex(of: label) { lines.remove(at: index) } else { lines.append(label) }
     let issue = lines.joined(separator: "\n")
     guard issue.unicodeScalars.count <= 2000 else {
-        throw ServiceError("Shorten the issue before adding another report.")
+        throw ServiceError(NewJobStrings.tooLong)
     }
     return issue
 }
@@ -142,7 +142,7 @@ extension Workspace {
     {
         try expireIfNeeded()
         guard signedIn, !updateRequired, generation == epoch else {
-            throw ServiceError("Reopen the form to check this account.")
+            throw ServiceError(NewJobStrings.checkAccount)
         }
         let current = savedNewWork
         guard key == nil || key == newWorkID, current == newWorkFields(expected) else { return current }
@@ -155,20 +155,20 @@ extension Workspace {
         guard signedIn, !updateRequired, UUID(uuidString: id) != nil,
             !queue.contains(where: { $0.str("resource_id") == id }), drafts[siteDraft(id)] == nil,
             try cached("/jobs/" + id).isEmpty
-        else { throw ServiceError("Check the saved job before creating another.") }
+        else { throw ServiceError(NewJobStrings.checkSaved) }
         let choice = refreshSiteChoice(fields)
         let issue = (fields["fault"] ?? "").trimmed
         let name = (choice["site"] ?? "").trimmed
         let address = (choice["address"] ?? "").trimmed
         let site = choice["siteId"] ?? ""
         guard issue.unicodeScalars.count <= 2000 else {
-            throw ServiceError("Use up to 2,000 characters for the reported issue.")
+            throw ServiceError(NewJobStrings.issueLimit)
         }
         guard name.unicodeScalars.count <= 200, address.unicodeScalars.count <= 500,
             !name.isEmpty || (address.isEmpty && site.isEmpty),
             site.isEmpty || (UUID(uuidString: site) != nil && name == choice["selectedSite"])
         else {
-            throw ServiceError("Check the site name and address or clear the site.")
+            throw ServiceError(NewJobStrings.checkSite)
         }
         var body: Record = ["id": id]
         if !issue.isEmpty { body["reported_fault"] = issue }
@@ -185,7 +185,9 @@ extension Workspace {
     }
 }
 
-let commonReports = ["No cooling", "No heat", "Water leak", "Poor airflow", "Unusual noise"]
+let commonReports = [
+    NewJobStrings.noCooling, NewJobStrings.noHeat, NewJobStrings.leak, NewJobStrings.airflow, NewJobStrings.noise,
+]
 
 extension FieldModel {
     func toggleNewReport(_ label: String) {

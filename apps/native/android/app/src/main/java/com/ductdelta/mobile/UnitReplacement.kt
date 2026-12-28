@@ -23,7 +23,8 @@ class UnitReplacement(
 
     val destination: String
         get() {
-            val unit = joined(existing.str("model_text"), "S/N " + existing.str("serial"))
+            val unit =
+                joined(existing.str("model_text"), UnitStrings.shortSerial(existing.str("serial")))
             val site = joined(existing.str("site_name"), existing.str("site_address"))
             return unit + "\n" + site
         }

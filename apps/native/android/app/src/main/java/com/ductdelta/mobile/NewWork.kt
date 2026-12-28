@@ -26,8 +26,7 @@ fun toggledReport(text: String, label: String): String {
     val lines = if (text.isEmpty()) mutableListOf() else text.split('\n').toMutableList()
     if (!lines.remove(label)) lines.add(label)
     val issue = lines.joinToString("\n")
-    if (issue.codePointCount(0, issue.length) > 2000)
-        throw ServiceError(0, "Shorten the issue before adding another report.")
+    if (issue.codePointCount(0, issue.length) > 2000) throw ServiceError(0, NewJobStrings.tooLong)
     return issue
 }
 
@@ -182,7 +181,7 @@ fun Workspace.restartNewWork(
 ): Map<String, String>? {
     expireIfNeeded()
     if (!signedIn || updateRequired || generation != epoch)
-        throw ServiceError(0, "Reopen the form to check this account.")
+        throw ServiceError(0, NewJobStrings.checkAccount)
     val current = savedNewWork
     if (key != null && key != newWorkID || current != newWorkFields(expected)) return current
     saveDraft(jobForm, null)
@@ -199,21 +198,21 @@ fun Workspace.queueNewJob(fields: Map<String, String>, id: String) {
             drafts.has(siteDraft(id)) ||
             cached("/jobs/$id").length() > 0
     )
-        throw ServiceError(0, "Check the saved job before creating another.")
+        throw ServiceError(0, NewJobStrings.checkSaved)
     val choice = refreshSiteChoice(fields)
     val issue = fields["fault"].orEmpty().trim()
     val name = choice["site"].orEmpty().trim()
     val address = choice["address"].orEmpty().trim()
     val site = choice["siteId"].orEmpty()
     if (issue.codePointCount(0, issue.length) > 2000)
-        throw ServiceError(0, "Use up to 2,000 characters for the reported issue.")
+        throw ServiceError(0, NewJobStrings.issueLimit)
     if (
         name.codePointCount(0, name.length) > 200 ||
             address.codePointCount(0, address.length) > 500 ||
             name.isEmpty() && (address.isNotEmpty() || site.isNotEmpty()) ||
             site.isNotEmpty() && (!identifier.matches(site) || name != choice["selectedSite"])
     ) {
-        throw ServiceError(0, "Check the site name and address or clear the site.")
+        throw ServiceError(0, NewJobStrings.checkSite)
     }
     val body = obj("id" to id)
     if (issue.isNotEmpty()) body.put("reported_fault", issue)
@@ -227,7 +226,14 @@ fun Workspace.queueNewJob(fields: Map<String, String>, id: String) {
     enqueue(listOf(row), jobForm)
 }
 
-val commonReports = listOf("No cooling", "No heat", "Water leak", "Poor airflow", "Unusual noise")
+val commonReports =
+    listOf(
+        NewJobStrings.noCooling,
+        NewJobStrings.noHeat,
+        NewJobStrings.leak,
+        NewJobStrings.airflow,
+        NewJobStrings.noise,
+    )
 
 fun FieldModel.toggleNewReport(label: String) {
     if (busy || route.page != Page.NEW) return

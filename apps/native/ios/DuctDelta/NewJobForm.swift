@@ -7,19 +7,19 @@ extension FieldScreen {
     @ViewBuilder private var jobDetails: some View {
         let saved = workspace.savedNewWork
         let saving = newWorkFields(m.fields) != saved
-        heading("What’s the issue?", 30)
-        input("fault", "Reported issue", "What did the customer notice?", lines: 3)
+        heading(NewJobStrings.issue, 30)
+        input("fault", JobStrings.issue, NewJobStrings.symptomHint, lines: 3)
         if m.draftWriteFailed {
-            copy("Draft not saved. Keep this form open until it saves.", .danger, 15, true)
-            link("Leave without saving", danger: true) { m.reviewDraftExit() }
+            copy(NewJobStrings.draftFailed, .danger, 15, true)
+            link(DraftStrings.leaveWithoutSaving, danger: true) { m.reviewDraftExit() }
         } else {
             copy(
                 saving
-                    ? "Saving draft…" : saved.isEmpty ? "Drafts stay on this phone" : "Draft saved on this phone",
+                    ? NewJobStrings.saving : saved.isEmpty ? NewJobStrings.draftsLocal : NewJobStrings.saved,
                 .muted, 15)
         }
-        if workspace.offline { copy("Offline. Your job will send when you reconnect.", .cobalt, 15, true) }
-        kicker("Common reports")
+        if workspace.offline { copy(NewJobStrings.offline, .cobalt, 15, true) }
+        kicker(NewJobStrings.commonReports)
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 135), spacing: 8)], spacing: 8) {
             ForEach(commonReports, id: \.self) { label in
                 let checked = (m.fields["fault"] ?? "").components(separatedBy: "\n").contains(label)
@@ -36,7 +36,7 @@ extension FieldScreen {
             }
         }
         VStack(alignment: .leading, spacing: 8) {
-            kicker("Site · optional")
+            kicker(NewJobStrings.site)
             jobSiteChoice
         }.id("section-selected-site")
         if !saved.isEmpty { RestartNewJob(model: m) }
@@ -48,10 +48,12 @@ extension FieldScreen {
         Divider()
         HStack(spacing: 8) {
             switch choice {
-            case .retry: action("Retry saving draft") { m.flush() }
-            case .search: action("Search sites", symbol: "magnifyingglass") { m.findJobSites() }
+            case .retry: action(CommonStrings.retryDraft) { m.flush() }
+            case .search: action(NewJobStrings.searchSites, symbol: "magnifyingglass") { m.findJobSites() }
             case .create, .offline:
-                action(choice == .offline ? "Create job offline" : "Create job") { m.createNewWork() }
+                action(choice == .offline ? NewJobStrings.createOffline : NewJobStrings.create) {
+                    m.createNewWork()
+                }
             }
             formKeyboardButton
         }.padding(.horizontal, 12).padding(.vertical, 6)
@@ -63,34 +65,34 @@ extension FieldScreen {
         {
             panel {
                 if field("siteId").isEmpty {
-                    input("site", "New site name", next: "address")
-                    input("address", "Address", "Optional")
+                    input("site", NewJobStrings.name, next: "address")
+                    input("address", NewJobStrings.address, NewJobStrings.optional)
                 } else {
                     heading(field("site"), 20)
                     copy(field("address"))
                 }
-                copy("Saved on this phone with the job until you link equipment.", .muted, 15)
-                link("Change site", "mappin") { m.findJobSites() }
-                link("Clear site", "minus.circle") { m.pickJobSite() }
+                copy(NewJobStrings.savedUntilLinked, .muted, 15)
+                link(NewJobStrings.change, "mappin") { m.findJobSites() }
+                link(NewJobStrings.clear, "minus.circle") { m.pickJobSite() }
             }
         } else {
-            action("Choose a site", primary: false, symbol: "mappin") { m.findJobSites() }
+            action(NewJobStrings.choose, primary: false, symbol: "mappin") { m.findJobSites() }
         }
     }
 
     @ViewBuilder private var jobSiteSearch: some View {
-        input("siteQuery", "Find a site", "Site name or address", done: { m.findJobSites() })
+        input("siteQuery", NewJobStrings.find, NewJobStrings.siteHint, done: { m.findJobSites() })
         if focus != "siteQuery" { jobSiteActions }
         if m.results["items"] != nil && m.results.str("term") == field("siteQuery") {
             let sites = m.results.rows("items")
             if m.results.flag("saved") {
-                copy("Showing only sites saved on this phone.", .cobalt, 15, true)
-                action("Retry full list", primary: false) { m.findJobSites(retry: true) }
+                copy(UnitStrings.offlineSites, .cobalt, 15, true)
+                action(UnitStrings.retryList, primary: false) { m.findJobSites(retry: true) }
             }
             if sites.isEmpty {
                 copy(
                     m.results.flag("saved")
-                        ? "No saved matches. Reconnect to search all sites." : "No matching sites.")
+                        ? NewJobStrings.noSavedMatches : NewJobStrings.noMatches)
             }
             ForEach(sites, id: \.id) { site in
                 link(site.str("name"), "mappin", site.str("address")) {
@@ -99,18 +101,18 @@ extension FieldScreen {
                 }
             }
             if !m.results.str("next_cursor").isEmpty {
-                action("More sites", primary: false) { m.findJobSites(more: true) }
+                action(NewJobStrings.moreSites, primary: false) { m.findJobSites(more: true) }
             }
         }
         if focus == "siteQuery" { jobSiteActions }
     }
 
     @ViewBuilder private var jobSiteActions: some View {
-        link("New site", "plus") {
+        link(NewJobStrings.newSite, "plus") {
             focus = nil
             m.pickJobSite(new: true)
         }
-        link("Cancel search") {
+        link(NewJobStrings.cancelSearch) {
             focus = nil
             m.cancelJobSiteSearch()
         }
@@ -126,15 +128,15 @@ private struct RestartNewJob: View {
         let key: String
     }
     var body: some View {
-        link("Start over", "trash", danger: true) {
+        link(NewJobStrings.startOver, "trash", danger: true) {
             guard model.flush() else { return }
             request = Request(
                 fields: newWorkFields(model.fields), epoch: model.workspace.epoch, key: model.workspace.newWorkID)
         }.alert(
-            "Discard this draft?", isPresented: Binding(get: { request != nil }, set: { if !$0 { request = nil } }),
+            NewJobStrings.discard, isPresented: Binding(get: { request != nil }, set: { if !$0 { request = nil } }),
             presenting: request
         ) { snapshot in
-            Button("Discard draft", role: .destructive) {
+            Button(DraftStrings.discard, role: .destructive) {
                 model.perform {
                     guard model.route.page == .new, newWorkFields(model.fields) == snapshot.fields else { return }
                     let changed = try model.workspace.restartNewWork(
@@ -142,13 +144,13 @@ private struct RestartNewJob: View {
                     model.clearForm()
                     if let changed {
                         model.fields = changed
-                        model.error = "The draft changed. Review the latest details before starting over."
+                        model.error = NewJobStrings.changed
                     }
                 }
             }
-            Button("Keep draft", role: .cancel) {}
+            Button(NewJobStrings.keep, role: .cancel) {}
         } message: { _ in
-            Text("This removes the site choice and reported issue from this phone.")
+            Text(NewJobStrings.removal)
         }
     }
 }

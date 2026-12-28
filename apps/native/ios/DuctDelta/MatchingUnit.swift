@@ -9,10 +9,10 @@ struct MatchingUnit: View {
     private func details(_ label: String, _ unit: Record) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             kicker(label)
-            copy(unit.str("site_name").fallback("Site name unavailable"), .ink, 18, true)
+            copy(unit.str("site_name").fallback(UnitStrings.missingSite), .ink, 18, true)
             copy(unit.str("site_address"))
             copy([unit.str("manufacturer_text"), unit.str("model_text")].joinedNonEmpty(" "), .ink, 17, true)
-            copy("Serial number " + unit.str("serial"), .ink)
+            copy(UnitStrings.serialLabel(unit.str("serial")), .ink)
             copy([unit.str("refrigerant"), unit.str("voltage")].joinedNonEmpty())
         }.textSelection(.enabled)
     }
@@ -20,24 +20,24 @@ struct MatchingUnit: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             link(
-                "Review matching unit", "arrow.left.arrow.right",
-                expanded ? "" : "Serial number " + review.existing.str("serial"), expanded: expanded
+                JobStrings.reviewMatch, "arrow.left.arrow.right",
+                expanded ? "" : UnitStrings.serialLabel(review.existing.str("serial")), expanded: expanded
             ) {
                 expanded.toggle()
                 photo = false
             }
             if expanded {
                 copy(
-                    "This serial number is already on file. Check the equipment and location before linking the job."
+                    UnitStrings.compareExisting
                 )
-                details("Your entry", review.entered)
+                details(UnitStrings.yourEntry, review.entered)
                 Divider()
-                details("Unit on file", review.existing)
-                if review.siteChanged { warning("Different site. Linking uses the address on file.") }
-                if review.modelChanged { warning("Different model. Check the nameplate before continuing.") }
+                details(UnitStrings.existing, review.existing)
+                if review.siteChanged { warning(UnitStrings.differentSite) }
+                if review.modelChanged { warning(UnitStrings.differentModel) }
                 if review.hasPhoto {
                     action(
-                        photo ? "Hide nameplate photo" : "Review nameplate photo", primary: false, symbol: "photo"
+                        photo ? UnitStrings.hidePhoto : UnitStrings.reviewPhoto, primary: false, symbol: "photo"
                     ) {
                         photo.toggle()
                     }
@@ -47,20 +47,20 @@ struct MatchingUnit: View {
                     }
                 }
                 if let fields = review.fields {
-                    kicker("Repair to review")
+                    kicker(UnitStrings.reviewRepair)
                     copy(
                         review.earlierCopy
-                            ? "Copy this earlier repair into a draft for the matched unit. The original stays in Saved drafts. Check the copy before sending."
-                            : "This report will stay on this phone as a draft. Check it before sending.", .ink, 16,
+                            ? UnitStrings.copyEarlier
+                            : UnitStrings.keepDraft, .ink, 16,
                         true)
                     copy(editSummary(fields, earlier: true), .ink).textSelection(.enabled)
                 }
                 if m.workspace.offline || m.retrySeconds > 0 {
                     copy(
                         m.workspace.offline
-                            ? "Connect to verify and link this unit." : "Wait for sync before linking this unit.")
+                            ? UnitStrings.reconnect : UnitStrings.wait)
                 } else {
-                    Confirm("Use existing unit", confirmation) {
+                    Confirm(UnitStrings.useExisting, confirmation) {
                         m.perform {
                             let patch = try await m.workspace.replaceUnit(review.approval)
                             try await m.finishSave([patch], Route(.job, review.target.id))
@@ -75,9 +75,9 @@ struct MatchingUnit: View {
     private var confirmation: String {
         [
             review.destination,
-            "This replaces the unsent unit and links this job to the unit above.",
-            review.hasPhoto ? "The local nameplate photo will be removed." : "",
-            review.fields == nil ? "" : "The report will stay in Drafts for review.",
+            UnitStrings.replaceLocal,
+            review.hasPhoto ? UnitStrings.removeLocalPhoto : "",
+            review.fields == nil ? "" : UnitStrings.keepReport,
         ].joinedNonEmpty("\n\n")
     }
 }

@@ -6,11 +6,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 
-private fun matchChanged(): Nothing =
-    throw ServiceError(
-        0,
-        "The job or equipment changed. Check the work order and review the unit again.",
-    )
+private fun matchChanged(): Nothing = throw ServiceError(0, UnitStrings.confirmAgain)
 
 private class UnitKey(fields: Map<String, String>, val tenant: String) {
     val manufacturer = fields["manufacturer"].orEmpty().trim()

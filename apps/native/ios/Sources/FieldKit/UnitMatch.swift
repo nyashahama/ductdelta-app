@@ -1,6 +1,6 @@
 import Foundation
 
-private let matchChanged = "The job or equipment changed. Check the work order and review the unit again."
+private let matchChanged = UnitStrings.confirmAgain
 
 private struct UnitKey {
     let manufacturer, serial, tenant: String

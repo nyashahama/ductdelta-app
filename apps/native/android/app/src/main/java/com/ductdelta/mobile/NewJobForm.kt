@@ -23,21 +23,21 @@ fun FieldModel.NewJobForm() {
     }
     val saved = workspace.savedNewWork
     val saving = newWorkFields(fields) != saved
-    Heading("What’s the issue?", 30)
-    Input("fault", "Reported issue", "What did the customer notice?", 3)
+    Heading(NewJobStrings.issue, 30)
+    Input("fault", JobStrings.issue, NewJobStrings.symptomHint, 3)
     if (draftWriteFailed) {
-        Copy("Draft not saved. Keep this form open until it saves.", Red, 15, true)
-        Link("Leave without saving", danger = true) { reviewDraftExit() }
+        Copy(NewJobStrings.draftFailed, Red, 15, true)
+        Link(DraftStrings.leaveWithoutSaving, danger = true) { reviewDraftExit() }
     } else {
         Copy(
-            if (saving) "Saving draft…"
-            else if (saved.isEmpty()) "Drafts stay on this phone" else "Draft saved on this phone",
+            if (saving) NewJobStrings.saving
+            else if (saved.isEmpty()) NewJobStrings.draftsLocal else NewJobStrings.saved,
             Muted,
             15,
         )
     }
-    if (workspace.offline) Copy("Offline. Your job will send when you reconnect.", Blue, 15, true)
-    Kicker("Common reports")
+    if (workspace.offline) Copy(NewJobStrings.offline, Blue, 15, true)
+    Kicker(NewJobStrings.commonReports)
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -67,7 +67,7 @@ fun FieldModel.NewJobForm() {
             }
         }
     }
-    ReportGroup("section-selected-site", focusHeading = "Site · optional") { JobSiteChoice() }
+    ReportGroup("section-selected-site", focusHeading = NewJobStrings.site) { JobSiteChoice() }
     if (saved.isNotEmpty()) RestartNewJob()
 }
 
@@ -83,29 +83,31 @@ fun FieldModel.NewJobFooter(tight: Boolean) {
         when (action) {
             NewWorkAction.RETRY ->
                 Action(
-                    "Retry saving draft",
+                    CommonStrings.retryDraft,
                     enabled = !busy,
-                    shortLabel = if (tight) "Retry draft" else null,
+                    shortLabel = if (tight) CommonStrings.retrySaving else null,
                 ) {
                     flush()
                 }
             NewWorkAction.SEARCH ->
                 Action(
-                    "Search sites",
+                    NewJobStrings.searchSites,
                     icon = Icons.Default.Search,
                     enabled = !busy,
-                    shortLabel = if (tight) "Search sites" else null,
+                    shortLabel = if (tight) NewJobStrings.searchSites else null,
                 ) {
                     findJobSites()
                 }
             NewWorkAction.CREATE,
             NewWorkAction.OFFLINE ->
                 Action(
-                    if (action == NewWorkAction.OFFLINE) "Create job offline" else "Create job",
+                    if (action == NewWorkAction.OFFLINE) NewJobStrings.createOffline
+                    else NewJobStrings.create,
                     enabled = !busy,
                     shortLabel =
                         if (!tight) null
-                        else if (action == NewWorkAction.OFFLINE) "Create offline" else "Create job",
+                        else if (action == NewWorkAction.OFFLINE) NewJobStrings.createCompact
+                        else NewJobStrings.create,
                 ) {
                     createNewWork()
                 }
@@ -123,36 +125,37 @@ private fun FieldModel.JobSiteChoice() {
     ) {
         Panel {
             if (field("siteId").isEmpty()) {
-                Input("site", "New site name")
-                Input("address", "Address", "Optional")
+                Input("site", NewJobStrings.name)
+                Input("address", NewJobStrings.address, NewJobStrings.optional)
             } else {
                 Heading(field("site"), 20)
                 Copy(field("address"))
             }
-            Copy("Saved on this phone with the job until you link equipment.", Muted, 15)
-            Link("Change site", Icons.Default.LocationOn) { findJobSites() }
-            Link("Clear site", Icons.Default.Close) { pickJobSite() }
+            Copy(NewJobStrings.savedUntilLinked, Muted, 15)
+            Link(NewJobStrings.change, Icons.Default.LocationOn) { findJobSites() }
+            Link(NewJobStrings.clear, Icons.Default.Close) { pickJobSite() }
         }
     } else {
-        Action("Choose a site", false, Icons.Default.LocationOn, enabled = !busy) { findJobSites() }
+        Action(NewJobStrings.choose, false, Icons.Default.LocationOn, enabled = !busy) {
+            findJobSites()
+        }
     }
 }
 
 @Composable
 private fun FieldModel.JobSiteSearch() {
-    Input("siteQuery", "Find a site", "Site name or address", onSearch = { findJobSites() })
+    Input("siteQuery", NewJobStrings.find, NewJobStrings.siteHint, onSearch = { findJobSites() })
     val typing = LocalTypingHeight.current > 0
     if (!typing) JobSiteActions()
     if (results.has("items") && results.str("term") == field("siteQuery")) {
         val sites = results.rows("items")
         if (results.flag("saved")) {
-            Copy("Showing only sites saved on this phone.", Blue, 15, true)
-            Action("Retry full list", false, enabled = !busy) { findJobSites(retry = true) }
+            Copy(UnitStrings.offlineSites, Blue, 15, true)
+            Action(UnitStrings.retryList, false, enabled = !busy) { findJobSites(retry = true) }
         }
         if (sites.isEmpty())
             Copy(
-                if (results.flag("saved")) "No saved matches. Reconnect to search all sites."
-                else "No matching sites."
+                if (results.flag("saved")) NewJobStrings.noSavedMatches else NewJobStrings.noMatches
             )
         for (site in sites) {
             Link(site.str("name"), Icons.Default.LocationOn, site.str("address")) {
@@ -160,15 +163,15 @@ private fun FieldModel.JobSiteSearch() {
             }
         }
         if (results.str("next_cursor").isNotEmpty())
-            Action("More sites", false, enabled = !busy) { findJobSites(more = true) }
+            Action(NewJobStrings.moreSites, false, enabled = !busy) { findJobSites(more = true) }
     }
     if (typing) JobSiteActions()
 }
 
 @Composable
 private fun FieldModel.JobSiteActions() {
-    Link("New site", Icons.Default.Add) { pickJobSite(new = true) }
-    Link("Cancel search") { cancelJobSiteSearch() }
+    Link(NewJobStrings.newSite, Icons.Default.Add) { pickJobSite(new = true) }
+    Link(NewJobStrings.cancelSearch) { cancelJobSiteSearch() }
 }
 
 private data class RestartRequest(
@@ -180,17 +183,17 @@ private data class RestartRequest(
 @Composable
 private fun FieldModel.RestartNewJob() {
     var request by remember(route, workspace.epoch) { mutableStateOf<RestartRequest?>(null) }
-    Link("Start over", Icons.Default.Delete, danger = true) {
+    Link(NewJobStrings.startOver, Icons.Default.Delete, danger = true) {
         if (!busy && flush())
             request = RestartRequest(newWorkFields(fields), workspace.epoch, workspace.newWorkID)
     }
     val snapshot = request ?: return
     FieldAlert(
         onDismissRequest = { request = null },
-        title = { Heading("Discard this draft?") },
-        text = { Copy("This removes the site choice and reported issue from this phone.") },
+        title = { Heading(NewJobStrings.discard) },
+        text = { Copy(NewJobStrings.removal) },
         confirmButton = {
-            AlertChoice("Discard draft", danger = true) {
+            AlertChoice(DraftStrings.discard, danger = true) {
                 request = null
                 perform {
                     if (route.page != Page.NEW || newWorkFields(fields) != snapshot.fields)
@@ -200,11 +203,11 @@ private fun FieldModel.RestartNewJob() {
                     clearForm()
                     if (changed != null) {
                         fields = changed
-                        error = "The draft changed. Review the latest details before starting over."
+                        error = NewJobStrings.changed
                     }
                 }
             }
         },
-        dismissButton = { AlertChoice("Keep draft") { request = null } },
+        dismissButton = { AlertChoice(NewJobStrings.keep) { request = null } },
     )
 }

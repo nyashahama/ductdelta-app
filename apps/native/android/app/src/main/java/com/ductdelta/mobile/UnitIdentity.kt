@@ -17,10 +17,10 @@ fun visitUnit(asset: Record): UnitIdentity {
             .filter { it.isNotEmpty() }
             .joinToString(" ")
     val serial = asset.str("serial").trim()
-    val title = asset.str("site_name").trim().ifEmpty { equipment }.ifEmpty { "Unit to identify" }
+    val title = asset.str("site_name").trim().ifEmpty { equipment }.ifEmpty { JobStrings.needsUnit }
     val name = if (title == equipment || title == model) "" else equipment
     val spoken =
-        listOf(name, if (serial.isEmpty()) "" else "Serial number $serial")
+        listOf(name, if (serial.isEmpty()) "" else UnitStrings.serialLabel(serial))
             .filter { it.isNotEmpty() }
             .joinToString(". ")
 
@@ -36,6 +36,6 @@ fun visitUnit(asset: Record): UnitIdentity {
         if (serial.codePointCount(0, serial.length) > 14)
             "…" + serial.substring(serial.offsetByCodePoints(serial.length, -12))
         else serial
-    val caption = joined(label, if (suffix.isEmpty()) "" else "S/N $suffix")
+    val caption = joined(label, if (suffix.isEmpty()) "" else UnitStrings.shortSerial(suffix))
     return UnitIdentity(title, caption, spoken, equipment, serial)
 }

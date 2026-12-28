@@ -17,7 +17,7 @@ struct UnitReplacement {
     let fields: [String: String]?
     var target: Route { approval.target }
     var destination: String {
-        let unit = [existing.str("model_text"), "S/N " + existing.str("serial")].joinedNonEmpty()
+        let unit = [existing.str("model_text"), UnitStrings.shortSerial(existing.str("serial"))].joinedNonEmpty()
         let site = [existing.str("site_name"), existing.str("site_address")].joinedNonEmpty()
         return unit + "\n" + site
     }

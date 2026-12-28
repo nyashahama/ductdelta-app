@@ -11,7 +11,7 @@ private fun UnitDetails(label: String, unit: Record) {
     Kicker(label)
     SelectionContainer {
         androidx.compose.foundation.layout.Column {
-            Copy(unit.str("site_name").ifBlank { "Site name unavailable" }, Ink, 18, true)
+            Copy(unit.str("site_name").ifBlank { UnitStrings.missingSite }, Ink, 18, true)
             Copy(unit.str("site_address"))
             Copy(
                 listOf(unit.str("manufacturer_text"), unit.str("model_text")).joinToString(" "),
@@ -19,7 +19,7 @@ private fun UnitDetails(label: String, unit: Record) {
                 17,
                 true,
             )
-            Copy("Serial number " + unit.str("serial"), Ink)
+            Copy(UnitStrings.serialLabel(unit.str("serial")), Ink)
             Copy(joined(unit.str("refrigerant"), unit.str("voltage")))
         }
     }
@@ -30,26 +30,24 @@ fun FieldModel.MatchingUnit(review: UnitReplacement) {
     var expanded by remember { mutableStateOf(route.id == review.creation.id) }
     var photo by remember { mutableStateOf(false) }
     Link(
-        "Review matching unit",
+        JobStrings.reviewMatch,
         Icons.Default.Build,
-        if (expanded) "" else "Serial number " + review.existing.str("serial"),
+        if (expanded) "" else UnitStrings.serialLabel(review.existing.str("serial")),
         expanded = expanded,
     ) {
         expanded = !expanded
         photo = false
     }
     if (!expanded) return
-    Copy(
-        "This serial number is already on file. Check the equipment and location before linking the job."
-    )
-    UnitDetails("Your entry", review.entered)
+    Copy(UnitStrings.compareExisting)
+    UnitDetails(UnitStrings.yourEntry, review.entered)
     HorizontalDivider()
-    UnitDetails("Unit on file", review.existing)
-    if (review.siteChanged) Alert("Different site. Linking uses the address on file.")
-    if (review.modelChanged) Alert("Different model. Check the nameplate before continuing.")
+    UnitDetails(UnitStrings.existing, review.existing)
+    if (review.siteChanged) Alert(UnitStrings.differentSite)
+    if (review.modelChanged) Alert(UnitStrings.differentModel)
     if (review.hasPhoto) {
         Action(
-            if (photo) "Hide nameplate photo" else "Review nameplate photo",
+            if (photo) UnitStrings.hidePhoto else UnitStrings.reviewPhoto,
             false,
             if (photo) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
         ) {
@@ -58,11 +56,9 @@ fun FieldModel.MatchingUnit(review: UnitReplacement) {
         if (photo) MediaImage(review.creation.id, "", plate = review.approval)
     }
     review.fields?.let {
-        Kicker("Repair to review")
+        Kicker(UnitStrings.reviewRepair)
         Copy(
-            if (review.earlierCopy)
-                "Copy this earlier repair into a draft for the matched unit. The original stays in Saved drafts. Check the copy before sending."
-            else "This report will stay on this phone as a draft. Check it before sending.",
+            if (review.earlierCopy) UnitStrings.copyEarlier else UnitStrings.keepDraft,
             Ink,
             16,
             true,
@@ -70,21 +66,18 @@ fun FieldModel.MatchingUnit(review: UnitReplacement) {
         SelectionContainer { Copy(editSummary(it, earlier = true), Ink) }
     }
     if (workspace.offline || retrySeconds > 0)
-        Copy(
-            if (workspace.offline) "Connect to verify and link this unit."
-            else "Wait for sync before linking this unit."
-        )
+        Copy(if (workspace.offline) UnitStrings.reconnect else UnitStrings.wait)
     else {
         val confirmation =
             listOf(
                     review.destination,
-                    "This replaces the unsent unit and links this job to the unit above.",
-                    if (review.hasPhoto) "The local nameplate photo will be removed." else "",
-                    if (review.fields == null) "" else "The report will stay in Drafts for review.",
+                    UnitStrings.replaceLocal,
+                    if (review.hasPhoto) UnitStrings.removeLocalPhoto else "",
+                    if (review.fields == null) "" else UnitStrings.keepReport,
                 )
                 .filter(String::isNotEmpty)
                 .joinToString("\n\n")
-        Confirm("Use existing unit", confirmation) {
+        Confirm(UnitStrings.useExisting, confirmation) {
             perform {
                 val patch = workspace.replaceUnit(review.approval)
                 finishSave(listOf(patch), Route(Page.JOB, review.target.id))

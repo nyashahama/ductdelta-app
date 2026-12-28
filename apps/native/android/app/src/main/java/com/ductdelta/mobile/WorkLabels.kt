@@ -15,14 +15,16 @@ private class WorkRow(job: Record, search: Boolean) {
     private val completed =
         search && status in listOf("closed", "cancelled") && job.str("closed_at").isNotEmpty()
     val date = job.str(if (completed) "closed_at" else "opened_at")
-    val action = if (!completed) "Opened" else if (status == "closed") "Closed" else "Cancelled"
+    val action =
+        if (!completed) JobStrings.opened
+        else if (status == "closed") JobStrings.closed else LeadStrings.cancelled
     val short = joined(singleLine(job.str("external_ref")), singleLine(unit.title))
     val full =
         joined(
             short,
             singleLine(asset.str("site_address")),
             if (unit.title == unit.equipment) "" else singleLine(unit.equipment),
-            if (unit.serial.isEmpty()) "" else "S/N " + singleLine(unit.serial),
+            if (unit.serial.isEmpty()) "" else UnitStrings.shortSerial(singleLine(unit.serial)),
         )
 }
 
@@ -52,10 +54,11 @@ fun workLabels(jobs: List<Record>, zone: ZoneId, search: Boolean = false): Map<S
             val stamp = if (minutes[minute] == 1) minute else second
             val sorted = ties.sortedWith(compareBy({ it.instant }, { it.row.id }))
             for ((index, item) in sorted.withIndex()) {
-                val number = if (sorted.size > 1) "${index + 1} of ${sorted.size}" else ""
+                val number =
+                    if (sorted.size > 1) CommonStrings.position(index + 1, sorted.size) else ""
                 val detail =
                     if (stamp.isEmpty()) {
-                        if (number.isEmpty()) "" else "Visit $number"
+                        if (number.isEmpty()) "" else JobStrings.visit(number)
                     } else joined(item.row.action + " " + stamp, number)
                 labels[item.row.id] = WorkLabel(detail, joined(item.row.full, detail))
             }
