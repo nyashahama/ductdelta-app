@@ -73,6 +73,49 @@ private struct VisitEntries<Row: View>: View {
     }
 }
 
+// The task selector stays distinct from the reason buttons underneath.
+// Scale the minimum width with Dynamic Type so long labels can stack.
+private struct StepActions: View {
+    let current: StepAction
+    let select: (StepAction) -> Void
+    @ScaledMetric(relativeTo: .body) private var minimumWidth: CGFloat = 156
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) { items(minimum: minimumWidth) }
+            VStack(spacing: 4) { items(minimum: 0) }
+        }
+        .padding(4).background(Color.sunken, in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .contain)
+    }
+
+    private func items(minimum: CGFloat) -> some View {
+        ForEach(StepAction.allCases, id: \.rawValue) { choice in
+            let active = choice == current
+            let shape = RoundedRectangle(cornerRadius: 12)
+            Button {
+                select(choice)
+            } label: {
+                HStack(spacing: 5) {
+                    if active {
+                        Image(systemName: "checkmark").font(.system(size: 15, weight: .semibold))
+                            .accessibilityHidden(true)
+                    }
+                    Text(choice.label).font(.custom("Geist-SemiBold", size: 15))
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(active ? Color.onSecondary : .ink)
+                .padding(.horizontal, 6).padding(.vertical, 9)
+                .frame(minWidth: minimum, maxWidth: .infinity, minHeight: 48)
+                .background(active ? Color.white : .clear, in: shape)
+                .overlay(shape.strokeBorder(active ? Color.cobalt : .clear, lineWidth: 1.5))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+        }
+    }
+}
+
 extension FieldScreen {
     func displayUnit(_ key: String) -> String { m.specs[key]?.label ?? key }
     func observe(_ kind: String, _ payload: Record) {
@@ -416,9 +459,7 @@ extension FieldScreen {
         let report = draft.report(mode.rawValue, workspace.displayVisit(data), m.fields)
         let key = mode.field(draft)
         let unsafe = report?.stopsChecks == true
-        options(StepAction.allCases.map { ($0.rawValue, $0.label) }, mode.rawValue) {
-            stepAction = StepAction(rawValue: $0)
-        }
+        StepActions(current: mode) { stepAction = $0 }
         heading(mode.question, 19)
         options(mode.reasons.map { ($0, VisitStrings.reason($0)) }, field(key)) { set(key, $0) }
         input(draft.details, VisitStrings.optionalDetails, VisitStrings.detailsHint, lines: 2)

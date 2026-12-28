@@ -2,6 +2,9 @@ package com.ductdelta.mobile
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
@@ -11,8 +14,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -341,6 +346,53 @@ private fun FieldModel.FlagProposal(target: ProposalFeedback) {
     }
 }
 
+// The choice of task is separate from the reason. Keep both tasks the same
+// width, switching to full rows when the labels need more room.
+@Composable
+private fun StepActions(current: StepAction, select: (StepAction) -> Unit) {
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().background(Sunken, rounded).padding(4.dp).selectableGroup()
+    ) {
+        if (maxWidth >= 316.dp * LocalDensity.current.fontScale) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (choice in StepAction.entries) {
+                    StepOption(choice, current, Modifier.weight(1f), select)
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (choice in StepAction.entries) {
+                    StepOption(choice, current, Modifier.fillMaxWidth(), select)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepOption(
+    choice: StepAction,
+    current: StepAction,
+    modifier: Modifier = Modifier,
+    select: (StepAction) -> Unit,
+) {
+    val active = choice == current
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier
+            .clip(shape)
+            .then(if (active) Modifier.background(White).border(1.5.dp, Blue, shape) else Modifier)
+            .selectable(selected = active, role = Role.RadioButton) { select(choice) }
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 6.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+    ) {
+        if (active) Icon(Icons.Default.Check, null, Modifier.size(18.dp), tint = OnSecondary)
+        Copy(choice.label, if (active) OnSecondary else Ink, 15, true, textAlign = TextAlign.Center)
+    }
+}
+
 @Composable
 private fun FieldModel.StepConcern(seq: Int) {
     val draft = StepDraft(seq)
@@ -353,9 +405,7 @@ private fun FieldModel.StepConcern(seq: Int) {
     val report = draft.report(mode.kind, workspace.displayVisit(record), fields)
     val key = mode.field(draft)
     val unsafe = report?.stopsChecks == true
-    Options(StepAction.entries.map { it.kind to it.label }, mode.kind) { choice ->
-        selected = StepAction.entries.first { it.kind == choice }
-    }
+    StepActions(mode) { selected = it }
     Heading(mode.question, 19)
     Options(mode.reasons.map { it to VisitStrings.reason(it) }, field(key)) { set(key, it) }
     Input(draft.details, VisitStrings.optionalDetails, VisitStrings.detailsHint, lines = 2)

@@ -89,7 +89,7 @@ object VisitStrings {
     const val skipQuestion = "Why can’t you do this check?"
     const val reportQuestion = "What’s wrong with the guidance?"
     const val stopDetail =
-        "This stops guided checks for this visit. It won’t contact a lead. You can still add notes or ask a lead."
+        "Guidance stops for this visit. No lead is notified. You can add notes or ask a lead."
     const val reference = "Verified reference"
     const val causes = "Possible causes"
     const val reportProblem = "Report a problem or safety risk"

@@ -83,7 +83,7 @@ enum VisitStrings {
     static let skipQuestion = "Why can’t you do this check?"
     static let reportQuestion = "What’s wrong with the guidance?"
     static let stopDetail =
-        "This stops guided checks for this visit. It won’t contact a lead. You can still add notes or ask a lead."
+        "Guidance stops for this visit. No lead is notified. You can add notes or ask a lead."
     static let reference = "Verified reference"
     static let causes = "Possible causes"
     static let reportProblem = "Report a problem or safety risk"
