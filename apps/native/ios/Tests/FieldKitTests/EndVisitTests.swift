@@ -70,6 +70,39 @@ final class EndVisitTests: XCTestCase {
         XCTAssertTrue(sendable(again.queue).isEmpty)
     }
 
+    func testUnsavedSafetyFeedbackIsNamedBeforeDiscard() {
+        let target = VisitTools(id: "visit", job: "job", unit: "unit", epoch: 1)
+        for (key, value) in [
+            ("skip-2", "unsafe"), ("feedback-12", "unsafe_suggestion"),
+            ("proposal-reason-8", "unsafe_suggestion"), ("skip", "unsafe"),
+        ] {
+            var input = fields
+            input[key] = value
+            input["why-2"] = "Check PANEL_A"
+            let end = VisitEnding(target, input, [:])
+            XCTAssertEqual(end.label, "End and discard drafts")
+            XCTAssertTrue(end.detail.contains("Your safety concern won’t be sent."))
+            XCTAssertFalse(end.detail.contains("observation"))
+            XCTAssertFalse(end.detail.contains("PANEL_A"))
+            XCTAssertFalse(end.detail.contains("unsafe_suggestion"))
+            input["note"] = "Different observation"
+            let mixed = VisitEnding(target, input, [:])
+            XCTAssertTrue(mixed.detail.contains("observation"))
+            XCTAssertTrue(mixed.detail.contains("safety concern"))
+        }
+    }
+
+    func testOrdinaryFeedbackAndTypedWordsAreDistinctFromSafetyCodes() {
+        let target = VisitTools(id: "visit", job: "job", unit: "unit", epoch: 1)
+        let normal = VisitEnding(target, ["end": "other", "feedback-4": "other", "why-4": "unsafe"], [:])
+        XCTAssertTrue(normal.detail.contains("check feedback"))
+        XCTAssertFalse(normal.detail.contains("safety concern"))
+        let observation = VisitEnding(target, ["end": "other", "note": "unsafe_suggestion"], [:])
+        XCTAssertTrue(observation.detail.contains("observation"))
+        XCTAssertFalse(observation.detail.contains("safety concern"))
+        XCTAssertEqual(VisitEnding(target, fields, [:]).label, "End diagnosis")
+    }
+
     func testEndNoteAndOtherEvidence() {
         let target = VisitTools(id: "visit", job: "job", unit: "unit", epoch: 1)
         let limit = String(repeating: "🧰", count: 2000)

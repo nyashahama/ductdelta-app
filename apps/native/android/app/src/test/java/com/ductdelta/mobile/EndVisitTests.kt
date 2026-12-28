@@ -11,6 +11,47 @@ class EndVisitTests {
     val fields = mapOf("end" to "escalated", "endNote" to "  Call Pat at the desk.  ")
 
     @Test
+    fun unsavedSafetyFeedbackIsNamedBeforeDiscard() {
+        val target = VisitTools("visit", "job", "unit", 1)
+        for ((key, value) in
+            listOf(
+                "skip-2" to "unsafe",
+                "feedback-12" to "unsafe_suggestion",
+                "proposal-reason-8" to "unsafe_suggestion",
+                "skip" to "unsafe",
+            )) {
+            val input = fields + (key to value) + ("why-2" to "Check PANEL_A")
+            val end = visitEnding(target, input, obj())
+            assertEquals("End and discard drafts", end.label)
+            assertTrue(end.detail.contains("Your safety concern won’t be sent."))
+            assertFalse(end.detail.contains("observation"))
+            assertFalse(end.detail.contains("PANEL_A"))
+            assertFalse(end.detail.contains("unsafe_suggestion"))
+            val mixed = visitEnding(target, input + ("note" to "Different observation"), obj())
+            assertTrue(mixed.detail.contains("observation"))
+            assertTrue(mixed.detail.contains("safety concern"))
+        }
+    }
+
+    @Test
+    fun ordinaryFeedbackAndTypedWordsAreDistinctFromSafetyCodes() {
+        val target = VisitTools("visit", "job", "unit", 1)
+        val normal =
+            visitEnding(
+                target,
+                mapOf("end" to "other", "feedback-4" to "other", "why-4" to "unsafe"),
+                obj(),
+            )
+        assertTrue(normal.detail.contains("check feedback"))
+        assertFalse(normal.detail.contains("safety concern"))
+        val observation =
+            visitEnding(target, mapOf("end" to "other", "note" to "unsafe_suggestion"), obj())
+        assertTrue(observation.detail.contains("observation"))
+        assertFalse(observation.detail.contains("safety concern"))
+        assertEquals("End diagnosis", visitEnding(target, fields, obj()).label)
+    }
+
+    @Test
     fun endMatchesTheReviewedDraftsAndResumesWithoutWaiting() = runBlocking {
         val api = ServiceStub()
         val work = api.restore()

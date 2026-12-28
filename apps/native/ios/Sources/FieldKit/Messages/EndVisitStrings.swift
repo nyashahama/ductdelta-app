@@ -1,4 +1,7 @@
 enum EndVisitStrings {
+    static let safety = "safety concern"
+    static let feedback = "check feedback"
+    static let unsentSafety = "Your safety concern won’t be sent."
     static let observation = "observation"
     static let reading = "reading"
     static let checkJob = "Check the work order before ending this visit."
@@ -13,10 +16,13 @@ enum EndVisitStrings {
     static let escalationHint = "This records the contact. It won’t send a lead request."
     static let note = "End note"
 
-    static func detail(_ reason: String, _ losses: [String]) -> String {
+    static func detail(_ reason: String, _ losses: [String], safety: Bool) -> String {
         let intro = "\(reason). The job stays open."
         guard let last = losses.last else { return intro + " Guided checks for this visit will end." }
         let list = losses.count > 1 ? losses.dropLast().joined(separator: ", ") + " and " + last : last
-        return intro + " Once the server confirms, this phone will delete the unsent \(list) drafts for this visit."
+        let warning = safety ? unsentSafety + " " : ""
+        let drafts = losses.count == 1 ? "\(list) draft" : "\(list) drafts"
+        return warning + intro
+            + " Once the server confirms, this phone will delete the unsent \(drafts) for this visit."
     }
 }

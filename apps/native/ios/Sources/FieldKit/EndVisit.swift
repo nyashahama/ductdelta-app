@@ -24,6 +24,26 @@ struct EndRequest {
     }
 }
 
+// A selected reason is a draft until the technician submits it. Treat only
+// the reason choices as codes, never a word typed in a note or an answer.
+struct VisitDraftSummary {
+    let safety: Bool
+    let feedback: Bool
+    let observation: Bool
+    init(_ fields: [String: String]) {
+        let keys = Set(unsentStepFields(fields, nil, nil).flatMap(\.names))
+        safety = keys.contains { name in
+            if name.hasPrefix("skip") { return fields[name] == "unsafe" }
+            return (name.hasPrefix("feedback") || name.hasPrefix("proposal-reason"))
+                && fields[name] == "unsafe_suggestion"
+        }
+        feedback = !keys.isEmpty
+        observation = fields.contains { key, value in
+            !keys.contains(key) && key != "end" && key != "endNote" && !value.trimmed.isEmpty
+        }
+    }
+}
+
 // Freeze everything the technician is about to give up. Autosaving these
 // same fields while the prompt is open doesn't change the decision.
 struct VisitEnding: Hashable {
@@ -46,20 +66,24 @@ struct VisitEnding: Hashable {
         if note.unicodeScalars.count > 2000 { return CommonStrings.tooLong }
         return ""
     }
-    private var losses: [String] {
+    private func losses(_ summary: VisitDraftSummary) -> [String] {
         let pages = drafts.keys.compactMap { Route(draft: $0)?.page }
         var names = [String]()
         if pages.contains(.repair) { names.append(EndVisitStrings.repairReport) }
         if pages.contains(.reading) { names.append(EndVisitStrings.reading) }
-        if pages.contains(.visit)
-            || fields.contains(where: { !["end", "endNote"].contains($0.key) && !$0.value.trimmed.isEmpty })
-        {
-            names.append(EndVisitStrings.observation)
+        if summary.safety {
+            names.append(EndVisitStrings.safety)
+        } else if summary.feedback {
+            names.append(EndVisitStrings.feedback)
         }
+        if pages.contains(.visit) || summary.observation { names.append(EndVisitStrings.observation) }
         return names
     }
-    var label: String { losses.isEmpty ? VisitStrings.end : EndVisitStrings.discard }
-    var detail: String { EndVisitStrings.detail(endReason(reason), losses) }
+    var label: String { losses(VisitDraftSummary(fields)).isEmpty ? VisitStrings.end : EndVisitStrings.discard }
+    var detail: String {
+        let summary = VisitDraftSummary(fields)
+        return EndVisitStrings.detail(endReason(reason), losses(summary), safety: summary.safety)
+    }
 }
 
 extension Workspace {

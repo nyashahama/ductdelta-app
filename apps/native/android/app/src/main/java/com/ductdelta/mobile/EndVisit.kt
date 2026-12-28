@@ -30,6 +30,32 @@ fun endRequest(row: Record): EndRequest? {
 
 fun endReason(value: String) = endReasons.firstOrNull { it.first == value }?.second.orEmpty()
 
+// Classify only the recognized reason fields. A typed note may contain
+// exactly the same words as the code for a safety stop.
+class VisitDraftSummary(fields: Map<String, String>) {
+    val safety: Boolean
+    val feedback: Boolean
+    val observation: Boolean
+
+    init {
+        val keys = unsentStepFields(fields, null, null).flatMap { it.names }.toSet()
+        safety =
+            keys.any { name ->
+                when {
+                    name.startsWith("skip") -> fields[name] == "unsafe"
+                    name.startsWith("feedback") || name.startsWith("proposal-reason") ->
+                        fields[name] == "unsafe_suggestion"
+                    else -> false
+                }
+            }
+        feedback = keys.isNotEmpty()
+        observation =
+            fields.any { (key, value) ->
+                key !in keys && key != "end" && key != "endNote" && value.isNotBlank()
+            }
+    }
+}
+
 // Freeze everything the technician is about to give up. Autosaving these
 // same fields while the prompt is open doesn't change the decision.
 fun visitEnding(target: VisitTools, fields: Map<String, String>, edits: Record): VisitEnding {
@@ -55,18 +81,17 @@ data class VisitEnding(
             note.codePointCount(0, note.length) > 2000 -> CommonStrings.tooLong
             else -> ""
         }
+    private val summary = VisitDraftSummary(fields)
     private val losses = buildList {
         val pages = drafts.keys.mapNotNull { Route.fromDraft(it)?.page }
         if (Page.REPAIR in pages) add(EndVisitStrings.repairReport)
         if (Page.READING in pages) add(EndVisitStrings.reading)
-        if (
-            Page.VISIT in pages ||
-                fields.any { it.key !in listOf("end", "endNote") && it.value.isNotBlank() }
-        )
-            add(EndVisitStrings.observation)
+        if (summary.safety) add(EndVisitStrings.safety)
+        else if (summary.feedback) add(EndVisitStrings.feedback)
+        if (Page.VISIT in pages || summary.observation) add(EndVisitStrings.observation)
     }
     val label = if (losses.isEmpty()) VisitStrings.end else EndVisitStrings.discard
-    val detail = EndVisitStrings.detail(endReason(reason), losses)
+    val detail = EndVisitStrings.detail(endReason(reason), losses, summary.safety)
 }
 
 fun Workspace.queueEnd(review: VisitEnding): Record {
