@@ -59,7 +59,7 @@ struct PageLocations {
     }
     private mutating func compare(_ key: String, _ value: [String]) throws {
         if let previous = labels[key], previous != value {
-            throw ServiceError("Site or equipment details conflict. Refresh before choosing a job.")
+            throw ServiceError(JobStrings.detailsChanged)
         }
         labels[key] = value
     }
@@ -83,7 +83,7 @@ func checkedJob(_ value: Record) throws -> Record {
             !$0.id.isEmpty && $0.str("job_id") == job.id
                 && ($0.id != session.id || session.str("status") == "abandoned")
         })
-    else { throw ServiceError("Work order details do not match. Refresh to check access.") }
+    else { throw ServiceError(JobStrings.accessChanged) }
     return job
 }
 
@@ -127,14 +127,14 @@ func mergeVisit(_ old: Record, _ response: Record) throws -> Record {
     if old.isEmpty { return response }
     guard !old.id.isEmpty, old.id == response.id, !old.str("job_id").isEmpty,
         old.str("job_id") == response.str("job_id")
-    else { throw ServiceError("Check the visit and try again.") }
+    else { throw ServiceError(JobStrings.checkVisit) }
     let cached = old.rows("events")
     let incoming = response.rows("events")
     var events = [Int: Record]()
     for event in cached + incoming {
         let seq = event.int("seq")
         guard seq > 0, events[seq] == nil || events[seq]?.id == event.id else {
-            throw ServiceError("Visit events changed. Refresh before continuing.")
+            throw ServiceError(JobStrings.eventsChanged)
         }
         events[seq] = event
     }

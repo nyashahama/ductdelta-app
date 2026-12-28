@@ -87,14 +87,14 @@ extension Workspace {
         let job = report.str("job_id")
         let session = report.str("session_id")
         if let source, source.str("job_id") != job || source.str("session_id") != session {
-            return "The visit changed. Review the latest report before editing."
+            return ReportStrings.visitChanged
         }
         if queue.contains(where: { row in
             let target = row.str("resource_id")
             return target == report.id || target == job || (!session.isEmpty && target == session)
                 || row.obj("body").obj("fix_record").id == report.id
         }) {
-            return "Sync the outstanding changes before editing this report."
+            return ReportStrings.syncFirst
         }
         return nil
     }
@@ -152,7 +152,7 @@ extension FieldModel {
             return
         }
         guard let detail = next.linkDetail(record, results) else {
-            notice = "This visit log is unavailable. Refresh the report to check again."
+            notice = ReportStrings.logMissing
             return
         }
         try await open(detail, keepParent: true)

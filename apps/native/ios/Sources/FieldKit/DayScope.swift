@@ -40,7 +40,7 @@ extension Workspace {
                 // A directory fallback without this server page starts at
                 // the beginning. Keep the original cursor for a later retry.
                 if page.flag("saved"), !ReadFilter(path).savedCursor, page["ids"] == nil {
-                    throw ServiceError("Reconnect to load more jobs.")
+                    throw ServiceError(DayStrings.reconnect)
                 }
                 page["items"] = previous.rows("items") + page.rows("items")
                 page = try restored(base, page)

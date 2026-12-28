@@ -16,7 +16,7 @@ import java.io.IOException
 @Composable
 fun DataUse() {
     var reading by remember { mutableStateOf(false) }
-    Link("Data & privacy", Icons.Default.Lock) { reading = true }
+    Link(AccountStrings.privacy, Icons.Default.Lock) { reading = true }
     if (!reading) return
     val assets = LocalContext.current.assets
     val sections =
@@ -43,9 +43,8 @@ fun DataUse() {
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                Heading("Data & privacy", 26)
-                if (sections.isEmpty())
-                    Copy("Contact your company administrator about your work data.")
+                Heading(AccountStrings.privacy, 26)
+                if (sections.isEmpty()) Copy(AccountStrings.contactAdmin)
                 for ((title, text) in sections) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Heading(title, 19)
@@ -53,7 +52,7 @@ fun DataUse() {
                     }
                 }
             }
-            Action("Done") { reading = false }
+            Action(CommonStrings.done) { reading = false }
         }
     }
 }

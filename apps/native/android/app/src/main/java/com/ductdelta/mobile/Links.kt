@@ -99,7 +99,7 @@ fun Workspace.editLinkIssue(report: Record, route: Route, source: Record? = null
     val job = report.str("job_id")
     val session = report.str("session_id")
     if (source != null && (source.str("job_id") != job || source.str("session_id") != session))
-        return "The visit changed. Review the latest report before editing."
+        return ReportStrings.visitChanged
     if (
         queue.any { row ->
             val target = row.str("resource_id")
@@ -109,7 +109,7 @@ fun Workspace.editLinkIssue(report: Record, route: Route, source: Record? = null
                 row.obj("body").obj("fix_record").id == report.id
         }
     )
-        return "Sync the outstanding changes before editing this report."
+        return ReportStrings.syncFirst
     return null
 }
 
@@ -179,7 +179,7 @@ suspend fun FieldModel.openLink(next: Route) {
     }
     val detail = next.linkDetail(record, results)
     if (detail == null) {
-        notice = "This visit log is unavailable. Refresh the report to check again."
+        notice = ReportStrings.logMissing
         return
     }
     open(detail, keepParent = true)

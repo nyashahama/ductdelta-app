@@ -49,14 +49,14 @@ private fun Workspace.localSavedTime(saved: Instant, now: Instant): String {
 private fun Route.savedTitle(row: Record): String? {
     if (id.isEmpty() || id != row.id || row.flag("pending") || row.flag("refused")) return null
     return when (page) {
-        Page.JOB -> "Saved job"
-        Page.UNIT -> "Saved unit"
+        Page.JOB -> DayStrings.savedJob
+        Page.UNIT -> DayStrings.savedUnit
         Page.REPORT ->
-            if (context.isEmpty() || context == row.str("job_id")) "Saved report" else null
+            if (context.isEmpty() || context == row.str("job_id")) ReportStrings.saved else null
         Page.VISIT,
         Page.LOG -> {
             if (context.isEmpty() || context != row.str("job_id")) return null
-            if (page == Page.VISIT) "Saved visit" else "Saved log"
+            if (page == Page.VISIT) DayStrings.savedVisit else DayStrings.savedLog
         }
         else -> null
     }

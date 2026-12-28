@@ -55,7 +55,7 @@ fun FieldModel.DayDock(inList: Boolean = false) {
                     .fillMaxWidth()
                     .padding(horizontal = margin, vertical = 5.dp)
             ) {
-                Link(receipt.title, Icons.Default.CheckCircle, "Today’s report") {
+                Link(receipt.title, Icons.Default.CheckCircle, DayStrings.todayReport) {
                     go(Page.REPORT, receipt.link.id, receipt.link.job)
                 }
             }
@@ -130,7 +130,7 @@ fun FieldModel.ActiveDay(job: Record) {
         Column(
             Modifier.fillMaxWidth().clickable(
                 role = Role.Button,
-                onClickLabel = "Open assigned work order",
+                onClickLabel = DayStrings.openAssigned,
             ) {
                 go(Page.JOB, job.id)
             },
@@ -138,7 +138,7 @@ fun FieldModel.ActiveDay(job: Record) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    Kicker(joined(job.str("external_ref"), "In progress"), Mint)
+                    Kicker(joined(job.str("external_ref"), DayStrings.inProgress), Mint)
                 }
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = White)
             }
@@ -165,12 +165,12 @@ fun FieldModel.ActiveDay(job: Record) {
                 )
         }
         if (overview != null) {
-            if (overview.stopped) Alert("Safety stop. Consult your lead.", true)
+            if (overview.stopped) Alert(DayStrings.safetyStop, true)
             overview.warnings.forEach { Alert(it) }
             if (overview.preview.isNotEmpty() && !overview.stopped) {
                 Box(
                     Modifier.fillMaxWidth()
-                        .clickable(role = Role.Button, onClickLabel = "Open the diagnosis") {
+                        .clickable(role = Role.Button, onClickLabel = DayStrings.openDiagnosis) {
                             go(Page.VISIT, overview.visit.id, job.id)
                         }
                         .heightIn(min = 48.dp),
@@ -180,15 +180,16 @@ fun FieldModel.ActiveDay(job: Record) {
                 }
             }
             Copy(dayDetails(overview.action, overview.visit), White, 16, true)
-            if (overview.action.route.page == Page.REPAIR) Copy("Repair draft", White, 16, true)
+            if (overview.action.route.page == Page.REPAIR)
+                Copy(DraftStrings.repair, White, 16, true)
             val last = workspace.daySavedTime(overview)
-            if (last.isNotEmpty()) Copy("Saved " + last, Sky, 14)
+            if (last.isNotEmpty()) Copy(CommonStrings.savedAt(last), Sky, 14)
         } else if (dayFailed) {
-            Copy("Visit details unavailable.", White, 15)
-            Action("Retry visit", false) { dayGeneration++ }
+            Copy(DayStrings.visitUnavailable, White, 15)
+            Action(DayStrings.retryVisit, false) { dayGeneration++ }
         }
         Copy(job.str("reported_fault").take(140), White, 16)
         Copy(unit.str("site_address"), Sky, 15)
-        workspace.manuals.state.summary(unit)?.let { Copy("Manual · $it", Sky, 14) }
+        workspace.manuals.state.summary(unit)?.let { Copy(DayStrings.manual(it), Sky, 14) }
     }
 }

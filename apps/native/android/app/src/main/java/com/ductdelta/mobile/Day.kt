@@ -41,20 +41,20 @@ fun dayShortcut(
         !visitWritable(job, visit, user, changes) ||
             changes.any { it.str("resource_id") == visit.id && it.has("error") }
     )
-        return DayShortcut("Review sync", Route(Page.SYNC))
+        return DayShortcut(DayStrings.reviewSync, Route(Page.SYNC))
     val next = Route(Page.VISIT, visit.id, job.id)
-    if (visit.rows("events").any(::safetyStop)) return DayShortcut("Review safety stop", next)
+    if (visit.rows("events").any(::safetyStop)) return DayShortcut(DayStrings.reviewStop, next)
     val repair = Route(Page.REPAIR, job.id, job.str("asset_id"), job.int("version"))
-    if (drafts.has(repair.draft)) return DayShortcut("Continue repair", repair)
-    if (missingStep(visit)) return DayShortcut("Update visit", next)
+    if (drafts.has(repair.draft)) return DayShortcut(DayStrings.continueRepair, repair)
+    if (missingStep(visit)) return DayShortcut(VisitStrings.update, next)
     val card = currentCard(visit)
     if (card != null) {
         val reading = Route(Page.READING, visit.id, job.id, card.int("seq"))
         if (card.str("kind") == "test" && drafts.obj(reading.draft).str("reading").isNotEmpty())
-            return DayShortcut("Resume reading", reading)
-        if (card.str("kind") == "conclude") return DayShortcut("Review conclusion", next)
+            return DayShortcut(DayStrings.resumeReading, reading)
+        if (card.str("kind") == "conclude") return DayShortcut(DayStrings.reviewConclusion, next)
     }
-    return DayShortcut("Continue visit", next)
+    return DayShortcut(DayStrings.continueVisit, next)
 }
 
 fun FieldModel.dayDetails(action: DayShortcut, visit: Record): String {
@@ -69,5 +69,5 @@ fun FieldModel.dayDetails(action: DayShortcut, visit: Record): String {
     val raw = draft.str("reading")
     val spec = specs[unit] ?: return ""
     val scale = meterScale(expected, unit, spec.parse(raw))
-    return joined("Draft", raw + " " + spec.label, scale?.comparison(spec.label).orEmpty())
+    return joined(DayStrings.draft, raw + " " + spec.label, scale?.comparison(spec.label).orEmpty())
 }

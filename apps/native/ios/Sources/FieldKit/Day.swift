@@ -32,23 +32,23 @@ func dayShortcut(_ job: Record, _ visit: Record, _ user: String, _ drafts: Recor
     if !visitWritable(job, visit, user, changes)
         || changes.contains(where: { $0.str("resource_id") == visit.id && $0["error"] != nil })
     {
-        return DayShortcut(title: "Review sync", route: Route(.sync))
+        return DayShortcut(title: DayStrings.reviewSync, route: Route(.sync))
     }
     let next = Route(.visit, visit.id, job.id)
     if visit.rows("events").contains(where: safetyStop) {
-        return DayShortcut(title: "Review safety stop", route: next)
+        return DayShortcut(title: DayStrings.reviewStop, route: next)
     }
     let repair = Route(.repair, job.id, job.str("asset_id"), job.int("version"))
-    if drafts[repair.draft] != nil { return DayShortcut(title: "Continue repair", route: repair) }
-    if missingStep(visit) { return DayShortcut(title: "Update visit", route: next) }
+    if drafts[repair.draft] != nil { return DayShortcut(title: DayStrings.continueRepair, route: repair) }
+    if missingStep(visit) { return DayShortcut(title: VisitStrings.update, route: next) }
     if let card = currentCard(visit) {
         let reading = Route(.reading, visit.id, job.id, card.int("seq"))
         if card.str("kind") == "test" && !drafts.obj(reading.draft).str("reading").isEmpty {
-            return DayShortcut(title: "Resume reading", route: reading)
+            return DayShortcut(title: DayStrings.resumeReading, route: reading)
         }
-        if card.str("kind") == "conclude" { return DayShortcut(title: "Review conclusion", route: next) }
+        if card.str("kind") == "conclude" { return DayShortcut(title: DayStrings.reviewConclusion, route: next) }
     }
-    return DayShortcut(title: "Continue visit", route: next)
+    return DayShortcut(title: DayStrings.continueVisit, route: next)
 }
 
 extension FieldModel {
@@ -60,6 +60,6 @@ extension FieldModel {
         let raw = draft.str("reading")
         guard let spec = specs[unit] else { return "" }
         let scale = meterScale(expected, unit, spec.parse(raw))
-        return ["Draft", raw + " " + spec.label, scale?.comparison(spec.label) ?? ""].joinedNonEmpty()
+        return [DayStrings.draft, raw + " " + spec.label, scale?.comparison(spec.label) ?? ""].joinedNonEmpty()
     }
 }

@@ -50,7 +50,7 @@ internal suspend fun Workspace.readDay(
             // A directory fallback without this server page starts at
             // the beginning. Keep the original cursor for a later retry.
             if (page.flag("saved") && !ReadFilter(path).savedCursor && !page.has("ids"))
-                throw ServiceError(0, "Reconnect to load more jobs.")
+                throw ServiceError(0, DayStrings.reconnect)
             page.put("items", JSONArray(previous.rows("items") + page.rows("items")))
             page = restored(base, page)
             if (previous.flag("saved")) page.put("saved", true)

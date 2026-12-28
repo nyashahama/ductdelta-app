@@ -64,11 +64,7 @@ class PageLocations {
 
     private fun compare(key: String, value: List<String>) {
         val previous = labels.put(key, value)
-        if (previous != null && previous != value)
-            throw ServiceError(
-                0,
-                "Site or equipment details conflict. Refresh before choosing a job.",
-            )
+        if (previous != null && previous != value) throw ServiceError(0, JobStrings.detailsChanged)
     }
 }
 
@@ -94,7 +90,7 @@ fun checkedJob(value: Record): Record {
                     it.id == session.id && session.str("status") != "abandoned"
             }
     )
-        throw ServiceError(0, "Work order details do not match. Refresh to check access.")
+        throw ServiceError(0, JobStrings.accessChanged)
     return job
 }
 
@@ -146,14 +142,14 @@ fun mergeVisit(old: Record, response: Record): Record {
             old.str("job_id").isEmpty() ||
             old.str("job_id") != response.str("job_id")
     )
-        throw ServiceError(0, "Check the visit and try again.")
+        throw ServiceError(0, JobStrings.checkVisit)
     val cached = old.rows("events")
     val incoming = response.rows("events")
     val events = sortedMapOf<Int, Record>()
     for (event in cached + incoming) {
         val seq = event.int("seq")
         if (seq <= 0 || events.containsKey(seq) && events[seq]?.id != event.id)
-            throw ServiceError(0, "Visit events changed. Refresh before continuing.")
+            throw ServiceError(0, JobStrings.eventsChanged)
         events[seq] = event
     }
     val next = keepingSteps(response, old).adding(obj("events" to JSONArray(events.values)))

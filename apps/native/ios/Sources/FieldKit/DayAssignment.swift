@@ -5,9 +5,9 @@ import Foundation
 func assignedToLabel(_ job: Record, _ userID: String) -> String {
     let owner = job.str("assigned_to")
     guard validReportSession(owner), validReportSession(userID) else { return "" }
-    if owner == userID { return "Assigned to you" }
+    if owner == userID { return DayStrings.assignedToYou }
 
-    let another = "Assigned to another technician"
+    let another = DayStrings.otherTechnician
     guard validReportSession(job.id), job.int("version") > 0 else { return another }
     var person = job.obj("assignee")
     if job["details"] != nil {
@@ -26,5 +26,5 @@ func assignedToLabel(_ job: Record, _ userID: String) -> String {
     }
     let name = singleLine(person.str("name"))
     guard person.id == owner, !name.isEmpty, let active = person.bool("active") else { return another }
-    return "Assigned to " + name + (active ? "" : " (inactive)")
+    return active ? DayStrings.assigned(name) : DayStrings.inactive(name)
 }

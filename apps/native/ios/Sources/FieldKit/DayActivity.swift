@@ -49,12 +49,12 @@ extension Route {
     fileprivate func savedTitle(_ row: Record) -> String? {
         guard !id.isEmpty, id == row.id, !row.flag("pending"), !row.flag("refused") else { return nil }
         switch page {
-        case .job: return "Saved job"
-        case .unit: return "Saved unit"
-        case .report: return context.isEmpty || context == row.str("job_id") ? "Saved report" : nil
+        case .job: return DayStrings.savedJob
+        case .unit: return DayStrings.savedUnit
+        case .report: return context.isEmpty || context == row.str("job_id") ? ReportStrings.saved : nil
         case .visit, .log:
             guard !context.isEmpty, context == row.str("job_id") else { return nil }
-            return page == .visit ? "Saved visit" : "Saved log"
+            return page == .visit ? DayStrings.savedVisit : DayStrings.savedLog
         default: return nil
         }
     }

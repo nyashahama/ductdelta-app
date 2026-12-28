@@ -33,7 +33,7 @@ struct DayDock: View {
                         .vertical, 5)
                 }
             } else if let receipt = model.dayReceipt {
-                link(receipt.title, "checkmark.circle", "Today’s report") {
+                link(receipt.title, "checkmark.circle", DayStrings.todayReport) {
                     model.go(.report, receipt.link.id, receipt.link.job)
                 }.padding(.vertical, 5)
             }
@@ -52,7 +52,7 @@ extension FieldScreen {
             } label: {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
-                        kicker([job.str("external_ref"), "In progress"].joinedNonEmpty(), .accentMint)
+                        kicker([job.str("external_ref"), DayStrings.inProgress].joinedNonEmpty(), .accentMint)
                         Image(systemName: "chevron.right").foregroundStyle(.white)
                     }
                     Text(identity.title).font(.custom("Geist-SemiBold", size: identity.title.count > 32 ? 21 : 26))
@@ -62,29 +62,29 @@ extension FieldScreen {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityIdentifier("job-" + job.id)
-                .accessibilityHint("Open assigned work order")
+                .accessibilityHint(DayStrings.openAssigned)
             if let overview {
-                if overview.stopped { warning("Safety stop. Consult your lead.", danger: true) }
+                if overview.stopped { warning(DayStrings.safetyStop, danger: true) }
                 ForEach(Array(overview.warnings.enumerated()), id: \.offset) { _, message in warning(message) }
                 if !overview.preview.isEmpty && !overview.stopped {
                     Button {
                         m.go(.visit, overview.visit.id, job.id)
                     } label: {
                         copy(overview.preview, .accentMint, 17, true).frame(minHeight: 48).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityHint("Open the diagnosis")
+                    }.buttonStyle(.plain).accessibilityHint(DayStrings.openDiagnosis)
                 }
                 let draft = m.dayDetails(overview.action, overview.visit)
                 if !draft.isEmpty { copy(draft, .white, 16, true) }
-                if overview.action.route.page == .repair { copy("Repair draft", .white, 16, true) }
+                if overview.action.route.page == .repair { copy(DraftStrings.repair, .white, 16, true) }
                 let last = workspace.daySavedTime(overview)
-                if !last.isEmpty { copy("Saved " + last, .sky, 14) }
+                if !last.isEmpty { copy(CommonStrings.savedAt(last), .sky, 14) }
             } else if m.dayFailed {
-                copy("Visit details unavailable.", .white, 15)
-                action("Retry visit", primary: false) { m.dayGeneration += 1 }
+                copy(DayStrings.visitUnavailable, .white, 15)
+                action(DayStrings.retryVisit, primary: false) { m.dayGeneration += 1 }
             }
             copy(String(job.str("reported_fault").prefix(140)), .white, 16)
             if !unit.str("site_address").isEmpty { copy(unit.str("site_address"), .sky, 15) }
-            if let status = workspace.manuals.state.summary(unit) { copy("Manual · " + status, .sky, 14) }
+            if let status = workspace.manuals.state.summary(unit) { copy(DayStrings.manual(status), .sky, 14) }
         }
     }
 }
