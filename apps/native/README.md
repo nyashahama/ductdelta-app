@@ -298,8 +298,8 @@ capture 67, check that ending the diagnosis warns about both the unsent
 safety concern and the repair draft. Go back keeps the technician’s work.
 
 At Civic Center, the tours disconnect before tapping Stop and skip unsafe
-check. Capture 52 shows Day after an offline restart. Capture 53 shows
-the warning while delivery is unconfirmed. After reconnecting, capture 54
+check. Capture 100 shows Day after an offline restart. Capture 101 shows
+the warning while delivery is unconfirmed. After reconnecting, capture 102
 must show the same stop and a recorded report. The test server checks
 that it received just one report for the question about the fan and that
 the disputed instruction is gone. You can also submit either type of

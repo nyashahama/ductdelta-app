@@ -12,7 +12,8 @@ class SimulatorScreens(unittest.TestCase):
             root = Path(folder)
             output = root / "screens"
             rows = []
-            for n, label in enumerate(("02-day", "03-job", "failed", "Screenshot", "../bad", "03-job")):
+            for n, label in enumerate(("02-day", "03-job", "failed", "Screenshot", "../bad", "03-job",
+                                       "100-offline-stop", "103-lead", "1-short", "005-zero", "1000-too-long")):
                 name = f"{n}.png"
                 (root / name).write_text(str(n))
                 rows.append({
@@ -24,5 +25,6 @@ class SimulatorScreens(unittest.TestCase):
             collect(root, output)
             self.assertEqual(
                 {p.name:p.read_text() for p in output.iterdir()},
-                {"02-day.png":"0", "03-job.png":"1", "failed.png":"2", "03-job-2.png":"5"}
+                {"02-day.png":"0", "03-job.png":"1", "failed.png":"2", "03-job-2.png":"5",
+                 "100-offline-stop.png":"6", "103-lead.png":"7"}
             )

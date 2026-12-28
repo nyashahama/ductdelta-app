@@ -148,12 +148,12 @@ def check_safety_stop():
     start()
     find("Offline · 1 waiting")
     find("Review safety stop", action=True)
-    shot("52-offline-stop")
-    review("Safety report awaiting confirmation.", "53-unconfirmed-stop")
+    shot("100-offline-stop")
+    review("Safety report awaiting confirmation.", "101-unconfirmed-stop")
     shell("am force-stop", package)
     control("reconnect", "connected", True)
     start()
-    review("Safety report recorded on this visit.", "54-recorded-stop")
+    review("Safety report recorded on this visit.", "102-recorded-stop")
     control("safety-result", "recorded", True)
 
 

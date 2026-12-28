@@ -627,12 +627,12 @@ final class FieldUITests: XCTestCase {
         start()
         XCTAssertTrue(banner.waitForExistence(timeout: 30))
         _ = touchTarget("Review safety stop")
-        capture("52-offline-stop")
-        review("Safety report awaiting confirmation.", "53-unconfirmed-stop")
+        capture("100-offline-stop")
+        review("Safety report awaiting confirmation.", "101-unconfirmed-stop")
         app.terminate()
         try control("reconnect", "connected", true)
         start()
-        review("Safety report recorded on this visit.", "54-recorded-stop")
+        review("Safety report recorded on this visit.", "102-recorded-stop")
         try control("safety-result", "recorded", true)
     }
 
