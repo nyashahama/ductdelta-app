@@ -158,9 +158,11 @@ summary appears without a diagnosis action, then releases both requests.
 The current job must replace that summary before the technician continues.
 
 The device fixture drops the first reply after storing a visit note.
-After the offline restart it keeps background retries disconnected
-until the account refresh from Sync now. The walkthroughs require All
-changes sent and the server verifies one note, the original request
+After the offline restart it keeps background retries disconnected.
+On the Sync screen, the test waits for an automatic account check to
+fail and verifies the pending note is still visible. It then lets the
+account refresh from Sync now reconnect. Both walkthroughs require
+All changes sent and the server verifies one note, the original request
 and a replayed receipt. Only the test server controls the connection.
 
 After an offline restart, check that the job and visit status strips each

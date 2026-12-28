@@ -2,9 +2,10 @@
 import copy
 import json
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from http.client import HTTPConnection, RemoteDisconnected
-from threading import Thread
+from threading import Event, Thread
 from unittest.mock import patch
 
 import fixture
@@ -216,10 +217,46 @@ class LostReplyTests(unittest.TestCase):
         self.assertEqual([row["id"] for row in self.call(path)[1]["items"]], [current,twin])
         self.assertEqual(self.remove(other)[0], 404)
 
+    def test_poll_timeout_does_not_reconnect_or_allow_early_replay(self):
+        self.assertEqual(self.call("/__field/await-offline-poll")[0], 409)
+        with self.assertRaises(RemoteDisconnected):
+            self.call("/v1/sync", self.row)
+        with patch.object(self.server.offline_poll, "wait", return_value=False):
+            self.assertEqual(self.call("/__field/await-offline-poll")[0], 504)
+        self.assertEqual(self.call("/__field/sync-on-refresh")[0], 409)
+        with self.assertRaises(RemoteDisconnected):
+            self.call("/v1/sync", self.row)
+        self.assertEqual(self.call("/__field/result")[0], 409)
+
     def test_pending_note_cannot_win_the_race_with_the_sync_button(self):
         self.assertEqual(self.call("/__field/sync-on-refresh")[0], 409)
         with self.assertRaises(RemoteDisconnected):
             self.call("/v1/sync", self.row)
+        self.assertEqual(self.call("/__field/sync-on-refresh")[0], 409)
+        # The cold-start profile request is too early. Only the next poll counts.
+        with self.assertRaises(RemoteDisconnected):
+            self.call("/v1/me")
+        poll = self.server.offline_poll
+
+        watching = Event()
+        wait = poll.wait
+
+        def while_waiting(timeout):
+            watching.set()
+            return wait(timeout)
+
+        with patch.object(poll, "wait", side_effect=while_waiting), ThreadPoolExecutor() as pool:
+            check = pool.submit(self.call, "/__field/await-offline-poll")
+            self.assertTrue(watching.wait(2))
+            self.assertFalse(poll.is_set())
+            for path, token in [("/v1/me", "other"), ("/v1/jobs", "synthetic")]:
+                with self.assertRaises(RemoteDisconnected):
+                    self.call(path, token=token)
+                self.assertFalse(poll.is_set())
+            with self.assertRaises(RemoteDisconnected):
+                self.call("/v1/me")
+            self.assertEqual(check.result(timeout=2), (200, {"checked": True}))
+        self.assertTrue(self.server.offline)
         self.assertEqual(self.call("/__field/sync-on-refresh"), (200, {"ready": True}))
         for path, row, token in [
             ("/v1/sync", self.row, "synthetic"),

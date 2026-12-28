@@ -492,6 +492,10 @@ def lost_note_receipt():
     tap(banner)
     find("AWAITING CONFIRMATION",True)
     find("Vent checked",True)
+    with urlopen("http://127.0.0.1:8787/__field/await-offline-poll",timeout=60) as response:
+        assert json.load(response)["checked"]
+    find("Sync now",action=True)
+    find("Vent checked")
     shot("35-pending-note")
     with urlopen("http://127.0.0.1:8787/__field/sync-on-refresh",timeout=5) as response:
         assert response.status == 200
