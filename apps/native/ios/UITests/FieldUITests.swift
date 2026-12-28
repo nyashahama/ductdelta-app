@@ -51,7 +51,7 @@ final class FieldUITests: XCTestCase {
             || [
                 "Choose a site", "Change site", "Sign out", "Start over", "Saved drafts", "Signed-in devices",
                 "Edit report", "Save edits", "Record repair", "Earlier repair draft", "Use earlier draft",
-                "Start diagnosis", "View latest report", "View nameplate", "View report",
+                "Start diagnosis", "View latest report", "View nameplate", "View report", "Visit log",
             ].contains(label)
         let button = lazyRow ? reveal(label) : app.buttons[label].firstMatch
         ready(button, label)
@@ -662,6 +662,15 @@ final class FieldUITests: XCTestCase {
         tap("View report")
         XCTAssertTrue(reveal(app.staticTexts["After · 54 °F"].firstMatch).waitForExistence(timeout: 30))
         capture("10-report")
+        XCTAssertTrue(reveal(app.staticTexts["FL-12 · Quantity 1"].firstMatch).waitForExistence(timeout: 10))
+        tap("Visit log")
+        XCTAssertTrue(app.staticTexts["Can’t reach it"].firstMatch.waitForExistence(timeout: 30))
+        let skipNote = app.staticTexts["Locked door to PANEL_A."].firstMatch
+        ready(reveal(skipNote), "Note on a skipped step")
+        capture("98-skip-note")
+        XCTAssertTrue(reveal(app.staticTexts["RTU_2 is set to COOL."].firstMatch).waitForExistence(timeout: 10))
+        tap("Back")
+        XCTAssertTrue(app.staticTexts["Service report"].waitForExistence(timeout: 30))
         tap("Edit report")
         XCTAssertEqual(
             app.state, .runningForeground, "The editor must keep the report screen alive during navigation.")

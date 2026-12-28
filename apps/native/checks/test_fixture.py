@@ -78,6 +78,24 @@ class SignInFixtureTests(unittest.TestCase):
                 self.assertEqual(response.status,200)
                 self.assertEqual([row["address"] for row in json.load(response)["items"]],expected)
 
+    def test_report_opens_the_logged_reasons_on_the_same_visit_as_the_reading(self):
+        with closing(HTTPConnection(*self.server.server_address, timeout=3)) as connection:
+            connection.request("GET", "/v1/sessions/" + fixture.ARCHIVE, headers={"Authorization": "Bearer synthetic"})
+            response = connection.getresponse()
+            self.assertEqual(response.status, 200)
+            log = json.load(response)
+        self.assertEqual(log["job_id"], fixture.PRIOR)
+        self.assertEqual(log["status"], "closed")
+        events = log["events"]
+        self.assertEqual([event["seq"] for event in events], list(range(1, 8)))
+        self.assertEqual(events[2]["payload"]["quantity"], dict(unit="degF", value=72))
+        self.assertEqual(events[3]["payload"]["card"]["kind"], "conclude")
+        self.assertEqual(events[4]["kind"], "conclusion_rejected")
+        self.assertEqual(events[4]["payload"], dict(v=1, card_seq=4, reason="RTU_2 is set to COOL."))
+        self.assertEqual(events[5]["payload"]["card"]["kind"], "ask")
+        self.assertEqual(events[6]["kind"], "skip")
+        self.assertEqual(events[6]["payload"], dict(v=1, for_card_seq=6, reason="no_access", note="Locked door to PANEL_A."))
+
     def test_history_shows_an_earlier_job_with_the_right_report(self):
         with closing(HTTPConnection(*self.server.server_address, timeout=3)) as connection:
             connection.request("GET","/v1/jobs?assigned=me&view=history&include=details",headers={"Authorization":"Bearer synthetic"})
