@@ -13,23 +13,24 @@ struct SyncCounts {
         if waiting + attention == 0 {
             return drafts == 0
                 ? nil
-                : "Signing out removes your drafts from this phone. Finish them first. Drafts don’t sync automatically."
+                : AccountStrings.draftsWarning
         }
         return drafts == 0
-            ? "Signing out removes unsent changes from this phone. Check sync first."
-            : "Signing out removes unsent changes and drafts from this phone. Sync changes and finish your drafts first."
+            ? AccountStrings.unsentWarning
+            : AccountStrings.bothWarning
     }
 
     var summary: String {
-        ["Waiting, \(waiting)", "Needs attention, \(attention)", "Drafts, \(drafts)"].joinedNonEmpty()
+        [SyncStrings.waitingLabel(waiting), SyncStrings.attentionLabel(attention), SyncStrings.draftsLabel(drafts)]
+            .joinedNonEmpty()
     }
 
     func status(_ offline: Bool) -> String {
-        let issue = attention == 0 ? "" : attention == 1 ? "1 needs attention" : "\(attention) need attention"
-        let pending = waiting == 0 ? "" : "\(waiting) waiting"
+        let issue = attention == 0 ? "" : SyncStrings.issues(attention)
+        let pending = waiting == 0 ? "" : SyncStrings.waitingCount(waiting)
         let details = [issue, pending].joinedNonEmpty()
-        if offline { return "Offline · " + details.fallback("Viewing saved work") }
-        return details.fallback("All changes sent")
+        if offline { return SyncStrings.offlineSummary(details.fallback(SyncStrings.viewing)) }
+        return details.fallback(SyncStrings.sent)
     }
 }
 

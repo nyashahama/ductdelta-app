@@ -4,8 +4,7 @@ package com.ductdelta.mobile
 fun earlierOwner(origin: String, user: String) =
     "#" + origin.replace(":", "%3A").replace("/", "%2F") + "#" + user
 
-const val earlierFailure =
-    "Couldn’t verify earlier work. Keep this installation and contact your lead before removing it."
+const val earlierFailure = UpgradeStrings.keepInstallation
 internal val identifier = Regex("[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
 
 class EarlierFile(row: Record, change: Record) {
@@ -107,7 +106,7 @@ class EarlierWork(val rows: List<Record>, val notes: List<Record>, val owner: St
                             row.put("blob", "photo")
                             if (captureTarget(row) == CaptureTarget.PLATE) {
                                 row.put("capture_issue", captureStamp(row))
-                                row.put("error", "The earlier nameplate photo is missing.")
+                                row.put("error", UpgradeStrings.missingNameplate)
                             }
                         } else {
                             val match =

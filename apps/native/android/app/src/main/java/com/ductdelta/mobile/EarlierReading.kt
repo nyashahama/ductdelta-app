@@ -20,7 +20,7 @@ fun Workspace.discardEarlierReading(
     visit: Record,
 ) {
     if (earlierReading(route, job, visit) != review)
-        throw ServiceError(0, "The reading changed. Check the saved and recorded values again.")
+        throw ServiceError(0, DraftStrings.readingChanged)
     discardDraft(review.removal)
 }
 
@@ -72,7 +72,7 @@ fun Workspace.earlierReading(route: Route, job: Record, visit: Record): EarlierR
         card.str("title"),
         draft.str("reading"),
         draft.str("unit"),
-        result?.text ?: "Skipped",
+        result?.text ?: DraftStrings.skipped,
         result?.unit.orEmpty(),
         result?.id ?: original.id,
         removal,

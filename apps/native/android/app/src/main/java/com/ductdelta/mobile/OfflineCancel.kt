@@ -65,6 +65,6 @@ fun Workspace.canCancelNewJob(job: Record): Boolean {
 fun Workspace.queueNewJobCancellation(job: Record, generation: Long) {
     expireIfNeeded()
     if (generation != epoch || !canCancelNewJob(job))
-        throw ServiceError(0, "This job changed. Review it before cancelling.")
+        throw ServiceError(0, JobStrings.changedBeforeCancel)
     enqueue(listOf(change(job.id, "/jobs/${job.id}/cancel", obj(), version = 1)))
 }

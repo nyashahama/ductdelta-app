@@ -16,28 +16,30 @@ fun changeTitle(row: Record): String {
     val body = row.obj("body")
     val payload = body.obj("payload")
     return when (row.str("path")) {
-        "/v1/jobs" -> "New job"
-        "/v1/assets" -> "New unit"
-        "/v1/fix-records/$id" -> "Report edits"
+        "/v1/jobs" -> Page.NEW.title
+        "/v1/assets" -> SyncStrings.newUnit
+        "/v1/fix-records/$id" -> SyncStrings.edits
         "/v1/jobs/$id/close",
         "/v1/sessions/$id/close" ->
-            if (row.has("error")) "Unsent repair report" else "Repair report"
-        "/v1/sites" -> "New site"
-        "/v1/jobs/$id/cancel" -> "Cancel job"
-        "/v1/jobs/$id" -> if (body.has("asset_id")) "Unit selection" else "Job change"
-        "/v1/sessions/$id/abandon" -> "End diagnosis"
-        "/v1/sessions/$id/conclusion" -> "Diagnosis decision"
+            if (row.has("error")) SyncStrings.repairReport else Page.REPAIR.title
+        "/v1/sites" -> NewJobStrings.newSite
+        "/v1/jobs/$id/cancel" -> JobStrings.cancel
+        "/v1/jobs/$id" ->
+            if (body.has("asset_id")) SyncStrings.selectUnit else SyncStrings.jobChange
+        "/v1/sessions/$id/abandon" -> VisitStrings.end
+        "/v1/sessions/$id/conclusion" -> SyncStrings.decision
         else ->
             when (val kind = body.str("kind")) {
                 "audio" -> voiceTitle(payload)
-                "photo" -> if (payload.int("for_card_seq") > 0) "Step photo" else "Visit photo"
+                "photo" ->
+                    if (payload.int("for_card_seq") > 0) MediaStrings.step else MediaStrings.visit
                 "reading",
                 "answer",
                 "skip",
                 "correction",
                 "feedback",
                 "note" -> kind.words()
-                else -> "Unsent change"
+                else -> SyncStrings.change
             }
     }
 }
@@ -80,7 +82,10 @@ fun FieldDirectory.queueAssignments(ids: Set<String>, profile: Record): Map<Stri
             continue
         val serial = singleLine(unit.str("serial"))
         result[id] =
-            joined(singleLine(unit.str("site_name")), if (serial.isEmpty()) "" else "S/N $serial")
+            joined(
+                    singleLine(unit.str("site_name")),
+                    if (serial.isEmpty()) "" else UnitStrings.shortSerial(serial),
+                )
                 .ifEmpty { singleLine(job.str("external_ref")) }
     }
     return result
@@ -102,10 +107,10 @@ private fun saveClock(zone: ZoneId) =
 data class UpdateWork(val pending: Int, val drafts: Int, val latest: Instant?) {
     val description: String
         get() {
-            if (pending == 0 && drafts == 0) return "No waiting changes or drafts."
-            val changes = if (pending == 1) "1 change" else "$pending changes"
-            val edits = if (drafts == 1) "1 saved draft" else "$drafts saved drafts"
-            return "$changes waiting to sync · $edits"
+            if (pending == 0 && drafts == 0) return SyncStrings.empty
+            val changes = SyncStrings.changes(pending)
+            val edits = SyncStrings.savedDrafts(drafts)
+            return SyncStrings.summary(changes, edits)
         }
 
     fun savedAt(zone: ZoneId) = latest?.let { saveClock(zone).format(it) }.orEmpty()
@@ -148,7 +153,7 @@ fun Workspace.queueLabels(zone: ZoneId): Map<String, QueueLabel> {
                         singleLine(row.obj("site_preview").str("name"))
                     else -> ""
                 }
-            val stamp = saveTime(row)?.let { "Saved " + clock.format(it) }.orEmpty()
+            val stamp = saveTime(row)?.let { CommonStrings.savedAt(clock.format(it)) }.orEmpty()
             val status =
                 when {
                     row.has("error") -> "attention"
@@ -162,7 +167,7 @@ fun Workspace.queueLabels(zone: ZoneId): Map<String, QueueLabel> {
     for (ties in rows.groupBy { it.second to it.third }.values) {
         for ((index, entry) in ties.withIndex()) {
             val (id, line) = entry
-            val position = if (ties.size > 1) (index + 1).toString() + " of " + ties.size else ""
+            val position = if (ties.size > 1) CommonStrings.position(index + 1, ties.size) else ""
             labels[id] = line.copy(saved = joined(line.saved, position))
         }
     }

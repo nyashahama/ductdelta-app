@@ -4,7 +4,7 @@ struct RetryAction {
     let enabled: Bool
 
     init(_ title: String, wait: Int, enabled: Bool = true) {
-        label = wait > 0 ? "\(title) in \(wait) s" : title
+        label = wait > 0 ? CommonStrings.wait(title, wait) : title
         self.enabled = enabled && wait == 0
     }
 }

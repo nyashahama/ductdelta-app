@@ -40,7 +40,7 @@ extension Workspace {
     func queueNewJobCancellation(_ job: Record, epoch generation: Int) throws {
         try expireIfNeeded()
         guard generation == epoch, canCancelNewJob(job) else {
-            throw ServiceError("This job changed. Review it before cancelling.")
+            throw ServiceError(JobStrings.changedBeforeCancel)
         }
         try enqueue([change(job.id, "/jobs/\(job.id)/cancel", [:], version: 1)])
     }

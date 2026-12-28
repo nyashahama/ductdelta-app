@@ -81,20 +81,20 @@ extension Workspace {
         if !sameUnit {
             message =
                 job.str("asset_id").isEmpty
-                ? "Check the unit on the job. This draft stays separate."
-                : "The unit changed. Keep this draft separate from the current equipment."
+                ? DraftStrings.checkUnit
+                : DraftStrings.separateUnit
         } else if !repairMatches(form, job) {
-            message = "This job may have been reopened after a repair. This draft stays with the earlier visit."
+            message = DraftStrings.reopened
         } else if !previous.isEmpty || guided || !form.str("_original").isEmpty {
-            message = "This report belongs to an earlier visit. Only your own notes can be used for reference."
+            message = DraftStrings.earlierVisit
         } else if hasCurrent {
-            message = "A separate draft is already saved for this visit. Both drafts are on this phone."
+            message = DraftStrings.anotherDraft
         } else if !validReportSession(diagnosis) || source.version > target.version {
-            message = "The work order changed. Review this earlier draft separately."
+            message = DraftStrings.workChanged
         } else if queue.contains(where: {
             [job.id, diagnosis, unit.id].contains($0.str("resource_id")) || $0.obj("body").str("job_id") == job.id
         }) {
-            message = "Check Sync before moving this report. Your draft is still on this phone."
+            message = DraftStrings.checkSync
         } else if let saved = try? cached("/sessions/" + diagnosis), visitWritable(job, saved, user, queue),
             saved["tenant_id"] == nil || saved.str("tenant_id") == tenant,
             !saved.flag("refused"), !saved.flag("missing"), !missingStep(keepingSteps(saved, job.obj("session"))),
@@ -103,9 +103,9 @@ extension Workspace {
         {
             stamp = bytes
             canMove = true
-            message = "You started this report before diagnosis. Review your work before moving it to this visit."
+            message = DraftStrings.beforeDiagnosis
         } else {
-            message = "Review the current diagnosis before using this report. Your draft is still on this phone."
+            message = DraftStrings.checkDiagnosis
         }
         return EarlierRepair(
             source: source, target: target, sameUnit: sameUnit, canMove: canMove,
@@ -126,7 +126,7 @@ extension Workspace {
             let fields = drafts[review.source.draft] as? [String: String],
             let job = reportContext(review.source.id)?.job, let count = repairCount(job)
         else {
-            throw ServiceError("The visit or draft changed. Check both drafts again.")
+            throw ServiceError(DraftStrings.reviewBoth)
         }
         var next = reviewRepair(fields, review.diagnosis + "\nclear\n\n", false)
         next["_repairAtPlan"] = nil

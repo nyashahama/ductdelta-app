@@ -17,20 +17,17 @@ data class QueueReview(
     private val site: DraftRemoval?,
 ) {
     val title
-        get() = if (count == 1) "Discard this change" else "Discard all $count changes"
+        get() = if (count == 1) SyncStrings.discardChange else SyncStrings.discardAll(count)
 
     fun removalContext(label: QueueLabel) =
-        if (count == 1) label.summary else label.assignment.ifEmpty { "Related changes" }
+        if (count == 1) label.summary else label.assignment.ifEmpty { SyncStrings.related }
 
     val consequences: String
         get() {
-            val warning =
-                if (unconfirmed)
-                    "Removing the local copy cannot undo work the server may already have received."
-                else "This cannot be undone."
+            val warning = if (unconfirmed) SyncStrings.serverWarning else SyncStrings.irreversible
             return listOf(
-                    if (count == 1) "" else "Remove all $count listed changes for this record?",
-                    if (hasSite) "The new job’s saved site choice will also be removed." else "",
+                    if (count == 1) "" else SyncStrings.removeAll(count),
+                    if (hasSite) SyncStrings.removeSite else "",
                     warning,
                 )
                 .filter { it.isNotEmpty() }
@@ -97,7 +94,6 @@ fun Workspace.queueReview(resource: String): QueueReview? {
 
 fun Workspace.discard(review: QueueReview) {
     expireIfNeeded()
-    if (queueReview(review.resource) != review)
-        throw ServiceError(0, "The saved changes have moved. Review Sync again.")
+    if (queueReview(review.resource) != review) throw ServiceError(0, SyncStrings.changed)
     discard(review.resource)
 }

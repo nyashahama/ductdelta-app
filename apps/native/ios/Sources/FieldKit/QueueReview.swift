@@ -14,19 +14,19 @@ struct QueueReview: Hashable {
     fileprivate let site: DraftRemoval?
 
     var title: String {
-        count == 1 ? "Discard this change" : "Discard all \(count) changes"
+        count == 1 ? SyncStrings.discardChange : SyncStrings.discardAll(count)
     }
     func removalContext(_ label: QueueLabel) -> String {
-        count == 1 ? label.summary : label.assignment.fallback("Related changes")
+        count == 1 ? label.summary : label.assignment.fallback(SyncStrings.related)
     }
     var consequences: String {
         let warning =
             unconfirmed
-            ? "Removing the local copy cannot undo work the server may already have received."
-            : "This cannot be undone."
+            ? SyncStrings.serverWarning
+            : SyncStrings.irreversible
         return [
-            count == 1 ? "" : "Remove all \(count) listed changes for this record?",
-            hasSite ? "The new job’s saved site choice will also be removed." : "", warning,
+            count == 1 ? "" : SyncStrings.removeAll(count),
+            hasSite ? SyncStrings.removeSite : "", warning,
         ].joinedNonEmpty("\n")
     }
 }
@@ -83,7 +83,7 @@ extension Workspace {
     func discard(_ review: QueueReview) throws {
         try expireIfNeeded()
         guard queueReview(review.resource) == review else {
-            throw ServiceError("The saved changes have moved. Review Sync again.")
+            throw ServiceError(SyncStrings.changed)
         }
         try discard(review.resource)
     }

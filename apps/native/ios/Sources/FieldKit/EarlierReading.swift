@@ -11,7 +11,7 @@ struct EarlierReading: Hashable {
 extension Workspace {
     func discardEarlierReading(_ review: EarlierReading, _ route: Route, _ job: Record, _ visit: Record) throws {
         guard earlierReading(route, job, visit) == review else {
-            throw ServiceError("The reading changed. Check the saved and recorded values again.")
+            throw ServiceError(DraftStrings.readingChanged)
         }
         try discardDraft(review.removal)
     }
@@ -54,7 +54,7 @@ extension Workspace {
         else { return nil }
         return EarlierReading(
             step: card.int("step"), title: card.str("title"), value: draft.str("reading"), unit: draft.str("unit"),
-            recorded: result?.text ?? "Skipped", recordedUnit: result?.unit ?? "",
+            recorded: result?.text ?? DraftStrings.skipped, recordedUnit: result?.unit ?? "",
             resultID: result?.id ?? original.id, removal: removal)
     }
 }

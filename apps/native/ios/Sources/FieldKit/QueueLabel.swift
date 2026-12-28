@@ -10,23 +10,23 @@ func changeTitle(_ row: Record) -> String {
     let body = row.obj("body")
     let payload = body.obj("payload")
     switch row.str("path") {
-    case "/v1/jobs": return "New job"
-    case "/v1/assets": return "New unit"
-    case "/v1/fix-records/" + id: return "Report edits"
+    case "/v1/jobs": return Page.new.title
+    case "/v1/assets": return SyncStrings.newUnit
+    case "/v1/fix-records/" + id: return SyncStrings.edits
     case "/v1/jobs/" + id + "/close", "/v1/sessions/" + id + "/close":
-        return row["error"] == nil ? "Repair report" : "Unsent repair report"
-    case "/v1/sites": return "New site"
-    case "/v1/jobs/" + id + "/cancel": return "Cancel job"
-    case "/v1/jobs/" + id: return body["asset_id"] != nil ? "Unit selection" : "Job change"
-    case "/v1/sessions/" + id + "/abandon": return "End diagnosis"
-    case "/v1/sessions/" + id + "/conclusion": return "Diagnosis decision"
+        return row["error"] == nil ? Page.repair.title : SyncStrings.repairReport
+    case "/v1/sites": return NewJobStrings.newSite
+    case "/v1/jobs/" + id + "/cancel": return JobStrings.cancel
+    case "/v1/jobs/" + id: return body["asset_id"] != nil ? SyncStrings.selectUnit : SyncStrings.jobChange
+    case "/v1/sessions/" + id + "/abandon": return VisitStrings.end
+    case "/v1/sessions/" + id + "/conclusion": return SyncStrings.decision
     default:
         let kind = body.str("kind")
         switch kind {
         case "audio": return voiceTitle(payload)
-        case "photo": return payload.int("for_card_seq") > 0 ? "Step photo" : "Visit photo"
+        case "photo": return payload.int("for_card_seq") > 0 ? MediaStrings.step : MediaStrings.visit
         case "reading", "answer", "skip", "correction", "feedback", "note": return kind.words
-        default: return "Unsent change"
+        default: return SyncStrings.change
         }
     }
 }
@@ -55,7 +55,7 @@ extension FieldDirectory {
                 })
             else { continue }
             let serial = singleLine(unit.str("serial"))
-            result[id] = [singleLine(unit.str("site_name")), serial.isEmpty ? "" : "S/N " + serial]
+            result[id] = [singleLine(unit.str("site_name")), serial.isEmpty ? "" : UnitStrings.shortSerial(serial)]
                 .joinedNonEmpty().fallback(singleLine(job.str("external_ref")))
         }
         return result
@@ -86,10 +86,10 @@ struct UpdateWork: Equatable {
     let latest: Date?
 
     var description: String {
-        if pending == 0 && drafts == 0 { return "No waiting changes or drafts." }
-        let changes = pending == 1 ? "1 change" : "\(pending) changes"
-        let edits = drafts == 1 ? "1 saved draft" : "\(drafts) saved drafts"
-        return "\(changes) waiting to sync · \(edits)"
+        if pending == 0 && drafts == 0 { return SyncStrings.empty }
+        let changes = SyncStrings.changes(pending)
+        let edits = SyncStrings.savedDrafts(drafts)
+        return SyncStrings.summary(changes, edits)
     }
 
     func savedAt(_ zone: TimeZone) -> String {
@@ -120,7 +120,7 @@ extension Workspace {
             } else if path == "/v1/jobs" && row.obj("body").id == id {
                 place = singleLine(row.obj("site_preview").str("name"))
             }
-            let stamp = saveTime(row).map { "Saved " + clock.string(from: $0) } ?? ""
+            let stamp = saveTime(row).map { CommonStrings.savedAt(clock.string(from: $0)) } ?? ""
             let status = row["error"] != nil ? "attention" : row.flag("awaiting_confirmation") ? "sent" : "waiting"
             return (row.id, QueueLabel(title: changeTitle(row), assignment: place, saved: stamp), status)
         }
@@ -129,7 +129,7 @@ extension Workspace {
         for ties in Dictionary(grouping: rows, by: { [$0.1.summary, $0.2] }).values {
             for (index, entry) in ties.enumerated() {
                 let (id, line, _) = entry
-                let position = ties.count > 1 ? "\(index + 1) of \(ties.count)" : ""
+                let position = ties.count > 1 ? CommonStrings.position(index + 1, ties.count) : ""
                 labels[id] = QueueLabel(
                     title: line.title, assignment: line.assignment, saved: [line.saved, position].joinedNonEmpty())
             }

@@ -70,14 +70,14 @@ fun EarlierWork.mergeDrafts(existing: Record): Record {
 class EarlierNote(item: Record) {
     val title =
         when (item.str("name").substringBefore(':')) {
-            "new-job" -> "New job"
-            "repair" -> "Repair notes"
-            "site" -> "Site"
-            "lead-question" -> "Question"
-            "lead-reply" -> "Reply"
-            "follow-up" -> "Follow-up"
-            "reading" -> "Reading"
-            else -> "Earlier draft"
+            "new-job" -> Page.NEW.title
+            "repair" -> DraftStrings.repairNotes
+            "site" -> CommonStrings.site
+            "lead-question" -> LeadStrings.question
+            "lead-reply" -> LeadStrings.reply
+            "follow-up" -> Page.PLAN.title
+            "reading" -> CommonStrings.reading
+            else -> DraftStrings.earlier
         }
 
     private fun values(node: Any?, label: String = ""): List<String> =
@@ -111,16 +111,18 @@ class EarlierNote(item: Record) {
         if (canCopy) values(data).joinToString("\n").ifEmpty { raw }
         else {
             val note = data?.obj("form")?.str("notes").orEmpty().trim()
-            "Check the original visit before using this repair draft." +
-                if (note.isEmpty()) "" else "\n\nPrivate service notes\n" + note
+            DraftStrings.reviewVisit +
+                if (note.isEmpty()) "" else "\n\n" + ReportStrings.privateNotes + "\n" + note
         }
 }
 
 fun draftPreview(target: Route, draft: Record): String {
-    if (target.page == Page.EDIT) return "Check report"
-    if (target.page in listOf(Page.HELP, Page.REPLY)) return "Unsent · " + target.id.takeLast(8)
+    if (target.page == Page.EDIT) return DraftStrings.checkReport
+    if (target.page in listOf(Page.HELP, Page.REPLY))
+        return DraftStrings.unsentReference(target.id.takeLast(8))
     if (target.page == Page.REPAIR && guidedRepair { draft.str(it) })
-        return "Review the original visit"
-    if (target.page == Page.NEW) return singleLine(draft.str("site")).ifEmpty { "No site selected" }
-    return "Check job"
+        return DraftStrings.originalVisit
+    if (target.page == Page.NEW)
+        return singleLine(draft.str("site")).ifEmpty { DraftStrings.noSite }
+    return DraftStrings.checkJob
 }

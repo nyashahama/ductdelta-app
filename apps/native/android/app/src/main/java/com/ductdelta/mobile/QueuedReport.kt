@@ -145,14 +145,15 @@ private fun queuedSummary(
             fix.str("action").isBlank()
     )
         return null
-    val lines = mutableListOf("Unit: $name (S/N $serial)", "Symptom: " + singleLine(issue))
+    val lines =
+        mutableListOf(OfficeStrings.unit(name, serial), OfficeStrings.symptom(singleLine(issue)))
     val codes = fix.strings("fault_codes")
-    if (codes.isNotEmpty()) lines.add("Fault codes: " + singleLine(codes.joinToString(", ")))
-    lines.add("Root cause: " + singleLine(fix.str("root_cause")))
-    lines.add("Action taken: " + singleLine(fix.str("action")))
+    if (codes.isNotEmpty()) lines.add(OfficeStrings.codes(singleLine(codes.joinToString(", "))))
+    lines.add(OfficeStrings.cause(singleLine(fix.str("root_cause"))))
+    lines.add(OfficeStrings.action(singleLine(fix.str("action"))))
     if (fix.str("service_result").isNotEmpty()) {
         val result = confirmedResult(fix, evidence)
-        lines.add("Service at visit: " + (serviceResults.toMap()[result] ?: "Needs review"))
+        lines.add(OfficeStrings.service(serviceResults.toMap()[result] ?: CommonStrings.review))
     }
     fun amount(item: Record, key: String) =
         (item.opt(key) as? Number)?.toDouble()?.takeIf { it.isFinite() }?.let(::plainNumber)
@@ -160,20 +161,21 @@ private fun queuedSummary(
         fix.rows("parts_used").map { part ->
             val count = amount(part, "quantity") ?: return null
             val detail = singleLine(part.str("description"))
-            singleLine(part.str("part_number")) +
-                (if (detail.isEmpty()) "" else " ($detail)") +
-                " x$count"
+            OfficeStrings.part(
+                singleLine(part.str("part_number")) + (if (detail.isEmpty()) "" else " ($detail)"),
+                count,
+            )
         }
     val gas =
         fix.rows("refrigerant").map { item ->
             val recovered = amount(item, "recovered_lb") ?: return null
             val charged = amount(item, "charged_lb") ?: return null
-            singleLine(item.str("refrigerant")) + " recovered $recovered lb / charged $charged lb"
+            OfficeStrings.gas(singleLine(item.str("refrigerant")), recovered, charged)
         }
-    if (parts.isNotEmpty()) lines.add("Parts used: " + parts.joinToString("; "))
-    if (gas.isNotEmpty()) lines.add("Refrigerant: " + gas.joinToString("; "))
+    if (parts.isNotEmpty()) lines.add(OfficeStrings.parts(parts.joinToString("; ")))
+    if (gas.isNotEmpty()) lines.add(OfficeStrings.refrigerant(gas.joinToString("; ")))
     val notes = singleLine(fix.str("notes"))
-    if (notes.isNotEmpty()) lines.add("Notes: $notes")
+    if (notes.isNotEmpty()) lines.add(OfficeStrings.notes(notes))
     val text = lines.joinToString("\n")
     return if (text.codePointCount(0, text.length) > 1500)
         text.take(text.offsetByCodePoints(0, 1499)) + "…"

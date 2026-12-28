@@ -94,14 +94,14 @@ private func queuedSummary(_ fix: Record, _ unit: Record, _ issue: String, _ evi
     guard !name.isEmpty, !issue.trimmed.isEmpty, !fix.str("root_cause").trimmed.isEmpty,
         !fix.str("action").trimmed.isEmpty
     else { return nil }
-    var lines = ["Unit: \(name) (S/N \(serial))", "Symptom: " + singleLine(issue)]
+    var lines = [OfficeStrings.unit(name, serial), OfficeStrings.symptom(singleLine(issue))]
     let codes = fix.strings("fault_codes")
-    if !codes.isEmpty { lines.append("Fault codes: " + singleLine(codes.joined(separator: ", "))) }
-    lines.append("Root cause: " + singleLine(fix.str("root_cause")))
-    lines.append("Action taken: " + singleLine(fix.str("action")))
+    if !codes.isEmpty { lines.append(OfficeStrings.codes(singleLine(codes.joined(separator: ", ")))) }
+    lines.append(OfficeStrings.cause(singleLine(fix.str("root_cause"))))
+    lines.append(OfficeStrings.action(singleLine(fix.str("action"))))
     if !fix.str("service_result").isEmpty {
         let result = confirmedResult(fix, evidence)
-        lines.append("Service at visit: " + (serviceResults.first { $0.0 == result }?.1 ?? "Needs review"))
+        lines.append(OfficeStrings.service(serviceResults.first { $0.0 == result }?.1 ?? CommonStrings.review))
     }
     var parts: [String] = []
     var gas: [String] = []
@@ -109,21 +109,21 @@ private func queuedSummary(_ fix: Record, _ unit: Record, _ issue: String, _ evi
         guard let count = part.number("quantity"), count.doubleValue.isFinite else { return nil }
         let detail = singleLine(part.str("description"))
         parts.append(
-            singleLine(part.str("part_number")) + (detail.isEmpty ? "" : " (\(detail))") + " x"
-                + plainNumber(count.doubleValue))
+            OfficeStrings.part(
+                singleLine(part.str("part_number")) + (detail.isEmpty ? "" : " (\(detail))"),
+                plainNumber(count.doubleValue)))
     }
     for item in fix.rows("refrigerant") {
         guard let recovered = item.number("recovered_lb")?.doubleValue, recovered.isFinite,
             let charged = item.number("charged_lb")?.doubleValue, charged.isFinite
         else { return nil }
         gas.append(
-            singleLine(item.str("refrigerant"))
-                + " recovered \(plainNumber(recovered)) lb / charged \(plainNumber(charged)) lb")
+            OfficeStrings.gas(singleLine(item.str("refrigerant")), plainNumber(recovered), plainNumber(charged)))
     }
-    if !parts.isEmpty { lines.append("Parts used: " + parts.joined(separator: "; ")) }
-    if !gas.isEmpty { lines.append("Refrigerant: " + gas.joined(separator: "; ")) }
+    if !parts.isEmpty { lines.append(OfficeStrings.parts(parts.joined(separator: "; "))) }
+    if !gas.isEmpty { lines.append(OfficeStrings.refrigerant(gas.joined(separator: "; "))) }
     let notes = singleLine(fix.str("notes"))
-    if !notes.isEmpty { lines.append("Notes: " + notes) }
+    if !notes.isEmpty { lines.append(OfficeStrings.notes(notes)) }
     let text = lines.joined(separator: "\n")
     return text.unicodeScalars.count > 1500 ? String(text.unicodeScalars.prefix(1499)) + "…" : text
 }

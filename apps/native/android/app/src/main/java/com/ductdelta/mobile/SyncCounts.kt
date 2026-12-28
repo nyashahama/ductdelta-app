@@ -7,27 +7,28 @@ class SyncCounts(queue: List<Record>, val drafts: Int) {
         get() =
             when {
                 waiting + attention == 0 && drafts == 0 -> null
-                waiting + attention == 0 ->
-                    "Signing out removes your drafts from this phone. Finish them first. Drafts don’t sync automatically."
-                drafts == 0 ->
-                    "Signing out removes unsent changes from this phone. Check sync first."
-                else ->
-                    "Signing out removes unsent changes and drafts from this phone. Sync changes and finish your drafts first."
+                waiting + attention == 0 -> AccountStrings.draftsWarning
+                drafts == 0 -> AccountStrings.unsentWarning
+                else -> AccountStrings.bothWarning
             }
 
     val summary
-        get() = joined("Waiting, $waiting", "Needs attention, $attention", "Drafts, $drafts")
+        get() =
+            joined(
+                SyncStrings.waitingLabel(waiting),
+                SyncStrings.attentionLabel(attention),
+                SyncStrings.draftsLabel(drafts),
+            )
 
     fun status(offline: Boolean): String {
         val issue =
             when (attention) {
                 0 -> ""
-                1 -> "1 needs attention"
-                else -> "$attention need attention"
+                else -> SyncStrings.issues(attention)
             }
-        val details = joined(issue, if (waiting > 0) "$waiting waiting" else "")
-        return if (offline) "Offline · " + details.ifEmpty { "Viewing saved work" }
-        else details.ifEmpty { "All changes sent" }
+        val details = joined(issue, if (waiting > 0) SyncStrings.waitingCount(waiting) else "")
+        return if (offline) SyncStrings.offlineSummary(details.ifEmpty { SyncStrings.viewing })
+        else details.ifEmpty { SyncStrings.sent }
     }
 }
 

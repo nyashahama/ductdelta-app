@@ -74,9 +74,10 @@ struct EarlierNote {
         let category = name.components(separatedBy: ":").first ?? ""
         title =
             [
-                "new-job": "New job", "repair": "Repair notes", "site": "Site", "lead-question": "Question",
-                "lead-reply": "Reply", "follow-up": "Follow-up", "reading": "Reading",
-            ][category] ?? "Earlier draft"
+                "new-job": Page.new.title, "repair": DraftStrings.repairNotes, "site": CommonStrings.site,
+                "lead-question": LeadStrings.question,
+                "lead-reply": LeadStrings.reply, "follow-up": Page.plan.title, "reading": CommonStrings.reading,
+            ][category] ?? DraftStrings.earlier
         let raw = item.str("original")
         let decoded = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? Record
         let guided =
@@ -86,8 +87,8 @@ struct EarlierNote {
         if guided {
             let note = decoded?.obj("form").str("notes").trimmed ?? ""
             text = [
-                "Check the original visit before using this repair draft.",
-                note.isEmpty ? "" : "Private service notes\n" + note,
+                DraftStrings.reviewVisit,
+                note.isEmpty ? "" : ReportStrings.privateNotes + "\n" + note,
             ].joinedNonEmpty("\n\n")
             return
         }
@@ -113,9 +114,11 @@ struct EarlierNote {
 }
 
 func draftPreview(_ target: Route, _ draft: Record) -> String {
-    if target.page == .edit { return "Check report" }
-    if [Page.help, .reply].contains(target.page) { return "Unsent · " + String(target.id.suffix(8)) }
-    if target.page == .repair && guidedRepair(draft) { return "Review the original visit" }
-    if target.page == .new { return singleLine(draft.str("site")).fallback("No site selected") }
-    return "Check job"
+    if target.page == .edit { return DraftStrings.checkReport }
+    if [Page.help, .reply].contains(target.page) {
+        return DraftStrings.unsentReference(String(target.id.suffix(8)))
+    }
+    if target.page == .repair && guidedRepair(draft) { return DraftStrings.originalVisit }
+    if target.page == .new { return singleLine(draft.str("site")).fallback(DraftStrings.noSite) }
+    return DraftStrings.checkJob
 }

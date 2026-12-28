@@ -38,7 +38,7 @@ struct EarlierFile {
 }
 
 let earlierFailure = ServiceError(
-    "Couldn’t verify earlier work. Keep this installation and contact your lead before removing it.")
+    UpgradeStrings.keepInstallation)
 
 struct EarlierWork {
     var changes: [Record] = []
@@ -106,7 +106,7 @@ struct EarlierWork {
                         row["blob"] = "photo"
                         if CaptureTarget(row) == .plate {
                             row["capture_issue"] = captureStamp(row)
-                            row["error"] = "The earlier nameplate photo is missing."
+                            row["error"] = UpgradeStrings.missingNameplate
                         }
                     } else if let match = ["upload_not_found", "invalid_transition"].first(where: {
                         reason.hasPrefix($0 + ":")

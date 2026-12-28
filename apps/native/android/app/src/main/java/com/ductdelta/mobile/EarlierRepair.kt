@@ -116,21 +116,18 @@ fun Workspace.earlierRepair(source: Route): EarlierRepair? {
     val message =
         when {
             !sameUnit ->
-                if (job.str("asset_id").isEmpty())
-                    "Check the unit on the job. This draft stays separate."
-                else "The unit changed. Keep this draft separate from the current equipment."
-            !repairMatches(form, job) ->
-                "This job may have been reopened after a repair. This draft stays with the earlier visit."
+                if (job.str("asset_id").isEmpty()) DraftStrings.checkUnit
+                else DraftStrings.separateUnit
+            !repairMatches(form, job) -> DraftStrings.reopened
             previous.isNotEmpty() || guided || form.str("_original").isNotEmpty() ->
-                "This report belongs to an earlier visit. Only your own notes can be used for reference."
-            hasCurrent ->
-                "A separate draft is already saved for this visit. Both drafts are on this phone."
+                DraftStrings.earlierVisit
+            hasCurrent -> DraftStrings.anotherDraft
             !validReportSession(diagnosis) || source.version > target.version ->
-                "The work order changed. Review this earlier draft separately."
+                DraftStrings.workChanged
             queue.any {
                 it.str("resource_id") in listOf(job.id, diagnosis, unit.id) ||
                     it.obj("body").str("job_id") == job.id
-            } -> "Check Sync before moving this report. Your draft is still on this phone."
+            } -> DraftStrings.checkSync
             else -> {
                 val saved = runCatching { cached("/sessions/$diagnosis") }.getOrDefault(obj())
                 if (
@@ -143,9 +140,8 @@ fun Workspace.earlierRepair(source: Route): EarlierRepair? {
                 ) {
                     stamp = saved.toString()
                     canMove = true
-                    "You started this report before diagnosis. Review your work before moving it to this visit."
-                } else
-                    "Review the current diagnosis before using this report. Your draft is still on this phone."
+                    DraftStrings.beforeDiagnosis
+                } else DraftStrings.checkDiagnosis
             }
         }
     return EarlierRepair(
@@ -176,7 +172,7 @@ fun Workspace.adoptEarlierRepair(review: EarlierRepair): Route {
     expireIfNeeded()
     val count = reportContext(review.source.id)?.first?.let(::repairCount)
     if (!review.canMove || earlierRepair(review.source) != review || count == null)
-        throw ServiceError(0, "The visit or draft changed. Check both drafts again.")
+        throw ServiceError(0, DraftStrings.reviewBoth)
     val form = drafts.obj(review.source.draft)
     val fields = form.keys().asSequence().associateWith { form.str(it) }
     val next =
