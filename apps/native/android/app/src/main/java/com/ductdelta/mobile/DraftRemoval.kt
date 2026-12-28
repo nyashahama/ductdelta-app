@@ -21,7 +21,6 @@ fun Workspace.draftRemoval(key: String): DraftRemoval? {
 
 fun Workspace.discardDraft(review: DraftRemoval) {
     expireIfNeeded()
-    if (draftRemoval(review.key) != review)
-        throw ServiceError(0, "The draft changed. Check the saved copy before discarding it.")
+    if (draftRemoval(review.key) != review) throw ServiceError(0, DraftStrings.changed)
     saveDraft(review.key, null)
 }

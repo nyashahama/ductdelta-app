@@ -74,19 +74,19 @@ fun event(session: String, kind: String, payload: Record) =
 
 fun refusal(status: Int, problem: Record): String =
     when (status) {
-        401 -> "Your session ended. Sign in again to access your work."
-        403 -> "You no longer have access to this record."
-        404 -> "This record is no longer available."
+        401 -> CommonStrings.sessionEnded
+        403 -> CommonStrings.noAccess
+        404 -> CommonStrings.gone
         409,
-        412 -> "This record changed. Review the latest version before trying again."
-        426 -> "Update DuctDelta to continue."
-        429 -> "Too many requests. Wait a moment before trying again."
-        in 500..599 -> "The service is temporarily unavailable."
+        412 -> CommonStrings.changed
+        426 -> AccountStrings.update
+        429 -> CommonStrings.slowDown
+        in 500..599 -> CommonStrings.serviceUnavailable
         else ->
             problem
                 .rows("errors")
                 .joinToString("\n") { it.str("message") }
-                .ifBlank { problem.str("detail").ifBlank { "Check your entries and try again." } }
+                .ifBlank { problem.str("detail").ifBlank { CommonStrings.checkEntries } }
     }
 
 // Missing or duplicate receipts have an uncertain outcome. Keep the original IDs for replay.

@@ -1,6 +1,6 @@
 import Foundation
 
-private let changedNote = ServiceError("The draft or its visit changed. Review the earlier copy in Saved drafts.")
+private let changedNote = ServiceError(ReportStrings.draftChanged)
 private enum NoteKind { case job, session, reading, site }
 
 /// Bind confirmation to the archive as displayed, including its original JSON.
@@ -291,7 +291,7 @@ extension Workspace {
             route = Route(.repair, id, asset, version)
         }
         guard drafts[route.draft] == nil else {
-            throw ServiceError("An editable draft already exists. Both copies are still in Saved drafts.")
+            throw ServiceError(ReportStrings.duplicateDraft)
         }
         try saveDraft(route.draft, fields: fields)
         return route

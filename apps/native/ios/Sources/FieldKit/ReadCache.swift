@@ -43,7 +43,7 @@ final class ReadCache: @unchecked Sendable {
     }
     private func checkTicket(_ ticket: Int) throws {
         guard ticket >= barrier else {
-            throw ServiceError("Access changed while loading. Refresh to check again.", status: 409)
+            throw ServiceError(CommonStrings.accessChanged, status: 409)
         }
     }
     // Uncached replies must still respect invalidation through the journal write.
@@ -277,7 +277,7 @@ final class ReadCache: @unchecked Sendable {
         if ticket != nil { next.blocked.remove(filter.key) } else if refused(filter) { return [:] }
         if filter.directory {
             guard let rows = response["items"] as? [Record] else {
-                throw ServiceError("The list could not be read.")
+                throw ServiceError(CommonStrings.listUnreadable)
             }
             var locations = PageLocations()
             var ids = [String]()
@@ -286,7 +286,7 @@ final class ReadCache: @unchecked Sendable {
             let confirmJobs = ticket != nil && path == "/jobs" && canConfirm(response)
             for raw in rows {
                 guard !raw.id.isEmpty, seen.insert(raw.id).inserted else {
-                    throw ServiceError("Check this list and try again.")
+                    throw ServiceError(CommonStrings.checkList)
                 }
                 let key = path + "/" + raw.id
                 if next.blocked.contains(key) { continue }
@@ -332,7 +332,7 @@ final class ReadCache: @unchecked Sendable {
         }
         guard Self.record(path) else { return response }
         guard response.id == String(path.split(separator: "/").last ?? "") else {
-            throw ServiceError("This record does not match the requested visit.")
+            throw ServiceError(CommonStrings.wrongVisit)
         }
         if path.hasPrefix("/jobs/") || path.hasPrefix("/assets/") || path.hasPrefix("/sites/") {
             let item = try path.hasPrefix("/jobs/") ? checkedJob(response) : response
@@ -351,7 +351,7 @@ final class ReadCache: @unchecked Sendable {
         guard !job.isEmpty, !next.blocked.contains("/jobs/" + job),
             next.parents[path] == nil || next.parents[path] == job
         else {
-            throw ServiceError("Check access to this work order.", status: 403)
+            throw ServiceError(CommonStrings.checkWork, status: 403)
         }
         let old = try storage.record(file(path))
         var resolved: Record

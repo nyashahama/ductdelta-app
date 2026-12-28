@@ -22,8 +22,8 @@ struct ServiceError: LocalizedError {
             status == 412 && JSONSerialization.isValidJSONObject(current)
             ? try? JSONSerialization.data(withJSONObject: current) : nil
         switch retryAfter {
-        case 1: self.message = "Try again in 1 second."
-        case 2...: self.message = "Try again in \(retryAfter) seconds."
+        case 1: self.message = CommonStrings.retrySecond
+        case 2...: self.message = CommonStrings.retrySeconds(retryAfter)
         default: self.message = message
         }
         self.status = status
@@ -117,7 +117,7 @@ final class API: NSObject, Transport, URLSessionTaskDelegate, @unchecked Sendabl
         guard allowedOrigin(origin, debug: debug), path.hasPrefix("/"), !path.contains(".."),
             let url = URL(string: origin + "/v1" + path)
         else {
-            throw ServiceError("Check the server address in this build.")
+            throw ServiceError(CommonStrings.serverAddress)
         }
         var request = URLRequest(url: url, timeoutInterval: 35)
         request.setValue(appVersion, forHTTPHeaderField: "X-App-Version")
@@ -142,7 +142,7 @@ final class API: NSObject, Transport, URLSessionTaskDelegate, @unchecked Sendabl
         let data = try await execute(req)
         if data.isEmpty { return [:] }
         guard let result = try JSONSerialization.jsonObject(with: data) as? Record else {
-            throw ServiceError("Unexpected server response.")
+            throw ServiceError(CommonStrings.unexpected)
         }
         return result
     }
@@ -151,7 +151,7 @@ final class API: NSObject, Transport, URLSessionTaskDelegate, @unchecked Sendabl
         guard let url = URL(string: address), url.host != nil, url.user == nil, url.password == nil,
             url.scheme == "https" || (debug && url.host == "127.0.0.1" && url.scheme == "http")
         else {
-            throw ServiceError("Invalid media address.")
+            throw ServiceError(CommonStrings.mediaAddress)
         }
         return url
     }
@@ -192,7 +192,7 @@ extension Storage {
     func record(_ key: String) throws -> Record {
         guard let data = try read(key) else { return [:] }
         guard let value = try JSONSerialization.jsonObject(with: data) as? Record else {
-            throw ServiceError("Could not open your saved work.")
+            throw ServiceError(CommonStrings.localError)
         }
         return value
     }

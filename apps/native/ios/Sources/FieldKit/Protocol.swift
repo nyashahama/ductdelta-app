@@ -63,17 +63,17 @@ func event(_ session: String, _ kind: String, _ payload: Record) -> Record {
 
 func refusal(_ status: Int, _ problem: Record) -> String {
     switch status {
-    case 401: return "Your session ended. Sign in again to access your work."
-    case 403: return "You no longer have access to this record."
-    case 404: return "This record is no longer available."
-    case 409, 412: return "This record changed. Review the latest version before trying again."
-    case 426: return "Update DuctDelta to continue."
-    case 429: return "Too many requests. Wait a moment before trying again."
-    case 500...599: return "The service is temporarily unavailable."
+    case 401: return CommonStrings.sessionEnded
+    case 403: return CommonStrings.noAccess
+    case 404: return CommonStrings.gone
+    case 409, 412: return CommonStrings.changed
+    case 426: return AccountStrings.update
+    case 429: return CommonStrings.slowDown
+    case 500...599: return CommonStrings.serviceUnavailable
     default:
         let errors = problem.rows("errors").map { $0.str("message") }.joinedNonEmpty("\n")
         if !errors.isEmpty { return errors }
-        return problem.str("detail").isEmpty ? "Check your entries and try again." : problem.str("detail")
+        return problem.str("detail").isEmpty ? CommonStrings.checkEntries : problem.str("detail")
     }
 }
 

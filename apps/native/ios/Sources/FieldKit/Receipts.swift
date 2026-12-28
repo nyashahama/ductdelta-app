@@ -20,7 +20,7 @@ func bindEditSource(_ row: Record, _ report: Record) throws -> Record {
         "session_id": report["session_id"] ?? NSNull(), "version": report.int("version"),
     ]
     guard row["edit_source"] == nil, matchesEditSource(row, source) else {
-        throw ServiceError("Couldn’t verify the original report. Review the saved report before retrying.")
+        throw ServiceError(ReportStrings.originalUnavailable)
     }
     return row.adding(["edit_source": source])
 }

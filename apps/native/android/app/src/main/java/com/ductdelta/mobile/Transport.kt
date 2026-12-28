@@ -31,8 +31,8 @@ class ServiceError(
 ) :
     IOException(
         when {
-            retryAfter == 1 -> "Try again in 1 second."
-            retryAfter > 1 -> "Try again in $retryAfter seconds."
+            retryAfter == 1 -> CommonStrings.retrySecond
+            retryAfter > 1 -> CommonStrings.retrySeconds(retryAfter)
             else -> message
         }
     )
@@ -279,7 +279,7 @@ class PrivateStorage(context: Context) : Storage {
     override fun reconcileFiles(folder: String, expected: Map<String, Int>): Set<String> {
         val dir = file(folder)
         if (!dir.exists()) return emptySet()
-        val entries = dir.listFiles() ?: throw IOException("Couldn't read saved pages.")
+        val entries = dir.listFiles() ?: throw IOException(ManualStrings.unreadable)
         val names = expected.keys.associateBy(::digest)
         val available = mutableSetOf<String>()
         for (entry in entries) {
@@ -287,7 +287,7 @@ class PrivateStorage(context: Context) : Storage {
             // PrivateStorage prepends a 12-byte IV and includes the 16-byte GCM tag.
             if (id != null && entry.length() == expected.getValue(id).toLong() + 28)
                 available.add(id)
-            else if (!entry.delete()) throw IOException("Couldn't clear an incomplete scan.")
+            else if (!entry.delete()) throw IOException(ManualStrings.cleanupFailed)
         }
         return available
     }

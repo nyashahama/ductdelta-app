@@ -4,8 +4,8 @@ struct DraftChoice: Equatable {
     let route: Route?
     let detail: String
     var title: String {
-        guard let route else { return "Saved draft" }
-        return route.page == .job ? "Repair draft" : route.page.title
+        guard let route else { return DraftStrings.saved }
+        return route.page == .job ? DraftStrings.repair : route.page.title
     }
     var removalContext: String { [title, detail].joinedNonEmpty("\n") }
 }
@@ -67,7 +67,7 @@ extension Workspace {
             id = link.job
             note = [
                 link.total > 1 ? link.label : "",
-                report.int("version") > route.version ? "Report changed" : "Unsent edits",
+                report.int("version") > route.version ? ReportStrings.changedTitle : DraftStrings.unsentEdits,
             ].joinedNonEmpty()
         }
         guard ![Page.new, .help, .reply].contains(route.page),
@@ -84,18 +84,18 @@ extension Workspace {
         let expectsUnit = [.start, .repair, .plan].contains(route.page)
         if expectsUnit, !unit.isEmpty, route.context != unit {
             return DraftLabel(
-                key: route.draft, route: route, heading: "Unit changed", serial: "", opened: "", note: "")
+                key: route.draft, route: route, heading: DraftStrings.unitChanged, serial: "", opened: "", note: "")
         }
         if route.page == .edit && unit != route.context { return nil }
         guard asset.id == unit else { return nil }
         let ref = singleLine(job.str("external_ref"))
         let site = singleLine(asset.str("site_name"))
-        if expectsUnit && unit.isEmpty && !route.context.isEmpty { note = "Check unit" }
-        if route.page == .reading { note = step > 0 ? "Step " + String(step) : "Check visit" }
+        if expectsUnit && unit.isEmpty && !route.context.isEmpty { note = JobStrings.checkUnit }
+        if route.page == .reading { note = step > 0 ? DraftStrings.step(step) : DraftStrings.checkVisit }
         if route.page == .repair && guidedRepair(draft) {
-            note = [note, "Review the original visit"].joinedNonEmpty()
+            note = [note, DraftStrings.originalVisit].joinedNonEmpty()
         } else if route.page == .repair, !unit.isEmpty, earlierRepair(route) != nil {
-            note = "Earlier repair draft"
+            note = JobStrings.earlierRepair
         }
         let heading = [ref, site].joinedNonEmpty()
         let serial = unit.isEmpty ? "" : singleLine(asset.str("serial"))
@@ -113,7 +113,7 @@ extension Workspace {
         for key in drafts.keys where !key.hasPrefix("earlier:") {
             let draft = drafts.obj(key)
             guard let route = draftRoute(key, draft) else {
-                choices[key] = DraftChoice(route: nil, detail: "This draft could not be opened.")
+                choices[key] = DraftChoice(route: nil, detail: DraftStrings.cannotOpen)
                 continue
             }
             var step = 0
@@ -122,7 +122,7 @@ extension Workspace {
                 if let session = sessions[route.id], !session.rows("events").isEmpty {
                     guard let card = savedStep(route, draft, session) else {
                         choices[key] = DraftChoice(
-                            route: nil, detail: "Check the original step and measurement unit.")
+                            route: nil, detail: DraftStrings.checkStep)
                         continue
                     }
                     step = card.int("step")
@@ -145,12 +145,12 @@ extension Workspace {
                 for row in sameUnit {
                     let showSerial = group.count > 1 || row.heading.isEmpty
                     let details = [
-                        row.heading, showSerial && !row.serial.isEmpty ? "S/N " + row.serial : "",
+                        row.heading, showSerial && !row.serial.isEmpty ? UnitStrings.shortSerial(row.serial) : "",
                         dates[row.job] ?? "", row.note,
                     ]
                     choices[row.key] = DraftChoice(
                         route: row.jobFirst ? Route(.job, row.job) : row.route,
-                        detail: details.joinedNonEmpty("\n").fallback("Check job"))
+                        detail: details.joinedNonEmpty("\n").fallback(DraftStrings.checkJob))
                 }
             }
         }

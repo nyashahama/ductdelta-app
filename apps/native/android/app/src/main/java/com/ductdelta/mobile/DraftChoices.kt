@@ -7,8 +7,8 @@ data class DraftChoice(val route: Route?, val detail: String) {
     val title
         get() =
             when (route?.page) {
-                null -> "Saved draft"
-                Page.JOB -> "Repair draft"
+                null -> DraftStrings.saved
+                Page.JOB -> DraftStrings.repair
                 else -> route.page.title
             }
 
@@ -93,7 +93,8 @@ private fun Workspace.draftLabel(route: Route, draft: Record, step: Int): DraftL
         note =
             joined(
                 if (link.total > 1) link.label else "",
-                if (report.int("version") > route.version) "Report changed" else "Unsent edits",
+                if (report.int("version") > route.version) ReportStrings.changedTitle
+                else DraftStrings.unsentEdits,
             )
     }
     if (route.page in listOf(Page.NEW, Page.HELP, Page.REPLY)) return null
@@ -113,17 +114,18 @@ private fun Workspace.draftLabel(route: Route, draft: Record, step: Int): DraftL
     if (visit && job.obj("session").id != route.id) return null
     val expectsUnit = route.page in listOf(Page.START, Page.REPAIR, Page.PLAN)
     if (expectsUnit && unit.isNotEmpty() && route.context != unit)
-        return DraftLabel(route, "Unit changed", "", "", "")
+        return DraftLabel(route, DraftStrings.unitChanged, "", "", "")
     if (route.page == Page.EDIT && unit != route.context) return null
     if (asset.id != unit) return null
     val ref = singleLine(job.str("external_ref"))
     val site = singleLine(asset.str("site_name"))
-    if (expectsUnit && unit.isEmpty() && route.context.isNotEmpty()) note = "Check unit"
-    if (route.page == Page.READING) note = if (step > 0) "Step " + step else "Check visit"
+    if (expectsUnit && unit.isEmpty() && route.context.isNotEmpty()) note = JobStrings.checkUnit
+    if (route.page == Page.READING)
+        note = if (step > 0) DraftStrings.step(step) else DraftStrings.checkVisit
     if (route.page == Page.REPAIR && guidedRepair { draft.str(it) })
-        note = joined(note, "Review the original visit")
+        note = joined(note, DraftStrings.originalVisit)
     else if (route.page == Page.REPAIR && unit.isNotEmpty() && earlierRepair(route) != null)
-        note = "Earlier repair draft"
+        note = JobStrings.earlierRepair
     val heading = joined(ref, site)
     val serial = if (unit.isEmpty()) "" else singleLine(asset.str("serial"))
     return DraftLabel(
@@ -149,7 +151,7 @@ fun Workspace.draftChoices(zone: ZoneId): Map<String, DraftChoice> {
         val draft = drafts.obj(key)
         val route = draftRoute(key, draft)
         if (route == null) {
-            choices[key] = DraftChoice(null, "This draft could not be opened.")
+            choices[key] = DraftChoice(null, DraftStrings.cannotOpen)
             continue
         }
         var step = 0
@@ -165,8 +167,7 @@ fun Workspace.draftChoices(zone: ZoneId): Map<String, DraftChoice> {
             if (session.rows("events").isNotEmpty()) {
                 val card = savedStep(route, draft, session)
                 if (card == null) {
-                    choices[key] =
-                        DraftChoice(null, "Check the original step and measurement unit.")
+                    choices[key] = DraftChoice(null, DraftStrings.checkStep)
                     continue
                 }
                 step = card.int("step")
@@ -196,7 +197,9 @@ fun Workspace.draftChoices(zone: ZoneId): Map<String, DraftChoice> {
                 val details =
                     listOf(
                         row.heading,
-                        if (showSerial && row.serial.isNotEmpty()) "S/N " + row.serial else "",
+                        if (showSerial && row.serial.isNotEmpty())
+                            UnitStrings.shortSerial(row.serial)
+                        else "",
                         dates[row.job].orEmpty(),
                         row.note,
                     )
@@ -206,7 +209,7 @@ fun Workspace.draftChoices(zone: ZoneId): Map<String, DraftChoice> {
                         details
                             .filter { it.isNotBlank() }
                             .joinToString("\n")
-                            .ifEmpty { "Check job" },
+                            .ifEmpty { DraftStrings.checkJob },
                     )
             }
         }

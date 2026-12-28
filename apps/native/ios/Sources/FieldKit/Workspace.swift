@@ -157,7 +157,7 @@ final class Workspace {
     }
 
     private func activate(_ account: Record) throws {
-        guard let directory = profileScope(origin, account) else { throw ServiceError("Invalid account.") }
+        guard let directory = profileScope(origin, account) else { throw ServiceError(AccountStrings.invalid) }
         let state = try storage.record(directory + "\nwork")
         try storage.save("credentials", account)
         serverChanged = false
@@ -225,7 +225,7 @@ final class Workspace {
     }
 
     func authenticate(_ email: String, code: String = "") async throws {
-        guard !cleanupRequired else { throw ServiceError("Finish removing the previous account first.") }
+        guard !cleanupRequired else { throw ServiceError(AccountStrings.previous) }
         let proof = try storage.record("proof")
         var body: Record = ["email": email]
         if proof.str("origin") == origin && proof.str("email") == email && !proof.str("device_proof").isEmpty {
@@ -241,7 +241,7 @@ final class Workspace {
         account["origin"] = origin
         guard validSession(origin, account), account.obj("user").str("email").lowercased() == email.lowercased()
         else {
-            throw ServiceError("Couldn't confirm this account.", status: 401)
+            throw ServiceError(AccountStrings.unconfirmed, status: 401)
         }
         try storage.save("proof", ["origin": origin, "email": email, "device_proof": account.str("device_proof")])
         account.removeValue(forKey: "device_proof")
@@ -386,7 +386,7 @@ final class Workspace {
 
     private func persist(_ changes: [Record], _ proposed: Record) throws {
         let edits = newWorkDrafts(queue, changes, proposed)
-        guard signedIn else { throw ServiceError("Sign in again.") }
+        guard signedIn else { throw ServiceError(AccountStrings.signInAgain) }
         let stops = changes.filter { safetyStop($0.obj("body")) }.map { $0.str("resource_id") }
         let next = holds.union(stops)
         try storage.save(
@@ -441,13 +441,13 @@ final class Workspace {
 
     func enqueue(_ changes: [Record], draft: String = "", retaining: Record? = nil) throws {
         guard Set((queue + changes).map(\.id)).count == queue.count + changes.count else {
-            throw ServiceError("This change is already waiting to sync.")
+            throw ServiceError(SyncStrings.alreadyQueued)
         }
         let file = drafts.obj(draft).str("_plate")
         if !file.isEmpty, let asset = changes.first(where: { $0.str("path") == "/v1/assets" && $0["blob"] == nil })
         {
             guard let bytes = try stagedMedia(file) else {
-                throw ServiceError("Nameplate unavailable. Remove it or take a new photo.")
+                throw ServiceError(SyncStrings.nameplateMissing)
             }
             return try enqueueWithCapture(
                 changes, row: asset.id, bytes: bytes, kind: "photo", draft: draft, retaining: retaining)
@@ -486,12 +486,12 @@ final class Workspace {
         throws -> Record
     {
         guard !syncing, generation == epoch, correction(review.id, job: review.job) == review else {
-            throw ServiceError("The unsent report changed. Review it again in Sync.")
+            throw ServiceError(SyncStrings.unsentChanged)
         }
         let job = try cached("/jobs/" + review.job)
         let visit = review.session.isEmpty ? [:] : try cached("/sessions/" + review.session)
         guard let row = correctedCheck(review, queue, profile.obj("user").id, job, visit, result, check) else {
-            throw ServiceError("Choose a result and enter a new service check or reason.")
+            throw ServiceError(SyncStrings.chooseResult)
         }
         try persist(queue.map { $0.id == review.id ? row : $0 }, drafts)
         return row
@@ -507,7 +507,7 @@ final class Workspace {
     // Check both records online. The link and optional draft are saved in
     // one journal write. No close request or old request ID can pass through.
     @discardableResult func replaceUnit(_ confirmation: UnitApproval) async throws -> Record {
-        let changed = ServiceError("The job, equipment or report changed. Review Sync again.")
+        let changed = ServiceError(SyncStrings.jobChanged)
         let id = confirmation.queue.resource
         func reviewed() throws -> UnitReplacement {
             try expireIfNeeded()
@@ -554,7 +554,7 @@ final class Workspace {
 
     func recoverChange(_ row: Record, generation: Int) async throws -> Route {
         let changed = ServiceError(
-            "The work changed or already has a draft. Review the latest details before editing.")
+            SyncStrings.workChanged)
         func check() throws {
             try expireIfNeeded()
             guard signedIn, !updateRequired, !syncing, epoch == generation else { throw changed }
@@ -601,7 +601,7 @@ final class Workspace {
         try expireIfNeeded()
         guard generation == epoch, signedIn, !updateRequired, !syncing,
             let row = queue.first(where: { $0.id == id }), repairConflict(row) != nil
-        else { throw ServiceError("The saved changes have moved. Review Sync again.") }
+        else { throw ServiceError(SyncStrings.changed) }
         try persist(queue.filter { $0.id != id }, drafts)
     }
 
@@ -610,7 +610,7 @@ final class Workspace {
         guard !syncing, signedIn, !updateRequired,
             let row = queue.first(where: { $0.id == id }), refusedCancellation(row, jobID)
         else {
-            throw ServiceError("The saved changes have moved. Review Sync again.")
+            throw ServiceError(SyncStrings.changed)
         }
         try persist(queue.filter { $0.id != id }, drafts)
     }
@@ -618,7 +618,7 @@ final class Workspace {
     func discardRefusedEvent(_ review: RefusedEvent) throws {
         try expireIfNeeded()
         guard !syncing, let row = queue.first(where: { $0.id == review.id }), refusedEvent(row) == review else {
-            throw ServiceError("The saved changes have moved. Review Sync again.")
+            throw ServiceError(SyncStrings.changed)
         }
         try persist(review.remaining(queue), restoringReadings([row], drafts))
         if row["blob"] != nil { try storage.write(scope + "\nfiles\n" + row.id, nil) }
@@ -628,14 +628,14 @@ final class Workspace {
         try expireIfNeeded()
         guard !syncing, !review.heldReport.isEmpty, queueReview(review.resource) == review,
             queue.filter({ $0.id == review.heldReport }).count == 1
-        else { throw ServiceError("The saved changes have moved. Review Sync again.") }
+        else { throw ServiceError(SyncStrings.changed) }
         try persist(queue.filter { $0.id != review.heldReport }, drafts)
     }
 
     func discard(_ resource: String) throws {
-        guard !syncing else { throw ServiceError("Please wait for sync to finish.") }
+        guard !syncing else { throw ServiceError(SyncStrings.wait) }
         let removed = queue.filter { $0.str("resource_id") == resource }
-        guard heldUnitReport(removed).isEmpty else { throw ServiceError("Review the waiting repair report first.") }
+        guard heldUnitReport(removed).isEmpty else { throw ServiceError(SyncStrings.checkRepair) }
         let edits = try restoringReadings(removed, discardingJobSite(removed, drafts))
         try persist(queue.filter { $0.str("resource_id") != resource }, edits)
         for row in removed where row["blob"] != nil { try storage.write(scope + "\nfiles\n" + row.id, nil) }
@@ -648,18 +648,18 @@ final class Workspace {
             expected == nil || expected == review, review.retryID == id
         else {
             if expected == nil && !withoutPhoto { return }
-            throw ServiceError("The saved changes have moved. Review Sync again.")
+            throw ServiceError(SyncStrings.changed)
         }
         var link = ""
         if withoutPhoto {
             guard expected != nil, !offline, let recovery = captureRecovery(current), recovery.target == .plate,
                 !recovery.link.isEmpty, recovery.report == review.heldReport, try capture(current) == nil
-            else { throw ServiceError("The unit or photo changed. Review Sync again.") }
+            else { throw ServiceError(SyncStrings.unitChanged) }
             link = recovery.link
         } else if current["capture_issue"] != nil {
-            guard !offline else { throw ServiceError("Connect before trying this upload again.") }
+            guard !offline else { throw ServiceError(SyncStrings.reconnectUpload) }
             guard let bytes = try capture(current), !bytes.isEmpty else {
-                throw ServiceError("The original file is missing from this phone.")
+                throw ServiceError(SyncStrings.missingFile)
             }
         }
         try persist(
@@ -759,7 +759,7 @@ final class Workspace {
             throw error
         }
         // Never install a mismatched response in the shared offline directory.
-        guard validating?(result) != false else { throw ServiceError("This record does not match the request.") }
+        guard validating?(result) != false else { throw ServiceError(SyncStrings.mismatchedRecord) }
         if filter.path == "/library/search" { return try cache.restored(path, result, ticket: start) }
         guard keep else { return result }
         let visit = helpVisit(path)
@@ -783,7 +783,7 @@ final class Workspace {
         let authorized = address.hasPrefix("/v1/")
         let image = EvidenceImage(address)
         if authorized && image == nil && !address.hasPrefix("/v1/library/pages/") {
-            throw ServiceError("Invalid media address.")
+            throw ServiceError(CommonStrings.mediaAddress)
         }
         var attempt = 0
         while true {
@@ -844,7 +844,7 @@ final class Workspace {
     func stageMedia(_ draft: String, fields: [String: String], bytes: Data, key: String) throws -> [String: String]
     {
         guard signedIn, !updateRequired, !draft.isEmpty, !bytes.isEmpty, mediaFields.contains(key) else {
-            throw ServiceError("Couldn’t save this attachment.")
+            throw ServiceError(SyncStrings.attachmentError)
         }
         var updated = fields
         updated.removeValue(forKey: key)
@@ -883,7 +883,7 @@ final class Workspace {
     // Looking at a local file never needs the network. Sending it again
     // requires a current assignment, including any intervening visit change.
     func retryCapture(_ review: QueueReview, withoutPhoto: Bool = false) async throws {
-        let changed = ServiceError("The assignment or photo changed. Review Sync again.")
+        let changed = ServiceError(SyncStrings.assignmentChanged)
         guard !offline, let cache = reads, let row = queue.first(where: { $0.id == review.retryID }),
             queueReview(review.resource) == review, let recovery = captureRecovery(row), recovery.canRetry
         else { throw changed }
@@ -908,7 +908,7 @@ final class Workspace {
         guard signedIn, !bytes.isEmpty, ["photo", "audio"].contains(kind),
             changes.contains(where: { $0.id == row }),
             !queue.contains(where: { $0.id == row })
-        else { throw ServiceError("Couldn’t save this attachment.") }
+        else { throw ServiceError(SyncStrings.attachmentError) }
         let file = scope + "\nfiles\n" + row
         try storage.write(file, bytes)
         do {
@@ -932,7 +932,7 @@ final class Workspace {
                 guard current.contains(id), !queue.contains(where: { $0.id == row.id }),
                     let data = try stagedMedia(id), !data.isEmpty
                 else {
-                    throw ServiceError("Photo unavailable. Review your photos and try again.")
+                    throw ServiceError(SyncStrings.photoUnavailable)
                 }
                 let file = scope + "\nfiles\n" + row.id
                 try storage.write(file, data)
@@ -1002,7 +1002,7 @@ final class Workspace {
                 guard let edit = try await preparedEdit(row) else {
                     blocked.insert(row.str("resource_id"))
                     let failed = row.adding([
-                        "error": "Couldn’t verify the original report. Review the saved report before retrying."
+                        "error": ReportStrings.originalUnavailable
                     ])
                     try persist(queue.map { $0.id == row.id ? failed : $0 }, drafts)
                     continue
@@ -1014,7 +1014,7 @@ final class Workspace {
                 guard let bytes = try capture(row), !bytes.isEmpty else {
                     blocked.insert(row.str("resource_id"))
                     let failed = row.adding([
-                        "error": "Attachment unavailable. Check the original or discard this change."
+                        "error": SyncStrings.attachmentUnavailable
                     ])
                     try persist(queue.map { $0.id == row.id ? failed : $0 }, drafts)
                     continue
@@ -1114,7 +1114,7 @@ extension Workspace {
             previous = nil
             moveProblem =
                 retiring.isEmpty
-                ? earlierFailure.message : "Work moved. Reconnect to finish clearing the earlier copy."
+                ? earlierFailure.message : SyncStrings.moved
         }
     }
 
@@ -1138,7 +1138,7 @@ extension Workspace {
                     try storage.write(path, data)
                     saved.append(path)
                 } else if captureKey(row).isEmpty {
-                    changes[index]["error"] = "The earlier attachment is unavailable. Review this change."
+                    changes[index]["error"] = SyncStrings.earlierMissing
                 }
             }
             try expireIfNeeded()

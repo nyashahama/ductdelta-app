@@ -6,11 +6,7 @@ import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 import org.json.JSONObject
 
-private fun changedNote(): Nothing =
-    throw ServiceError(
-        0,
-        "The draft or its visit changed. Review the earlier copy in Saved drafts.",
-    )
+private fun changedNote(): Nothing = throw ServiceError(0, ReportStrings.draftChanged)
 
 internal enum class NoteKind {
     JOB,
@@ -417,11 +413,7 @@ internal suspend fun Workspace.recoverNote(
                 Route(Page.REPAIR, id, asset, version)
             }
         }
-    if (drafts.has(route.draft))
-        throw ServiceError(
-            0,
-            "An editable draft already exists. Both copies are still in Saved drafts.",
-        )
+    if (drafts.has(route.draft)) throw ServiceError(0, ReportStrings.duplicateDraft)
     saveDraft(route.draft, fields)
     return route
 }

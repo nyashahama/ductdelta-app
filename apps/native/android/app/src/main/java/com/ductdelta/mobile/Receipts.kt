@@ -30,10 +30,7 @@ fun bindEditSource(row: Record, report: Record): Record {
             "version" to report.int("version"),
         )
     if (row.has("edit_source") || !matchesEditSource(row, source))
-        throw ServiceError(
-            0,
-            "Couldn’t verify the original report. Review the saved report before retrying.",
-        )
+        throw ServiceError(0, ReportStrings.originalUnavailable)
     return row.adding(obj("edit_source" to source))
 }
 

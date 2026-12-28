@@ -286,7 +286,7 @@ class Workspace(
     }
 
     suspend fun authenticate(email: String, code: String = "") {
-        if (cleanupRequired) throw ServiceError(0, "Finish removing the previous account first.")
+        if (cleanupRequired) throw ServiceError(0, AccountStrings.previous)
         val proof = storage.record("proof")
         val body = obj("email" to email)
         if (
@@ -303,7 +303,7 @@ class Workspace(
         val account =
             request("/auth/email/verify", "POST", body, anonymous = true).put("origin", origin)
         if (!validSession(origin, account) || !account.obj("user").str("email").equals(email, true))
-            throw ServiceError(401, "Couldn't confirm this account.")
+            throw ServiceError(401, AccountStrings.unconfirmed)
         storage.save(
             "proof",
             obj("origin" to origin, "email" to email, "device_proof" to account.str("device_proof")),
@@ -549,9 +549,7 @@ class Workspace(
         } catch (_: Exception) {
             if (session != epoch) throw CancellationException()
             previous = null
-            moveProblem =
-                if (retiring.length() == 0) earlierFailure
-                else "Work moved. Reconnect to finish clearing the earlier copy."
+            moveProblem = if (retiring.length() == 0) earlierFailure else SyncStrings.moved
         }
     }
 
@@ -580,13 +578,7 @@ class Workspace(
                     storage.write(path, data)
                     saved.add(path)
                 } else if (captureKey(row).isEmpty()) {
-                    changes[index] =
-                        row.adding(
-                            obj(
-                                "error" to
-                                    "The earlier attachment is unavailable. Review this change."
-                            )
-                        )
+                    changes[index] = row.adding(obj("error" to SyncStrings.earlierMissing))
                 }
             }
             expireIfNeeded()
@@ -683,12 +675,7 @@ class Workspace(
         val file = drafts.obj(draft).str("_plate")
         val asset = changes.firstOrNull { it.str("path") == "/v1/assets" && !it.has("blob") }
         if (file.isNotEmpty() && asset != null) {
-            val bytes =
-                stagedMedia(file)
-                    ?: throw ServiceError(
-                        0,
-                        "Nameplate unavailable. Remove it or take a new photo.",
-                    )
+            val bytes = stagedMedia(file) ?: throw ServiceError(0, SyncStrings.nameplateMissing)
             return enqueueWithCapture(changes, asset.id, bytes, "photo", draft, retaining)
         }
         val edits = json(drafts.toString())
@@ -720,8 +707,7 @@ class Workspace(
         queue.mapNotNull { if (it.int("status") == 422) correction(it.id, job) else null }
 
     fun correct(review: CheckCorrection, generation: Long, result: String, check: String): Record {
-        fun changed(): Nothing =
-            throw ServiceError(0, "The unsent report changed. Review it again in Sync.")
+        fun changed(): Nothing = throw ServiceError(0, SyncStrings.unsentChanged)
         if (!syncLock.tryLock()) changed()
         try {
             if (generation != epoch || correction(review.id, review.job) != review) changed()
@@ -730,10 +716,7 @@ class Workspace(
                 if (review.session.isEmpty()) obj() else cached("/sessions/" + review.session)
             val row =
                 correctedCheck(review, queue, profile.obj("user").id, job, visit, result, check)
-                    ?: throw ServiceError(
-                        0,
-                        "Choose a result and enter a new service check or reason.",
-                    )
+                    ?: throw ServiceError(0, SyncStrings.chooseResult)
             persist(queue.map { if (it.id == review.id) row else it }, drafts)
             return row
         } finally {
@@ -749,8 +732,7 @@ class Workspace(
 
     // Save the new link and any draft together only after a live recheck.
     suspend fun replaceUnit(confirmation: UnitApproval): Record {
-        fun changed(): Nothing =
-            throw ServiceError(0, "The job, equipment or report changed. Review Sync again.")
+        fun changed(): Nothing = throw ServiceError(0, SyncStrings.jobChanged)
         val id = confirmation.queue.resource
         val context = currentCoroutineContext()
         fun reviewed(): UnitReplacement {
@@ -802,11 +784,7 @@ class Workspace(
     }
 
     suspend fun recoverChange(row: Record, generation: Long): Route {
-        fun changed(): Nothing =
-            throw ServiceError(
-                0,
-                "The work changed or already has a draft. Review the latest details before editing.",
-            )
+        fun changed(): Nothing = throw ServiceError(0, SyncStrings.workChanged)
         fun checkCurrent() {
             expireIfNeeded()
             if (!signedIn || updateRequired || syncLock.isLocked || epoch != generation) changed()
@@ -861,7 +839,7 @@ class Workspace(
                 syncLock.isLocked ||
                 queue.none { it.id == id && repairConflict(it) != null }
         )
-            throw ServiceError(0, "The saved changes have moved. Review Sync again.")
+            throw ServiceError(0, SyncStrings.changed)
         persist(queue.filterNot { it.id == id }, drafts)
     }
 
@@ -873,7 +851,7 @@ class Workspace(
                 updateRequired ||
                 queue.none { it.id == id && refusedCancellation(it, jobID) }
         )
-            throw ServiceError(0, "The saved changes have moved. Review Sync again.")
+            throw ServiceError(0, SyncStrings.changed)
         persist(queue.filterNot { it.id == id }, drafts)
     }
 
@@ -881,7 +859,7 @@ class Workspace(
         expireIfNeeded()
         val row = queue.singleOrNull { it.id == review.id }
         if (syncLock.isLocked || row == null || refusedEvent(row) != review)
-            throw ServiceError(0, "The saved changes have moved. Review Sync again.")
+            throw ServiceError(0, SyncStrings.changed)
         persist(review.remaining(queue), restoringReadings(listOf(row), json(drafts.toString())))
         if (row.has("blob")) storage.write("$scope\nfiles\n${row.id}", null)
     }
@@ -894,15 +872,14 @@ class Workspace(
                 queueReview(review.resource) != review ||
                 queue.count { it.id == review.heldReport } != 1
         )
-            throw ServiceError(0, "The saved changes have moved. Review Sync again.")
+            throw ServiceError(0, SyncStrings.changed)
         persist(queue.filterNot { it.id == review.heldReport }, drafts)
     }
 
     fun discard(resource: String) {
         check(!syncLock.isLocked)
         val removed = queue.filter { it.str("resource_id") == resource }
-        if (heldUnitReport(removed).isNotEmpty())
-            throw ServiceError(0, "Review the waiting repair report first.")
+        if (heldUnitReport(removed).isNotEmpty()) throw ServiceError(0, SyncStrings.checkRepair)
         val edits = restoringReadings(removed, discardingJobSite(removed, drafts))
         persist(queue - removed.toSet(), edits)
         removed.filter { it.has("blob") }.forEach { storage.write("$scope\nfiles\n${it.id}", null) }
@@ -919,7 +896,7 @@ class Workspace(
                 review.retryID != id
         ) {
             if (expected == null && !withoutPhoto) return
-            throw ServiceError(0, "The saved changes have moved. Review Sync again.")
+            throw ServiceError(0, SyncStrings.changed)
         }
         val current = queue.first { it.id == id }
         var link = ""
@@ -933,12 +910,12 @@ class Workspace(
                     recovery.report != review.heldReport ||
                     capture(current) != null
             )
-                throw ServiceError(0, "The unit or photo changed. Review Sync again.")
+                throw ServiceError(0, SyncStrings.unitChanged)
             link = recovery.link
         } else if (current.has("capture_issue")) {
-            if (offline) throw ServiceError(0, "Connect before trying this upload again.")
+            if (offline) throw ServiceError(0, SyncStrings.reconnectUpload)
             if (capture(current)?.isNotEmpty() != true)
-                throw ServiceError(0, "The original file is missing from this phone.")
+                throw ServiceError(0, SyncStrings.missingFile)
         }
         persist(
             queue.map {
@@ -1054,8 +1031,7 @@ class Workspace(
                 throw error
             }
         // Never install a mismatched response in the shared offline directory.
-        if (validating?.invoke(result) == false)
-            throw ServiceError(0, "This record does not match the request.")
+        if (validating?.invoke(result) == false) throw ServiceError(0, SyncStrings.mismatchedRecord)
         if (filter.path == "/library/search") return cache.restored(path, result, start)
         if (!keep) return result
         val visit = helpVisit(path)
@@ -1077,7 +1053,7 @@ class Workspace(
         val authorized = address.startsWith("/v1/")
         val image = EvidenceImage.parse(address)
         if (authorized && image == null && !address.startsWith("/v1/library/pages/"))
-            throw ServiceError(0, "Invalid media address.")
+            throw ServiceError(0, CommonStrings.mediaAddress)
         var attempt = 0
         while (true) {
             currentCoroutineContext().ensureActive()
@@ -1201,7 +1177,7 @@ class Workspace(
     // Looking at a local file never needs the network. Sending it again
     // requires a current assignment, including any intervening visit change.
     suspend fun retryCapture(review: QueueReview, withoutPhoto: Boolean = false) {
-        val changed = ServiceError(0, "The assignment or photo changed. Review Sync again.")
+        val changed = ServiceError(0, SyncStrings.assignmentChanged)
         val cache = reads ?: throw changed
         val row = queue.singleOrNull { it.id == review.retryID } ?: throw changed
         val recovery = captureRecovery(row) ?: throw changed
@@ -1265,7 +1241,7 @@ class Workspace(
                         data == null ||
                         data.isEmpty()
                 )
-                    throw ServiceError(0, "Photo unavailable. Review your photos and try again.")
+                    throw ServiceError(0, SyncStrings.photoUnavailable)
                 val file = "$scope\nfiles\n" + row.id
                 storage.write(file, data)
                 written.add(file)
@@ -1333,13 +1309,7 @@ class Workspace(
                 val edit = preparedEdit(row)
                 if (edit == null) {
                     blocked.add(row.str("resource_id"))
-                    val failed =
-                        row.adding(
-                            obj(
-                                "error" to
-                                    "Couldn’t verify the original report. Review the saved report before retrying."
-                            )
-                        )
+                    val failed = row.adding(obj("error" to ReportStrings.originalUnavailable))
                     persist(queue.map { if (it.id == row.id) failed else it }, drafts)
                     continue
                 }
@@ -1351,13 +1321,7 @@ class Workspace(
                 val bytes = capture(row)
                 if (bytes == null || bytes.isEmpty()) {
                     blocked.add(row.str("resource_id"))
-                    val failed =
-                        row.adding(
-                            obj(
-                                "error" to
-                                    "Attachment unavailable. Check the original or discard this change."
-                            )
-                        )
+                    val failed = row.adding(obj("error" to SyncStrings.attachmentUnavailable))
                     persist(queue.map { if (it.id == row.id) failed else it }, drafts)
                     continue
                 }

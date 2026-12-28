@@ -20,7 +20,7 @@ extension Workspace {
     func discardDraft(_ review: DraftRemoval) throws {
         try expireIfNeeded()
         guard draftRemoval(review.key) == review else {
-            throw ServiceError("The draft changed. Check the saved copy before discarding it.")
+            throw ServiceError(DraftStrings.changed)
         }
         try saveDraft(review.key, fields: nil)
     }

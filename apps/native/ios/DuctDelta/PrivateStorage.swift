@@ -47,7 +47,7 @@ struct PrivateStorage: Storage {
         let url = try location("installation")
         if FileManager.default.fileExists(atPath: url.path) {
             let marker = try Data(contentsOf: url)
-            guard marker.count == 36 else { throw ServiceError("Could not verify this installation.") }
+            guard marker.count == 36 else { throw ServiceError(AccountStrings.verifyInstallation) }
             return marker
         }
         guard create else { return nil }
@@ -73,7 +73,7 @@ struct PrivateStorage: Storage {
                 query.adding([kSecReturnData as String: true]) as CFDictionary, &result)
             if status == errSecItemNotFound { return nil }
             guard status == errSecSuccess, let data = result as? Data else {
-                throw ServiceError("Unlock your phone to access DuctDelta.")
+                throw ServiceError(AccountStrings.unlock)
             }
             guard data.starts(with: marker) else {
                 try write(key, nil)
@@ -92,7 +92,7 @@ struct PrivateStorage: Storage {
             var status: OSStatus
             if let data {
                 guard let marker = try installation(create: true) else {
-                    throw ServiceError("Could not secure this installation.")
+                    throw ServiceError(AccountStrings.secureInstallation)
                 }
                 let fields: Record = [
                     kSecValueData as String: marker + data,
@@ -104,7 +104,7 @@ struct PrivateStorage: Storage {
                 status = SecItemDelete(query as CFDictionary)
                 if status == errSecItemNotFound { return }
             }
-            guard status == errSecSuccess else { throw ServiceError("Couldn't update your secure login.") }
+            guard status == errSecSuccess else { throw ServiceError(AccountStrings.loginFailed) }
             return
         }
         guard let data else { return try clear(key) }

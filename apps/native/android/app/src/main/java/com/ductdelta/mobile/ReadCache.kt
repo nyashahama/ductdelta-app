@@ -34,8 +34,7 @@ class ReadCache(private val storage: Storage, private val root: String, private 
     @Synchronized fun pageRefusal(id: String): Long = refusedPages[id] ?: 0L
 
     private fun checkTicket(ticket: Long) {
-        if (ticket < barrier)
-            throw ServiceError(409, "Access changed while loading. Refresh to check again.")
+        if (ticket < barrier) throw ServiceError(409, CommonStrings.accessChanged)
     }
 
     // Uncached replies must still respect invalidation through the journal write.
@@ -276,7 +275,7 @@ class ReadCache(private val storage: Storage, private val root: String, private 
         if (filter.directory) {
             val rows = response.rows("items")
             if (response.optJSONArray("items")?.length() != rows.size)
-                throw ServiceError(0, "The list could not be read.")
+                throw ServiceError(0, CommonStrings.listUnreadable)
             val locations = PageLocations()
             val ids = mutableListOf<String>()
             val seen = mutableSetOf<String>()
@@ -284,7 +283,7 @@ class ReadCache(private val storage: Storage, private val root: String, private 
             val confirmJobs = ticket != null && path == "/jobs" && canConfirm(response)
             for (raw in rows) {
                 if (raw.id.isEmpty() || !seen.add(raw.id))
-                    throw ServiceError(0, "Check this list and try again.")
+                    throw ServiceError(0, CommonStrings.checkList)
                 val key = path + "/" + raw.id
                 if (key in next.blocked) continue
                 val item = if (path == "/jobs") checkedJob(raw) else raw
@@ -326,7 +325,7 @@ class ReadCache(private val storage: Storage, private val root: String, private 
         }
         if (!isRecord(path)) return response
         if (response.id != path.substringAfterLast('/'))
-            throw ServiceError(0, "This record does not match the requested visit.")
+            throw ServiceError(0, CommonStrings.wrongVisit)
         if (
             path.startsWith("/jobs/") || path.startsWith("/assets/") || path.startsWith("/sites/")
         ) {
@@ -344,7 +343,7 @@ class ReadCache(private val storage: Storage, private val root: String, private 
                 "/jobs/$job" in next.blocked ||
                 next.parents.getOrDefault(path, job) != job
         )
-            throw ServiceError(403, "Check access to this work order.")
+            throw ServiceError(403, CommonStrings.checkWork)
         val old = storage.record(file(path))
         val resolved =
             if (path.startsWith("/sessions/"))
