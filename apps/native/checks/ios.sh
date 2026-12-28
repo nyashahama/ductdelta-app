@@ -27,13 +27,19 @@ try:
 except subprocess.TimeoutExpired:
     raise SystemExit("error: Simulator boot did not complete within ten minutes")
 PY
+# The compact Intel simulator has reached the offline restart at the
+# 30-minute mark. Give the full tour more time without relaxing any UI wait.
+walkthrough_seconds=1800
+if [[ $(uname -m) == x86_64 ]]; then
+  walkthrough_seconds=2400
+fi
 echo "Simulator ready for the field walkthrough"
 python3 ../checks/ios_fixture.py "$device" > ../fixture.log 2>&1 &
 server=$!
 trap 'kill "$server" || true; cat ../fixture.log' EXIT
 xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath build/DerivedData -resultBundlePath build/Field.xcresult \
-  -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 1800 \
+  -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance "$walkthrough_seconds" \
   -skip-testing:FieldUITests/UpgradeUITests test
 grep -F 'POST /v1/auth/email/verify HTTP/1.1" 401' ../fixture.log
 grep -F 'GET /__field/result HTTP/1.1" 200' ../fixture.log

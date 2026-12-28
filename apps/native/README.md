@@ -159,7 +159,9 @@ fixture. Run them separately on disposable devices.
   empty Keychain and app container. Keep simulator signing enabled. The
   script runs the field tour, seeds an earlier database and checks the move
   on the same simulator. Move previous `apps/native/ios/build/*.xcresult`
-  bundles aside before rerunning.
+  bundles aside before rerunning. The field tour has a 30-minute XCTest
+  allowance on Apple silicon and 40 minutes on Intel. Individual actions
+  have the same deadlines on both hosts. The upgrade test runs separately.
 - `apps/native/checks/android.sh` needs the debug APK from `assembleDebug`.
   CI builds a single debug APK and installs that same artifact on Pixel 4
   emulators running API 26, 35 and 36 with animations disabled.
