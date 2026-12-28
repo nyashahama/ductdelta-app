@@ -7,8 +7,7 @@ import org.json.JSONArray
 
 /** A saved draft names a session, but it doesn't establish who can work on it. */
 suspend fun Workspace.loadHelp(id: String): Record {
-    fun changed(): Nothing =
-        throw ServiceError(403, "Check the assignment, unit and visit before asking a lead.")
+    fun changed(): Nothing = throw ServiceError(403, LeadStrings.checkVisit)
     if (!validReportSession(id)) changed()
     val generation = epoch
     val user = profile.obj("user").id

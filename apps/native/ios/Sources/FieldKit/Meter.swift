@@ -48,10 +48,10 @@ func meterCorrection(_ raw: String, _ value: Double?) -> MeterCorrection? {
     guard value == nil, !raw.isEmpty, raw != "-" else { return nil }
     if raw.filter(\.isNumber).count > 15 {
         return MeterCorrection(
-            hint: "Delete extra digit",
-            explanation: "Use at most 15 digits. Delete the extra digit before saving.")
+            hint: ReadingStrings.deleteExtra,
+            explanation: ReadingStrings.digitLimit)
     }
-    return MeterCorrection(hint: "Check value and unit", explanation: "Check the value and unit.")
+    return MeterCorrection(hint: ReadingStrings.checkValue, explanation: CorrectionStrings.checkValue)
 }
 
 func pressMeterKey(_ text: String, _ key: Character) -> String {
@@ -104,10 +104,11 @@ struct MeterScale {
     }
     func comparison(_ label: String) -> String {
         guard let reading, tolerance != nil else { return "" }
-        guard outside else { return "Within range" }
+        guard outside else { return ReadingStrings.within }
         let difference = max(0, abs(reading - target) - offset)
-        let amount = difference < 0.0005 ? "Less than 0.001" : formatReading(difference)
-        return amount + " " + label + (reading > target ? " above range" : " below range")
+        let amount = difference < 0.0005 ? ReadingStrings.tiny : formatReading(difference)
+        return reading > target
+            ? ReadingStrings.aboveRange(amount, label) : ReadingStrings.belowRange(amount, label)
     }
 }
 

@@ -7,11 +7,7 @@ fun validReportSession(id: String) = id.matches(Regex("[A-Za-z0-9_-]{1,100}"))
 // Compare the displayed work with the journal again after any late decision.
 fun Workspace.closeEvidence(route: Route, displayed: Record): CloseEvidence {
     expireIfNeeded()
-    fun changed(): Nothing =
-        throw ServiceError(
-            0,
-            "The assignment, equipment or visit changed. Return to the work order to review it.",
-        )
+    fun changed(): Nothing = throw ServiceError(0, ReportStrings.assignmentChanged)
     if (!signedIn || updateRequired || route.page != Page.REPAIR || route.id != displayed.id)
         changed()
     if (displayed.flag("pending")) {
@@ -69,14 +65,6 @@ fun FieldModel.reconcileRepair() {
         fields = reviewed
         workspace.saveDraft(route.draft, Record(reviewed))
     }
-    if (latest.refused)
-        throw ServiceError(
-            0,
-            "A visit change needs attention. Review it in Sync before closing this job.",
-        )
-    if (changed)
-        throw ServiceError(
-            0,
-            "The visit changed. Review the evidence and choose the service result again.",
-        )
+    if (latest.refused) throw ServiceError(0, ReportStrings.visitConflict)
+    if (changed) throw ServiceError(0, ReportStrings.evidenceChanged)
 }

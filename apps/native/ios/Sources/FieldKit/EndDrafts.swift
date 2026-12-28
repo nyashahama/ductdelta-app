@@ -56,7 +56,7 @@ extension Workspace {
             let known = try cached("/sessions/" + id).str("job_id")
             let formJob = source?.page == .repair ? source?.id : source?.page == .visit ? source?.context : nil
             guard formJob == nil || known.isEmpty || known == formJob else {
-                throw ServiceError("Check the work order before ending this visit.")
+                throw ServiceError(EndVisitStrings.checkJob)
             }
             job = known.fallback(formJob ?? "")
         }

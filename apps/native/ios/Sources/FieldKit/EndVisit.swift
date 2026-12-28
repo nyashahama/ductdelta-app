@@ -1,8 +1,8 @@
 import Foundation
 
 let endReasons = [
-    ("fixed_without_app", "Fixed without guidance"), ("wrong_asset", "Wrong unit"),
-    ("escalated", "Contacted a lead"), ("other", "Other"),
+    ("fixed_without_app", EndVisitStrings.fixed), ("wrong_asset", EndVisitStrings.wrongUnit),
+    ("escalated", EndVisitStrings.escalated), ("other", EndVisitStrings.other),
 ]
 
 func endReason(_ value: String) -> String {
@@ -41,32 +41,25 @@ struct VisitEnding: Hashable {
     var reason: String { fields["end"] ?? "" }
     var note: String { fields["endNote"]?.trimmed ?? "" }
     var problem: String {
-        if endReason(reason).isEmpty { return "Choose a reason." }
-        if note.utf8.contains(0) { return "Remove the unsupported character." }
-        if note.unicodeScalars.count > 2000 { return "Use up to 2,000 characters." }
+        if endReason(reason).isEmpty { return EndVisitStrings.chooseReason }
+        if note.utf8.contains(0) { return CommonStrings.unsupported }
+        if note.unicodeScalars.count > 2000 { return CommonStrings.tooLong }
         return ""
     }
     private var losses: [String] {
         let pages = drafts.keys.compactMap { Route(draft: $0)?.page }
         var names = [String]()
-        if pages.contains(.repair) { names.append("repair report") }
-        if pages.contains(.reading) { names.append("reading") }
+        if pages.contains(.repair) { names.append(EndVisitStrings.repairReport) }
+        if pages.contains(.reading) { names.append(EndVisitStrings.reading) }
         if pages.contains(.visit)
             || fields.contains(where: { !["end", "endNote"].contains($0.key) && !$0.value.trimmed.isEmpty })
         {
-            names.append("observation")
+            names.append(EndVisitStrings.observation)
         }
         return names
     }
-    var label: String { losses.isEmpty ? "End diagnosis" : "End and discard drafts" }
-    var detail: String {
-        let intro = endReason(reason) + ". The job stays open."
-        if losses.isEmpty { return intro + " Guided checks for this visit will end." }
-        let list =
-            losses.dropLast().joined(separator: ", ") + (losses.count > 1 ? " and " : "") + (losses.last ?? "")
-        return intro + " Once the server confirms, this phone will delete the unsent " + list
-            + " drafts for this visit."
-    }
+    var label: String { losses.isEmpty ? VisitStrings.end : EndVisitStrings.discard }
+    var detail: String { EndVisitStrings.detail(endReason(reason), losses) }
 }
 
 extension Workspace {
@@ -81,7 +74,7 @@ extension Workspace {
             target
                 == visitTools(
                     route, job, displayVisit(try cached(route.path)), profile.obj("user").id, queue, epoch)
-        else { throw ServiceError("The visit or draft changed. Review it before ending the diagnosis.") }
+        else { throw ServiceError(EndVisitStrings.changed) }
         var body: Record = ["reason": review.reason, "event_id": uuid7()]
         if !review.note.isEmpty { body["note"] = review.note }
         try enqueue([change(target.id, route.path + "/abandon", body)])

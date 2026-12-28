@@ -83,7 +83,7 @@ suspend fun Workspace.submitPlan(route: Route, body: Record, key: String) {
             submitted.str("_key") != key ||
             body.keys().asSequence().toSet() != planFields.toSet()
     )
-        throw ServiceError(0, "Review your follow-up before saving.")
+        throw ServiceError(0, PlanStrings.review)
     val source = route.copy(page = Page.REPAIR)
     val form = drafts.obj(source.draft)
     if (form.length() > 0) {
@@ -98,7 +98,7 @@ suspend fun Workspace.submitPlan(route: Route, body: Record, key: String) {
         !planReceipt(receipt, route.id, route.context, route.version) ||
             drafts.obj(route.draft).toString() != submitted.toString()
     )
-        throw ServiceError(0, "Couldn’t verify the follow-up.")
+        throw ServiceError(0, PlanStrings.unconfirmed)
     saveDraft(route.draft, null)
 }
 

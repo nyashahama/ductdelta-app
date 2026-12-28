@@ -71,9 +71,9 @@ fun Workspace.queueStepReport(
 ): Record {
     val current = currentDecision(route, job)
     if (shown.draft.report(shown.kind, current.visit, fields) != shown)
-        throw ServiceError(0, "The check or details changed. Review the visit before submitting.")
+        throw ServiceError(0, VisitStrings.changedBeforeSubmit)
     if (shown.note.codePointCount(0, shown.note.length) > 1000 || '\u0000' in shown.note)
-        throw ServiceError(0, "Check the details. Use up to 1,000 characters.")
+        throw ServiceError(0, VisitStrings.detailsLimit)
     val payload =
         obj(
             "for_card_seq" to shown.draft.seq,
@@ -121,12 +121,12 @@ fun unsentStepFields(
     if (proposal != null) current += listOf(proposal.reason, proposal.note)
     val labels =
         listOf(
-            "skip" to "Skip",
-            "feedback" to "Feedback",
-            "why" to "Details",
-            "reason" to "Reason for rejecting",
-            "proposal-reason" to "Proposal feedback",
-            "proposal-note" to "Proposal details",
+            "skip" to VisitStrings.skip,
+            "feedback" to VisitStrings.feedback,
+            "why" to VisitStrings.details,
+            "reason" to VisitStrings.rejectReason,
+            "proposal-reason" to VisitStrings.proposalFeedback,
+            "proposal-note" to VisitStrings.proposalDetails,
         )
     val sequences = fields.keys.mapNotNull { it.substringAfterLast('-').toIntOrNull() }.toSet() + 0
     return sequences.sorted().mapNotNull { seq ->

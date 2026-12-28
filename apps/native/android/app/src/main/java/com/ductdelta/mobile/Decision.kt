@@ -8,8 +8,7 @@ data class RepairStart(val job: Record, val visit: Record) {
         get() = Route(Page.REPAIR, job.id, job.str("asset_id"), job.int("version"))
 }
 
-private fun changedConclusion(): Nothing =
-    throw ServiceError(0, "The visit or assignment changed. Check the work order and try again.")
+private fun changedConclusion(): Nothing = throw ServiceError(0, VisitStrings.changed)
 
 fun Workspace.currentDecision(route: Route, original: Record): RepairStart {
     expireIfNeeded()
@@ -67,7 +66,7 @@ fun Workspace.queueDecision(
         )
     if (!accept) {
         val reason = fields[StepDraft(seq).rejection].orEmpty().trim()
-        if (reason.isEmpty()) throw ServiceError(0, "Enter a reason to continue.")
+        if (reason.isEmpty()) throw ServiceError(0, VisitStrings.reasonRequired)
         body.put("reason", reason)
     }
     val row = change(route.id, route.path + "/conclusion", body)
@@ -119,7 +118,7 @@ fun FieldModel.decide(seq: Int, accept: Boolean) {
                     record.obj("session").id == screen.id
             ) {
                 runCatching { reconcileRepair() }
-                    .onFailure { error = it.message ?: "Review the visit in Sync." }
+                    .onFailure { error = it.message ?: VisitStrings.reviewSync }
                 revision++
             } else if (generation == workspace.epoch && route == screen && !busy) {
                 val latest = runCatching { workspace.cached(screen.path) }.getOrNull()
@@ -137,7 +136,7 @@ fun FieldModel.decide(seq: Int, accept: Boolean) {
         }
         val review = workspace.currentDecision(screen, job)
         record = workspace.cached(screen.path)
-        if (pending != null) notice = "Decision saved on this phone. Waiting to sync."
+        if (pending != null) notice = VisitStrings.decisionSaved
         if (accept && acceptedProposal(review.visit)?.int("seq") == seq)
             open(review.target, review = review)
     }

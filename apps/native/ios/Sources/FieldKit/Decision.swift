@@ -6,7 +6,7 @@ struct RepairStart {
     var target: Route { Route(.repair, job.id, job.str("asset_id"), job.int("version")) }
 }
 
-private let changedConclusion = ServiceError("The visit or assignment changed. Check the work order and try again.")
+private let changedConclusion = ServiceError(VisitStrings.changed)
 
 extension Workspace {
     func currentDecision(_ route: Route, _ original: Record) throws -> RepairStart {
@@ -40,7 +40,7 @@ extension Workspace {
         var body: Record = ["event_id": uuid7(), "card_seq": seq, "decision": accept ? "accept" : "reject"]
         if !accept {
             let reason = fields[StepDraft(seq).rejection]?.trimmed ?? ""
-            guard !reason.isEmpty else { throw ServiceError("Enter a reason to continue.") }
+            guard !reason.isEmpty else { throw ServiceError(VisitStrings.reasonRequired) }
             body["reason"] = reason
         }
         let row = change(route.id, route.path + "/conclusion", body)
@@ -106,7 +106,7 @@ extension FieldModel {
             }
             let review = try workspace.currentDecision(screen, job)
             record = try workspace.cached(screen.path)
-            if pending != nil { notice = "Decision saved on this phone. Waiting to sync." }
+            if pending != nil { notice = VisitStrings.decisionSaved }
             if accept && acceptedProposal(review.visit)?.int("seq") == seq {
                 try await open(review.target, review: review)
             }

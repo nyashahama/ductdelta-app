@@ -59,15 +59,12 @@ fun Workspace.queueProposalFeedback(
 ): Record {
     val current = currentDecision(route, job)
     if (!assignedWork(job, profile.obj("user").id) || proposalFeedback(current.visit) != target)
-        throw ServiceError(
-            0,
-            "The suggestion changed. Review the current visit before sending feedback.",
-        )
+        throw ServiceError(0, VisitStrings.suggestionChanged)
     val reason = fields[target.reason].orEmpty()
     val note = fields[target.note].orEmpty().trim()
-    if (reason !in ProposalFeedback.reasons) throw ServiceError(0, "Choose a reason.")
+    if (reason !in ProposalFeedback.reasons) throw ServiceError(0, EndVisitStrings.chooseReason)
     if (note.codePointCount(0, note.length) > 1000 || '\u0000' in note)
-        throw ServiceError(0, "Check the feedback details. Use up to 1,000 characters.")
+        throw ServiceError(0, VisitStrings.feedbackLimit)
     // A queued citation issue must never prevent an urgent safety stop.
     if (
         queue.any { row ->
@@ -79,7 +76,7 @@ fun Workspace.queueProposalFeedback(
                 payload.str("reason") == reason
         }
     )
-        throw ServiceError(0, "Feedback for this reason is already waiting to sync.")
+        throw ServiceError(0, VisitStrings.duplicateFeedback)
     val row =
         event(
             route.id,
@@ -108,7 +105,7 @@ fun FieldModel.sendProposalFeedback(target: ProposalFeedback) {
             return@perform
         val row = workspace.queueProposalFeedback(screen, currentWork, target, fields)
         fields = target.remaining(fields)
-        notice = "Feedback saved on this phone. Waiting to sync."
+        notice = VisitStrings.feedbackSaved
         finishSave(listOf(row), screen)
     }
 }

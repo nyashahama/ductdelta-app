@@ -70,7 +70,7 @@ struct ReadingInstrument: View {
             let correction = meterCorrection(raw, number)
             display(spec, number, correction)
             if help {
-                action("Return to keypad", primary: false) { help = false }
+                action(ReadingStrings.keypad, primary: false) { help = false }
                 ForEach(card.strings("safety"), id: \.self) { warning($0) }
                 heading(card.str("title"))
                 copy(card.str("instruction"), .ink, 17)
@@ -84,14 +84,14 @@ struct ReadingInstrument: View {
                 controls(spec, visibleUnit)
                 keypad(visibleUnit)
                 if unusual {
-                    warning("Outside the usual range. Check the meter and unit.")
+                    warning(ReadingStrings.unusual)
                 } else if let correction {
                     warning(correction.explanation, danger: true)
                 }
                 if !m.draftWriteFailed { submit(spec, number, unusual) }
             }
         } else {
-            warning("The expected unit is unavailable. Return to the visit and check the step.", danger: true)
+            warning(ReadingStrings.unavailable, danger: true)
         }
     }
 
@@ -110,7 +110,7 @@ struct ReadingInstrument: View {
                 .lineLimit(1).minimumScaleFactor(0.35).foregroundStyle(.white)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: short ? 36 : size > .xLarge ? 58 : 48)
-                .accessibilityLabel(raw.isEmpty ? "No reading" : raw + " " + spec.label)
+                .accessibilityLabel(raw.isEmpty ? ReadingStrings.empty : raw + " " + spec.label)
             if let scale = meterScale(expected, unit, number) {
                 ScaleMarks(scale: scale, dial: !compact)
                 rangeDisplay(scale, spec.label, correction)
@@ -123,7 +123,7 @@ struct ReadingInstrument: View {
     @ViewBuilder private func rangeDisplay(_ scale: MeterScale, _ label: String, _ correction: MeterCorrection?)
         -> some View
     {
-        let range = "Expected " + scale.expected(label)
+        let range = ReadingStrings.expected(scale.expected(label))
         let comparison = correction?.hint ?? scale.comparison(label)
         let color: Color = correction != nil ? .dangerOnNavy : (scale.outside ? Color(rgb: 0xFFCE88) : .accentMint)
         // Choose the number of rows before entry so a changing difference never moves the keys.
@@ -133,13 +133,13 @@ struct ReadingInstrument: View {
             copy(comparison, color, 16, true)
         } else {
             let prefix = inline ? range : ""
-            let prompt = !inline && scale.reading == nil ? "Enter the meter value" : ""
+            let prompt = !inline && scale.reading == nil ? ReadingStrings.enter : ""
             let full = [prefix, comparison.fallback(prompt)].joinedNonEmpty()
             let above = (scale.reading ?? scale.target) > scale.target
-            let status = above ? "Above range" : "Below range"
-            let brief = above ? "High" : "Low"
+            let status = above ? ReadingStrings.above : ReadingStrings.below
+            let brief = above ? ReadingStrings.high : ReadingStrings.low
             ZStack(alignment: .leading) {
-                Text("Within range").hidden()
+                Text(ReadingStrings.within).hidden()
                 ViewThatFits(in: .horizontal) {
                     Text(full).fixedSize()
                     Text(scale.outside ? [prefix, status].joinedNonEmpty() : full).fixedSize()
@@ -177,7 +177,7 @@ struct ReadingInstrument: View {
                     Image(systemName: "chevron.down").font(.caption)
                 }.padding(.horizontal, 6).frame(minWidth: 48, minHeight: 48)
                     .foregroundStyle(.white).background(Color.cobalt, in: Capsule())
-            }.accessibilityLabel("Change unit").accessibilityValue(m.specs[unit]?.label ?? unit)
+            }.accessibilityLabel(ReadingStrings.changeUnit).accessibilityValue(m.specs[unit]?.label ?? unit)
         }
     }
 
@@ -195,19 +195,20 @@ struct ReadingInstrument: View {
                 } label: {
                     Image(systemName: direction < 0 ? "minus" : "plus").frame(width: 48, height: 48).contentShape(
                         Rectangle())
-                }.accessibilityLabel(direction < 0 ? "Decrease reading" : "Increase reading").disabled(!enabled)
+                }.accessibilityLabel(direction < 0 ? ReadingStrings.decrease : ReadingStrings.increase).disabled(
+                    !enabled)
             }
             Button {
                 help = true
             } label: {
                 Image(systemName: "info.circle").frame(width: 48, height: 48).contentShape(Rectangle())
             }
-            .accessibilityLabel("Step help")
+            .accessibilityLabel(ReadingStrings.help)
             Button {
                 changeValue(String(raw.dropLast()), visibleUnit)
             } label: {
                 Image(systemName: "delete.left").frame(width: 48, height: 48).contentShape(Rectangle())
-            }.accessibilityLabel("Delete last digit").disabled(raw.isEmpty)
+            }.accessibilityLabel(ReadingStrings.delete).disabled(raw.isEmpty)
         }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
@@ -221,7 +222,7 @@ struct ReadingInstrument: View {
                         .frame(maxWidth: .infinity, minHeight: 64).background(
                             Color.mist, in: RoundedRectangle(cornerRadius: 14))
                 }.buttonStyle(.plain).accessibilityLabel(
-                    digit == "±" ? "Change sign" : digit == "." ? "Decimal point" : String(digit))
+                    digit == "±" ? ReadingStrings.sign : digit == "." ? ReadingStrings.decimal : String(digit))
             }
         }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
@@ -245,10 +246,10 @@ struct ReadingInstrument: View {
             m.submit(event(m.route.id, "reading", payload), Route(.visit, m.route.id, m.route.context))
         }
         if unusual {
-            Confirm("Confirm unusual reading", "Record \(displayed) \(spec.label) outside the usual range?", save)
+            Confirm(ReadingStrings.unusualTitle, ReadingStrings.unusualQuestion(displayed, spec.label), save)
                 .id(displayed + visibleUnit)
         } else {
-            action("Save reading", enabled: number != nil, save)
+            action(ReadingStrings.save, enabled: number != nil, save)
                 .accessibilityHint(displayed.isEmpty ? "" : displayed + " " + spec.label)
         }
     }

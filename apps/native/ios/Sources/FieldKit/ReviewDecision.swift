@@ -7,10 +7,10 @@ struct ReviewDecision {
     init(_ report: Record) {
         let lead = report.str("outcome_source") == "lead"
         switch report.str("outcome") {
-        case "held" where lead: label = "Lead confirmed fix held"
-        case "callback": label = lead ? "Confirmed callback" : "Possible callback"
-        case "pending": label = "Waiting on outcome"
-        default: label = "Outcome unknown"
+        case "held" where lead: label = ReportStrings.held
+        case "callback": label = lead ? ReportStrings.confirmedCallback : ReportStrings.possibleCallback
+        case "pending": label = ReportStrings.waitingOutcome
+        default: label = ReportStrings.unknownOutcome
         }
         let date = report.str("reviewed_at")
         reviewedAt = reportTime(date) == nil ? nil : date

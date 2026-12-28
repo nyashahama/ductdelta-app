@@ -11,7 +11,7 @@ extension Workspace {
     func closeEvidence(_ route: Route, _ displayed: Record) throws -> CloseEvidence {
         try expireIfNeeded()
         let changed = ServiceError(
-            "The assignment, equipment or visit changed. Return to the work order to review it.")
+            ReportStrings.assignmentChanged)
         guard signedIn, !updateRequired, route.page == .repair, route.id == displayed.id else { throw changed }
         if displayed.flag("pending") {
             guard firstUnitRepairRoute(displayed, closing: true) == route else { throw changed }
@@ -66,10 +66,10 @@ extension FieldModel {
             try workspace.saveDraft(route.draft, fields: reviewed)
         }
         if latest.refused {
-            throw ServiceError("A visit change needs attention. Review it in Sync before closing this job.")
+            throw ServiceError(ReportStrings.visitConflict)
         }
         if changed {
-            throw ServiceError("The visit changed. Review the evidence and choose the service result again.")
+            throw ServiceError(ReportStrings.evidenceChanged)
         }
     }
 }

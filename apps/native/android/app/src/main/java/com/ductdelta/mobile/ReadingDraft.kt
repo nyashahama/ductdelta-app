@@ -62,7 +62,7 @@ fun queueReadingDraft(row: Record, source: Route?, fields: Record?, edits: Recor
         source.page == Page.READING &&
             (source.id != row.str("resource_id") || source.version != card)
     )
-        throw ServiceError(0, "The check changed. Return to the visit.")
+        throw ServiceError(0, CommonStrings.checkChanged)
     if (card == null || source.id != row.str("resource_id") || source.context.isBlank()) return row
     val key = Route(Page.READING, source.id, source.context, card).draft
     if (source.page == Page.READING && fields != null)

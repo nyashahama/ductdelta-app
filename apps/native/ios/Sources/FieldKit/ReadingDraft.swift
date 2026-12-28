@@ -35,7 +35,7 @@ func queueReadingDraft(_ row: Record, _ source: Route?, _ fields: Record?, _ edi
     guard let source, [Page.visit, .reading].contains(source.page) else { return row }
     let card = meterCard(row)
     if source.page == .reading && (source.id != row.str("resource_id") || source.version != card) {
-        throw ServiceError("The check changed. Return to the visit.")
+        throw ServiceError(CommonStrings.checkChanged)
     }
     guard let card, source.id == row.str("resource_id"), !source.context.trimmed.isEmpty else { return row }
     let key = Route(.reading, source.id, source.context, card).draft

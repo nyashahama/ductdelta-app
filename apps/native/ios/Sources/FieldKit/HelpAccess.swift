@@ -3,7 +3,7 @@ import Foundation
 extension Workspace {
     /// A saved draft names a session, but it doesn't establish who can work on it.
     func loadHelp(_ id: String) async throws -> Record {
-        let changed = ServiceError("Check the assignment, unit and visit before asking a lead.", status: 403)
+        let changed = ServiceError(LeadStrings.checkVisit, status: 403)
         guard validReportSession(id) else { throw changed }
         let generation = epoch
         let user = profile.obj("user").id

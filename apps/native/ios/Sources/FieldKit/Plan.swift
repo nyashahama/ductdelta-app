@@ -1,8 +1,9 @@
 import Foundation
 
 let outcomes = [
-    ("awaiting_part", "Waiting for a part"), ("awaiting_approval", "Waiting for approval"),
-    ("temporary", "Temporary work"), ("unable_to_verify", "Unable to verify"), ("needs_lead", "Lead review needed"),
+    ("awaiting_part", PlanStrings.part), ("awaiting_approval", PlanStrings.approval),
+    ("temporary", PlanStrings.temporary), ("unable_to_verify", ReportStrings.unverified),
+    ("needs_lead", PlanStrings.needsLead),
 ]
 
 let planFields = ["result", "summary", "next_action", "update_by", "owner_id"]
@@ -56,7 +57,7 @@ func customerPlanText(_ state: Record, _ id: String, _ asset: String, _ today: S
         let date = planDate(plan.str("update_by")), date >= today,
         let result = outcomes.first(where: { $0.0 == plan.str("result") })?.1
     else { return nil }
-    return "\(result). \(plan.str("summary"))\nNext step: \(plan.str("next_action"))\nWe’ll update you by \(date)."
+    return PlanStrings.customerMessage(result, plan.str("summary"), plan.str("next_action"), date)
 }
 
 extension Workspace {
@@ -85,7 +86,7 @@ extension Workspace {
         let job = state.obj("job")
         let pending = state.obj("pending")
         guard job.id == jobID, pending.isEmpty || pending.str("job_id") == jobID else {
-            throw ServiceError("The follow-up belongs to another job.")
+            throw ServiceError(PlanStrings.wrongJob)
         }
         // The follow-up omits the session. Use the matching visit only to check
         // the queue, keeping the office job and promise intact for comparison.
@@ -128,7 +129,7 @@ extension FieldModel {
             if shown.page == .job { results = fresh } else { record = fresh }
             guard samePlan(state, fresh), let update = customerPlanText(fresh, shown.id, asset, companyDay()) else {
                 editingPlan = false
-                notice = "The follow-up changed. Review it before copying."
+                notice = PlanStrings.changed
                 return
             }
             copyResult = CopyFeedback(target: .followUp, copied: copy(update))

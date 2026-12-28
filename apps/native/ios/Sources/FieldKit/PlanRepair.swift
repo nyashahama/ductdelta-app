@@ -46,7 +46,7 @@ extension Workspace {
         let submitted = drafts.obj(route.draft)
         guard route.page == .plan, !key.isEmpty, submitted.str("_key") == key, Set(body.keys) == Set(planFields)
         else {
-            throw ServiceError("Review your follow-up before saving.")
+            throw ServiceError(PlanStrings.review)
         }
         let source = Route(.repair, route.id, route.context, route.version)
         let form = drafts.obj(source.draft)
@@ -60,7 +60,7 @@ extension Workspace {
         guard planReceipt(receipt, route.id, route.context, route.version),
             drafts[route.draft] as? [String: String] == submitted as? [String: String]
         else {
-            throw ServiceError("Couldn’t verify the follow-up.")
+            throw ServiceError(PlanStrings.unconfirmed)
         }
         try saveDraft(route.draft, fields: nil)
     }

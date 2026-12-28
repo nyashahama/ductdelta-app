@@ -138,7 +138,7 @@ extension FieldModel {
                     screen, currentWork, edit, fields, specs, shown: shown, confirmed: confirmed)
             else {
                 record = try workspace.cached(screen.path)
-                error = "Couldn’t save this correction. Review the visit and your unsent edit."
+                error = CorrectionStrings.saveFailed
                 return
             }
             editingResult = nil

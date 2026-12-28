@@ -174,7 +174,7 @@ fun FieldModel.saveCorrection(
             workspace.queueCorrection(screen, currentWork, edit, fields, specs, shown, confirmed)
         if (row == null) {
             record = workspace.cached(screen.path)
-            error = "Couldn’t save this correction. Review the visit and your unsent edit."
+            error = CorrectionStrings.saveFailed
             return@perform
         }
         editingResult = null

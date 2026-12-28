@@ -10,10 +10,11 @@ class ReviewDecision(report: Record) {
         val lead = report.str("outcome_source") == "lead"
         label =
             when (report.str("outcome")) {
-                "held" -> if (lead) "Lead confirmed fix held" else "Outcome unknown"
-                "callback" -> if (lead) "Confirmed callback" else "Possible callback"
-                "pending" -> "Waiting on outcome"
-                else -> "Outcome unknown"
+                "held" -> if (lead) ReportStrings.held else ReportStrings.unknownOutcome
+                "callback" ->
+                    if (lead) ReportStrings.confirmedCallback else ReportStrings.possibleCallback
+                "pending" -> ReportStrings.waitingOutcome
+                else -> ReportStrings.unknownOutcome
             }
     }
 }

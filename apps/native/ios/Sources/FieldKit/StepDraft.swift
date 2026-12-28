@@ -39,10 +39,10 @@ extension Workspace {
     {
         let current = try currentDecision(route, job)
         guard shown.draft.report(shown.kind, current.visit, fields) == shown else {
-            throw ServiceError("The check or details changed. Review the visit before submitting.")
+            throw ServiceError(VisitStrings.changedBeforeSubmit)
         }
         guard shown.note.unicodeScalars.count <= 1000, !shown.note.utf8.contains(0) else {
-            throw ServiceError("Check the details. Use up to 1,000 characters.")
+            throw ServiceError(VisitStrings.detailsLimit)
         }
         var payload: Record = ["for_card_seq": shown.draft.seq, "reason": shown.reason]
         if !shown.note.isEmpty { payload["note"] = shown.note }
@@ -83,8 +83,9 @@ func unsentStepFields(_ fields: [String: String], _ card: Record?, _ proposal: P
     }
     if let proposal { current.formUnion([proposal.reason, proposal.note]) }
     let labels = [
-        ("skip", "Skip"), ("feedback", "Feedback"), ("why", "Details"), ("reason", "Reason for rejecting"),
-        ("proposal-reason", "Proposal feedback"), ("proposal-note", "Proposal details"),
+        ("skip", VisitStrings.skip), ("feedback", VisitStrings.feedback), ("why", VisitStrings.details),
+        ("reason", VisitStrings.rejectReason),
+        ("proposal-reason", VisitStrings.proposalFeedback), ("proposal-note", VisitStrings.proposalDetails),
     ]
     let sequences = Set(fields.keys.compactMap { $0.split(separator: "-").last.flatMap { Int($0) } }).union([0])
     return sequences.sorted().compactMap { seq in

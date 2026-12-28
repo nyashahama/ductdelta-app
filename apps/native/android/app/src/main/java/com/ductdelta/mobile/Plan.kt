@@ -5,11 +5,11 @@ import java.time.LocalDate
 
 val outcomes =
     listOf(
-        "awaiting_part" to "Waiting for a part",
-        "awaiting_approval" to "Waiting for approval",
-        "temporary" to "Temporary work",
-        "unable_to_verify" to "Unable to verify",
-        "needs_lead" to "Lead review needed",
+        "awaiting_part" to PlanStrings.part,
+        "awaiting_approval" to PlanStrings.approval,
+        "temporary" to PlanStrings.temporary,
+        "unable_to_verify" to ReportStrings.unverified,
+        "needs_lead" to PlanStrings.needsLead,
     )
 
 val planFields = listOf("result", "summary", "next_action", "update_by", "owner_id")
@@ -65,12 +65,7 @@ fun customerUpdate(state: Record, id: String, asset: String, today: String): Str
     val date = planDate(plan.str("update_by")) ?: return null
     if (date < today) return null
     val result = outcomes.toMap()[plan.str("result")] ?: return null
-    return result +
-        ". " +
-        plan.str("summary") +
-        "\nNext step: " +
-        plan.str("next_action") +
-        "\nWe’ll update you by $date."
+    return PlanStrings.customerMessage(result, plan.str("summary"), plan.str("next_action"), date)
 }
 
 fun FieldModel.companyDay(offset: Long = 0) = LocalDate.now(zone).plusDays(offset).toString()
@@ -112,7 +107,7 @@ suspend fun Workspace.followUp(jobID: String, local: Record? = null): Record {
     val job = state.obj("job")
     val pending = state.obj("pending")
     if (job.id != jobID || (pending.length() != 0 && pending.str("job_id") != jobID))
-        throw ServiceError(0, "The follow-up belongs to another job.")
+        throw ServiceError(0, PlanStrings.wrongJob)
     // The follow-up omits the session. Use the matching visit only to check
     // the queue, keeping the office job and promise intact for comparison.
     val saved = local ?: cached("/jobs/$jobID")
@@ -145,7 +140,7 @@ fun FieldModel.recheckPlan(state: Record, copy: (String) -> Boolean) {
             val update = customerUpdate(fresh, shown.id, asset, companyDay())
             if (!samePlan(state, fresh) || update == null) {
                 editingPlan = false
-                notice = "The follow-up changed. Review it before copying."
+                notice = PlanStrings.changed
                 return@perform
             }
             copyResult = CopyFeedback(CopyTarget.FOLLOW_UP, copy(update))

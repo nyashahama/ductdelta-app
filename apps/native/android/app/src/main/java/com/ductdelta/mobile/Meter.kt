@@ -45,11 +45,8 @@ fun formatReading(value: Double): String {
 }
 
 internal enum class MeterCorrection(val hint: String, val explanation: String) {
-    EXTRA_DIGIT(
-        "Delete extra digit",
-        "Use at most 15 digits. Delete the extra digit before saving.",
-    ),
-    INVALID("Check value and unit", "Check the value and unit."),
+    EXTRA_DIGIT(ReadingStrings.deleteExtra, ReadingStrings.digitLimit),
+    INVALID(ReadingStrings.checkValue, CorrectionStrings.checkValue),
 }
 
 internal fun meterCorrection(raw: String, value: Double?): MeterCorrection? =
@@ -103,10 +100,11 @@ data class MeterScale(
 
     fun comparison(label: String): String {
         if (reading == null || tolerance == null) return ""
-        if (!outside) return "Within range"
+        if (!outside) return ReadingStrings.within
         val difference = max(0.0, abs(reading - target) - offset)
-        val amount = if (difference < 0.0005) "Less than 0.001" else formatReading(difference)
-        return amount + " $label " + if (reading > target) "above range" else "below range"
+        val amount = if (difference < 0.0005) ReadingStrings.tiny else formatReading(difference)
+        return if (reading > target) ReadingStrings.aboveRange(amount, label)
+        else ReadingStrings.belowRange(amount, label)
     }
 }
 

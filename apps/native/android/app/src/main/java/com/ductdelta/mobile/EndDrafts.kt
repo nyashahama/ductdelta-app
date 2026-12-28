@@ -67,7 +67,7 @@ fun Workspace.bindEnding(row: Record, source: Route?, edits: Record): Record {
                 else -> null
             }
         if (formJob != null && known.isNotEmpty() && known != formJob)
-            throw ServiceError(0, "Check the work order before ending this visit.")
+            throw ServiceError(0, EndVisitStrings.checkJob)
         job = known.ifEmpty { formJob.orEmpty() }
     }
     if (!validReportSession(job)) return row

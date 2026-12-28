@@ -104,7 +104,9 @@ private fun MeterUnits(choices: Map<String, UnitSpec>, unit: String, select: (St
             Row(
                 Modifier.clip(pill)
                     .background(Blue)
-                    .clickable(role = Role.Button, onClickLabel = "Change unit") { expanded = true }
+                    .clickable(role = Role.Button, onClickLabel = ReadingStrings.changeUnit) {
+                        expanded = true
+                    }
                     .heightIn(min = 48.dp)
                     .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -142,7 +144,7 @@ private fun MeterRange(
     short: Boolean,
     help: Boolean,
 ) {
-    val range = "Expected " + scale.expected(label)
+    val range = ReadingStrings.expected(scale.expected(label))
     val comparison = correction?.hint ?: scale.comparison(label)
     val color =
         when {
@@ -160,11 +162,11 @@ private fun MeterRange(
     val inline = compact && density.fontScale <= 1.15f && range.length <= 24
     val tight = short && density.fontScale <= 1.15f
     val prefix = if (inline) range else ""
-    val prompt = if (!inline && scale.reading == null) "Enter the meter value" else ""
+    val prompt = if (!inline && scale.reading == null) ReadingStrings.enter else ""
     val full = joined(prefix, comparison.ifEmpty { prompt })
     val above = (scale.reading ?: scale.target) > scale.target
-    val status = if (above) "Above range" else "Below range"
-    val brief = if (above) "High" else "Low"
+    val status = if (above) ReadingStrings.above else ReadingStrings.below
+    val brief = if (above) ReadingStrings.high else ReadingStrings.low
     val size = if (inline) 13.sp else if (tight) 11.sp else 16.sp
     val style =
         TextStyle(
@@ -229,8 +231,8 @@ fun FieldModel.Reading(card: Record) {
     val unit = field("unit").ifBlank { preferred }
     val spec = compatible[unit]
     if (spec == null) {
-        Alert("The expected unit is unavailable. Return to the visit and check the step.", true)
-        Action("Back to visit") { back() }
+        Alert(ReadingStrings.unavailable, true)
+        Action(CorrectionStrings.back) { back() }
         return
     }
     val raw = field("reading")
@@ -264,7 +266,7 @@ fun FieldModel.Reading(card: Record) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (short) {
                     IconButton({ if (help) help = false else back() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = White)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, CommonStrings.back, tint = White)
                     }
                 }
                 Column(
@@ -310,7 +312,8 @@ fun FieldModel.Reading(card: Record) {
                             Modifier.semantics {
                                 liveRegion = LiveRegionMode.Polite
                                 contentDescription =
-                                    if (raw.isEmpty()) "No reading" else "$raw ${spec.label}"
+                                    if (raw.isEmpty()) ReadingStrings.empty
+                                    else "$raw ${spec.label}"
                             },
                             style =
                                 TextStyle(
@@ -347,17 +350,20 @@ fun FieldModel.Reading(card: Record) {
                     modifier =
                         Modifier.semantics {
                             contentDescription =
-                                if (direction < 0) "Decrease reading" else "Increase reading"
+                                if (direction < 0) ReadingStrings.decrease
+                                else ReadingStrings.increase
                         },
                 ) {
                     Copy(if (direction < 0) "−" else "+", if (enabled) Blue else Muted, 22, true)
                 }
             }
-            IconButton({ help = true }) { Icon(Icons.Default.Info, "Step help", tint = Blue) }
+            IconButton({ help = true }) {
+                Icon(Icons.Default.Info, ReadingStrings.help, tint = Blue)
+            }
             IconButton({ changeValue(field("reading").dropLast(1)) }, enabled = raw.isNotEmpty()) {
                 Icon(
                     Icons.Default.Clear,
-                    "Delete last digit",
+                    ReadingStrings.delete,
                     tint = if (raw.isEmpty()) Muted else Blue,
                 )
             }
@@ -371,8 +377,8 @@ fun FieldModel.Reading(card: Record) {
                                 .clip(rounded)
                                 .background(Mist)
                                 .semantics {
-                                    if (digit == '±') contentDescription = "Change sign"
-                                    if (digit == '.') contentDescription = "Decimal point"
+                                    if (digit == '±') contentDescription = ReadingStrings.sign
+                                    if (digit == '.') contentDescription = ReadingStrings.decimal
                                 }
                                 .clickable(role = Role.Button) {
                                     changeValue(pressMeterKey(field("reading"), digit))
@@ -389,7 +395,7 @@ fun FieldModel.Reading(card: Record) {
     }
     if (help) {
         BackHandler { help = false }
-        Action("Return to keypad", false) { help = false }
+        Action(ReadingStrings.keypad, false) { help = false }
         card.strings("safety").forEach { Alert(it) }
         Heading(card.str("title"))
         Copy(card.str("instruction"), Ink, 17)
@@ -403,7 +409,7 @@ fun FieldModel.Reading(card: Record) {
         return
     }
     when {
-        unusual -> Alert("Outside the usual range. Check the meter and unit.")
+        unusual -> Alert(ReadingStrings.unusual)
         correction != null -> Alert(correction.explanation, true)
     }
     if (draftWriteFailed) return
@@ -431,10 +437,10 @@ fun FieldModel.Reading(card: Record) {
     if (unusual)
         key(raw, unit) {
             Confirm(
-                "Confirm unusual reading",
-                "Record $raw " + spec.label + " outside the usual range?",
+                ReadingStrings.unusualTitle,
+                ReadingStrings.unusualQuestion(raw, spec.label),
                 confirm = saveReading,
             )
         }
-    else Action("Save reading", enabled = number != null, onClick = saveReading)
+    else Action(ReadingStrings.save, enabled = number != null, onClick = saveReading)
 }

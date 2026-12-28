@@ -2,10 +2,10 @@ package com.ductdelta.mobile
 
 val endReasons =
     listOf(
-        "fixed_without_app" to "Fixed without guidance",
-        "wrong_asset" to "Wrong unit",
-        "escalated" to "Contacted a lead",
-        "other" to "Other",
+        "fixed_without_app" to EndVisitStrings.fixed,
+        "wrong_asset" to EndVisitStrings.wrongUnit,
+        "escalated" to EndVisitStrings.escalated,
+        "other" to EndVisitStrings.other,
     )
 
 data class EndRequest(val reason: String, val note: String)
@@ -50,33 +50,23 @@ data class VisitEnding(
     val note = fields["endNote"].orEmpty().trim()
     val problem =
         when {
-            endReason(reason).isEmpty() -> "Choose a reason."
-            '\u0000' in note -> "Remove the unsupported character."
-            note.codePointCount(0, note.length) > 2000 -> "Use up to 2,000 characters."
+            endReason(reason).isEmpty() -> EndVisitStrings.chooseReason
+            '\u0000' in note -> CommonStrings.unsupported
+            note.codePointCount(0, note.length) > 2000 -> CommonStrings.tooLong
             else -> ""
         }
     private val losses = buildList {
         val pages = drafts.keys.mapNotNull { Route.fromDraft(it)?.page }
-        if (Page.REPAIR in pages) add("repair report")
-        if (Page.READING in pages) add("reading")
+        if (Page.REPAIR in pages) add(EndVisitStrings.repairReport)
+        if (Page.READING in pages) add(EndVisitStrings.reading)
         if (
             Page.VISIT in pages ||
                 fields.any { it.key !in listOf("end", "endNote") && it.value.isNotBlank() }
         )
-            add("observation")
+            add(EndVisitStrings.observation)
     }
-    val label = if (losses.isEmpty()) "End diagnosis" else "End and discard drafts"
-    val detail =
-        endReason(reason) +
-            ". The job stays open." +
-            if (losses.isEmpty()) " Guided checks for this visit will end."
-            else {
-                val list =
-                    losses.dropLast(1).joinToString(", ") +
-                        (if (losses.size > 1) " and " else "") +
-                        losses.last()
-                " Once the server confirms, this phone will delete the unsent $list drafts for this visit."
-            }
+    val label = if (losses.isEmpty()) VisitStrings.end else EndVisitStrings.discard
+    val detail = EndVisitStrings.detail(endReason(reason), losses)
 }
 
 fun Workspace.queueEnd(review: VisitEnding): Record {
@@ -101,7 +91,7 @@ fun Workspace.queueEnd(review: VisitEnding): Record {
                     epoch,
                 )
     )
-        throw ServiceError(0, "The visit or draft changed. Review it before ending the diagnosis.")
+        throw ServiceError(0, EndVisitStrings.changed)
     val body = obj("reason" to review.reason, "event_id" to uuid7())
     if (review.note.isNotEmpty()) body.put("note", review.note)
     enqueue(listOf(change(target.id, route.path + "/abandon", body)))

@@ -32,13 +32,13 @@ extension Workspace {
     ) throws -> Record {
         let current = try currentDecision(route, job)
         guard assignedWork(job, profile.obj("user").id), proposalFeedback(current.visit) == target else {
-            throw ServiceError("The suggestion changed. Review the current visit before sending feedback.")
+            throw ServiceError(VisitStrings.suggestionChanged)
         }
         let reason = fields[target.reason] ?? ""
         let note = fields[target.note]?.trimmed ?? ""
-        guard ProposalFeedback.reasons.contains(reason) else { throw ServiceError("Choose a reason.") }
+        guard ProposalFeedback.reasons.contains(reason) else { throw ServiceError(EndVisitStrings.chooseReason) }
         guard note.unicodeScalars.count <= 1000, !note.utf8.contains(0) else {
-            throw ServiceError("Check the feedback details. Use up to 1,000 characters.")
+            throw ServiceError(VisitStrings.feedbackLimit)
         }
         // A queued citation issue must never prevent an urgent safety stop.
         guard
@@ -48,7 +48,7 @@ extension Workspace {
                 return row.str("resource_id") == route.id && body.str("kind") == "feedback"
                     && payload.int("for_card_seq") == target.seq && payload.str("reason") == reason
             })
-        else { throw ServiceError("Feedback for this reason is already waiting to sync.") }
+        else { throw ServiceError(VisitStrings.duplicateFeedback) }
         var payload: Record = ["for_card_seq": target.seq, "reason": reason, "request_alternative": false]
         if !note.isEmpty { payload["note"] = note }
         let row = event(route.id, "feedback", payload)
@@ -68,7 +68,7 @@ extension FieldModel {
             else { return }
             let row = try workspace.queueProposalFeedback(screen, currentWork, target, fields)
             fields = target.remaining(fields)
-            notice = "Feedback saved on this phone. Waiting to sync."
+            notice = VisitStrings.feedbackSaved
             try await finishSave([row], screen)
         }
     }
