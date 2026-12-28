@@ -283,12 +283,19 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   In the read-only log, distinguish **At diagnosis** from **Current unit**.
   With no snapshot, show the linked unit only for the assigned, matching active
   visit. An ended visit never inherits today's unit.
-- Offer Skip this check and Report a concern together. Show one set of
-  reasons and one submit action at a time. Switching between them must
+- Offer Skip this check and Report a concern together. Mark the selected
+  task with a check and border, separately from the reason choices. Give
+  both tasks equal space. Stack them when larger type or a narrow screen
+  needs more room. Show one set of reasons and one submit action at a time. Switching between them must
   neither queue a change nor erase the optional details for this step.
   When the form reopens, prioritize a safety concern saved for this step.
   Explain before sending that a safety stop ends guided checks for the
   visit and does not contact a lead. Apply the stop as soon as it is saved.
+  A selected reason is still a draft until the technician sends it. Warn
+  before ending the diagnosis or closing a repair if that would discard an
+  unsent safety concern. Check the visit and job together. Never interpret
+  an answer or note as a safety code. Keep private details out of the
+  confirmation. Cancelling the confirmation leaves the draft intact.
 - In the visit log, keep each decision with its proposed cause when loading
   older entries. Mark an unsent decision as waiting. Distinguish a coded
   skip or feedback reason from a typed explanation for rejecting a diagnosis.

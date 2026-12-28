@@ -282,7 +282,10 @@ part count, reason for skipping a step, note and rejection explanation
 survive the round trip. Capture 98 shows the original note. On the new
 diagnosis, capture 99 shows the reasons for reporting a concern after the
 technician switches away from Skip this check. Browsing these options
-must leave the earlier repair draft and visit intact.
+must leave the earlier repair draft and visit intact. Both tours then
+select Unsafe suggestion, read the warning and leave it unsent. In
+capture 67, check that ending the diagnosis warns about both the unsent
+safety concern and the repair draft. Go back keeps the technician’s work.
 
 The seeded upgrade in both iPhone simulators and on Android 16 imports
 a visit photo with an expired upload, a new job draft, a refused creation
