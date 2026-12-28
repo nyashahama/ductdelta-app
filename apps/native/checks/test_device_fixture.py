@@ -41,6 +41,42 @@ class LostReplyTests(unittest.TestCase):
             response = connection.getresponse()
             return response.status, json.load(response)
 
+    def test_a_lead_receipt_waits_for_a_live_recheck_of_the_visit(self):
+        path = f"/sessions/{VISIT}/help"
+        job = "/v1/jobs/"+JOB
+        check, acknowledge, reply = ["/__field/"+p for p in ("await-reply", "acknowledge", "answer")]
+        def state():
+            return self.call("/v1"+path)[1]["requests"][0]
+        with patch.object(fixture, "routes", copy.deepcopy(fixture.routes)):
+            self.assertEqual(self.call(check)[0], 409)
+            self.assertEqual(self.call(acknowledge)[0], 409)
+            self.assertEqual(self.call(reply)[0], 409)
+            body = dict(id=fixture.record_id(985), recipient_id="lead", question="Review panel access")
+            with closing(HTTPConnection(*self.server.server_address, timeout=3)) as conn:
+                conn.request("POST", "/v1"+path, json.dumps(body),
+                             {"Authorization":"Bearer synthetic", "Content-Type":"application/json"})
+                self.assertEqual(conn.getresponse().status, 201)
+            self.assertEqual(state()["status"], "sent")
+            self.assertEqual(self.call("/__field/hold-job")[0], 200)
+            self.assertEqual(self.call(job, token="other")[0], 401)
+            self.assertEqual(self.call(acknowledge)[0], 409)
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                future = pool.submit(self.call, job)
+                try:
+                    self.assertEqual(self.call(check), (200, {"checking": True}))
+                    self.assertFalse(future.done())
+                    self.assertEqual(state()["status"], "sent")
+                    self.assertEqual(self.call(acknowledge), (200, {"acknowledged": True}))
+                    self.assertEqual(future.result()[0], 200)
+                finally:
+                    self.server.job_ready.set()
+            self.assertEqual(state()["status"], "acknowledged")
+            self.assertEqual(self.call(reply), (200, {"answered": True}))
+            self.assertEqual(state()["status"], "answered")
+            self.assertEqual(state()["reply"], "Call me to review the panel.")
+            self.assertEqual(self.call(acknowledge)[0], 409)
+            self.assertEqual(self.call(reply)[0], 409)
+
     def test_only_one_stop_crosses_the_offline_boundary(self):
         routes, log = copy.deepcopy((fixture.routes, fixture.events))
         result = "/__field/safety-result"

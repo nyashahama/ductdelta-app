@@ -583,6 +583,60 @@ final class FieldUITests: XCTestCase {
         alert.buttons["Save edits"].tap()
     }
 
+    private func checkLeadReply() throws {
+        let host = URL(string: "http://127.0.0.1:8787/__field/")!
+        func control(_ step: String, _ expected: [String: Bool]) throws {
+            let data = try Data(contentsOf: host.appendingPathComponent(step))
+            XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: data), expected)
+        }
+        func openHelp() {
+            let lead = reveal("Ask a lead")
+            ready(lead, "Ask a lead")
+            lead.tap()
+        }
+
+        // Stopping the check did not create a question. Only an explicit send can do that.
+        openHelp()
+        tap("Jo Field · Lead")
+        type("question", "Review panel access")
+        tap("Send question")
+        let sent = app.staticTexts["Waiting for acknowledgement."].firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 30))
+        _ = touchTarget("Cancel request")
+        try control("hold-job", ["ready": false, "requested": false])
+        try control("await-reply", ["checking": true])
+        XCTAssertTrue(app.staticTexts["Review panel access"].firstMatch.exists)
+        capture("103-waiting-lead")
+        tap("Cancel request")
+        let prompt = app.alerts["Cancel request?"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 10))
+        prompt.buttons["Go back"].tap()
+        XCTAssertTrue(sent.waitForExistence(timeout: 10))
+        try control("acknowledge", ["acknowledged": true])
+        XCTAssertTrue(app.staticTexts["Waiting for a reply."].firstMatch.waitForExistence(timeout: 30))
+        let ack = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Acknowledged ·"))
+        XCTAssertTrue(ack.firstMatch.exists)
+        capture("104-acknowledged")
+        try control("answer", ["answered": true])
+        let answer = app.staticTexts["Call me to review the panel."].firstMatch
+        // Wait across the real 20-second interval. Do not refresh manually.
+        XCTAssertTrue(answer.waitForExistence(timeout: 40))
+        XCTAssertFalse(app.buttons["Cancel request"].exists)
+        capture("105-lead-reply")
+        app.terminate()
+        try control("disconnect", ["connected": false])
+        app.launch()
+        tap("Review safety stop")
+        openHelp()
+        XCTAssertTrue(app.staticTexts["Saved replies"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(answer.waitForExistence(timeout: 10))
+        for action in ["Jo Field · Lead", "Cancel request", "Send question"] {
+            XCTAssertFalse(app.buttons[action].exists)
+        }
+        capture("106-saved-reply")
+        try control("reconnect", ["connected": true])
+    }
+
     private func checkSafetyStop() throws {
         func control(_ step: String, _ field: String, _ value: Bool) throws {
             let host = URL(string: "http://127.0.0.1:8787/__field/")!
@@ -1046,5 +1100,6 @@ final class FieldUITests: XCTestCase {
         tap("Back")
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
         try checkSafetyStop()
+        try checkLeadReply()
     }
 }

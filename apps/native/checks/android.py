@@ -34,9 +34,9 @@ def screen():
     return ET.fromstring(adb("exec-out","cat","/sdcard/field.xml"))
 
 
-def find(text, scroll=False, action=False, *, contains=False, snapshot=False):
+def find(text, scroll=False, action=False, *, contains=False, snapshot=False, attempts=None):
     nodes = []
-    for attempt in range(18 if scroll else 12):
+    for attempt in range(attempts or (18 if scroll else 12)):
         try:
             nodes = list(screen().iter("node"))
         except (ET.ParseError,subprocess.CalledProcessError):
@@ -110,13 +110,52 @@ def cold_day(connection):
     (out / (connection + "-startup.txt")).write_text(line + "\n")
 
 
+def check_control(step, **expected):
+    with urlopen("http://127.0.0.1:8787/__field/" + step, timeout=40) as response:
+        actual = json.load(response)
+    assert actual == expected, actual
+
+
+def check_lead_reply():
+    # Stopping an unsafe check did not send a request. Ask explicitly.
+    tap("Ask a lead", True)
+    tap("Jo Field · Lead", True)
+    type_field("Review%spanel%saccess")
+    tap("Send question", True)
+    find("Waiting for acknowledgement.")
+    find("Cancel request", True, action=True)
+    check_control("hold-job", ready=False, requested=False)
+    check_control("await-reply", checking=True)
+    find("Review panel access")
+    shot("103-waiting-lead")
+    tap("Cancel request")
+    find("Cancel request?")
+    tap("Go back")
+    find("Waiting for acknowledgement.")
+    check_control("acknowledge", acknowledged=True)
+    find("Waiting for a reply.")
+    find("Acknowledged ·", contains=True)
+    shot("104-acknowledged")
+    check_control("answer", answered=True)
+    answer = "Call me to review the panel."
+    # Wait across a real 20-second interval, without pulling to refresh.
+    replies = find(answer, snapshot=True, attempts=68)
+    assert not any(n.get("text") == "Cancel request" for n in replies)
+    shot("105-lead-reply")
+    shell("am force-stop", package)
+    check_control("disconnect", connected=False)
+    shell("am start -W -n", package + "/com.ductdelta.mobile.MainActivity")
+    tap("Review safety stop")
+    tap("Ask a lead", True)
+    find("Saved replies")
+    saved = find(answer, snapshot=True)
+    assert not any(n.get("text") in {"Cancel request", "Jo Field · Lead", "Send question"} for n in saved)
+    shot("106-saved-reply")
+    check_control("reconnect", connected=True)
+
+
 def check_safety_stop():
     """The warning must survive a cold start before and after the server records it."""
-    def control(step, field, value):
-        with urlopen("http://127.0.0.1:8787/__field/" + step, timeout=5) as response:
-            actual = json.load(response)
-        assert actual == {field: value}, actual
-
     def start():
         shell("am start -W -n", package + "/com.ductdelta.mobile.MainActivity")
         find("Your day")
@@ -140,21 +179,21 @@ def check_safety_stop():
     tap("Skip or report a concern", True)
     tap("Not safe to do", True)
     find("Stop and skip unsafe check", True, action=True)
-    control("disconnect", "connected", False)
+    check_control("disconnect", connected=False)
     tap("Stop and skip unsafe check")
     find("Offline · 1 waiting")
     shell("am force-stop", package)
-    control("safety-result", "recorded", False)
+    check_control("safety-result", recorded=False)
     start()
     find("Offline · 1 waiting")
     find("Review safety stop", action=True)
     shot("100-offline-stop")
     review("Safety report awaiting confirmation.", "101-unconfirmed-stop")
     shell("am force-stop", package)
-    control("reconnect", "connected", True)
+    check_control("reconnect", connected=True)
     start()
     review("Safety report recorded on this visit.", "102-recorded-stop")
-    control("safety-result", "recorded", True)
+    check_control("safety-result", recorded=True)
 
 
 def cold_saved_day():
@@ -1325,6 +1364,7 @@ find("Closed 16 Apr 2026, 09:15")
 tap("Back")
 find("Your day")
 check_safety_stop()
+check_lead_reply()
 
 
 # Exercise the actual earlier database schema after the normal clean-install tour.

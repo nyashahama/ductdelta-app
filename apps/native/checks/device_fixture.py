@@ -31,6 +31,7 @@ class DeviceServer(ThreadingHTTPServer):
         self.opened_saved = Event()
         self.day_ready = Event()
         self.day_ready.set()
+        self.reply_age = 0
         self.checking_job = Event()
         self.job_ready = Event()
         self.job_ready.set()
@@ -78,10 +79,40 @@ class DeviceHandler(Handler):
         self.close_connection = True
         gate.set()
 
+    def question_age(self):
+        return self.server.reply_age
+
+    def lead_action(self):
+        # The job is a parent read on the way to the answer. Pause it
+        # while the technician opens the cancellation prompt.
+        server = self.server
+        with self.change_lock:
+            messages = self.sample_history()["requests"]
+            pending = (len(messages) == 1 and messages[0]["question"] == "Review panel access"
+                       and messages[0]["status"] == "sent" and not server.job_ready.is_set())
+        if self.path.endswith("/await-reply"):
+            checking = pending and server.checking_job.wait(timeout=32) and not server.job_ready.is_set()
+            if not checking:
+                server.job_ready.set()
+            return self.respond({"checking": checking}, 200 if checking else 409)
+        if self.path.endswith("/acknowledge"):
+            if not pending or not server.checking_job.is_set():
+                return self.respond({}, 409)
+            server.reply_age = 15
+            server.job_ready.set()
+            return self.respond({"acknowledged": True})
+        if len(messages) != 1 or messages[0]["status"] != "acknowledged":
+            return self.respond({}, 409)
+        server.reply_age = 30
+        self.respond({"answered": True})
+
     def parse_request(self):
         if not super().parse_request():
             return False
         server = self.server
+        if self.command == "GET" and self.path in ("/__field/await-reply", "/__field/acknowledge", "/__field/answer"):
+            self.lead_action()
+            return False
         if self.command == "GET" and self.path in ("/__field/hold-account", "/__field/resume-account"):
             if self.path.endswith("/hold-account"):
                 server.checking.clear()
