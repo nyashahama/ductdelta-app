@@ -126,7 +126,10 @@ def check_lead_reply():
     find("Cancel request", True, action=True)
     check_control("hold-job", ready=False, requested=False)
     check_control("await-reply", checking=True)
-    find("Review panel access")
+    sent = "SENT · 1 JUL 2026 · 07:20 CDT"
+    replied = "REPLY FROM JO FIELD · 07:22 CDT"
+    waiting = find("Review panel access", snapshot=True)
+    assert sent in {n.get("text") for n in waiting}
     shot("103-waiting-lead")
     tap("Cancel request")
     find("Cancel request?")
@@ -134,12 +137,13 @@ def check_lead_reply():
     find("Waiting for acknowledgement.")
     check_control("acknowledge", acknowledged=True)
     find("Waiting for a reply.")
-    find("Acknowledged ·", contains=True)
+    find("Acknowledged · 07:21 CDT")
     shot("104-acknowledged")
     check_control("answer", answered=True)
     answer = "Call me to review the panel."
     # Wait across a real 20-second interval, without pulling to refresh.
     replies = find(answer, snapshot=True, attempts=68)
+    assert {sent, replied} <= {n.get("text") for n in replies}
     assert not any(n.get("text") == "Cancel request" for n in replies)
     shot("105-lead-reply")
     shell("am force-stop", package)
@@ -149,6 +153,7 @@ def check_lead_reply():
     tap("Ask a lead", True)
     find("Saved replies")
     saved = find(answer, snapshot=True)
+    assert {sent, replied} <= {n.get("text") for n in saved}
     assert not any(n.get("text") in {"Cancel request", "Jo Field · Lead", "Send question"} for n in saved)
     shot("106-saved-reply")
     check_control("reconnect", connected=True)

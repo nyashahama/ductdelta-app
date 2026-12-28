@@ -3,6 +3,22 @@ import XCTest
 @testable import FieldKit
 
 final class HelpAccessTests: XCTestCase {
+    func testLeadTimesDistinguishTheTwoOccurrencesOfTheSameHour() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/Chicago"))
+        let sent = "2026-11-01T06:25:00.123Z"
+        XCTAssertEqual(leadTime(sent, zone), "1 Nov 2026 · 01:25 CDT")
+        XCTAssertEqual(leadTime("2026-11-01T07:25:00Z", zone, sent: sent), "01:25 CST")
+    }
+
+    func testLeadTimesKeepTheDateAcrossCompanyMidnight() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/Chicago"))
+        let sent = "2026-07-01T23:50:00Z"
+        XCTAssertEqual(leadTime("2026-07-02T04:59:00Z", zone, sent: sent), "23:59 CDT")
+        XCTAssertEqual(leadTime("2026-07-02T05:00:00Z", zone, sent: sent), "2 Jul 2026 · 00:00 CDT")
+        XCTAssertEqual(leadTime(sent, .gmt, sent: "?"), "1 Jul 2026 · 23:50 UTC")
+        XCTAssertEqual(leadTime("", zone, sent: sent), "")
+    }
+
     private let visit: Record = [
         "id": "visit", "job_id": "job", "status": "active", "equipment_at_start": ["id": "unit"],
     ]

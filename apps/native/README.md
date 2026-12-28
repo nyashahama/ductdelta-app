@@ -322,6 +322,9 @@ request and choose Go back while it waits. In 104, verify that Jo has
 acknowledged the question. In 105, look for the reply without refreshing
 manually. Restart offline for 106. Check that the saved question and
 reply are still readable without offering a directory or a send button.
+The sample company uses Chicago time. Check that 07:20 CDT, 07:21 CDT
+and 07:22 CDT identify the question, acknowledgement and reply. A reply
+on another company day includes its own date.
 
 The seeded upgrade in both iPhone simulators and on Android 16 imports
 a visit photo with an expired upload, a new job draft, a refused creation

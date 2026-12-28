@@ -1,6 +1,20 @@
 package com.ductdelta.mobile
 
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import org.json.JSONArray
+
+// Keep the zone on every receipt. A reply can arrive in the repeated hour
+// after daylight saving ends, or on the next day in the company's time zone.
+fun leadTime(value: String, zone: ZoneId, sent: String? = null): String {
+    fun local(text: String) = runCatching { Instant.parse(text).atZone(zone) }.getOrNull()
+    val time = local(value) ?: return value
+    val sameDay = sent?.let { local(it)?.toLocalDate() } == time.toLocalDate()
+    val date = if (sameDay) "" else "d MMM yyyy · "
+    return DateTimeFormatter.ofPattern(date + "HH:mm z", Locale.ENGLISH).format(time)
+}
 
 fun helpVisit(path: String): String? {
     val parts = path.trim('/').split('/')

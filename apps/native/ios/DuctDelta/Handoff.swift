@@ -64,21 +64,25 @@ extension FieldScreen {
 
     func message(_ row: Record) -> some View {
         panel {
-            kicker([LeadStrings.sent, m.format(row.str("requested_at")), m.zone.identifier].joinedNonEmpty())
+            let sent = row.str("requested_at")
+            kicker([LeadStrings.sent, leadTime(sent, m.zone)].joinedNonEmpty())
             copy(
                 [row.str("reference"), row.str("site"), row.str("equipment"), row.str("serial")].joinedNonEmpty(),
                 .muted, 15)
             copy(row.str("requester_name") + " → " + row.str("recipient_name"), .ink, 16, true)
             copy(row.str("question"), .ink, 18).textSelection(.enabled)
             if !row.str("acknowledged_at").isEmpty && row.str("acknowledged_at") != row.str("answered_at") {
-                copy(LeadStrings.acknowledgedAt(m.format(row.str("acknowledged_at"))), .muted, 15)
+                let time = leadTime(row.str("acknowledged_at"), m.zone, sent: sent)
+                copy(LeadStrings.acknowledgedAt(time), .muted, 15)
             }
             if row.str("status") == "cancelled" {
-                copy([LeadStrings.cancelled, m.format(row.str("cancelled_at"))].joinedNonEmpty())
+                let time = leadTime(row.str("cancelled_at"), m.zone, sent: sent)
+                copy([LeadStrings.cancelled, time].joinedNonEmpty())
             } else if row.str("status") == "ended" {
                 copy(LeadStrings.ended)
             } else if row.str("status") == "answered" && !row.str("reply").isEmpty {
-                kicker(LeadStrings.replyFrom(row.str("recipient_name"), m.format(row.str("answered_at"))))
+                let time = leadTime(row.str("answered_at"), m.zone, sent: sent)
+                kicker(LeadStrings.replyFrom(row.str("recipient_name"), time))
                 copy(row.str("reply"), .ink, 17, true).textSelection(.enabled)
             } else if route.page == .help && openQuestion(row) {
                 if !row.flag("recipient_active") {
@@ -113,7 +117,7 @@ extension FieldScreen {
             }
             ForEach(items, id: \.id) { row in
                 let status = row.str("status") == "sent" ? LeadStrings.newQuestion : LeadStrings.acknowledged
-                let time = [status, m.format(row.str("requested_at")), m.zone.identifier].joinedNonEmpty()
+                let time = [status, leadTime(row.str("requested_at"), m.zone)].joinedNonEmpty()
                 let unit = [row.str("reference"), row.str("site"), row.str("equipment"), row.str("serial")]
                     .joinedNonEmpty()
                 link(row.str("requester_name"), "envelope", [time, unit, row.str("question")].joinedNonEmpty("\n"))

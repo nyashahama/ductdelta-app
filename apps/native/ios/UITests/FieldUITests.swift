@@ -611,6 +611,9 @@ final class FieldUITests: XCTestCase {
         try control("hold-job", ["ready": false, "requested": false])
         try control("await-reply", ["checking": true])
         XCTAssertTrue(app.staticTexts["Review panel access"].firstMatch.exists)
+        let requestedAt = app.staticTexts["SENT · 1 JUL 2026 · 07:20 CDT"].firstMatch
+        let repliedAt = app.staticTexts["REPLY FROM JO FIELD · 07:22 CDT"].firstMatch
+        XCTAssertTrue(requestedAt.exists)
         capture("103-waiting-lead")
         tap("Cancel request")
         let prompt = app.alerts["Cancel request?"]
@@ -619,13 +622,14 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(sent.waitForExistence(timeout: 10))
         try control("acknowledge", ["acknowledged": true])
         XCTAssertTrue(app.staticTexts["Waiting for a reply."].firstMatch.waitForExistence(timeout: 30))
-        let ack = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Acknowledged ·"))
-        XCTAssertTrue(ack.firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["Acknowledged · 07:21 CDT"].firstMatch.exists)
         capture("104-acknowledged")
         try control("answer", ["answered": true])
         let answer = app.staticTexts["Call me to review the panel."].firstMatch
         // Wait across the real 20-second interval. Do not refresh manually.
         XCTAssertTrue(answer.waitForExistence(timeout: 40))
+        XCTAssertTrue(requestedAt.exists)
+        XCTAssertTrue(repliedAt.exists)
         XCTAssertFalse(app.buttons["Cancel request"].exists)
         capture("105-lead-reply")
         app.terminate()
@@ -635,6 +639,8 @@ final class FieldUITests: XCTestCase {
         openHelp()
         XCTAssertTrue(app.staticTexts["Saved replies"].firstMatch.waitForExistence(timeout: 30))
         XCTAssertTrue(answer.waitForExistence(timeout: 10))
+        XCTAssertTrue(requestedAt.exists)
+        XCTAssertTrue(repliedAt.exists)
         for action in ["Jo Field · Lead", "Cancel request", "Send question"] {
             XCTAssertFalse(app.buttons[action].exists)
         }

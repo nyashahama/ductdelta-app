@@ -2654,6 +2654,12 @@ question history, with only one automatic check at a time. A newer
 action, screen or foreground session supersedes the read. Drop refused
 records and honor revocation even after leaving the screen.
 
+In the native inbox and conversation show the company date, time and
+short time zone for each question. Use the zone in effect at each
+acknowledgement, reply or cancellation, including on a saved copy.
+Repeat the date when the company day changes. The clock can show the
+same hour twice when daylight saving time ends.
+
 Cancellation requires confirmation. A closed visit or an unavailable
 recipient must never cause automatic rerouting.
 

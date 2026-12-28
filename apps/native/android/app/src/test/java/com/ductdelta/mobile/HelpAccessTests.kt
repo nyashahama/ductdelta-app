@@ -1,6 +1,7 @@
 package com.ductdelta.mobile
 
 import java.io.IOException
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -8,6 +9,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HelpAccessTests {
+    @Test
+    fun leadTimesDistinguishTheTwoOccurrencesOfTheSameHour() {
+        val zone = ZoneId.of("America/Chicago")
+        val sent = "2026-11-01T06:25:00.123Z"
+        assertEquals("1 Nov 2026 · 01:25 CDT", leadTime(sent, zone))
+        assertEquals("01:25 CST", leadTime("2026-11-01T07:25:00Z", zone, sent))
+    }
+
+    @Test
+    fun leadTimesKeepTheDateAcrossCompanyMidnight() {
+        val zone = ZoneId.of("America/Chicago")
+        val sent = "2026-07-01T23:50:00Z"
+        assertEquals("23:59 CDT", leadTime("2026-07-02T04:59:00Z", zone, sent))
+        assertEquals("2 Jul 2026 · 00:00 CDT", leadTime("2026-07-02T05:00:00Z", zone, sent))
+        assertEquals("1 Jul 2026 · 23:50 UTC", leadTime(sent, ZoneId.of("UTC"), "?"))
+        assertEquals("", leadTime("", zone, sent))
+    }
+
     private val visit =
         obj(
             "id" to "visit",

@@ -72,7 +72,8 @@ fun FieldModel.PlanSummary(state: Record) {
 @Composable
 private fun FieldModel.Message(row: Record) {
     Panel {
-        Kicker(joined(LeadStrings.sent, format(row.str("requested_at")), zone.id))
+        val sent = row.str("requested_at")
+        Kicker(joined(LeadStrings.sent, leadTime(sent, zone)))
         Copy(
             joined(row.str("reference"), row.str("site"), row.str("equipment"), row.str("serial")),
             size = 15,
@@ -82,13 +83,17 @@ private fun FieldModel.Message(row: Record) {
         if (
             row.str("acknowledged_at").isNotEmpty() &&
                 row.str("acknowledged_at") != row.str("answered_at")
-        )
-            Copy(LeadStrings.acknowledgedAt(format(row.str("acknowledged_at"))), size = 15)
-        if (row.str("status") == "cancelled")
-            Copy(joined(LeadStrings.cancelled, format(row.str("cancelled_at"))))
-        else if (row.str("status") == "ended") Copy(LeadStrings.ended)
+        ) {
+            val time = leadTime(row.str("acknowledged_at"), zone, sent)
+            Copy(LeadStrings.acknowledgedAt(time), size = 15)
+        }
+        if (row.str("status") == "cancelled") {
+            val time = leadTime(row.str("cancelled_at"), zone, sent)
+            Copy(joined(LeadStrings.cancelled, time))
+        } else if (row.str("status") == "ended") Copy(LeadStrings.ended)
         else if (row.str("status") == "answered" && row.str("reply").isNotBlank()) {
-            Kicker(LeadStrings.replyFrom(row.str("recipient_name"), format(row.str("answered_at"))))
+            val time = leadTime(row.str("answered_at"), zone, sent)
+            Kicker(LeadStrings.replyFrom(row.str("recipient_name"), time))
             SelectionContainer { Copy(row.str("reply"), Ink, 17, true) }
         } else if (route.page == Page.HELP && openQuestion(row)) {
             if (!row.flag("recipient_active")) Alert(LeadStrings.unavailable)
@@ -267,7 +272,7 @@ fun FieldModel.Handoff() {
                 val status =
                     if (row.str("status") == "sent") LeadStrings.newQuestion
                     else LeadStrings.acknowledged
-                val time = joined(status, format(row.str("requested_at")), zone.id)
+                val time = joined(status, leadTime(row.str("requested_at"), zone))
                 val unit =
                     joined(
                         row.str("reference"),

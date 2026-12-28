@@ -1,5 +1,20 @@
 import Foundation
 
+// Keep the zone on every receipt. A reply can arrive in the repeated hour
+// after daylight saving ends, or on the next day in the company's time zone.
+func leadTime(_ value: String, _ zone: TimeZone, sent: String? = nil) -> String {
+    guard let time = timestamp(value) else { return value }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
+    let sameDay = sent.flatMap(timestamp).map { calendar.isDate(time, inSameDayAs: $0) } ?? false
+    let clock = DateFormatter()
+    clock.locale = Locale(identifier: "en_US_POSIX")
+    clock.timeZone = zone
+    let date = sameDay ? "" : "d MMM yyyy · "
+    clock.dateFormat = date + (zone == .gmt ? "HH:mm 'UTC'" : "HH:mm z")
+    return clock.string(from: time)
+}
+
 func helpVisit(_ path: String) -> String? {
     let parts = path.split(separator: "/")
     guard parts.count == 3, parts.first == "sessions", parts.last == "help" else { return nil }
