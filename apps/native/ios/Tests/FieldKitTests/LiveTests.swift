@@ -98,6 +98,13 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(job.id, unit.id)
         let asset = try await field.get("/assets/" + job.str("asset_id"))
         let timing = ProcessInfo.processInfo.environment["FIELD_SCENARIO"]
+        if timing == "safety" {
+            let offline = Workspace(origin: origin, api: Disconnected(), storage: storage)
+            try await stopOffline(field, asset.id, offline) {
+                Workspace(origin: origin, api: api, storage: storage)
+            }
+            return
+        }
         if timing == "queue" || timing == "drain" {
             let offline = Workspace(origin: origin, api: Disconnected(), storage: storage)
             try await offlineNotes(field, asset.id, offline, loseReply: timing == "queue") {

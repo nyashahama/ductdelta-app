@@ -101,6 +101,11 @@ class LiveTest {
             assertEquals(unit.id, job.id)
             val asset = field.get("/assets/${job.str("asset_id")}")
             val timing = System.getenv("FIELD_SCENARIO")
+            if (timing == "safety") {
+                val offline = Workspace(origin, Disconnected(), storage)
+                stopOffline(field, asset.id, offline) { Workspace(origin, api, storage) }
+                return@runBlocking
+            }
             if (timing == "queue" || timing == "drain") {
                 val offline = Workspace(origin, Disconnected(), storage)
                 offlineNotes(field, asset.id, offline, loseReply = timing == "queue") {
