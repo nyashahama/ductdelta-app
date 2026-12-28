@@ -25,9 +25,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
@@ -461,9 +461,9 @@ fun Options(values: List<Pair<String, String>>, selected: String, select: (Strin
 
 @Composable
 fun StudioPhoto(column: Int = 0, row: Int = 0, height: Dp = 190.dp) {
-    val resources = LocalContext.current.resources
+    val resources = LocalResources.current
     val photo =
-        remember(column, row) {
+        remember(resources, column, row) {
             val bitmap = BitmapFactory.decodeResource(resources, R.drawable.studio)
             val w = bitmap.width / 2
             val h = bitmap.height / 2

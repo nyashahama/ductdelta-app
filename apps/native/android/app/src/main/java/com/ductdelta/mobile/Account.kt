@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -289,8 +290,8 @@ fun FieldModel.Profile() {
                 reading = !reading
             }
             if (reading) {
-                val resources = LocalContext.current.resources
-                val license = remember {
+                val resources = LocalResources.current
+                val license = remember(resources) {
                     resources.openRawResource(R.raw.geist_license).bufferedReader().use {
                         it.readText()
                     }
