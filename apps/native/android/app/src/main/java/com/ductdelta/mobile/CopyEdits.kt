@@ -54,59 +54,65 @@ private fun repairSummary(
     confirmed: String?,
     earlier: Boolean = false,
 ): String {
-    val sections = mutableListOf(if (confirmed == null) "Unsaved report edits" else "Saved report")
+    val sections =
+        mutableListOf(if (confirmed == null) ReportStrings.unsaved else ReportStrings.saved)
     fun value(key: String) = fields[key].orEmpty()
     fun add(label: String, text: String) {
         if (text.isNotEmpty()) sections.add(label + "\n" + text)
     }
     if (earlier) {
         sections.clear()
-        add("Symptom", value("symptom"))
+        add(ReportStrings.symptom, value("symptom"))
     }
-    add("Confirmed cause", value("root_cause"))
-    add("Work performed", value("action"))
+    add(ReportStrings.cause, value("root_cause"))
+    add(ReportStrings.work, value("action"))
     val after = value("after")
     if (after.isNotEmpty() && evidence != null) {
         val unit = " " + evidence.spec.label
-        add("Before repair", plainNumber(evidence.before) + unit)
-        add("After repair", after + unit)
-    } else add("After repair", after)
+        add(ReportStrings.before, plainNumber(evidence.before) + unit)
+        add(ReportStrings.after, after + unit)
+    } else add(ReportStrings.after, after)
     val result = value("result")
     serviceResults
         .firstOrNull { it.first == (confirmed ?: result) }
-        ?.let { add("Service at visit", it.second) }
+        ?.let { add(ReportStrings.service, it.second) }
     when (result) {
-        "restored" -> add("Verification", value("restored"))
-        "unverified" -> add("Reason", value("unverified"))
-        else -> if (confirmed != null) add("Previous check", value("_previousVerification"))
+        "restored" -> add(ReportStrings.verification, value("restored"))
+        "unverified" -> add(CommonStrings.reason, value("unverified"))
+        else ->
+            if (confirmed != null) add(ReportStrings.previousCheck, value("_previousVerification"))
     }
     if (earlier) {
-        if (result != "restored") add("Draft verification", value("restored"))
-        if (result != "unverified") add("Draft reason", value("unverified"))
-        add("Previous check", value("_previousVerification"))
+        if (result != "restored") add(ReportStrings.draftCheck, value("restored"))
+        if (result != "unverified") add(ReportStrings.draftReason, value("unverified"))
+        add(ReportStrings.previousCheck, value("_previousVerification"))
     }
-    add("Fault codes", value("codes"))
-    add("Pending fault codes", value("pendingCode"))
+    add(CommonStrings.faults, value("codes"))
+    add(ReportStrings.pendingFaults, value("pendingCode"))
     val rows = SupplyRows(fields)
     rows.parts.forEachIndexed { offset, i ->
         val qty = value("qty$i")
         add(
-            "Part ${offset + 1}",
-            joined(value("part$i"), value("desc$i"), if (qty.isEmpty()) "" else "Quantity $qty"),
+            ReportStrings.part(offset + 1),
+            joined(
+                value("part$i"),
+                value("desc$i"),
+                if (qty.isEmpty()) "" else ReportStrings.quantity(qty),
+            ),
         )
     }
     rows.gas.forEachIndexed { offset, i ->
         val charged = value("charged$i")
         val recovered = value("recovered$i")
         add(
-            "Refrigerant ${offset + 1}",
+            ReportStrings.refrigerant(offset + 1),
             joined(
                 value("type$i"),
-                if (charged.isEmpty()) "" else "Charged $charged lb",
-                if (recovered.isEmpty()) "" else "Recovered $recovered lb",
+                if (charged.isEmpty()) "" else ReportStrings.charged(charged),
+                if (recovered.isEmpty()) "" else ReportStrings.recovered(recovered),
             ),
         )
     }
-    add("Private service notes", value("notes"))
+    add(ReportStrings.privateNotes, value("notes"))
     return sections.joinToString("\n\n")
 }

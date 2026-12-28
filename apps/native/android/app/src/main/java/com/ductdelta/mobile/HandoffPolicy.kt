@@ -79,7 +79,7 @@ fun FieldModel.reconcileMessages(data: Record) {
     if (matches) {
         workspace.saveDraft(route.draft, null)
         clearForm()
-        notice = "Delivery confirmed"
+        notice = LeadStrings.delivered
     }
 }
 
@@ -96,11 +96,10 @@ data class CopyFeedback(val target: CopyTarget, val copied: Boolean) {
     fun messageFor(section: CopyTarget): String? {
         if (target != section) return null
         return when (target) {
-            CopyTarget.OFFICE ->
-                if (copied) "Office notes copied" else "Select the notes above to copy them."
+            CopyTarget.OFFICE -> if (copied) ReportStrings.copied else ReportStrings.selectOffice
             CopyTarget.CUSTOMER ->
-                if (copied) "Customer update copied" else "Select the update above to copy it."
-            CopyTarget.FOLLOW_UP -> if (copied) "Copied" else "Select the update below to copy it."
+                if (copied) OfficeStrings.customerCopied else OfficeStrings.selectCustomer
+            CopyTarget.FOLLOW_UP -> if (copied) CommonStrings.copied else PlanStrings.selectUpdate
         }
     }
 }
@@ -127,6 +126,7 @@ data class ReportHandoff(
         report.str("session_id"),
         report.int("version"),
         report.opt("current_for_job") as? Boolean,
+        // This is the service's stored FSM summary format, independent of the app's labels.
         if (confirmedResult(report, evidence) == "restored") report.str("fsm_summary")
         else
             report

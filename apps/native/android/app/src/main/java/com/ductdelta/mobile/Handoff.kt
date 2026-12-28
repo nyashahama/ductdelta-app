@@ -15,8 +15,8 @@ private fun peopleChoices(people: Collection<Record>): List<Pair<String, String>
         val duplicate = (names[name to role] ?: 0) > 1
         val title =
             when (role) {
-                "admin" -> "Administrator"
-                "lead" -> "Lead"
+                "admin" -> AccountStrings.admin
+                "lead" -> AccountStrings.lead
                 else -> ""
             }
         person.id to joined(name, title, if (duplicate) person.id.takeLast(6) else "")
@@ -24,9 +24,8 @@ private fun peopleChoices(people: Collection<Record>): List<Pair<String, String>
 }
 
 private fun dateProblem(date: String, plan: Record, today: String): String? {
-    if (date < today) return "Choose today or a later date in company time."
-    if (plan.flag("overdue") && date <= plan.str("update_by"))
-        return "The office marked this update overdue. Choose a later date."
+    if (date < today) return PlanStrings.chooseDate
+    if (plan.flag("overdue") && date <= plan.str("update_by")) return PlanStrings.pastDue
     return null
 }
 
@@ -44,11 +43,11 @@ fun FieldModel.PlanSummary(state: Record) {
     val asset = if (route.page == Page.PLAN) route.context else record.str("asset_id")
     val context = LocalContext.current
     Panel(Sky) {
-        Kicker("Saved follow-up")
+        Kicker(PlanStrings.saved)
         val result = outcomes.toMap()[plan.str("result")].orEmpty()
-        Copy(joined(plan.str("owner_name"), "Update by $date"), Ink, 16, true)
-        if (plan.flag("overdue") || date < companyDay()) Alert("Customer update overdue")
-        if (!plan.flag("owner_active")) Alert("Choose a new owner.")
+        Copy(joined(plan.str("owner_name"), PlanStrings.updateBy(date)), Ink, 16, true)
+        if (plan.flag("overdue") || date < companyDay()) Alert(PlanStrings.overdue)
+        if (!plan.flag("owner_active")) Alert(PlanStrings.chooseOwner)
         val update = customerUpdate(state, route.id, asset, companyDay())
         if (
             !workspace.offline &&
@@ -56,18 +55,16 @@ fun FieldModel.PlanSummary(state: Record) {
                 assignedWork(state.obj("job"), user.id) &&
                 update != null
         ) {
-            Heading("Customer update", 20)
+            Heading(PlanStrings.customerUpdate, 20)
             if (copyResult?.selectUpdate == true) SelectionContainer { Copy(update, Ink) }
             else Copy(update, Ink)
-            Copy("Review before sharing. Copying sends nothing.", size = 15)
-            Action("Copy customer update", false) {
-                recheckPlan(state) { copyLocally(context, it) }
-            }
+            Copy(PlanStrings.reviewSharing, size = 15)
+            Action(PlanStrings.copy, false) { recheckPlan(state) { copyLocally(context, it) } }
             copyResult?.messageFor(CopyTarget.FOLLOW_UP)?.let { Copy(it, Ink, 16, true) }
         } else {
             Heading(result, 20)
             Copy(plan.str("summary"), Ink)
-            Copy("Next step: " + plan.str("next_action"))
+            Copy(PlanStrings.next(plan.str("next_action")))
         }
     }
 }
@@ -75,7 +72,7 @@ fun FieldModel.PlanSummary(state: Record) {
 @Composable
 private fun FieldModel.Message(row: Record) {
     Panel {
-        Kicker(joined("Sent", format(row.str("requested_at")), zone.id))
+        Kicker(joined(LeadStrings.sent, format(row.str("requested_at")), zone.id))
         Copy(
             joined(row.str("reference"), row.str("site"), row.str("equipment"), row.str("serial")),
             size = 15,
@@ -86,22 +83,19 @@ private fun FieldModel.Message(row: Record) {
             row.str("acknowledged_at").isNotEmpty() &&
                 row.str("acknowledged_at") != row.str("answered_at")
         )
-            Copy("Acknowledged · " + format(row.str("acknowledged_at")), size = 15)
+            Copy(LeadStrings.acknowledgedAt(format(row.str("acknowledged_at"))), size = 15)
         if (row.str("status") == "cancelled")
-            Copy(joined("Cancelled", format(row.str("cancelled_at"))))
-        else if (row.str("status") == "ended") Copy("Visit ended without a reply.")
+            Copy(joined(LeadStrings.cancelled, format(row.str("cancelled_at"))))
+        else if (row.str("status") == "ended") Copy(LeadStrings.ended)
         else if (row.str("status") == "answered" && row.str("reply").isNotBlank()) {
-            Kicker(
-                "Reply from " + row.str("recipient_name") + " · " + format(row.str("answered_at"))
-            )
+            Kicker(LeadStrings.replyFrom(row.str("recipient_name"), format(row.str("answered_at"))))
             SelectionContainer { Copy(row.str("reply"), Ink, 17, true) }
         } else if (route.page == Page.HELP && openQuestion(row)) {
-            if (!row.flag("recipient_active"))
-                Alert("This person is unavailable. Cancel the request to choose another lead.")
+            if (!row.flag("recipient_active")) Alert(LeadStrings.unavailable)
             else
                 Copy(
-                    if (row.str("status") == "sent") "Waiting for acknowledgement."
-                    else "Waiting for a reply."
+                    if (row.str("status") == "sent") LeadStrings.waitingAck
+                    else LeadStrings.waitingReply
                 )
         }
     }
@@ -112,13 +106,13 @@ private fun FieldModel.stableId(summary: String): String {
         set("_key", uuid7())
         set("_fingerprint", summary)
     }
-    if (!flush()) throw ServiceError(0, "Save your draft before sending.")
+    if (!flush()) throw ServiceError(0, LeadStrings.saveDraft)
     return field("_key")
 }
 
 @Composable
 private fun FieldModel.DiscardDraft() {
-    Confirm("Discard draft", "Remove your unsent edits from this phone?", true) {
+    Confirm(DraftStrings.discard, DraftStrings.removeEdits, true) {
         perform {
             workspace.saveDraft(route.draft, null)
             clearForm()
@@ -130,11 +124,11 @@ private fun FieldModel.DiscardDraft() {
 private fun FieldModel.UnsentMessage(key: String) {
     if (field(key).isNotEmpty() || (key == "question" && field("recipient").isNotEmpty())) {
         Panel {
-            Kicker("Unsent draft")
-            Copy("You can’t send this draft now.")
+            Kicker(DraftStrings.unsentDraft)
+            Copy(DraftStrings.unavailable)
             if (field(key).isNotEmpty()) {
                 SelectionContainer { Copy(field(key), Ink) }
-                ClipboardAction("Copy draft", field(key))
+                ClipboardAction(DraftStrings.copy, field(key))
             }
             DiscardDraft()
         }
@@ -159,44 +153,34 @@ private fun FieldModel.AskLead() {
         }
     val waiting = requests.any(::openQuestion)
     if (saved) {
-        Heading("Saved replies")
-        Copy(
-            if (requests.isEmpty()) "No replies saved on this phone."
-            else "These replies may be out of date."
-        )
+        Heading(LeadStrings.savedReplies)
+        Copy(if (requests.isEmpty()) LeadStrings.emptyReplies else LeadStrings.staleReplies)
     }
     requests.firstOrNull()?.let { latest ->
         Message(latest)
         if (!saved && openQuestion(latest))
             key(latest.id) {
                 Confirm(
-                    "Cancel request",
-                    "Remove this question from ${latest.str("recipient_name")}’s inbox? The visit keeps a record.",
+                    LeadStrings.cancel,
+                    LeadStrings.cancelQuestion(latest.str("recipient_name")),
                     true,
                 ) {
                     perform {
                         val receipt =
                             workspace.request("${route.path}/${latest.id}/cancel", "POST", obj())
                         if (!sameQuestion(receipt, latest) || receipt.str("status") != "cancelled")
-                            throw ServiceError(
-                                0,
-                                "Couldn’t verify the cancellation. Refresh to check the request.",
-                            )
-                        showReceipt(receipt, "Request cancelled.")
+                            throw ServiceError(0, LeadStrings.unconfirmedCancellation)
+                        showReceipt(receipt, LeadStrings.cancelledNotice)
                         load()
                     }
                 }
             }
     }
-    if (saved || record.flag("active"))
-        Copy(
-            "This goes to an in-app inbox. For urgent help, use your company’s direct contact procedure."
-        )
-    else Copy("This visit has ended. New questions are closed.")
+    if (saved || record.flag("active")) Copy(LeadStrings.urgent) else Copy(LeadStrings.closed)
     if (saved || (record.flag("active") && !waiting)) QuestionForm(saved)
     else UnsentMessage("question")
     if (requests.size > 1) {
-        Heading("Earlier requests", 20)
+        Heading(LeadStrings.earlier, 20)
         requests.drop(1).forEach { Message(it) }
     }
 }
@@ -214,36 +198,36 @@ private fun FieldModel.QuestionForm(saved: Boolean) {
         )
     val selected = recipients.firstOrNull { it.first == field("recipient") }
     if (saved) {
-        Heading("Draft a question")
-        Copy(
-            "Reconnect to check requests, choose a lead and send. Reconnecting won’t send your draft."
-        )
+        Heading(LeadStrings.draftQuestion)
+        Copy(LeadStrings.reconnectToSend)
     } else {
-        Heading("Choose a lead")
-        if (recipients.isEmpty()) Alert("No available lead. Contact your office.")
+        Heading(LeadStrings.chooseLead)
+        if (recipients.isEmpty()) Alert(LeadStrings.noLead)
         else {
-            Copy("Your lead can see synced readings, notes and photos from this visit.")
+            Copy(LeadStrings.sharedData)
             Options(recipients, field("recipient")) { if (!busy) set("recipient", it) }
             if (selected == null && field("recipient").isNotEmpty())
-                Alert("Your recipient is unavailable. Choose another lead.")
+                Alert(LeadStrings.unavailableRecipient)
         }
     }
-    Input("question", "Question", "What did you check and what’s unclear?", 4)
+    Input("question", LeadStrings.question, LeadStrings.questionHint, 4)
     val question = field("question")
     val tooLong = question.codePointCount(0, question.length) > 1000
-    if (tooLong) Alert("Use up to 1,000 characters for your question.")
+    if (tooLong) Alert(LeadStrings.questionLength)
     if (saved) {
-        Action("Save draft", enabled = !busy && question.isNotEmpty()) { if (flush()) back() }
+        Action(PlanStrings.saveDraft, enabled = !busy && question.isNotEmpty()) {
+            if (flush()) back()
+        }
     } else {
-        if (selected != null) Copy("Send to " + selected.second, Ink, 16, true)
+        if (selected != null) Copy(LeadStrings.sendTo(selected.second), Ink, 16, true)
         Action(
-            "Send question",
+            LeadStrings.sendQuestion,
             enabled = !busy && selected != null && question.isNotEmpty() && !tooLong,
         ) {
             perform {
-                val person = required("recipient", "a recipient")
+                val person = required("recipient", LeadStrings.requiredRecipient)
                 if (selected == null || selected.first != person || field("question") != question)
-                    throw ServiceError(0, "Review the question and recipient before sending.")
+                    throw ServiceError(0, LeadStrings.reviewQuestion)
                 val key = stableId(person + question)
                 val receipt =
                     workspace.request(
@@ -252,8 +236,8 @@ private fun FieldModel.QuestionForm(saved: Boolean) {
                         obj("id" to key, "recipient_id" to person, "question" to question),
                     )
                 if (!sentQuestion(receipt, key, route.id, user.id, person, question))
-                    throw ServiceError(0, "Couldn’t verify the request.")
-                showReceipt(receipt, "Question sent to " + selected.second)
+                    throw ServiceError(0, LeadStrings.unconfirmedQuestion)
+                showReceipt(receipt, LeadStrings.questionSent(selected.second))
                 workspace.saveDraft(route.draft, null)
                 clearForm()
                 load()
@@ -271,17 +255,18 @@ fun FieldModel.Handoff() {
         Page.HELP -> AskLead()
         Page.INBOX -> {
             if (workspace.offline) {
-                Alert("Reconnect to check your inbox.")
+                Alert(LeadStrings.reconnect)
                 return
             }
             val items =
                 record.rows("items").filter {
                     it.str("recipient_id") == user.id && openQuestion(it)
                 }
-            if (items.isEmpty()) Copy("No waiting questions.")
-            else Copy("Oldest first. Open a question to review it before acknowledging.")
+            if (items.isEmpty()) Copy(LeadStrings.empty) else Copy(LeadStrings.oldestFirst)
             items.forEach { row ->
-                val status = if (row.str("status") == "sent") "New" else "Acknowledged"
+                val status =
+                    if (row.str("status") == "sent") LeadStrings.newQuestion
+                    else LeadStrings.acknowledged
                 val time = joined(status, format(row.str("requested_at")), zone.id)
                 val unit =
                     joined(
@@ -299,7 +284,7 @@ fun FieldModel.Handoff() {
                 }
             }
             if (record.flag("more"))
-                Action("More questions", false) {
+                Action(LeadStrings.more, false) {
                     perform {
                         val old = record.rows("items")
                         val page = workspace.get("/help?offset=${old.size}", false)
@@ -315,24 +300,24 @@ fun FieldModel.Handoff() {
                     row.str("session_id").isEmpty() ||
                     row.str("job_id").isEmpty()
             ) {
-                Alert("This request is unavailable.")
+                Alert(LeadStrings.missingRequest)
                 return
             }
             if (workspace.offline) {
-                Alert("Reconnect to check this question before replying.")
+                Alert(LeadStrings.reconnectToReply)
                 UnsentMessage("reply")
                 return
             }
             Message(row)
             Link(
-                "Visit evidence",
+                Page.EVIDENCE.title,
                 Icons.AutoMirrored.Filled.EvidenceList,
-                "Review synced readings, notes and photos.",
+                LeadStrings.reviewEvidence,
             ) {
                 go(Page.EVIDENCE, row.str("session_id"), row.str("job_id"))
             }
             if (row.str("status") == "sent")
-                Action("Acknowledge", false) {
+                Action(LeadStrings.acknowledge, false) {
                     perform {
                         val receipt =
                             workspace.request(
@@ -341,27 +326,20 @@ fun FieldModel.Handoff() {
                                 obj("action" to "acknowledge"),
                             )
                         if (!sameQuestion(receipt, row) || receipt.str("acknowledged_at").isEmpty())
-                            throw ServiceError(
-                                0,
-                                "Couldn’t verify acknowledgement. Refresh to check the request.",
-                            )
+                            throw ServiceError(0, LeadStrings.unconfirmedAck)
                         load()
                     }
                 }
             if (openQuestion(row)) {
-                Copy(
-                    "Reply to " +
-                        row.str("requester_name") +
-                        " in DuctDelta. Your reply stays separate from the service report."
-                )
-                Input("reply", "Reply", "Describe the next safe step.", 4)
+                Copy(LeadStrings.replyTo(row.str("requester_name")))
+                Input("reply", LeadStrings.reply, LeadStrings.replyHint, 4)
                 val reply = field("reply")
                 val tooLong = reply.codePointCount(0, reply.length) > 2000
-                if (tooLong) Alert("Use up to 2,000 characters for your reply.")
-                Action("Send reply", enabled = !busy && reply.isNotEmpty() && !tooLong) {
+                if (tooLong) Alert(LeadStrings.replyLength)
+                Action(LeadStrings.sendReply, enabled = !busy && reply.isNotEmpty() && !tooLong) {
                     perform {
-                        val text = required("reply", "a reply")
-                        if (!flush()) throw ServiceError(0, "Save your draft before sending.")
+                        val text = required("reply", LeadStrings.requiredReply)
+                        if (!flush()) throw ServiceError(0, LeadStrings.saveDraft)
                         val receipt =
                             workspace.request(
                                 "${route.path}/respond",
@@ -369,11 +347,11 @@ fun FieldModel.Handoff() {
                                 obj("action" to "reply", "reply" to text),
                             )
                         if (!sameQuestion(receipt, row) || !sentReply(receipt, id, user.id, text))
-                            throw ServiceError(0, "Couldn’t verify this reply.")
+                            throw ServiceError(0, LeadStrings.unconfirmedReply)
                         workspace.saveDraft(route.draft, null)
                         clearForm()
                         open(Route(Page.INBOX))
-                        notice = "Reply sent to " + row.str("requester_name")
+                        notice = LeadStrings.replySent(row.str("requester_name"))
                     }
                 }
                 if (reply.isNotEmpty()) DiscardDraft()
@@ -393,41 +371,37 @@ private fun FieldModel.FollowUp() {
     val offline = record.flag("offline")
     if (job.str("external_ref").isNotEmpty()) Kicker(job.str("external_ref"))
     if (!blocked && plan.has("result") && (!editingPlan || stale)) PlanSummary(record)
-    if (offline)
-        Alert(
-            "The office plan and owners are unavailable. Save a draft and reconnect to review it."
-        )
-    if (blocked) Alert("Check the assignment, job status and unsent changes before editing.")
-    else if (stale)
-        Alert(
-            "The job or unit changed. Review the current work order before starting another plan."
-        )
+    if (offline) Alert(PlanStrings.offline)
+    if (blocked) Alert(PlanStrings.checkAssignment) else if (stale) Alert(PlanStrings.jobChanged)
     if (reviewDraft && (stale || (!editingPlan && !offline))) {
         Panel {
-            Kicker("Unsent draft")
-            Heading(outcomes.toMap()[field("result")] ?: "No result chosen", 20)
+            Kicker(DraftStrings.unsentDraft)
+            Heading(outcomes.toMap()[field("result")] ?: PlanStrings.noResult, 20)
             val person =
                 peopleChoices(record.rows("owners")).firstOrNull { it.first == field("owner_id") }
             Copy(
-                person?.let { "Owner · " + it.second }
-                    ?: if (field("owner_id").isEmpty()) "No owner chosen" else "Owner unavailable"
+                person?.let { PlanStrings.owner(it.second) }
+                    ?: if (field("owner_id").isEmpty()) PlanStrings.noOwner
+                    else PlanStrings.ownerUnavailable
             )
             Copy(
-                if (field("update_by").isEmpty()) "No update date chosen"
-                else "Update by " + field("update_by")
+                if (field("update_by").isEmpty()) PlanStrings.noDate
+                else PlanStrings.updateBy(field("update_by"))
             )
-            Kicker("Work done and current service")
-            SelectionContainer { Copy(field("summary").ifEmpty { "No summary yet" }, Ink) }
-            Kicker("Next step")
-            SelectionContainer { Copy(field("next_action").ifEmpty { "No next step yet" }, Ink) }
+            Kicker(PlanStrings.service)
+            SelectionContainer { Copy(field("summary").ifEmpty { PlanStrings.noSummary }, Ink) }
+            Kicker(PlanStrings.nextStep)
+            SelectionContainer {
+                Copy(field("next_action").ifEmpty { PlanStrings.noNextStep }, Ink)
+            }
             DiscardDraft()
         }
     }
     if (stale) return
     if (!offline && !editingPlan && (reviewDraft || plan.has("result"))) {
-        if (reviewDraft) Action("Continue draft", enabled = !busy) { editingPlan = true }
+        if (reviewDraft) Action(PlanStrings.resume, enabled = !busy) { editingPlan = true }
         else
-            Action("Edit follow-up", enabled = !busy) {
+            Action(PlanStrings.edit, enabled = !busy) {
                 for (name in planFields) set(name, plan.str(name))
                 editingPlan = true
             }
@@ -436,60 +410,51 @@ private fun FieldModel.FollowUp() {
     val selected = field("result")
     val owner =
         field("owner_id").ifEmpty { if (offline || reviewDraft) "" else job.str("assigned_to") }
-    Heading("Why is this open?")
+    Heading(PlanStrings.reason)
     Options(outcomes, selected) {
         if (!busy) {
             editingPlan = true
             set("result", it)
         }
     }
-    Input("summary", "Customer summary", "What did you do? Is service restored?", 3)
-    Input("next_action", "Next step", "What needs to happen?", 2)
+    Input("summary", PlanStrings.summary, PlanStrings.summaryHint, 3)
+    Input("next_action", PlanStrings.nextStep, PlanStrings.nextStepHint, 2)
     if (!offline) {
-        Copy("Who owns the next step?", Ink, 16, true)
+        Copy(PlanStrings.ownerHint, Ink, 16, true)
         Options(peopleChoices(record.rows("owners")), owner) { if (!busy) set("owner_id", it) }
-        if (record.rows("owners").none { it.id == owner })
-            Alert("Choose an active owner before saving.")
+        if (record.rows("owners").none { it.id == owner }) Alert(PlanStrings.chooseActiveOwner)
     }
-    Input("update_by", "Update customer by", "YYYY-MM-DD")
+    Input("update_by", PlanStrings.date, PlanStrings.dateHint)
     planDate(field("update_by"))?.let { dateProblem(it, plan, companyDay()) }?.let { Alert(it) }
-    Options(listOf(companyDay() to "Today", companyDay(1) to "Tomorrow"), field("update_by")) {
+    Options(
+        listOf(companyDay() to PlanStrings.today, companyDay(1) to PlanStrings.tomorrow),
+        field("update_by"),
+    ) {
         if (!busy) set("update_by", it)
     }
-    Copy(
-        "Use eight digits, year first. Dates follow " +
-            zone.id +
-            ". Saving a follow-up keeps the job open."
-    )
-    if (offline) Action("Save draft", enabled = !busy) { if (flush()) back() }
+    Copy(PlanStrings.dateHelp(zone.id))
+    if (offline) Action(PlanStrings.saveDraft, enabled = !busy) { if (flush()) back() }
     else
-        Action("Save follow-up", enabled = !busy) {
+        Action(PlanStrings.save, enabled = !busy) {
             perform {
                 if (
                     record.flag("offline") ||
                         record.flag("blocked") ||
                         workspace.planRoute(record.obj("job"), route.id) != route
                 )
-                    throw ServiceError(
-                        0,
-                        "Review the current work order before saving this follow-up.",
-                    )
+                    throw ServiceError(0, PlanStrings.checkJob)
                 if (selected !in outcomes.toMap() || record.rows("owners").none { it.id == owner })
-                    throw ServiceError(0, "Select a reason and active owner.")
+                    throw ServiceError(0, PlanStrings.selectOwner)
                 val date = planDate(field("update_by"))
-                if (date == null)
-                    throw ServiceError(0, "Enter today or a later date as YYYY-MM-DD.")
+                if (date == null) throw ServiceError(0, PlanStrings.invalidDate)
                 dateProblem(date, plan, companyDay())?.let { throw ServiceError(0, it) }
-                val summary = required("summary", "a customer summary")
-                val next = required("next_action", "the next step")
+                val summary = required("summary", PlanStrings.requiredSummary)
+                val next = required("next_action", PlanStrings.requiredNextStep)
                 if (
                     summary.codePointCount(0, summary.length) > 1000 ||
                         next.codePointCount(0, next.length) > 500
                 )
-                    throw ServiceError(
-                        0,
-                        "Use up to 1,000 characters for the summary and 500 for the next step.",
-                    )
+                    throw ServiceError(0, PlanStrings.tooLong)
                 if (field("owner_id").isEmpty()) set("owner_id", owner)
                 val body =
                     obj(
