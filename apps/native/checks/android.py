@@ -373,8 +373,16 @@ def check_saved_pages():
             else:
                 shot("failed")
                 raise AssertionError(f"Missing {title} or page {number}")
+            # Open the last page with one tap while the scheduled account
+            # request is blocked. The saved manual must remain usable.
+            if number == 4:
+                with urlopen("http://127.0.0.1:8787/__field/hold-offline-poll", timeout=60) as response:
+                    assert json.load(response)["held"]
             tap_node(header)
             find("Manual page")
+            if number == 4:
+                with urlopen("http://127.0.0.1:8787/__field/resume-offline-poll", timeout=5) as response:
+                    assert json.load(response)["held"]
             if number == 3:
                 find("Follow the manufacturer’s safety procedures.", True)
                 tap("Next page", True)

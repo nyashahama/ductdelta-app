@@ -242,6 +242,49 @@ class LostReplyTests(unittest.TestCase):
         self.assertEqual([row["id"] for row in self.call(path)[1]["items"]], [current,twin])
         self.assertEqual(self.remove(other)[0], 404)
 
+    def test_a_stalled_poll_does_not_unlock_sync_or_block_a_manual_read(self):
+        hold = "/__field/hold-offline-poll"
+        release = "/__field/resume-offline-poll"
+        self.assertEqual(self.call(hold)[0], 409)
+        with self.assertRaises(RemoteDisconnected):
+            self.call("/v1/sync", self.row)
+        self.assertEqual(self.call(release)[0], 409)
+        waiting = Event()
+        poll = self.server.offline_poll
+        original = poll.wait
+
+        def observe(timeout):
+            waiting.set()
+            return original(timeout)
+
+        with patch.object(poll, "wait", side_effect=observe), ThreadPoolExecutor() as pool:
+            controller = pool.submit(self.call, hold)
+            self.assertTrue(waiting.wait(2))
+            with self.assertRaises(RemoteDisconnected):
+                self.call("/v1/me", token="other")
+            request = pool.submit(self.call, "/v1/me")
+            self.assertEqual(controller.result(timeout=2), (200, {"held": True}))
+            self.assertEqual(self.call("/__field/sync-on-refresh")[0], 409)
+            self.assertEqual(self.call(hold)[0], 409)
+            with self.assertRaises(RemoteDisconnected):
+                self.call("/v1/pages/3")
+            self.assertFalse(request.done())
+            self.assertEqual(self.call(release), (200, {"held": True}))
+            with self.assertRaises(RemoteDisconnected):
+                request.result(timeout=2)
+        self.assertEqual(self.call(release)[0], 409)
+        self.assertTrue(self.server.offline)
+        self.assertEqual(self.call("/__field/sync-on-refresh")[0], 409)
+
+    def test_a_stalled_poll_cannot_be_released_after_a_timeout(self):
+        with self.assertRaises(RemoteDisconnected):
+            self.call("/v1/sync", self.row)
+        with patch.object(self.server.offline_poll, "wait", return_value=False):
+            self.assertEqual(self.call("/__field/hold-offline-poll")[0], 504)
+        self.assertEqual(self.call("/__field/resume-offline-poll")[0], 409)
+        with self.assertRaises(RemoteDisconnected):
+            self.call("/v1/me")
+
     def test_poll_timeout_does_not_reconnect_or_allow_early_replay(self):
         self.assertEqual(self.call("/__field/await-offline-poll")[0], 409)
         with self.assertRaises(RemoteDisconnected):

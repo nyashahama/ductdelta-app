@@ -474,7 +474,7 @@ final class FieldUITests: XCTestCase {
         capture("34-saved-page")
         tap("Back")
         XCTAssertTrue(app.buttons["Open manual"].firstMatch.waitForExistence(timeout: 30))
-        checkSavedPages()
+        try checkSavedPages()
         tap(banner)
         XCTAssertTrue(reveal(app.staticTexts["AWAITING CONFIRMATION"].firstMatch).waitForExistence(timeout: 30))
         XCTAssertTrue(reveal(app.staticTexts["Vent checked"].firstMatch).waitForExistence(timeout: 30))
@@ -513,7 +513,12 @@ final class FieldUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Outdated notification"].firstMatch.exists)
     }
 
-    private func checkSavedPages() {
+    private func checkSavedPages() throws {
+        func poll(_ control: String) throws {
+            let host = URL(string: "http://127.0.0.1:8787/__field/")!
+            let data = try Data(contentsOf: host.appendingPathComponent(control))
+            XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: data)["held"], true)
+        }
         for (id, title, number) in [("page", "Specifications", 3), ("fault", "Fault codes", 4)] {
             let row = reveal("reference-" + id)
             ready(row, title)
@@ -521,8 +526,11 @@ final class FieldUITests: XCTestCase {
             XCTAssertTrue(row.label.contains("Page \(number)"))
             XCTAssertTrue(row.label.contains("AR-48 Service Manual"))
             XCTAssertTrue(row.label.contains("Text saved"))
+            // The phone must accept one tap while the account check waits.
+            if number == 4 { try poll("hold-offline-poll") }
             row.tap()
             XCTAssertTrue(app.staticTexts["Manual page"].firstMatch.waitForExistence(timeout: 15))
+            if number == 4 { try poll("resume-offline-poll") }
             if number == 3 {
                 let warning = app.staticTexts["Follow the manufacturer’s safety procedures."].firstMatch
                 XCTAssertTrue(warning.waitForExistence(timeout: 15))

@@ -21,6 +21,7 @@ class DeviceServer(ThreadingHTTPServer):
         self.offline = False
         self.sync_on_refresh = False
         self.offline_poll = Event()
+        self.poll_gate = None
         self.poll_verified = False
         self.retired = False
         self.checking = Event()
@@ -125,23 +126,38 @@ class DeviceHandler(Handler):
                 server.release_check.set()
                 self.respond({"streaming": True})
             return False
-        if self.command == "GET" and self.path == "/__field/await-offline-poll":
-            # Both phones periodically refresh /me while disconnected. Observe
-            # one failed poll in Sync before preparing the manual retry.
+        if self.command == "GET" and self.path == "/__field/resume-offline-poll":
             with server.lock:
-                pending = (server.offline and server.original is not None
+                held = server.poll_gate is not None and server.offline_poll.is_set()
+                if held:
+                    server.poll_gate.set()
+                    server.poll_gate = None
+            self.respond({"held": held}, 200 if held else 409)
+            return False
+        if self.command == "GET" and self.path in ("/__field/await-offline-poll", "/__field/hold-offline-poll"):
+            # Hold one account check while a saved page opens. Only a later,
+            # separate failed poll in Sync can prepare the manual retry.
+            hold = self.path.endswith("/hold-offline-poll")
+            key = "held" if hold else "checked"
+            with server.lock:
+                pending = (server.offline and server.original is not None and server.poll_gate is None
                            and not server.replayed and not server.sync_on_refresh)
                 if pending:
                     server.offline_poll.clear()
                     server.poll_verified = False
+                    if hold:
+                        server.poll_gate = Event()
             if not pending:
-                self.respond({"checked": False}, 409)
+                self.respond({key: False}, 409)
                 return False
             checked = server.offline_poll.wait(timeout=55)
             with server.lock:
                 checked = checked and server.offline and not server.replayed
-                server.poll_verified = checked
-            self.respond({"checked": checked}, 200 if checked else 504)
+                if hold and not checked and server.poll_gate is not None:
+                    server.poll_gate.set()
+                    server.poll_gate = None
+                server.poll_verified = checked and not hold
+            self.respond({key: checked}, 200 if checked else 504)
             return False
         if self.command == "GET" and self.path == "/__field/sync-on-refresh":
             with server.lock:
@@ -157,6 +173,7 @@ class DeviceHandler(Handler):
             self.respond({"replayed": ok}, 200 if ok else 409)
             return False
         if self.path.startswith("/v1/"):
+            gate = None
             with server.lock:
                 if (server.offline and self.command == "GET" and self.path == "/v1/me"
                         and self.headers.get("Authorization") == "Bearer synthetic"):
@@ -164,10 +181,18 @@ class DeviceHandler(Handler):
                         server.offline = False
                         server.sync_on_refresh = False
                     else:
+                        gate = server.poll_gate
                         server.offline_poll.set()
-                if server.offline:
-                    self.close_connection = True
-                    return False
+                offline = server.offline
+            if offline:
+                # The manual request needs the same lock. Stop before the
+                # app’s request timeout so a missing release fails the tour.
+                if gate is not None and not gate.wait(timeout=28):
+                    with server.lock:
+                        if server.poll_gate is gate:
+                            server.poll_gate = None
+                self.close_connection = True
+                return False
         return True
 
     def upgrade_job(self):
