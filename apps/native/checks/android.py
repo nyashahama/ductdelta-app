@@ -1420,6 +1420,13 @@ search = find("Find a job", action=True)
 _, h_top, _, h_bottom = map(int, re.findall(r"-?\d+", history.get("bounds")))
 _, s_top, _, s_bottom = map(int, re.findall(r"-?\d+", search.get("bounds")))
 assert s_top <= (h_top + h_bottom) // 2 <= s_bottom
+# The complete current step must clear the pinned action, including at
+# 150% text. At this 320 dpi override, 16 pixels are 8 dp.
+preview = find("Is the fan running?", action=True, contains=True)
+resume = find("Continue visit", action=True)
+_, _, _, preview_bottom = map(int, re.findall(r"-?\d+", preview.get("bounds")))
+_, action_top, _, _ = map(int, re.findall(r"-?\d+", resume.get("bounds")))
+assert preview_bottom + 16 <= action_top, (preview.attrib, resume.attrib)
 shot("16-large-text")
 tap("History")
 find("1 visit")

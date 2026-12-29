@@ -137,25 +137,25 @@ fun FieldModel.ActiveDay(job: Record, label: WorkLabel?) {
             },
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
+            // Give the order and status their full line. At larger sizes
+            // the chevron used to push just "progress" onto another row.
+            Kicker(joined(job.str("external_ref"), DayStrings.inProgress), Mint)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    Kicker(joined(job.str("external_ref"), DayStrings.inProgress), Mint)
-                }
+                val size = if (identity.title.length > 32) 21 else 26
+                Text(
+                    identity.title,
+                    Modifier.weight(1f).semantics { heading() },
+                    color = White,
+                    fontSize = size.sp,
+                    fontFamily = Face,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = (size + 5).sp,
+                    letterSpacing = (-0.8).sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = White)
             }
-            val size = if (identity.title.length > 32) 21 else 26
-            Text(
-                identity.title,
-                Modifier.semantics { heading() },
-                color = White,
-                fontSize = size.sp,
-                fontFamily = Face,
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = (size + 5).sp,
-                letterSpacing = (-0.8).sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
             val context = dayContext(job, label, includeAddress = false)
             if (context.isNotEmpty()) {
                 val spoken = dayContext(job, label, includeAddress = false, spoken = true)

@@ -346,6 +346,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   extra row. Keep the full date available to screen readers when the
   displayed date needs to use an abbreviated month or omit the weekday.
   Leave the existing active-site header on short landscape windows.
+  Give the active work order and status a full line on Android, with the
+  chevron beside the site. Keep the current step clear of Continue visit
+  even on a 320 dp phone with 150% text.
 - Day highlights one active visit and gives the technician a job picker.
   Distinguish similar calls with equipment, serial, site and precise opening
   time. Keep the continuation action available from the top-level screens.
