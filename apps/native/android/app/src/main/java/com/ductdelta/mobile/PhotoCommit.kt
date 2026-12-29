@@ -83,8 +83,8 @@ fun Workspace.commitPhoto(
             val details =
                 if (purpose is PhotoPurpose.Inspect) obj("for_card_seq" to purpose.seq)
                 else if (caption != null) obj("caption" to caption) else obj()
-            attach(route.id, bytes, "photo", details, route.draft, fields)
-            PhotoCommit(emptyMap(), queue.last())
+            val row = attach(route.id, bytes, "photo", details, route.draft, fields)
+            PhotoCommit(emptyMap(), row)
         }
     }
 }

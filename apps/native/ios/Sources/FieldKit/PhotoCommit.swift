@@ -61,8 +61,9 @@ extension Workspace {
             } else if let caption {
                 details["caption"] = caption
             }
-            try attach(route.id, bytes: bytes, kind: "photo", details: details, draft: route.draft, fields: fields)
-            return PhotoCommit(fields: [:], row: queue.last)
+            let row = try attach(
+                route.id, bytes: bytes, kind: "photo", details: details, draft: route.draft, fields: fields)
+            return PhotoCommit(fields: [:], row: row)
         }
     }
 }
