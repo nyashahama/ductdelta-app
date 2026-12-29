@@ -161,12 +161,26 @@ def check_delayed_speech(page, context, session_id):
     connection = page.get_by_test_id("visit-connection")
     job_url = f"{base}/v1/jobs/{session['job_id']}"
     interrupted = []
+    throttled = False
+
+    def reconnect_job(route):
+        nonlocal throttled
+        # Keep the handler installed while the first request is pending.
+        # Replacing it can release that request before the second reconnect.
+        if not interrupted:
+            interrupted.append(route)
+        elif not throttled:
+            throttled = True
+            route.fulfill(status=429, headers={"Retry-After": "1"}, json={"code": "rate_limited"})
+        else:
+            route.continue_()
+
     context.set_offline(True)
     try:
         expect(connection).to_contain_text("Offline", timeout=WAIT)
         # The first reconnect gets the saved recording, but the job
         # refresh is still in flight when the phone loses signal again.
-        page.route(job_url, lambda route: interrupted.append(route), times=1)
+        page.route(job_url, reconnect_job)
         api("POST", path + "/events", token, {
             "id": "01999724-7596-7707-8a20-fd53f31d5792", "kind": "audio",
             "payload": {"v": 1, "for_card_seq": card["seq"], "key": slot["key"], "duration_ms": 1000},
@@ -191,6 +205,16 @@ def check_delayed_speech(page, context, session_id):
     text = "Turns freely but makes a clicking sound"
     field = page.get_by_test_id("text-answer-input")
     expect(field).to_be_visible()
+    replies = []
+
+    def job_refreshed(response):
+        if response.url != job_url or response.request.method != "GET":
+            return False
+        replies.append((response.status, response.headers.get("retry-after")))
+        # Only a one-second refusal is retryable here. The client owns both
+        # retry attempts and the original deadline still bounds the whole read.
+        return replies[-1] != (429, "1") or len(replies) == 3
+
     context.set_offline(True)
     try:
         expect(connection).to_contain_text("Offline", timeout=WAIT)
@@ -200,10 +224,12 @@ def check_delayed_speech(page, context, session_id):
             "payload": {"v": 1, "for_card_seq": card["seq"], "choice": "Could not check"},
         })
     finally:
-        with page.expect_response(job_url, timeout=WAIT) as refreshed:
+        with page.expect_response(job_refreshed, timeout=WAIT) as refreshed:
             context.set_offline(False)
-    assert refreshed.value.status == 200
+    assert replies[0] == (429, "1") and refreshed.value.status == 200, replies
+    assert refreshed.value.json()["session"]["id"] == session_id
     interrupted[0].abort("internetdisconnected")
+    page.unroute(job_url, reconnect_job)
     review = page.get_by_test_id("previous-answer")
     expect(review).to_contain_text(text, timeout=WAIT)
     expect(review).to_contain_text("Could not check")
