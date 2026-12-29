@@ -169,21 +169,26 @@ class ReportSafetyTests {
         assertTrue(
             runCatching { work.queueDecision(route, job, proposal, 2, true, emptyMap()) }.isFailure
         )
-        var sent = false
+        // Hold the refusal until the repair is open, independent of scheduler load.
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
         val done = CompletableDeferred<Unit>()
         api.request = { path, _ ->
             assertEquals("/sync", path)
-            delay(150)
-            sent = true
+            started.complete(Unit)
+            release.await()
             obj("results" to JSONArray().put(obj("id" to row.id, "status" to 409)))
         }
-        work.sendDecision(this, 5) { done.complete(Unit) }
-        assertFalse(sent)
+        withTimeout(2000) {
+            work.sendDecision(this@runBlocking, 5) { done.complete(Unit) }
+            started.await()
+        }
+        assertFalse(done.isCompleted)
         val decision = work.currentDecision(route, job)
         assertEquals("Fan motor", acceptedCause(decision.visit))
         assertFalse(decision.visit.has("action"))
+        release.complete(Unit)
         withTimeout(2000) { done.await() }
-        assertTrue(sent)
         assertEquals(409, work.queue.first().int("status"))
         assertNull(acceptedCause(work.currentDecision(route, job).visit))
         val current = work.closeEvidence(decision.target, job)

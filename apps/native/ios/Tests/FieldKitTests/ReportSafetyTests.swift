@@ -222,15 +222,21 @@ final class ReportSafetyTests: XCTestCase {
         let row = try work.queueDecision(route, job, proposal, 2, true, ["note": "Keep this note"])
         XCTAssertEqual(work.drafts.obj(route.draft).str("note"), "Keep this note")
         XCTAssertThrowsError(try work.queueDecision(route, job, proposal, 2, true, [:]))
+        // Hold the refusal until the repair is open, independent of scheduler load.
+        let started = expectation(description: "Sending diagnosis decision")
+        let release = AsyncStream<Void>.makeStream()
+        defer { release.continuation.finish() }
         var sent = false
         let done = AsyncStream<Void>.makeStream()
         api.request = { path, _ in
             XCTAssertEqual(path, "/sync")
-            try await Task.sleep(for: .milliseconds(150))
+            started.fulfill()
+            for await _ in release.stream {}
             sent = true
             return ["results": [["id": row.id, "status": 409] as Record]]
         }
         try await work.sendDecision(limitMs: 5) { done.continuation.finish() }
+        await fulfillment(of: [started], timeout: 3)
         XCTAssertFalse(sent)
         let decision = try work.currentDecision(route, job)
         XCTAssertEqual(acceptedCause(decision.visit), "Fan motor")
@@ -242,6 +248,7 @@ final class ReportSafetyTests: XCTestCase {
         model.set("notes", "Customer requested a call")
         model.set("result", "restored")
         model.set("restored", "Ran two cycles")
+        release.continuation.finish()
         for await _ in done.stream {}
         XCTAssertTrue(sent)
         XCTAssertEqual(work.queue.first?.int("status"), 409)
