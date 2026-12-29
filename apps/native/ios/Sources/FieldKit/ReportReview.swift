@@ -133,6 +133,13 @@ extension FieldModel {
         }
     }
 
+    private func clearHandoff() {
+        record = [:]
+        results = [:]
+        reportLinks = nil
+        reportEquipment = [:]
+    }
+
     /// Only perform the clipboard write on the same foreground screen. A
     /// different revision is displayed for review and needs a second tap.
     func copyReport(customer: Bool, copy: @escaping @MainActor (String) -> Bool) {
@@ -145,38 +152,40 @@ extension FieldModel {
         perform { [self] in
             guard activity == foreground, route == shown else { return }
             copyResult = nil
-            if workspace.offline {
-                guard !customer else { return }
-                copyResult = CopyFeedback(target: .office, copied: copy(text))
-                return
-            }
-            let latest: Record
-            do { latest = try await workspace.get(shown.path, save: false) } catch {
+            try workspace.expireIfNeeded()
+            let response: Record?
+            do { response = workspace.offline ? nil : try await workspace.get(shown.path, save: false) } catch {
                 if route == shown, let issue = error as? ServiceError, [403, 404, 410].contains(issue.status) {
-                    record = [:]
-                    results = [:]
+                    clearHandoff()
                 }
                 throw error
             }
             guard activity == foreground, route == shown, previous == ReportHandoff(record, evidence) else {
                 return
             }
-            let fresh = ReportHandoff(latest, evidence)
-            guard fresh.verifies(previous) else { throw ServiceError(OfficeStrings.verifyFailed) }
-            // A later receipt may have arrived while the request was in flight.
-            let saved = try workspace.cached(shown.path)
-            let local = ReportHandoff(saved, evidence)
-            guard local.verifies(previous) else {
-                record = [:]
-                results = [:]
+            // A receipt or a refusal can arrive while the report is open, even
+            // if the phone has since lost coverage. Never copy from the view alone.
+            let cached = try workspace.cached(shown.path)
+            guard let saved = workspace.handoffSource(cached, shown, previous) else {
+                clearHandoff()
                 throw ServiceError(OfficeStrings.verifyFailed)
             }
-            if local != previous {
-                record = saved
+            let local = record.flag("saved") ? saved.adding(["saved": true]) : saved
+            if ReportHandoff(local, evidence) != previous {
+                record = workspace.offline ? saved.adding(["saved": true]) : local
                 notice = OfficeStrings.savedChanged
                 try await prepareReport()
                 return
             }
+            guard let response else {
+                guard !customer else { return }
+                copyResult = CopyFeedback(target: .office, copied: copy(text))
+                return
+            }
+            guard let latest = workspace.handoffSource(response, shown, previous) else {
+                throw ServiceError(OfficeStrings.verifyFailed)
+            }
+            let fresh = ReportHandoff(latest, evidence)
             try workspace.store(shown.path, latest)
             record = latest
             guard fresh == previous else {
