@@ -393,6 +393,9 @@ final class FieldUITests: XCTestCase {
         let match = app.buttons[bakeryMatchButton].firstMatch
         XCTAssertTrue(match.waitForExistence(timeout: 30))
         XCTAssertTrue(match.label.contains("Opened 1 Jul 2026, 07:00"))
+        XCTAssertTrue(match.label.contains("Serial number A1850"))
+        XCTAssertTrue(keyboardDone.exists)
+        XCTAssertLessThanOrEqual(match.frame.maxY, keyboardDone.frame.minY)
         capture("57-find-job")
         let clear = touchTarget("clear-q")
         clear.tap()

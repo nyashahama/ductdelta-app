@@ -671,6 +671,12 @@ def find_job():
         shell("input text","A1850")
         find("1 match")
         find("Opened 1 Jul 2026, 07:00")
+        serial = find("Serial number A1850", action=True)
+        if compact:
+            # A clipped Compose node can exist even below the software keyboard.
+            left, top, right, bottom = map(int, re.findall(r"-?\d+", serial.get("bounds")))
+            assert bottom - top >= 48 and right > left, serial.attrib
+        wait_keyboard(True)
         shot("57-find-job")
         tap("Clear search")
         find("Search by site, address, work order, issue, make, model or serial.")
