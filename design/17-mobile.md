@@ -225,8 +225,10 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   and amber for one outside. Pair the reading with text and use the same
   verdict for the follow-up bar. Never infer a pass from a missing tolerance.
 
-- Reserve the navy Day panel for the active visit. Group other jobs in
-  divided rows. Show a two-line issue preview and a compact unit label.
+- Reserve the navy Day panel for the active visit. Keep its safety message
+  and next check ahead of the issue. Fit the address and manual status on
+  one line when space allows and wrap them in full otherwise. Group other
+  jobs in divided rows. Show a two-line issue preview and a compact unit label.
   Expand matching reference and site pairs with the address, equipment,
   full serial and any distinguishing time or sequence. Keep assignments
   in team view, pending states and correction actions visible. Show the

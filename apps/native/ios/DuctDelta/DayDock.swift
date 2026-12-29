@@ -82,9 +82,32 @@ extension FieldScreen {
                 copy(DayStrings.visitUnavailable, .white, 15)
                 action(DayStrings.retryVisit, primary: false) { m.dayGeneration += 1 }
             }
-            copy(String(job.str("reported_fault").prefix(140)), .white, 16)
-            if !unit.str("site_address").isEmpty { copy(unit.str("site_address"), .sky, 15) }
-            if let status = workspace.manuals.state.summary(unit) { copy(DayStrings.manual(status), .sky, 14) }
+            let issue = singleLine(job.str("reported_fault"))
+            let address = singleLine(unit.str("site_address"))
+            let manual = workspace.manuals.state.summary(unit).map(DayStrings.manual)
+            VStack(alignment: .leading, spacing: 5) {
+                if !issue.isEmpty {
+                    Text(issue).font(.custom("Geist-Regular", size: 16)).lineLimit(2)
+                        .foregroundStyle(Color.white)
+                }
+                if !address.isEmpty, let manual {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 0) {
+                            copy(address, .sky, 14).fixedSize()
+                            Spacer(minLength: 14)
+                            copy(manual, .sky, 14).fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            copy(address, .sky, 14)
+                            copy(manual, .sky, 14)
+                        }
+                    }
+                } else if let manual {
+                    copy(manual, .sky, 14)
+                } else if !address.isEmpty {
+                    copy(address, .sky, 14)
+                }
+            }
         }
     }
 }

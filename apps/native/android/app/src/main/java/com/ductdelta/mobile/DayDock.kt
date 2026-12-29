@@ -121,6 +121,7 @@ fun FieldModel.DayDock(inList: Boolean = false) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FieldModel.ActiveDay(job: Record) {
     val unit = job.obj("asset")
@@ -188,8 +189,21 @@ fun FieldModel.ActiveDay(job: Record) {
             Copy(DayStrings.visitUnavailable, White, 15)
             Action(DayStrings.retryVisit, false) { dayGeneration++ }
         }
-        Copy(job.str("reported_fault").take(140), White, 16)
-        Copy(unit.str("site_address"), Sky, 15)
-        workspace.manuals.state.summary(unit)?.let { Copy(DayStrings.manual(it), Sky, 14) }
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            val issue = singleLine(job.str("reported_fault"))
+            if (issue.isNotEmpty())
+                Text(
+                    issue, color = White, fontFamily = Face, fontSize = 16.sp, lineHeight = 22.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Copy(singleLine(unit.str("site_address")), Sky, 14)
+                workspace.manuals.state.summary(unit)?.let { Copy(DayStrings.manual(it), Sky, 14) }
+            }
+        }
     }
 }
