@@ -9,6 +9,29 @@ from android_controls import app_nodes, package
 
 
 class FieldSelectorTests(unittest.TestCase):
+    def test_handoff_waits_for_system_clipboard_without_tapping_it(self):
+        from android_controls import wait_for_clipboard
+        app = f"  Window #4 Window{{a123 u0 {package}/com.ductdelta.mobile.MainActivity}}:"
+        overlay = "  Window #1 Window{b456 u0 ClipboardOverlay}:"
+        clear = app + "\n  mLastFocus=Window{b456 u0 ClipboardOverlay}"
+        # The overlay can appear after the app has posted its own confirmation.
+        frames = iter([app, overlay + "\n" + app, clear, clear])
+        calls = []
+
+        def shell(command):
+            calls.append(command)
+            if command == "getprop ro.build.version.sdk":
+                return "35"
+            self.assertEqual(command, "dumpsys window windows")
+            return next(frames)
+
+        wait_for_clipboard(shell, lambda _: None)
+        self.assertEqual(calls.count("dumpsys window windows"), 4)
+        for blocked in ["", overlay, overlay + "\n" + app, app.replace(package, "other.app")]:
+            with self.subTest(blocked=blocked), self.assertRaisesRegex(AssertionError, "clipboard"):
+                wait_for_clipboard(lambda cmd: "36" if cmd.startswith("getprop") else blocked, lambda _: None)
+        wait_for_clipboard(lambda cmd: "26" if cmd.startswith("getprop") else self.fail(cmd), self.fail)
+
     def test_issue_dialog_keeps_both_safe_choices_before_discard(self):
         from android_controls import issue_choices
         root = fromstring("<node/>")

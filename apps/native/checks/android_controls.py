@@ -27,6 +27,25 @@ def app_nodes(nodes):
     return [node for node in nodes if node.get("package") == package]
 
 
+def wait_for_clipboard(shell, pause):
+    """Wait for the Android 13+ clipboard preview to leave the next tap target."""
+    if int(shell("getprop ro.build.version.sdk").strip()) < 33:
+        return
+    # UIAutomator still exposes the underlying app's buttons. Only inspect
+    # current window titles, never the clipboard or historical focus records.
+    clear = 0
+    for _ in range(40):
+        titles = re.findall(r"^\s*Window #\d+\s+Window\{([^}\n]+)\}", shell("dumpsys window windows"), re.M)
+        if any(package in title for title in titles) and not any("clipboard" in title.lower() for title in titles):
+            clear += 1
+            if clear == 2:
+                return
+        else:
+            clear = 0
+        pause(0.3)
+    raise AssertionError("The Android clipboard preview did not clear over the app")
+
+
 def decline_microphone(nodes):
     """Only the negative action on DuctDelta's recording prompt."""
     controllers = {"com.android.packageinstaller", "com.google.android.packageinstaller",

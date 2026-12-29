@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 from android_controls import (
     app_nodes, append_report_cause, day_rail, decline_microphone, issue_choices, keyboard_target, launch_timings,
     library_swipe, move_to_end, package, restored_manual_row, saved_heading, saved_sync_button,
-    start_after_theme_change,
+    start_after_theme_change, wait_for_clipboard,
 )
 
 out = pathlib.Path("android-shots")
@@ -1032,6 +1032,7 @@ find("Open in Maps",action=True)
 shot("03-work-order")
 tap("Copy address")
 find("Address copied")
+wait_for_clipboard(shell, time.sleep)
 tap("Continue diagnosis")
 find("Enter reading",True)
 shot("04-visit")
@@ -1107,12 +1108,14 @@ assert not any("Copy office notes" in (node.get("text"), node.get("content-desc"
 shot("107-customer-update")
 tap("Copy customer update")
 find("Customer update copied", True)
+wait_for_clipboard(shell, time.sleep)
 tap("Office notes", True)
 find("Copy office notes", True, action=True)
 shot("108-office-notes")
 tap("Copy office notes")
 receipt = find("Office notes copied", True, snapshot=True)
 assert not any(node.get("text") == "Customer update copied" for node in receipt)
+wait_for_clipboard(shell, time.sleep)
 tap("Visit log",True)
 find("Can’t reach it",True)
 find("Locked door to PANEL_A.",True)
