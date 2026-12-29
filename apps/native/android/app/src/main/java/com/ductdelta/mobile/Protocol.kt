@@ -95,7 +95,7 @@ fun reconcile(queue: List<Record>, results: List<Record>): List<Record> {
     return queue.mapNotNull { row ->
         val result = receipts[row.id]?.singleOrNull() ?: return@mapNotNull row
         when (val status = result.int("status")) {
-            in 200..299 -> if (validReceipt(row, result.obj("body"))) null else row
+            in 200..299 -> if (validReceipt(row, result.obj("body"), status = status)) null else row
             503 ->
                 if (
                     row.obj("body").str("kind") == "audio" &&
