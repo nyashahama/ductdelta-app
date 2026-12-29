@@ -73,7 +73,7 @@ fun FieldModel.ReadingCheck(source: RepairEvidence) {
         if (reportWarnings.none { it.field == "after" }) Alert(ReadingStrings.unusualFollowUp)
         Action(ReadingStrings.unusualTitle, false) { set("confirmAfter", entered) }
     } else if (value == null && entered.isNotEmpty() && reportWarnings.none { it.field == "after" })
-        Alert(ReadingStrings.limits)
+        Alert(source.spec.invalidEntry(entered).explanation)
     if (entered.isNotEmpty())
         Link(ReadingStrings.remove, Icons.Default.Close) {
             set("previousAfter", entered)

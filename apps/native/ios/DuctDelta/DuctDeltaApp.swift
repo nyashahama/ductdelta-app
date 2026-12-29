@@ -129,7 +129,9 @@ struct FieldScreen: View {
 
     private func fieldPage(_ size: CGSize, inList: Bool) -> some View {
         let compact = size.width < 360
-        let spacing: CGFloat = !m.signedIn && focus != nil ? 8 : route.page == .reading ? 7 : compact ? 12 : 16
+        let meterSpacing: CGFloat = size.height < 700 ? 5 : 7
+        let spacing: CGFloat =
+            !m.signedIn && focus != nil ? 8 : route.page == .reading ? meterSpacing : compact ? 12 : 16
         let inset: CGFloat = !m.signedIn && (textSize >= .xxLarge || compact) ? 10 : compact ? 14 : 20
         return VStack(alignment: .leading, spacing: spacing) {
             Color.clear.frame(height: 0).id("start")

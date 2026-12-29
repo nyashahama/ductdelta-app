@@ -798,12 +798,29 @@ final class FieldUITests: XCTestCase {
         let saveReading = app.buttons["Save reading"].firstMatch
         XCTAssertTrue(saveReading.waitForExistence(timeout: 10))
         XCTAssertFalse(saveReading.isEnabled)
+        let limits = app.staticTexts["Entry limits are -459.67 to 2500 °F."].firstMatch
+        XCTAssertTrue(limits.waitForExistence(timeout: 10))
+        let key = app.buttons["4"].firstMatch
+        let keyY = key.frame.midY
+        if app.frame.height >= 667 {
+            XCTAssertLessThanOrEqual(saveReading.frame.maxY, app.frame.maxY - 4)
+        }
         capture("96-meter-correction")
+        tap("°C")
+        XCTAssertTrue(app.staticTexts["Entry limits are -273.15 to 1370 °C."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["5444 °C"].firstMatch.exists)
+        XCTAssertFalse(limits.exists)
+        XCTAssertFalse(saveReading.isEnabled)
+        XCTAssertEqual(key.frame.midY, keyY, accuracy: 1)
+        tap("°F")
+        XCTAssertTrue(limits.waitForExistence(timeout: 10))
         tap("Delete last digit")
         tap("Delete last digit")
         XCTAssertTrue(saveReading.waitForExistence(timeout: 10))
         XCTAssertTrue(saveReading.isEnabled)
         XCTAssertFalse(meterHint.exists)
+        XCTAssertFalse(limits.exists)
+        XCTAssertEqual(key.frame.midY, keyY, accuracy: 1)
         capture("05-reading")
         tap("Back")
         tap("Enter reading")

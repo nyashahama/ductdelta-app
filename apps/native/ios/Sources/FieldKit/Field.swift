@@ -153,12 +153,16 @@ struct UnitSpec: Decodable {
     let hard: [Double]
 
     func parse(_ text: String) -> Double? {
+        guard let value = decimalValue(text), value >= hard[0], value <= hard[1] else { return nil }
+        return value
+    }
+
+    func decimalValue(_ text: String) -> Double? {
         let input = text.replacingOccurrences(of: ",", with: ".")
         guard input.filter(\.isNumber).count <= 15,
-            input.range(of: #"^-?([0-9]+\.?[0-9]*|\.[0-9]+)$"#, options: .regularExpression) != nil,
-            let value = Double(input), value >= hard[0], value <= hard[1]
+            input.range(of: #"^-?([0-9]+\.?[0-9]*|\.[0-9]+)$"#, options: .regularExpression) != nil
         else { return nil }
-        return value
+        return Double(input)
     }
     func unusual(_ value: Double) -> Bool { value < normal[0] || value > normal[1] }
 }

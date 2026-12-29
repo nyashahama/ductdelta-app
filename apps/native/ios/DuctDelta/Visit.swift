@@ -536,9 +536,12 @@ extension FieldScreen {
                         }
                     }
                     input(edit.field, CorrectionStrings.reading(displayUnit(selected)))
-                    if !units.contains(selected)
-                        || (!field(edit.field).isEmpty && m.specs[selected]?.parse(field(edit.field)) == nil)
-                    {
+                    let entered = field(edit.field)
+                    if let spec = m.specs[selected], units.contains(selected) {
+                        if !entered.isEmpty, spec.parse(entered) == nil {
+                            warning(spec.invalidEntry(entered).explanation, danger: true)
+                        }
+                    } else {
                         warning(CorrectionStrings.checkValue, danger: true)
                     }
                 } else {

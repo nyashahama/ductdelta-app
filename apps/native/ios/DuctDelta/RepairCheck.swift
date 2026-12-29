@@ -58,7 +58,7 @@ extension FieldScreen {
                 action(ReadingStrings.unusualTitle, primary: false) { set("confirmAfter", entered) }
             }
         } else if !entered.isEmpty, !m.reportWarnings.contains(where: { $0.field == "after" }) {
-            warning(ReadingStrings.limits)
+            warning(source.spec.invalidEntry(entered).explanation)
         }
         if !entered.isEmpty {
             link(ReadingStrings.remove, "minus.circle") {

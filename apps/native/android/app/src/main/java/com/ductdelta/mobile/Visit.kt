@@ -577,13 +577,11 @@ private fun FieldModel.Correction(latest: VisitCorrection?) {
                     }
                 }
                 Input(edit.field, CorrectionStrings.reading(displayUnit(selected)))
-                if (
-                    selected !in units ||
-                        (field(edit.field).isNotEmpty() &&
-                            specs[selected]?.parse(field(edit.field)) == null)
-                ) {
-                    Alert(CorrectionStrings.checkValue, true)
-                }
+                val entered = field(edit.field)
+                val spec = specs[selected]
+                if (selected !in units || spec == null) Alert(CorrectionStrings.checkValue, true)
+                else if (entered.isNotEmpty() && spec.parse(entered) == null)
+                    Alert(spec.invalidEntry(entered).explanation, true)
             } else Input(edit.field, CorrectionStrings.answer, lines = 3)
             val shown = edit.entry(fields, specs)
             if (shown != null && shown.unusual)
