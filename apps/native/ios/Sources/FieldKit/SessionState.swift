@@ -55,16 +55,20 @@ func awaitingCheck(_ visit: Record) -> Bool {
     return triggersCheck(last, events)
 }
 
-func acceptedProposal(_ visit: Record) -> Record? {
-    let events = visit.rows("events")
-    guard visit.str("status") == "concluded" else { return nil }
+// A proposal and a repair comparison both require an ordered, unstopped log.
+func reviewableEvents(_ visit: Record) -> [Record]? {
+    guard let events = visit["events"] as? [Record] else { return nil }
     var previous = 0
     for row in events {
         let seq = row.int("seq")
         guard seq > previous, !safetyStop(row) else { return nil }
         previous = seq
     }
-    guard
+    return events
+}
+
+func acceptedProposal(_ visit: Record) -> Record? {
+    guard visit.str("status") == "concluded", let events = reviewableEvents(visit),
         let index = events.lastIndex(where: {
             !["note", "audio", "photo", "transcript", "feedback"].contains($0.str("kind"))
                 || triggersCheck($0, events)

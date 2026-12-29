@@ -350,7 +350,8 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   Check the current assignment, login and pending changes on each edit
   without rebuilding the event log. When merging unsent work with the log,
   keep all readable safety stops. A broken row or a decision out of order
-  invalidates the instruction or accepted proposal, even after replay.
+  invalidates the instruction, accepted proposal and repair comparison,
+  even after replay. Use a correction only after its source reading.
   Name the dedicated log once in the navigation bar. Pair Read only
   with the diagnosis status. Ending a diagnosis leaves the job open,
   so distinguish it from closing the visit.

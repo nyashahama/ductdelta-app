@@ -68,16 +68,22 @@ fun awaitingCheck(visit: Record): Boolean {
     return !last.flag("pending") && triggersCheck(last, events)
 }
 
-fun acceptedProposal(visit: Record): Record? {
-    val events = visit.rows("events")
-    if (visit.str("status") != "concluded" || events.size != visit.optJSONArray("events")?.length())
-        return null
+// A proposal and a repair comparison both require an ordered, unstopped log.
+internal fun Record.reviewableEvents(): List<Record>? {
+    val events = rows("events")
+    if (events.size != optJSONArray("events")?.length()) return null
     var previous = 0
     for (row in events) {
         val seq = row.int("seq")
         if (seq <= previous || safetyStop(row)) return null
         previous = seq
     }
+    return events
+}
+
+fun acceptedProposal(visit: Record): Record? {
+    if (visit.str("status") != "concluded") return null
+    val events = visit.reviewableEvents() ?: return null
     val last =
         events.lastOrNull {
             it.str("kind") !in listOf("note", "audio", "photo", "transcript", "feedback") ||

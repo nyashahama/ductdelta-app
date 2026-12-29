@@ -70,6 +70,32 @@ final class ReportSafetyTests: XCTestCase {
         XCTAssertEqual(merged.rows("events").last?.obj("payload").str("text"), "Keep this note")
     }
 
+    func testReportOnlyComparesAnOrderedReadingAndItsLaterCorrection() {
+        let specs = ["degF": UnitSpec(label: "°F", dimension: "temperature", normal: [0, 130], hard: [-459, 2000])]
+        var events = proposal.rows("events")
+        var payload = events[1].obj("payload")
+        var card = payload.obj("card")
+        card["kind"] = "test"
+        card["conclusion"] = nil
+        card["expected"] = ["unit": "degF", "value": 55]
+        payload["card"] = card
+        events[1]["payload"] = payload
+        func measurement(_ value: Double) -> Record {
+            ["for_card_seq": 2, "quantity": ["unit": "degF", "value": value]]
+        }
+        let reading: Record = ["seq": 4, "kind": "reading", "payload": measurement(72)]
+        let replacement: Record = ["corrects_seq": 4, "replacement": measurement(74)]
+        let correction: Record = ["seq": 5, "kind": "correction", "payload": replacement]
+        func evidence(_ tail: [Record]) -> Double? {
+            repairReading(proposal.adding(["events": events + tail]), specs)?.before
+        }
+        XCTAssertEqual(evidence([reading]), 72)
+        XCTAssertEqual(evidence([reading, correction]), 74)
+        XCTAssertNil(evidence([correction.adding(["seq": 3]), reading]))
+        XCTAssertNil(evidence([reading, correction.adding(["seq": 4])]))
+        XCTAssertNil(evidence([reading, [:]]))
+    }
+
     func testExhaustedSequenceKeepsPendingTextButCannotSupplyAnInstruction() {
         let last: Record = ["seq": Int.max, "kind": "note"]
         let full = proposal.adding(["events": proposal.rows("events") + [last]])
