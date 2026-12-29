@@ -12,10 +12,8 @@ struct VisitRecording: Hashable {
         visit = target
         self.seq = seq
         if let seq {
-            guard let row = session.rows("events").last(where: { $0.str("kind") == "step_card" }),
-                row.int("seq") == seq, !row.id.isEmpty, !row.flag("pending")
-            else { return nil }
-            step = row.id
+            guard let id = stepEventID(session, seq) else { return nil }
+            step = id
         } else {
             step = nil
         }

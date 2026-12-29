@@ -7,9 +7,7 @@ data class VisitRecording(val visit: VisitTools, val seq: Int?, private val step
 fun recording(target: VisitTools?, session: Record, seq: Int? = null): VisitRecording? {
     if (target == null || target.id != session.id) return null
     if (seq == null) return VisitRecording(target, null, null)
-    val row = session.rows("events").lastOrNull { it.str("kind") == "step_card" } ?: return null
-    if (row.int("seq") != seq || row.id.isEmpty() || row.flag("pending")) return null
-    return VisitRecording(target, seq, row.id)
+    return VisitRecording(target, seq, stepEventID(session, seq) ?: return null)
 }
 
 fun Workspace.commitRecording(

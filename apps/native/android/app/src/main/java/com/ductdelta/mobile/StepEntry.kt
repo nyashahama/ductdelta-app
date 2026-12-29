@@ -2,10 +2,17 @@ package com.ductdelta.mobile
 
 import java.io.IOException
 
+// Pin both typed and recorded answers to a delivered instruction.
+fun stepEventID(visit: Record, seq: Int): String? {
+    val step = visit.rows("events").lastOrNull { it.str("kind") == "step_card" } ?: return null
+    if (step.int("seq") != seq || step.id.isBlank() || step.flag("pending")) return null
+    return step.id
+}
+
 // The event belongs to the rendered control. Replay or another phone can
 // update the saved visit between the last frame and the technician's tap.
 class StepEntry(val screen: Route, val epoch: Long, visit: Record, private val sequence: Int) {
-    private val eventID = visit.rows("events").lastOrNull { it.str("kind") == "step_card" }?.id
+    private val eventID = stepEventID(visit, sequence)
 
     sealed interface Value
     class Reading(val digits: String, val unit: String, val confirmed: Boolean) : Value
@@ -25,8 +32,7 @@ class StepEntry(val screen: Route, val epoch: Long, visit: Record, private val s
         )
             return null
         val card = currentCard(current) ?: return null
-        val step = current.rows("events").lastOrNull { it.str("kind") == "step_card" } ?: return null
-        if (card.int("seq") != sequence || eventID.isNullOrBlank() || eventID != step.id || step.flag("pending"))
+        if (card.int("seq") != sequence || eventID == null || stepEventID(current, sequence) != eventID)
             return null
         val kind = card.str("kind")
         val payload = obj("for_card_seq" to sequence)

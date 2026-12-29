@@ -53,6 +53,16 @@ class RecordingTests {
         )
 
     @Test
+    fun pendingStepCannotAuthorizeAReplyAfterRefresh() {
+        val shown = visit()
+        shown.rows("events")[1].put("pending", true)
+        val target = visitTools(route, job, shown, "tech", emptyList(), 1)
+        assertNull(recording(target, shown, 2))
+        val entry = StepEntry(route, 1, shown, 2)
+        assertNull(entry.response(StepEntry.Choice("Yes"), visit(), fields, emptyMap()))
+    }
+
+    @Test
     fun reassignmentWhileRecordingKeepsAudioOutOfTheJournal() {
         val api = ServiceStub()
         val work = ready(api)

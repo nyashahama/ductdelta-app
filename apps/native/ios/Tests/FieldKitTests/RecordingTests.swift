@@ -40,6 +40,15 @@ final class RecordingTests: XCTestCase {
         try XCTUnwrap(VisitRecording(visitTools(route, job, visit(), "tech", [], epoch), visit(), seq))
     }
 
+    func testPendingStepCannotAuthorizeAReplyAfterRefresh() {
+        var events = visit().rows("events")
+        events[1]["pending"] = true
+        let shown = visit().adding(["events": events])
+        let target = visitTools(route, job, shown, "tech", [], 1)
+        XCTAssertNil(VisitRecording(target, shown, 2))
+        XCTAssertNil(StepEntry(route, 1, shown, 2).response(.choice("Yes"), visit(), fields, [:]))
+    }
+
     @MainActor func testReassignmentWhileRecordingKeepsAudioOutOfTheJournal() async throws {
         let api = ServiceStub()
         let work = try ready(api)

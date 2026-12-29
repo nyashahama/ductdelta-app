@@ -396,8 +396,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   before starting the microphone.
   Before storing a voice clip, note or earlier answer as a note, recheck
   the sign-in, assignment, equipment and visit. Bind a voice answer to
-  the exact reviewed question. A changed check, safety stop or pending
-  transcription blocks another voice answer.
+  the exact reviewed question. A pending instruction cannot authorize any
+  answer, even if it arrives before submission. A changed check, safety
+  stop or pending transcription blocks another voice answer.
   A visit note stays independent of the question. Keep typed drafts intact.
 - Keep typed observations and corrected transcripts separate until approval.
   Give Append and Replace distinct labels. Omit Append for an empty field
