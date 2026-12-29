@@ -669,7 +669,7 @@ class Workspace(
             val hold =
                 obj(
                     "kind" to "local_safety_stop",
-                    "seq" to ((events.lastOrNull()?.int("seq") ?: 0) + 1),
+                    "seq" to localSequence(events.lastOrNull()?.int("seq") ?: 0),
                     "payload" to obj("validation" to obj("technician_stopped" to true)),
                 )
             return view.withVisitEvents(events + hold)

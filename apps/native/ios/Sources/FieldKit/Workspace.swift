@@ -439,7 +439,7 @@ final class Workspace {
         var log = view.rows("events")
         if !log.contains(where: safetyStop) {
             log.append([
-                "kind": "local_safety_stop", "seq": (log.last?.int("seq") ?? 0) + 1,
+                "kind": "local_safety_stop", "seq": localSequence(after: log.last?.int("seq") ?? 0),
                 "payload": ["validation": ["technician_stopped": true]],
             ])
             return view.adding(["events": log])

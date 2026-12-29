@@ -88,6 +88,17 @@ class ReportSafetyTests {
     }
 
     @Test
+    fun exhaustedSequenceKeepsPendingTextButCannotSupplyAnInstruction() {
+        val full = proposal.adding(obj())
+        full.getJSONArray("events").put(obj("seq" to Int.MAX_VALUE, "kind" to "note"))
+        val note = event("visit", "note", obj("text" to "Retain observation"))
+        val merged = sessionView(full, listOf(note))
+        assertEquals(0, merged.rows("events").last().int("seq"))
+        assertEquals("Retain observation", merged.rows("events").last().obj("payload").str("text"))
+        assertNull(currentCard(merged))
+    }
+
+    @Test
     fun decisionHasToFollowTheCardAndAllTheEvidence() {
         for (seq in listOf(0, 1, 2, 2.5, "3")) {
             val row = obj("seq" to seq, "kind" to "conclusion_accepted", "payload" to obj("card_seq" to 2))

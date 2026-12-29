@@ -70,6 +70,16 @@ final class ReportSafetyTests: XCTestCase {
         XCTAssertEqual(merged.rows("events").last?.obj("payload").str("text"), "Keep this note")
     }
 
+    func testExhaustedSequenceKeepsPendingTextButCannotSupplyAnInstruction() {
+        let last: Record = ["seq": Int.max, "kind": "note"]
+        let full = proposal.adding(["events": proposal.rows("events") + [last]])
+        let note = event("visit", "note", ["text": "Retain observation"])
+        let merged = sessionView(full, [note])
+        XCTAssertEqual(merged.rows("events").last?.int("seq"), 0)
+        XCTAssertEqual(merged.rows("events").last?.obj("payload").str("text"), "Retain observation")
+        XCTAssertNil(currentCard(merged))
+    }
+
     func testDecisionHasToFollowTheCardAndAllTheEvidence() {
         for seq: Any in [0, 1, 2, 2.5, "3"] {
             let row: Record = ["seq": seq, "kind": "conclusion_accepted", "payload": ["card_seq": 2]]
