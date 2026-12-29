@@ -69,6 +69,34 @@ class ReportSafetyTests {
         )
 
     @Test
+    fun mergingQueuedNotesCannotHideAGapOrReviveAnEarlierInstruction() {
+        val note = event("visit", "note", obj("text" to "Keep this note"))
+        val broken = proposal.adding(obj())
+        val raw = broken.getJSONArray("events").put("missing")
+        assertNull(currentCard(broken))
+        for (queue in listOf(emptyList(), listOf(note))) {
+            assertNull(currentCard(sessionView(broken, queue)))
+        }
+        raw.put(obj("seq" to 4, "kind" to "conclusion_accepted", "payload" to obj("card_seq" to 2)))
+        assertNull(acceptedCause(broken))
+        assertNull(acceptedCause(sessionView(broken, listOf(note))))
+        raw.put(obj("seq" to 5, "kind" to "skip", "payload" to obj("reason" to "unsafe")))
+        val merged = sessionView(broken, listOf(note))
+        assertTrue(merged.rows("events").any(::safetyStop))
+        assertEquals("Keep this note", merged.rows("events").last().obj("payload").str("text"))
+        assertEquals(5, raw.length())
+    }
+
+    @Test
+    fun decisionHasToFollowTheCardAndAllTheEvidence() {
+        for (seq in listOf(0, 1, 2, 2.5, "3")) {
+            val row = obj("seq" to seq, "kind" to "conclusion_accepted", "payload" to obj("card_seq" to 2))
+            val all = JSONArray(proposal.rows("events")).put(row)
+            assertNull(acceptedCause(proposal.adding(obj("events" to all))))
+        }
+    }
+
+    @Test
     fun onlyAnExplicitQueuedAcceptanceOfThisCardCanSupplyTheCause() {
         fun queued(seq: Int, decision: String) =
             change(

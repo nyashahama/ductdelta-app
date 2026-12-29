@@ -218,10 +218,22 @@ fun canonicalOrigin(raw: String, debug: Boolean): String? {
 
 fun allowedOrigin(origin: String, debug: Boolean) = canonicalOrigin(origin, debug) == origin
 
+// A display projection borrows the immutable rows. Never serialize a whole
+// visit only to replace its events, or mutate a cached record in place.
+internal fun Record.withVisitEvents(events: List<Record>): Record {
+    val view = obj("events" to JSONArray(events))
+    keys().forEach { key -> if (key != "events") view.put(key, get(key)) }
+    return view
+}
+
 fun sessionView(session: Record, queue: List<Record>): Record {
-    val events = session.rows("events").toMutableList()
+    val changes = queue.filter { it.str("resource_id") == session.id }
+    if (changes.isEmpty()) return session
+    // Preserve a broken row as a gap. Dropping it can revive a stale check.
+    val raw = session.optJSONArray("events")
+    val events = MutableList(raw?.length() ?: 0) { raw?.optJSONObject(it) ?: obj() }
     var seq = events.maxOfOrNull { it.int("seq") } ?: 0
-    for (change in queue.filter { it.str("resource_id") == session.id }) {
+    for (change in changes) {
         val body = change.obj("body")
         if (!change.str("path").endsWith("/events")) {
             if (
@@ -257,5 +269,5 @@ fun sessionView(session: Record, queue: List<Record>): Record {
             events.add(body.adding(obj("seq" to ++seq, "pending" to true)))
         }
     }
-    return session.adding(obj("events" to JSONArray(events)))
+    return session.withVisitEvents(events)
 }

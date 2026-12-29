@@ -57,7 +57,14 @@ func awaitingCheck(_ visit: Record) -> Bool {
 
 func acceptedProposal(_ visit: Record) -> Record? {
     let events = visit.rows("events")
-    guard visit.str("status") == "concluded", !events.contains(where: safetyStop),
+    guard visit.str("status") == "concluded" else { return nil }
+    var previous = 0
+    for row in events {
+        let seq = row.int("seq")
+        guard seq > previous, !safetyStop(row) else { return nil }
+        previous = seq
+    }
+    guard
         let index = events.lastIndex(where: {
             !["note", "audio", "photo", "transcript", "feedback"].contains($0.str("kind"))
                 || triggersCheck($0, events)
