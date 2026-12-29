@@ -2701,6 +2701,11 @@ or when no changes remain. A change to the text alone keeps the original
 check. A conflict preserves the technician's own reading in
 their copy and the updated report shows only the new version's evidence.
 Give both bars the same scale, width and origin, even with enlarged text.
+Show the expected value above them. Mark the same target interval above
+both bars with a neutral bracket. A single mark is a reference without a
+band. Include zero, both readings and the whole interval on that scale,
+even when only the expected range extends below zero. Keep the numbers,
+units and follow-up verdict in text.
 Keep the matched comparison out of the free-text notes on the report.
 Allow the full width for each service detail and its value. If the source
 cannot be verified, leave the complete text available.

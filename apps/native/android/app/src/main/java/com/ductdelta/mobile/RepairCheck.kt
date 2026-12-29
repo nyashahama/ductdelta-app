@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -17,48 +18,53 @@ import kotlin.math.abs
 @Composable
 fun RepairChart(source: RepairEvidence, after: Double?) {
     val range = meterScale(source.card.obj("expected"), source.unit, after)
-    val maximum =
-        maxOf(
-            abs(source.before),
-            abs(after ?: 0.0),
-            abs(range?.target ?: 0.0) + (range?.tolerance ?: 0.0),
-            0.001,
-        )
-    val signed = source.before < 0 || (after ?: 0.0) < 0
+    val axis = RepairAxis(source.before, after, range)
     val tint = range?.verdict?.tint ?: MeterBlue
     Panel(Navy) {
         Kicker(ReadingStrings.repairCheck(source.card.int("step")), Mint)
         Heading(source.title, 21, White)
-        val bars =
-            listOf(
-                Triple(ReadingStrings.before, source.before, MeterBlue),
-                Triple(ReadingStrings.after, after, tint),
-            )
-        for ((label, value, color) in bars) {
-            if (value == null) continue
-            Copy(label + " · " + plainNumber(value) + " " + source.spec.label, White, 17, true)
-            Canvas(Modifier.fillMaxWidth().height(10.dp)) {
-                val origin = if (signed) size.width / 2 else 0f
-                val length = abs(value / maximum).toFloat() * (size.width - origin)
-                val radius = CornerRadius(size.height / 2)
-                drawRoundRect(White.copy(alpha = 0.17f), cornerRadius = radius)
-                drawRoundRect(
-                    color,
-                    topLeft = Offset(if (value < 0) origin - length else origin, 0f),
-                    size = Size(length, size.height),
-                    cornerRadius = radius,
-                )
-                if (signed) drawLine(White, Offset(origin, 0f), Offset(origin, size.height))
-            }
-        }
-        if (range != null) {
+        if (range != null && axis.reference != null)
             Copy(ReadingStrings.expected(range.expected(source.spec.label)), White, 15)
-            if (after != null)
+        RepairBar(ReadingStrings.before, source.before, source.spec.label, axis, MeterBlue)
+        if (after != null) {
+            RepairBar(ReadingStrings.after, after, source.spec.label, axis, tint)
+            if (range != null && axis.reference != null)
                 Copy(
                     if (range.tolerance == null) ReadingStrings.reference
                     else range.comparison(source.spec.label),
-                    tint, 16, true,
+                    tint,
+                    16,
+                    true,
                 )
+        }
+    }
+}
+
+@Composable
+private fun RepairBar(label: String, value: Double, unit: String, axis: RepairAxis, color: Color) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Copy(label + " · " + plainNumber(value) + " " + unit, White, 17, true)
+        Canvas(Modifier.fillMaxWidth().height(18.dp)) {
+            val top = 8.dp.toPx()
+            val height = size.height - top
+            val origin = axis.origin * size.width
+            val end = axis.position(value) * size.width
+            val radius = CornerRadius(height / 2)
+            drawRoundRect(White.copy(alpha = 0.17f), Offset(0f, top), Size(size.width, height), radius)
+            drawRoundRect(color, Offset(minOf(origin, end), top), Size(abs(end - origin), height), radius)
+            if (origin > 0f)
+                drawLine(White, Offset(origin, top), Offset(origin, size.height), 1.dp.toPx())
+            axis.reference?.let { reference ->
+                val stroke = 2.dp.toPx()
+                fun mark(fraction: Float) =
+                    maxOf(stroke / 2, minOf(size.width - stroke / 2, size.width * fraction))
+                val left = mark(reference.start)
+                val right = mark(reference.endInclusive)
+                val bottom = 6.dp.toPx()
+                drawLine(White, Offset(left, bottom), Offset(left, stroke), stroke)
+                drawLine(White, Offset(left, stroke), Offset(right, stroke), stroke)
+                drawLine(White, Offset(right, stroke), Offset(right, bottom), stroke)
+            }
         }
     }
 }
