@@ -207,7 +207,8 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   collapse it when the report revision changes. Copying sends nothing.
 
 - A new save earns a Report synced receipt and one system confirmation
-  haptic only after a matching, current server report loads. Respect system
+  haptic only after a matching, current server report loads. Match the
+  submitted repair ID and the job or diagnosis that closed. Respect system
   motion preferences. Cached reports, edits, earlier visits and queued or
   refused saves never trigger the receipt. Open the specific Sync item for
   a queued repair on both phones. Keep callback review separate from the

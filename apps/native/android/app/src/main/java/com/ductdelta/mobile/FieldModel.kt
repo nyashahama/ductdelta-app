@@ -1496,7 +1496,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             else destination,
             replace = true,
         )
-        if (route == destination && deliveredReport(route, record, waiting.isNotEmpty())) {
+        if (route == destination && deliveredReport(route, record, rows, waiting.isNotEmpty())) {
             notice = ""
             reportDelivered = true
         }

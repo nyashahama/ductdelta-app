@@ -1252,7 +1252,7 @@ final class FieldModel {
                 ? MediaStrings.waiting : SyncStrings.saved
         let receipt = destination.page == .report ? waiting.first.map { Route(.sync, $0.id) } : nil
         try await open(receipt ?? destination, replace: true)
-        if route == destination, deliveredReport(route, record, waiting: !waiting.isEmpty) {
+        if route == destination, deliveredReport(route, record, rows, waiting: !waiting.isEmpty) {
             notice = ""
             reportDelivered = true
         }

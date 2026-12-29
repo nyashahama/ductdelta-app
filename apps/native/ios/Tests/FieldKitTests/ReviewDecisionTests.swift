@@ -7,13 +7,25 @@ final class ReviewDecisionTests: XCTestCase {
         let route = Route(.report, "fix")
         let report: Record = [
             "id": "fix", "version": 1, "current_for_job": true, "confirmed_at": "2026-11-08T12:00:00Z",
+            "job_id": "job", "session_id": "visit",
         ]
-        XCTAssertTrue(deliveredReport(route, report, waiting: false))
-        XCTAssertFalse(deliveredReport(route, report, waiting: true))
-        XCTAssertFalse(deliveredReport(Route(.sync, "fix"), report, waiting: false))
+        let body: Record = ["fix_record": ["id": "fix"]]
+        let job = change("job", "/jobs/job/close", body)
+        let visit = change("visit", "/sessions/visit/close", body)
+        XCTAssertTrue(deliveredReport(route, report, [job], waiting: false))
+        XCTAssertTrue(deliveredReport(route, report, [visit], waiting: false))
+        XCTAssertFalse(deliveredReport(route, report, [job], waiting: true))
+        XCTAssertFalse(deliveredReport(Route(.sync, "fix"), report, [job], waiting: false))
+        for changes: [Record] in [
+            [], [job, visit], [change("job", "/jobs/job/close", ["fix_record": ["id": "other"]])],
+            [change("other", "/sessions/other/close", body)], [change("other", "/jobs/other/close", body)],
+            [change("job", "/jobs/job", body, method: "PATCH")],
+        ] {
+            XCTAssertFalse(deliveredReport(route, report, changes, waiting: false))
+        }
         for change: Record in [["id": "other"], ["current_for_job": false], ["saved": true],
                               ["version": 0], ["confirmed_at": ""]] {
-            XCTAssertFalse(deliveredReport(route, report.adding(change), waiting: false))
+            XCTAssertFalse(deliveredReport(route, report.adding(change), [job], waiting: false))
         }
     }
 
