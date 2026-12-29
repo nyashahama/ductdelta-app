@@ -478,6 +478,12 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   reason and note in Sync. If a second phone ends the visit first, let the
   technician copy just the note and discard just the refused end request.
   A refusal never retires the observation, reading or repair drafts.
+- Before retiring a repair edit or first close, compare every submitted
+  field with the saved report, including cleared notes, fault codes, parts
+  and refrigerant amounts. A conflicting reply keeps the original work and
+  retry key. A replayed close may return a later revision with edits. Match
+  its original technician, unit, visit, supplied symptom and decision about
+  the proposed cause before accepting it.
 - Say when a repair draft is saving and when it is saved locally. Clear
   the draft if its only remaining values are internal visit and history
   markers. Keep job open saves the last manual edit using the same path

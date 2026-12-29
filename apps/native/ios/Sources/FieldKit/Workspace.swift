@@ -1070,7 +1070,8 @@ final class Workspace {
         let confirmed = try results.filter { receipt -> Bool in
             guard (200...299).contains(receipt.int("status")) else { return true }
             guard let row = sending.first(where: { $0.id == receipt.id }),
-                validReceipt(row, receipt.obj("body"), user: profile.obj("user").id),
+                validReceipt(
+                    row, receipt.obj("body"), user: profile.obj("user").id, status: receipt.int("status")),
                 confirmsReadingDraft(row, receipt.obj("body"))
             else { return false }
             return try rememberReceipt(row, receipt.obj("body"))

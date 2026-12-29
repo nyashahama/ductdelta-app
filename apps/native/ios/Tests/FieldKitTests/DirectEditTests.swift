@@ -103,4 +103,27 @@ final class DirectEditTests: XCTestCase {
         XCTAssertEqual(try api.restore().drafts.obj(route.draft).str("notes"), "Retested")
         XCTAssertTrue(try work.cached(route.path).isEmpty)
     }
+
+    @MainActor func testRightRevisionWithOldWorkDoesNotRetireTheEdit() async throws {
+        let api = ServiceStub()
+        let work = try api.restore()
+        try work.store(route.path, report)
+        let first = try work.stageEdit(route, report, fields, patch)
+        api.request = { [self] _, _ in report.adding(["version": 4, "notes": "Retested"]) }
+        do {
+            _ = try await work.sendEdit(first)
+            XCTFail("The repair still says Inspected")
+        } catch let issue as ServiceError {
+            XCTAssertEqual(issue.message, ReportStrings.editNotConfirmed)
+        }
+        let restored = try api.restore()
+        XCTAssertEqual(try restored.cached(route.path).int("version"), 3)
+        XCTAssertEqual(restored.drafts.obj(route.draft).str("action"), "Replaced belt")
+        let retry = try restored.stageEdit(route, report, fields, patch)
+        XCTAssertEqual(retry.key, first.key)
+        api.request = { [self] _, _ in report.adding(patch).adding(["version": 4]) }
+        let outcome = try await restored.sendEdit(retry)
+        XCTAssertTrue(outcome.accepted)
+        XCTAssertNil(restored.drafts[route.draft])
+    }
 }

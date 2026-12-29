@@ -58,7 +58,7 @@ private func matchesEditReceipt(_ row: Record, _ body: Record) -> Bool {
     // PATCH updates one versioned row. A retry returns that original result.
     guard matchesEditSource(row, source), version > 1, version - 1 == source.int("version"),
         body.id == source.id, body.str("job_id") == source.str("job_id"),
-        body.str("asset_id") == source.str("asset_id")
+        body.str("asset_id") == source.str("asset_id"), matchesReportFields(row.obj("body"), body)
     else { return false }
     if source["session_id"] is NSNull { return body["session_id"] == nil || body["session_id"] is NSNull }
     return body.str("session_id") == source.str("session_id")
@@ -110,7 +110,7 @@ private func matchesEventPayload(_ kind: String, _ sent: Record, _ received: Rec
 }
 
 /// A 2xx response is only a receipt for the same resource and operation.
-func validReceipt(_ row: Record, _ body: Record, user: String? = nil) -> Bool {
+func validReceipt(_ row: Record, _ body: Record, user: String? = nil, status: Int = 200) -> Bool {
     let path = row.str("path").components(separatedBy: "/")
     guard (3...5).contains(path.count), path[1] == "v1" else { return false }
     let resource = path[2]
@@ -139,7 +139,7 @@ func validReceipt(_ row: Record, _ body: Record, user: String? = nil) -> Bool {
         }
         return target == linked && !body.id.isEmpty && !body.str("job_id").isEmpty && !body.str("asset_id").isEmpty
             && body.int("version") > 0 && !body.str("root_cause").trimmed.isEmpty
-            && (action != "close" || sent.obj("fix_record").id == body.id)
+            && (action != "close" || matchesCloseReceipt(sent.obj("fix_record"), body, user, status))
             && (sent["expected_asset_id"] == nil || sent.str("expected_asset_id") == body.str("asset_id"))
     }
     if resource == "sessions" {

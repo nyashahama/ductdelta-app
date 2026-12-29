@@ -5,6 +5,7 @@ import XCTest
 final class ReopenedJobTests: XCTestCase {
     private let report: Record = [
         "id": "fix", "job_id": "job", "asset_id": "unit", "session_id": "old", "version": 1,
+        "confirmed_by": "tech",
         "root_cause": "Worn contact", "action": "Replaced contact", "confirmed_at": "2026-06-01T12:00:00Z",
     ]
 
