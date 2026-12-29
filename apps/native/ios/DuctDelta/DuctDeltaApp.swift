@@ -591,7 +591,7 @@ struct FieldScreen: View {
             .frame(minHeight: 55).background(Color.white, in: RoundedRectangle(cornerRadius: 14))
             .overlay(
                 RoundedRectangle(cornerRadius: 14).stroke(
-                    problem != nil ? Color.red : focus == name ? Color.cobalt : .strongBorder,
+                    problem != nil ? Color.danger : focus == name ? Color.cobalt : .strongBorder,
                     lineWidth: focus == name ? 2 : 1))
             if let problem {
                 copy(problem, .danger, 15, true)
@@ -679,7 +679,7 @@ struct FieldScreen: View {
             ) { m.login() }
         }
         if focus == nil {
-            link(SignInStrings.missingCode, "questionmark.circle") { signInHelp.toggle() }
+            link(SignInStrings.missingCode, "questionmark.circle", expanded: signInHelp) { signInHelp.toggle() }
             if signInHelp {
                 copy(
                     SignInStrings.checkInvite

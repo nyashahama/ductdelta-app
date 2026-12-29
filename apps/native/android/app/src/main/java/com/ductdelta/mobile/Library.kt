@@ -315,6 +315,7 @@ private fun FieldModel.ModelPicker(title: String) {
         title.ifEmpty { ManualStrings.allModels },
         Icons.Default.Build,
         if (open) ManualStrings.hideFilters else ManualStrings.filterByEquipment,
+        expanded = open,
     ) {
         set("selectModel", if (open) "" else "yes")
     }

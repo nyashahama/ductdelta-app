@@ -495,7 +495,7 @@ private fun FieldModel.Step(card: Record) {
     }
     var show by remember(seq) { mutableStateOf(false) }
     if (card.rows("hypotheses").isNotEmpty())
-        Link(VisitStrings.causes, Icons.AutoMirrored.Filled.List) { show = !show }
+        Link(VisitStrings.causes, Icons.AutoMirrored.Filled.List, expanded = show) { show = !show }
     if (show) card.rows("hypotheses").forEach { Copy(it.str("cause")) }
 }
 

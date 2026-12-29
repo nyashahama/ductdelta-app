@@ -6,6 +6,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -223,8 +225,11 @@ fun Link(
             Copy(detail, size = 14)
         }
         Icon(
-            if (expanded == true) Icons.Default.KeyboardArrowUp
-            else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            when (expanded) {
+                true -> Icons.Default.KeyboardArrowUp
+                false -> Icons.Default.KeyboardArrowDown
+                null -> Icons.AutoMirrored.Filled.KeyboardArrowRight
+            },
             null,
             tint = Muted,
         )
@@ -390,6 +395,9 @@ fun FieldModel.Input(
             colors =
                 OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = Blue,
+                    cursorColor = Blue,
+                    errorBorderColor = Red,
+                    errorCursorColor = Red,
                     unfocusedBorderColor = StrongBorder,
                     unfocusedContainerColor = White,
                     focusedContainerColor = White,
@@ -441,20 +449,23 @@ fun FieldModel.Input(
 @Composable
 fun Options(values: List<Pair<String, String>>, selected: String, select: (String) -> Unit) {
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for ((key, label) in values) {
             val active = key == selected
-            Box(
-                Modifier.clip(pill)
+            Row(
+                Modifier.clip(RoundedCornerShape(14.dp))
                     .background(if (active) Blue else Mist)
-                    .semantics { this.selected = active }
-                    .clickable(role = Role.RadioButton) { select(key) }
+                    .selectable(active, role = Role.RadioButton) { select(key) }
                     .heightIn(min = 48.dp)
-                    .padding(15.dp, 10.dp),
-                contentAlignment = Alignment.Center,
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (active) Icon(Icons.Default.CheckCircle, null, Modifier.size(18.dp), tint = White)
+                else Box(Modifier.size(18.dp).border(1.5.dp, StrongBorder, pill))
                 Copy(label, if (active) White else Ink, 15, true)
             }
         }

@@ -189,6 +189,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 
 ### Field interactions
 
+- Single-choice controls reserve a check indicator in both states. Let
+  choices wrap with text size, keep the whole row tappable and expose
+  the selection to assistive technology. Use vertical chevrons for
+  disclosures and a forward chevron for navigation.
+
 - Present the available customer update in its own panel with an explicit
   copy action. Place office notes behind a separate disclosure. Recheck
   the report before copying and keep each result beside its own button.

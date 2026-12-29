@@ -231,7 +231,7 @@ extension FieldScreen {
         let open = field("selectModel") == "yes"
         link(
             modelTitle.fallback(ManualStrings.allModels), "wrench.and.screwdriver",
-            open ? ManualStrings.hideFilters : ManualStrings.filterByEquipment
+            open ? ManualStrings.hideFilters : ManualStrings.filterByEquipment, expanded: open
         ) {
             set("selectModel", open ? "" : "yes")
         }

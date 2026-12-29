@@ -590,7 +590,7 @@ private fun FieldModel.Login(typing: Boolean, insets: SignInInsets) {
         if (!typing) Link(SignInStrings.changeEmail, Icons.Default.Edit) { back() }
     }
     if (!typing) {
-        Link(SignInStrings.missingCode, Icons.Default.Info) { help = !help }
+        Link(SignInStrings.missingCode, Icons.Default.Info, expanded = help) { help = !help }
         if (help) {
             Copy(SignInStrings.checkInvite)
             Action(SignInStrings.emailAdmin, false) {

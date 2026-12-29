@@ -122,7 +122,8 @@ func link(
                 copy(title, danger ? .danger : .ink, 17, true)
                 if !detail.isEmpty { copy(detail, .muted, 14) }
             }
-            Image(systemName: expanded == true ? "chevron.up" : "chevron.right").foregroundStyle(Color.muted)
+            Image(systemName: expanded.map { $0 ? "chevron.up" : "chevron.down" } ?? "chevron.right")
+                .foregroundStyle(Color.muted)
                 .accessibilityHidden(true)
         }.frame(maxWidth: .infinity, minHeight: 52).contentShape(Rectangle())
     }.buttonStyle(.plain).accessibilityLabel(title).accessibilityValue(
@@ -138,19 +139,41 @@ func warning(_ message: String, danger: Bool = false) -> some View {
 }
 
 func options(_ choices: [(String, String)], _ selection: String, _ set: @escaping (String) -> Void) -> some View {
-    LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), spacing: 7)], spacing: 8) {
-        ForEach(choices.indices, id: \.self) { index in
-            let (value, label) = choices[index]
-            let active = selection == value
-            Button {
-                set(value)
-            } label: {
-                Text(label).font(.custom("Geist-SemiBold", size: 15))
-                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, minHeight: 48)
+    FieldChoices(choices: choices, selection: selection, select: set)
+}
+
+private struct FieldChoices: View {
+    let choices: [(String, String)]
+    let selection: String
+    let select: (String) -> Void
+    @ScaledMetric(relativeTo: .body) private var minimum: CGFloat = 135
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        // Reserve the indicator in every option so a change never moves the next choice.
+        let width: GridItem.Size = typeSize >= .xxLarge ? .flexible(minimum: 0) : .adaptive(minimum: minimum)
+        LazyVGrid(columns: [GridItem(width, spacing: 8)], spacing: 8) {
+            ForEach(choices.indices, id: \.self) { index in
+                let (value, label) = choices[index]
+                let active = selection == value
+                Button {
+                    select(value)
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: active ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 17, weight: .medium))
+                            .frame(width: 18).accessibilityHidden(true)
+                        Text(label).font(.custom("Geist-SemiBold", size: 15))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 9)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                     .foregroundStyle(active ? Color.white : .ink)
-                    .background(active ? Color.cobalt : .mist, in: RoundedRectangle(cornerRadius: 20))
-            }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+                    .background(active ? Color.cobalt : .mist, in: RoundedRectangle(cornerRadius: 14))
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel(label).accessibilityAddTraits(active ? .isSelected : [])
+            }
         }
     }
 }
