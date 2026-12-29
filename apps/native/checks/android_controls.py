@@ -1,0 +1,255 @@
+"""Keep walkthrough interactions inside the isolated native preview."""
+
+import re
+
+package = "com.ductdelta.mobile.nativepreview"
+
+
+def start_after_theme_change(shell):
+    """Let Android 15 finish notifying the launcher before opening the preview."""
+    shell("am wait-for-broadcast-barrier --flush-broadcast-loopers --flush-application-threads")
+    activity = package + "/com.ductdelta.mobile.MainActivity"
+    start = shell("am start -W -n", activity)
+    lines = start.splitlines()
+    assert "Status: ok" in lines and "Activity: " + activity in lines, start
+
+
+def launch_timings(start, log):
+    """Compare a cold start's first frame and the new process's ready draw."""
+    fields = dict(re.findall(r"^(\w+):[ \t]+(\S+)", start, re.M))
+    ready = re.findall(r"^ready-ms=(\d+)$", log.replace("\r", ""), re.M)
+    assert fields.get("Status") == "ok" and fields.get("LaunchState", "COLD") == "COLD", fields
+    assert fields.get("TotalTime", "").isdigit() and len(ready) == 1, (fields, ready)
+    return int(fields["TotalTime"]), int(ready[0])
+
+
+def app_nodes(nodes):
+    return [node for node in nodes if node.get("package") == package]
+
+
+def decline_microphone(nodes):
+    """Only the negative action on DuctDelta's recording prompt."""
+    controllers = {"com.android.packageinstaller", "com.google.android.packageinstaller",
+                   "com.android.permissioncontroller", "com.google.android.permissioncontroller"}
+    controls = [n for n in nodes if n.get("package") in controllers]
+    labels = " ".join(n.get("text", "") for n in controls).lower()
+    if "ductdelta" not in labels or ("record audio" not in labels and "microphone" not in labels):
+        return None
+    return next((n for n in controls if n.get("resource-id", "").endswith(":id/permission_deny_button")
+                 and n.get("enabled") != "false"), None)
+
+
+def move_to_end(read, send, expected):
+    """Wait for the tap to set the caret before sending End on an older emulator."""
+    for _ in range(4):
+        editor = read()
+        if (editor.get("package") == package and editor.get("focused") == "true"
+                and editor.get("text") == expected):
+            send("input keyevent KEYCODE_MOVE_END")
+            return
+    raise AssertionError("Expected the same prefilled editor to have focus")
+
+
+def append_report_cause(read, send, previous, suffix):
+    """A visible keyboard can precede the selection change from the tap."""
+    move_to_end(read, send, previous)
+    send("input text %s" + suffix.replace(" ", "%s"))
+    # A snapshot can arrive between key events. Only a prefix in the same
+    # focused editor can still complete. Never send the suffix twice.
+    expected = previous + " " + suffix
+    for _ in range(3):
+        editor = read()
+        text = editor.get("text", "")
+        if editor.get("package") != package or editor.get("focused") != "true":
+            break
+        if text == expected:
+            return
+        if not text.startswith(previous) or not expected.startswith(text):
+            break
+    raise AssertionError(
+        f"Check the complete Confirmed cause before submitting the edit "
+        f"(focused={editor.get('focused')}, length={len(text)}, expected={len(expected)})"
+    )
+
+
+def keyboard_target(read, action, value, height, density):
+    """Wait for a form action above the keyboard with the intended editor focused."""
+    # The IME can report itself visible while the footer is still at the
+    # bottom of the phone. That old position can become the space bar.
+    # These portrait emulators need more than 128 dp for the open keyboard.
+    limit = height - round(128 * density / 160)
+    minimum = round(48 * density / 160) - 1
+    previous = None
+    for _ in range(12):
+        nodes = app_nodes(read())
+        fields = [node for node in nodes if node.get("class") == "android.widget.EditText"
+                  and node.get("focused") == "true"]
+        if len(fields) != 1 or fields[0].get("text") != value:
+            previous = None
+            continue
+        targets = []
+        for node in nodes:
+            if node.get("clickable") != "true" or node.get("enabled") != "true":
+                continue
+            if not any(action in (child.get("text"), child.get("content-desc"))
+                       for child in node.iter("node") if child.get("package") == package):
+                continue
+            bounds = list(map(int, re.findall(r"-?\d+", node.get("bounds", ""))))
+            if len(bounds) != 4:
+                continue
+            left, top, right, bottom = bounds
+            if top >= 0 and bottom <= limit and min(right - left, bottom - top) >= minimum:
+                targets.append((node, bounds))
+        if len(targets) == 1 and targets[0][1] == previous:
+            return targets[0][0]
+        previous = targets[0][1] if len(targets) == 1 else None
+    raise AssertionError(f"{action} must settle above the keyboard with the expected text")
+
+
+def saved_sync_button(nodes, status, saved, density):
+    """The message and the time belong to one full-height Sync action."""
+    for node in app_nodes(nodes):
+        if node.get("clickable") != "true" or node.get("enabled") != "true":
+            continue
+        labels = {child.get("text") for child in node.iter("node")}
+        if {status, saved} <= labels:
+            left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
+            assert right > left and bottom - top >= round(48 * density / 160)
+            return node
+    raise AssertionError("The status and saved time must share a Sync action")
+
+
+def issue_choices(nodes, density):
+    """All three choices must fit at the bottom of the enlarged issue dialog."""
+    names = ("Save for later", "Keep editing", "Discard changes")
+    minimum = round(48 * density / 160)
+    buttons = {}
+    for node in app_nodes(nodes):
+        if node.get("clickable") != "true" or node.get("enabled") != "true":
+            continue
+        bounds = list(map(int, re.findall(r"-?\d+", node.get("bounds", ""))))
+        if len(bounds) != 4 or min(bounds[2] - bounds[0], bounds[3] - bounds[1]) < minimum:
+            continue
+        for child in node.iter("node"):
+            label = child.get("text")
+            if label in names:
+                buttons[label] = bounds
+    return len(buttons) == len(names) and all(
+        buttons[a][3] <= buttons[b][1] for a, b in zip(names, names[1:])
+    )
+
+
+def day_rail(nodes, density):
+    """Check the four actions, work list and pinned visit on a short display."""
+    tabs = ("Day", "Library", "Profile", "New job")
+    names = (*tabs, "Continue visit", "Choose job", "Open profile")
+    heading = None
+    buttons = {}
+    regions = []
+    for node in app_nodes(nodes):
+        bounds = list(map(int, re.findall(r"-?\d+", node.get("bounds", ""))))
+        if len(bounds) != 4:
+            continue
+        if node.get("scrollable") == "true":
+            regions.append(bounds)
+        if node.get("text") == "Your day":
+            heading = bounds
+        if node.get("enabled") != "true":
+            continue
+        for child in node.iter("node"):
+            name = child.get("content-desc") or child.get("text")
+            if name not in names:
+                continue
+            # Compose omits ACTION_CLICK on the currently selected tab.
+            # Require the real selected state for Day and actions on the rest.
+            if name == "Day":
+                if node.get("selected") == "true":
+                    buttons[name] = bounds
+            elif node.get("clickable") == "true":
+                buttons[name] = bounds
+    if len(buttons) != len(names):
+        return False
+    minimum = round(48 * density / 160)
+    for left, top, right, bottom in buttons.values():
+        if min(right - left, bottom - top) < minimum:
+            return False
+    # At the test's 200% type setting the title itself needs at least 48 dp.
+    if heading is None or heading[3] - heading[1] < minimum:
+        return False
+    row = (heading, buttons["Choose job"], buttons["Open profile"])
+    left, top, right, _ = buttons["Continue visit"]
+    rail = [buttons[label] for label in tabs]
+    if any(a[3] > b[1] for a, b in zip(rail, rail[1:])):
+        return False
+    edge = max(b[2] for b in rail)
+    # Two lines of a 16 sp warning at 200% type need about 77 dp.
+    return any(edge <= x <= left < right <= end and y < bottom <= top
+               and bottom - y >= round(80 * density / 160)
+               and all(y <= box[1] < box[3] <= bottom for box in row)
+               for x, y, end, bottom in regions)
+
+
+def library_viewport(nodes):
+    """Use the tallest scrollable region, excluding nested text editors."""
+    regions = []
+    for node in nodes:
+        if node.get("scrollable") != "true" or node.get("class") == "android.widget.EditText":
+            continue
+        bounds = list(map(int, re.findall(r"-?\d+", node.get("bounds", ""))))
+        if len(bounds) != 4:
+            continue
+        left, top, right, bottom = bounds
+        if bottom > top and right > left:
+            regions.append((bottom - top, top, (left + right) // 2))
+    if not regions:
+        return None
+    height, top, x = max(regions)
+    return x, top, top + height
+
+
+def library_swipe(nodes):
+    viewport = library_viewport(nodes)
+    if viewport is None:
+        return None
+    x, top, bottom = viewport
+    height = bottom - top
+    return x, top + height * 74 // 100, top + height * 29 // 100, height
+
+
+def saved_heading(nodes, title, number, compact):
+    """Match the visible saved page under its heading, including enlarged type."""
+    labels = {node.get("text"): node for node in nodes}
+    header = labels.get(title)
+    page = labels.get(f"PAGE {number} · TEXT SAVED")
+    if header is None or page is None:
+        return None
+    left, top, right, bottom = map(int, re.findall(r"-?\d+", header.get("bounds")))
+    page_top = int(re.findall(r"-?\d+", page.get("bounds"))[1])
+    if bottom <= top or right <= left:
+        return None
+    assert page_top >= bottom, f"Page {number} should be below {title}"
+    if compact:
+        # 23 sp line height, 2 px per dp, at most 200% font scale, plus rounding.
+        assert bottom - top <= 94, f"{title} wraps to multiple lines"
+        if bottom - top < 46:
+            return None
+    return header
+
+
+def restored_manual_row(nodes, title, number, compact):
+    """The full heading and saved status must be inside the list after Back."""
+    header = saved_heading(nodes, title, number, compact)
+    if header is None:
+        return False
+    status = next(n for n in nodes if n.get("text") == f"PAGE {number} · TEXT SAVED")
+    top = int(re.findall(r"-?\d+", header.get("bounds"))[1])
+    left, start, right, bottom = map(int, re.findall(r"-?\d+", status.get("bounds")))
+    if right <= left or bottom <= start:
+        return False
+    viewport = library_viewport(nodes)
+    if viewport is None:
+        # A short list can fit without a scrollable region on a larger phone.
+        return not compact
+    # UI Automator clips bounds at the list edges but still returns all the text.
+    _, first, last = viewport
+    return first < top and bottom < last

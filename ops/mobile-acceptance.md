@@ -5,7 +5,63 @@ codes, customer records, equipment photos and provider credentials out of the
 repository and test reports. Record the app version, source revision, API
 revision, device, OS, network conditions and result of each run.
 
-## Build and server
+## Native release candidate
+
+1. Follow [the native build guide](../apps/native/README.md#prepare-a-release).
+   Keep `com.ductdelta.mobile`, its signing identity and the same API origin.
+   Record the exact version and build number and verify both exceed the
+   previous store build. Check the merged permissions on the signed binaries.
+2. Run `just native-check` and `just native-live`. Run `just native-ios-ui`
+   on a clean simulator and `just native-android-ui` on a disposable emulator.
+   Check the login, Day, unit, guided reading, report edit, manual, photo and
+   upgrade captures. Inspect compact and enlarged text at actual size.
+3. Rehearse a signed in-place upgrade with a synthetic offline draft and an
+   unsent change belonging to a second user. Review and move work from Sync.
+   Interrupt the move once. Confirm one copy after retry, verify the second
+   account separately and check attachments. Repeat the phone walkthrough
+   with permission denial, a call interruption, airplane mode and relaunch.
+4. Confirm the API continues to accept the preceding build during rollout.
+   Keep that build available until the device checks and office handoff pass.
+   A side-by-side Debug installation cannot prove store upgrade behavior.
+5. In a diagnosis, start a note in the toolbar and continue it from the visit
+   menu. Save a photo without attaching the note. Check the note survives and
+   the photo has no caption. Try again with 501 characters in the draft and
+   confirm the app keeps the full note. With a shorter note, explicitly add it
+   as a caption and check the activity log.
+6. Save a note and interrupt the connection after the server commits it.
+   Quit, relaunch offline and open a saved manual page. Reconnect and retry.
+   Confirm one entry in the visit log, one server event and no waiting copy.
+   Reopen Note. The saved text must not reappear as a draft. Start a second
+   note on this visit and check that it keeps only the new text.
+7. Open two browser sessions on the same device type in the same minute.
+   From Profile, cancel a sign-out, then revoke the intended session. Confirm
+   the other session and the phone still work. Check a 429 response keeps
+   both cancellation and the retry countdown visible.
+
+### Data disclosures
+
+Before store submission, compare the Apple privacy report and Play Data
+safety answers with the deployed API, service providers and published
+privacy notice. Run `just mobile-privacy-check` from
+the repository root against https://ductdelta.com/privacy. Stop distribution
+if it fails. Follow the [site deployment guide](../apps/site/README.md#railway)
+to restore the route and verify the public address again. Use the signed release
+builds to check the merged manifests and network destinations.
+
+- The [iPhone manifest](../apps/native/ios/DuctDelta/PrivacyInfo.xcprivacy)
+  uses Apple’s [C617.1 reason](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitypereasons)
+  for metadata on files in the app container. Earlier-work recovery checks
+  whether the database exists and verifies saved attachments by size.
+- Account identity and the device sign-in proof support access control.
+  Job sites, messages, readings, notes, photos and recordings support the
+  company’s service work. Check the linked account, content and diagnostic
+  categories against the [privacy notice](../apps/site/src/pages/privacy.astro).
+- The API records the account, route, timing, response size and status for
+  service operation. The native clients contain no advertising SDKs,
+  cross-app tracking or third-party analytics. Recheck if the deployment
+  adds other processing, diagnostics, analytics or retained search terms.
+
+## Build and server for the earlier Expo app
 
 1. Release the matching API first. In particular the phone uses the detailed
    jobs list and search, in-progress jobs first on Day, history by completion
@@ -127,7 +183,7 @@ gap. Scroll to the last job search result while typing.
 | Interrupt camera access or the first preview | A failed or stalled check offers the library and manual entry. Grant access and confirm a late denial cannot close the preview. With no first frame for eight seconds, retry and photograph two issues in a row. Keep the typed issue and both photos. |
 | Another phone adds the same make and serial while this one is offline | Save a manual repair with parts before reconnecting. Open the matching job from Needs attention. Check the serial, site and model difference. Cancel once, disconnect, reconnect and confirm. Only the unit should link. Restart, check the recovered draft, submit and verify exactly one repair. Repeat with a changed job and check that the old selection cannot be confirmed. |
 | Return from the camera to typed details | Block access, cancel an in-progress scan and cancel a retake. The original edits, label and site stay intact. Complete a replacement scan and check that the old serial does not carry over. |
-| Add a note from either entry point on Android | Open Note from the toolbar, then from the visit menu. Both should show the keyboard immediately. Close it, repeat and type without tapping the field. Back must dismiss the keyboard, and closing the sheet must leave no later keyboard request. |
+| Add a note from either entry point on Android | Open Note from the toolbar, then from the visit menu. Both should show the keyboard immediately. Close it, repeat and type without tapping the field. Back must dismiss the keyboard, and closing the sheet must leave no later keyboard request. Save with the cursor still in the field. Reopen Note and check that the saved observation has left the draft. |
 | Queue photos on two visits | Check the site and serial for each photo offline. Expire one upload. Confirm the visit in Needs attention, its spoken label and the discard sheet. Keep it, reconnect and verify one photo on the right job. Repeat after a reassignment. Once the phone learns of the change, the old visit label must disappear. No summary should reveal an address or file key. |
 | Lose storage access and then transcription | Save a photo and a voice note on a measurement step. Check the recorder title, screen reader hint and save action. Expire one unclaimed recording. Check its length, job and purpose in the queue, review and discard sheet. Keep it and retry. Block file uploads only. Confirm the photo remains readable. Restore uploads with speech unavailable. Check the voice note, missing transcript and option to type. Add a typed note and verify it from another session. End the diagnosis and confirm both notes and the single recording after replay. |
 | Lose speech while answering a question | Check that sending the voice answer does not repeat the previous reading. Restart offline. Find Type answer on the unanswered step without opening a menu. Enter a response, restore speech and check the log. The typed answer stays with its question. The late transcript appears once under Voice answer. |
@@ -175,7 +231,12 @@ gap. Scroll to the last job search result while typing.
 | Delay the draft lookup, then simulate a failed local write in an isolated test build | Keep the keypad closed until the value is known. Check again must restore the old digits. Force the next save to fail. Confirm Retry keeps the same value without recording it. Press Back while the save is pending. Keep editing must preserve the edit. Leaving without saving must preserve the earlier draft. |
 | Fail a local draft write on a new job and a repair report | With the keyboard up, check that the active field and recovery action are visible. Press Back during the write. Tap the original Keep editing position after failure. Retry the last edit and reopen it offline. Verify an empty queue. Repeat with Leave without saving and verify that the older copy remains. Revoke access while the prompt is open and check that sign-in takes priority. |
 | Enter a long synthetic reading on a resistance check | Check 1000000000 Ω on the keypad, Day, the instrument, the unusual-value confirmation and the visit log. The decimal key must not move as digits arrive. Correct must fit. Type more than 15 digits. Verify that recording stays disabled after restart until the value is corrected. |
-| Flag a safety concern offline | Choose a missing tool first, then Not safe to do. Confirm Stop guided checks. Reopen offline and after sync. The check and any later suggestion stay hidden. Ask a lead, add a note and open manual close-out. No lead request is sent until you send one. |
+| Flag a safety concern offline | Choose a missing tool first, then Not safe to do. Confirm Stop guided checks (Stop and skip unsafe check on native phones). Reopen offline and after sync. The check and any later suggestion stay hidden. On native phones verify Review safety stop on Day. Check that the report shows as recorded only after the visit confirms it. Ask a lead, add a note and open manual close-out. No lead request is sent until you send one. |
+| Send a question to a lead after stopping a check | First verify that the safety report created no request. Choose a lead and type a question. Leave, return and send once. Check the recipient, the sharing notice and the contact guidance for urgent help. The check must stay stopped. |
+| Receive an acknowledgement and a reply | On the recipient’s phone, open the question without acknowledging it. Check the synced evidence. Acknowledge, then reply. Keep the question open on the technician’s phone. The waiting message, acknowledgement and reply must appear in order without a manual refresh. |
+| Slow the connection while waiting for a lead | On native phones pause the job read during the automatic reply check. Read the question, open Cancel request and choose Go back. Release the read. Confirm the request remains open. Then cancel, confirm once and check both phones. |
+| Lose the response to a sent question | Reconnect with the same account. Reopen the visit and verify that the recipient received one question. An unchanged retry uses the same request ID. A separately edited draft stays on the phone. |
+| Open a confirmed reply without signal | After a restart read the saved question, author, reply and company time. The recipient list, sending and cancellation must be unavailable. Reassign the job, reconnect and refresh. After access is refused the old reply must also be unavailable offline. |
 | Review a suggested cause | Add a visit photo. Open it from the log, check that it appears once and confirm the suggestion remains unaccepted. Report the suggestion as unsafe. No alternative switch or further steps are available. |
 | Upgrade with a refused visit photo | Open the retained photo offline from Needs attention. Reconnect and retry. Check for one photo on the same visit, with the original event ID, key and no new upload. |
 | Enter a reading and return from Day | The draft, unit and safety notes remain. Review an unusual reading, correct it twice and check the visit log. Decline a suggestion, request another step and write a finding yourself. |
@@ -189,7 +250,7 @@ gap. Scroll to the last job search result while typing.
 | Lose the response after accepting a suggestion | Edit the repair before the reply arrives. Restart with the replay held. Check Day shows one sending change. Let it finish, go offline and reopen the draft. Verify the edit survived and the server recorded the original acceptance once. |
 | Close a visit offline and reconnect | The phone distinguishes a saved report from a confirmed close. Verify the unit, parts, refrigerant, readings and summary in History. Check the paste result in a test field. |
 | Reopen an order without changing its report | Keep the receipt, saved report and office report open. Reopen the job as an unexpected visit. On each screen try Copy customer update. The clipboard stays unchanged. Check that the earlier service notes remain available. Choose View job on the receipt and verify the same work order is in progress. Close it again and confirm only the newest report offers a customer update. |
-| Correct a later error with the keyboard open | Add two parts and leave the cause and first part number blank. Try Save. Move from the first error to the part number and read the whole correction. Switch from Qty back to Part number with the keyboard up. Dismiss the keyboard. Position the second Description near the bottom, then tap it directly. Keep its Optional hint and Save in view. Repeat after dismissing and reopening the keyboard on that field. Repeat in a phone browser at a height of 365 pixels. |
+| Correct a later error with the keyboard open | Add two parts. Leave the cause and first part number blank. Try Save. On iPhone, read the whole cause warning above the action after the keyboard settles. Drag away and check that the form stays where you leave it. Enter a cause, try Save and read the complete part number warning. Switch from Qty back to Part number with the keyboard up. Dismiss the keyboard. Position the second Description near the bottom, then tap it directly. Keep its Optional hint and Save in view. Repeat after dismissing and reopening the keyboard on that field. Repeat in a phone browser at a height of 365 pixels. |
 | Edit repeated entries with a screen reader | Add two parts and two refrigerants. Navigate by input. Check the field and row are announced together. Correct a missing part number and confirm the correction clears. Edit the second entries, remove the first entries and confirm the remaining values and labels match. |
 | Type and save in quick succession | Apply two issue shortcuts after typing a customer description. Check all three lines. On the repair, enter a part and quantity, change a reading, then immediately save the work done. Compare the reopened report with the last input. Repeat while editing the completed report. |
 | Add a fault code to a report on a small phone | Paste 41 characters. Check that the phone preserves the text and stops Add, Return and Save with a clear message. Correct it to 40 wide characters. Read and remove the entire code, then type E9 and save without pressing Add. Confirm only E9 on the report. |

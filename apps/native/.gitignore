@@ -1,0 +1,17 @@
+.gradle/
+.kotlin/
+.build/
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+local.properties
+*.jks
+*.keystore
+.DS_Store
+
+ios/*.xcodeproj/
+ios/DuctDelta/Info.plist
+
+android-shots/
+fixture.log

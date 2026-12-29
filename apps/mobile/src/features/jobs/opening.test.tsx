@@ -667,6 +667,22 @@ it('shows a saved report until the current one arrives, then withdraws both copi
   expect(await mockCache.getDoc('fix:f')).toBeNull();
 });
 
+it('withdraws offline report shortcuts from History and the unit when a report is refused', async () => {
+  const { client, wrapper } = await setup();
+  const history = ['saved-reports', 'tech'];
+  const unitLinks = [...history, 'unit', 'u'];
+  const reports = new Map([['f', job.id]]);
+  client.setQueryData(history, reports);
+  client.setQueryData(unitLinks, { jobs: new Set([job.id]), reports });
+  await mockCache.putDoc('fix:f', { id: 'f', job_id: job.id, asset_id: 'u' });
+  mockReport.mockRejectedValueOnce(new ApiError(403, null));
+  const { result } = await renderHook(() => useFixRecord('f'), { wrapper });
+  await waitFor(() => expect(result.current.isError).toBe(true));
+  expect(await mockCache.getDoc('fix:f')).toBeNull();
+  expect(client.getQueryData(unitLinks)).toBeUndefined();
+  expect(client.getQueryData(history)).toBeUndefined();
+});
+
 it('opens saved History during a slow request and accepts an empty live response', async () => {
   const { wrapper } = await setup();
   const closed = { ...job, version: 2, status: 'closed', closed_at: '2026-11-30T11:00:00Z' };

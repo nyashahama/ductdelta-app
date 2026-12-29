@@ -1,4 +1,4 @@
-import { focusManager, QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
+import { focusManager, onlineManager, QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 import { AppState, Text } from 'react-native';
@@ -202,6 +202,79 @@ it.each([
   } finally {
     unsubscribe();
     focusManager.setFocused(undefined);
+    client.clear();
+    mockOnline = false;
+  }
+});
+
+it.each(['job', 'session', 'asset', 'fix-record'])(
+  'rechecks an open %s when the previous refresh was interrupted by loss of signal',
+  async kind => {
+    mockDb = nodeDatabase();
+    await prepare(mockDb);
+    const client = new QueryClient({ defaultOptions: { queries: { networkMode: 'always', gcTime: Infinity, retry: false } } });
+    const queryKey = [kind, 'record'];
+    const first = { version: 1 };
+    const current = { version: 2 };
+    let finish!: (value: typeof first) => void;
+    const delayed = new Promise<typeof first>(resolve => { finish = resolve; });
+    const read = jest.fn().mockReturnValueOnce(delayed).mockResolvedValue(current);
+    mockOnline = true;
+    await start(client);
+    await screen.findByText('Jobs ready');
+    client.setQueryData(queryKey, first);
+    const stop = new QueryObserver(client, { queryKey, queryFn: read, refetchOnReconnect: 'always' })
+      .subscribe(() => undefined);
+    try {
+      await act(async () => {
+        mockOnline = false;
+        onlineManager.setOnline(false);
+        mockReachable(false);
+      });
+      expect(client.getQueryData(queryKey)).toEqual(first);
+      expect(read).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        mockOnline = true;
+        onlineManager.setOnline(true);
+        mockReachable(true);
+      });
+      await act(async () => { finish(first); });
+      expect(client.getQueryData(queryKey)).toEqual(current);
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      stop();
+      onlineManager.setOnline(true);
+      client.clear();
+      mockOnline = false;
+    }
+  },
+);
+
+it('still opens a saved record and finishes local reads when signal drops', async () => {
+  mockDb = nodeDatabase();
+  await prepare(mockDb);
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, retry: false } } });
+  mockOnline = true;
+  await start(client);
+  await screen.findByText('Jobs ready');
+  const firstLoad = ['job', 'opening'];
+  const local = ['job', 'open', 'opening', 'tech'];
+  const drafts = ['drafts', 'tech'];
+  const keys = [firstLoad, local, drafts];
+  client.setQueryData(local, { version: 1 });
+  client.setQueryData(drafts, { version: 1 });
+  let finish!: () => void;
+  const read = new Promise<void>(resolve => { finish = resolve; });
+  const stops = keys.map(queryKey => new QueryObserver(client, {
+    queryKey, queryFn: async () => { await read; return { version: 2 }; },
+  }).subscribe(() => undefined));
+  try {
+    await act(async () => { mockOnline = false; mockReachable(false); });
+    for (const key of keys) expect(client.getQueryState(key)?.fetchStatus).toBe('fetching');
+    await act(async () => { finish(); });
+    for (const key of keys) expect(client.getQueryData(key)).toEqual({ version: 2 });
+  } finally {
+    stops.forEach(stop => stop());
     client.clear();
     mockOnline = false;
   }

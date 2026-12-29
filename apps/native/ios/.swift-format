@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "lineLength": 116,
+  "indentation": { "spaces": 4 },
+  "indentConditionalCompilationBlocks": false
+}

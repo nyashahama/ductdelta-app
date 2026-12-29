@@ -1,0 +1,104 @@
+package com.ductdelta.mobile
+
+class VisitText(value: String) {
+    val text = value.trim()
+    val problem =
+        when {
+            '\u0000' in text -> CommonStrings.unsupported
+            text.codePointCount(0, text.length) > 4000 -> VisitStrings.noteLimit
+            else -> ""
+        }
+    val enabled
+        get() = text.isNotEmpty() && problem.isEmpty()
+}
+
+// The same visit can reopen immediately. An old keyboard callback must belong
+// to this opening of the editor as well as the current assignment.
+internal class VisitNoteEditor(private val target: VisitTools) {
+    private var open = true
+
+    fun accepts(current: VisitTools?) = open && target == current
+
+    fun close() {
+        open = false
+    }
+}
+
+// A note belongs to a visit, even if its current question changes.
+data class VisitTools(val id: String, val job: String, val unit: String, val epoch: Long) {
+    fun note(value: String, current: VisitTools?): Record? {
+        val entry = VisitText(value)
+        if (current != this || !entry.enabled) return null
+        return event(id, "note", obj("text" to entry.text))
+    }
+}
+
+fun visitTools(
+    route: Route,
+    job: Record,
+    session: Record,
+    user: String,
+    changes: List<Record>,
+    epoch: Long,
+): VisitTools? {
+    if (
+        route.page != Page.VISIT ||
+            route.context.isEmpty() ||
+            route.context != job.id ||
+            route.id != session.id ||
+            job.obj("asset").id != job.str("asset_id") ||
+            !visitWritable(job, session, user, changes)
+    )
+        return null
+    return VisitTools(route.id, job.id, job.str("asset_id"), epoch)
+}
+
+val FieldModel.visitTarget: VisitTools?
+    get() {
+        if (
+            route.page != Page.VISIT ||
+                !workspace.signedIn ||
+                locked ||
+                workspace.updateRequired ||
+                editingResult != null ||
+                photo.pending
+        )
+            return null
+        return visitTools(
+            route,
+            currentWork,
+            workspace.displayVisit(record),
+            user.id,
+            workspace.queue,
+            workspace.epoch,
+        )
+    }
+
+fun FieldModel.saveNote(target: VisitTools) {
+    perform {
+        workspace.expireIfNeeded()
+        val row =
+            target.note(field("note"), visitTarget) ?: throw ServiceError(0, VisitStrings.checkNote)
+        save(listOf(row), route)
+    }
+}
+
+fun FieldModel.visitDestination(page: Page, target: VisitTools) {
+    if (visitTarget != target || page !in listOf(Page.REPAIR, Page.PLAN)) return
+    perform {
+        val job = workspace.get("/jobs/" + target.job)
+        if (
+            target !=
+                visitTools(
+                    route,
+                    job,
+                    workspace.displayVisit(record),
+                    user.id,
+                    workspace.queue,
+                    workspace.epoch,
+                )
+        )
+            throw ServiceError(0, VisitStrings.jobChanged)
+        open(Route(page, job.id, target.unit, job.int("version")))
+    }
+}

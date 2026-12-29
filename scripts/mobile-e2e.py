@@ -156,8 +156,17 @@ def check_delayed_speech(page, context, session_id):
     data = clip.getvalue()
     _, slot = api("POST", "/v1/uploads", token, {"kind": "audio", "content_type": "audio/wav", "bytes": len(data)})
     put_object(slot["key"], data, "audio/wav")
+    # The other client should write while this phone shows Offline, even
+    # if the page takes a moment to process the change of connection.
+    connection = page.get_by_test_id("visit-connection")
+    job_url = f"{base}/v1/jobs/{session['job_id']}"
+    interrupted = []
     context.set_offline(True)
     try:
+        expect(connection).to_contain_text("Offline", timeout=WAIT)
+        # The first reconnect gets the saved recording, but the job
+        # refresh is still in flight when the phone loses signal again.
+        page.route(job_url, lambda route: interrupted.append(route), times=1)
         api("POST", path + "/events", token, {
             "id": "01999724-7596-7707-8a20-fd53f31d5792", "kind": "audio",
             "payload": {"v": 1, "for_card_seq": card["seq"], "key": slot["key"], "duration_ms": 1000},
@@ -172,6 +181,8 @@ def check_delayed_speech(page, context, session_id):
     fallback.scroll_into_view_if_needed()
     expect(page.get_by_text("Voice answer saved", exact=True)).to_be_visible()
     expect(page.get_by_test_id("choice-Spins freely")).to_be_visible()
+    expect(connection).to_contain_text("Saved visit", timeout=WAIT)
+    assert len(interrupted) == 1
     shot(page, "07aa-voice")
     audit(page, "typed response to delayed speech")
 
@@ -181,19 +192,23 @@ def check_delayed_speech(page, context, session_id):
     field = page.get_by_test_id("text-answer-input")
     expect(field).to_be_visible()
     context.set_offline(True)
-    field.fill(text)
     try:
+        expect(connection).to_contain_text("Offline", timeout=WAIT)
+        field.fill(text)
         api("POST", path + "/events", token, {
             "id": "01999724-7596-7707-8a20-fd53f31d5793", "kind": "answer",
             "payload": {"v": 1, "for_card_seq": card["seq"], "choice": "Could not check"},
         })
     finally:
-        context.set_offline(False)
+        with page.expect_response(job_url, timeout=WAIT) as refreshed:
+            context.set_offline(False)
+    assert refreshed.value.status == 200
+    interrupted[0].abort("internetdisconnected")
     review = page.get_by_test_id("previous-answer")
     expect(review).to_contain_text(text, timeout=WAIT)
     expect(review).to_contain_text("Could not check")
     expect(page.get_by_test_id("text-answer-submit")).to_have_count(0)
-    expect(page.get_by_test_id("visit-connection")).to_contain_text("Online", timeout=WAIT)
+    expect(connection).to_contain_text("Online", timeout=WAIT)
     shot(page, "07ab-changed-answer")
     audit(page, "unsent typed answer")
     review.get_by_role("button", name="Save as note", exact=True).click()
@@ -831,19 +846,28 @@ def check_refused_headers(page, context):
     step("remove the customer name and record actions on a live access refusal")
     visit, asset = day["diagnose_job"], day["asset"]
     job = f"/job/{visit}"
-    for screen, path, name, action in [
-        (job, f"/jobs/{visit}", "Harbor View Dental", "Manage job"),
-        (job + "/start", f"/jobs/{visit}", "Harbor View Dental", None),
-        (f"/asset/{asset}", f"/assets/{asset}", "AR-48TC", "Service history"),
+    for screen, path, name, action, offline in [
+        (job, f"/jobs/{visit}", "Harbor View Dental", "Manage job",
+         page.get_by_test_id("sync-banner").get_by_text("Offline", exact=True)),
+        (job + "/start", f"/jobs/{visit}", "Harbor View Dental", None,
+         page.get_by_text("You are offline", exact=True)),
+        (f"/asset/{asset}", f"/assets/{asset}", "AR-48TC", "Service history",
+         page.get_by_text(re.compile("^Showing the copy saved"))),
     ]:
         url = f"{base}/v1{path}"
-        page.goto(base + screen)
+        # A saved header can appear while the initial request is still in
+        # flight. Let the live read finish before refusing the next one.
+        with page.expect_request_finished(lambda request: request.url == url, timeout=WAIT) as opened:
+            page.goto(base + screen)
+        assert opened.value.response().status == 200
         detail = page.get_by_text(name, exact=True).filter(visible=True)
         expect(detail.first).to_be_visible(timeout=WAIT)
         if action:
             button = page.get_by_role("button", name=action, exact=True)
             expect(button.first).to_be_visible(timeout=WAIT)
+        expect(offline).to_have_count(0, timeout=WAIT)
         context.set_offline(True)
+        expect(offline).to_be_visible(timeout=WAIT)
         page.route(url, lambda route: route.fulfill(status=403, json={"code": "forbidden"}))
         with page.expect_response(url, timeout=WAIT) as denied:
             context.set_offline(False)
@@ -1891,7 +1915,10 @@ def resume_live_day(page, session_url):
     page.route(path, lambda route: pending.append(route), times=1)
     with page.expect_request(path, timeout=WAIT):
         page.goto(base + "/")
-    saved = page.get_by_text("Saved visit", exact=True)
+    # Back can briefly leave both the visit header and the Day card mounted.
+    # Only the saved status on this work order tells us whether Day recovered.
+    card = page.get_by_test_id(f"job-{day['diagnose_job']}")
+    saved = card.get_by_text("Saved visit", exact=True)
     expect(page.get_by_test_id("visit-preview")).to_contain_text("Measure the fan side", timeout=3500)
     shot(page, "10a-checking-visit")
     expect(saved).to_be_visible()
@@ -1908,6 +1935,7 @@ def resume_live_day(page, session_url):
         before_card(pending[0])
     assert stream.value.headers.get("last-event-id") == "1"
     expect(saved).to_have_count(0, timeout=WAIT)
+    expect(card).to_be_visible(timeout=WAIT)
 
 
 def open_slow_day(page):
@@ -3038,10 +3066,31 @@ def field_day(page, context):
     shot(page, "07-unit-label-retry")
     reply = open_private_photo(page, page.get_by_role("button", name="Retry photo", exact=True), src)
     assert page.request.get(reply.url).status == 401
-    scan = Image.open(BytesIO(reply.body()))
+    assert reply.headers["content-type"] == "image/jpeg"
+    # Chromium can report an empty DevTools body for a successful blob
+    # download. Inspect the original viewer bytes without re-encoding them
+    # or making a second authenticated request for the nameplate.
+    nameplate = page.get_by_role("img", name="Nameplate", exact=True)
+    expect(nameplate).to_be_visible(timeout=WAIT)
+    original = nameplate.evaluate("""async img => {
+        await img.decode();
+        const url = new URL(img.currentSrc);
+        if (url.protocol !== "blob:" || url.origin !== location.origin) {
+            throw new Error("Expected the private nameplate preview");
+        }
+        const blob = await (await fetch(url)).blob();
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(blob);
+        });
+    }""")
+    prefix, encoded = original.split(",", 1)
+    assert prefix == "data:image/jpeg;base64"
+    scan = Image.open(BytesIO(base64.b64decode(encoded, validate=True)))
     scan.load()
-    assert not scan.getexif()
-    expect(page.get_by_role("img", name="Nameplate", exact=True)).to_be_visible(timeout=WAIT)
+    assert scan.format == "JPEG" and not scan.getexif()
     expect(page.get_by_role("button", name="Fit photo", exact=True)).to_be_visible(timeout=WAIT)
     shot(page, "07-unit-nameplate")
     audit(page, "confirmed nameplate viewer")

@@ -1,0 +1,138 @@
+import Foundation
+
+let outcomes = [
+    ("awaiting_part", PlanStrings.part), ("awaiting_approval", PlanStrings.approval),
+    ("temporary", PlanStrings.temporary), ("unable_to_verify", ReportStrings.unverified),
+    ("needs_lead", PlanStrings.needsLead),
+]
+
+let planFields = ["result", "summary", "next_action", "update_by", "owner_id"]
+
+func planDate(_ text: String) -> String? {
+    let compact = text.count == 8 && text.allSatisfy { $0.isASCII && $0.isNumber }
+    let date =
+        compact
+        ? [String(text.prefix(4)), String(text.dropFirst(4).prefix(2)), String(text.suffix(2))].joined(
+            separator: "-") : text
+    guard date.count == 10, !date.hasPrefix("0000-") else { return nil }
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.timeZone = .gmt
+    format.dateFormat = "yyyy-MM-dd"
+    guard let parsed = format.date(from: date), format.string(from: parsed) == date else { return nil }
+    return date
+}
+
+// Only an explicit null means the visit is awaiting identification. A missing
+// or malformed unit must never confirm a draft with an empty route context.
+private func planUnit(_ job: Record) -> String? {
+    let asset = job.str("asset_id")
+    if job["asset_id"] is NSNull {
+        return job["asset"] == nil || job["asset"] is NSNull ? "" : nil
+    }
+    guard validReportSession(asset), job.obj("asset").isEmpty || job.obj("asset").id == asset else { return nil }
+    return asset
+}
+
+func planReceipt(_ job: Record, _ id: String, _ asset: String, _ version: Int) -> Bool {
+    validReportSession(id) && job.id == id && planUnit(job) == asset && job.int("version") > version
+}
+
+func samePlan(_ lhs: Record, _ rhs: Record) -> Bool {
+    let a = lhs.obj("job")
+    let b = rhs.obj("job")
+    let left = lhs.obj("pending")
+    let right = rhs.obj("pending")
+    return a.id == b.id && a.int("version") == b.int("version") && planUnit(a) == planUnit(b)
+        && (planFields + ["owner_name", "job_id"]).allSatisfy { left.str($0) == right.str($0) }
+        && left.flag("owner_active") == right.flag("owner_active") && left.flag("overdue") == right.flag("overdue")
+}
+
+func customerPlanText(_ state: Record, _ id: String, _ asset: String, _ today: String) -> String? {
+    let plan = state.obj("pending")
+    guard !state.flag("offline"), !state.flag("blocked"), planReceipt(state.obj("job"), id, asset, 0),
+        plan.str("job_id") == id,
+        !plan.flag("overdue"), plan.flag("owner_active"), !plan.str("owner_name").trimmed.isEmpty,
+        planFields.allSatisfy({ !plan.str($0).trimmed.isEmpty }),
+        let date = planDate(plan.str("update_by")), date >= today,
+        let result = outcomes.first(where: { $0.0 == plan.str("result") })?.1
+    else { return nil }
+    return PlanStrings.customerMessage(result, plan.str("summary"), plan.str("next_action"), date)
+}
+
+extension Workspace {
+    private func planAccess(_ row: Record) -> Bool {
+        !row.flag("refused") && (row["tenant_id"] == nil || row.str("tenant_id") == profile.obj("tenant").id)
+    }
+
+    func planRoute(_ job: Record, _ id: String) -> Route? {
+        let user = profile.obj("user")
+        let assignee = job.obj("assignee")
+        guard signedIn, !updateRequired, validSession(origin, profile), validReportSession(id), job.id == id,
+            assignedWork(job, user.id), assignee.isEmpty || assignee.id == user.id && assignee.flag("active"),
+            [profile, user, job, assignee, job.obj("asset")].allSatisfy(planAccess),
+            job.str("pending_creation").isEmpty, !jobView(job, queue).flag("pending"),
+            job.int("version") > 0, let unit = planUnit(job)
+        else { return nil }
+        return Route(.plan, id, unit, job.int("version"))
+    }
+
+    func followUp(_ jobID: String, local: Record? = nil) async throws -> Record {
+        let state: Record
+        do { state = try await get("/jobs/" + jobID + "/follow-up", save: false) } catch {
+            guard offline, let local, local.id == jobID else { throw error }
+            state = ["job": local, "offline": true]
+        }
+        let job = state.obj("job")
+        let pending = state.obj("pending")
+        guard job.id == jobID, pending.isEmpty || pending.str("job_id") == jobID else {
+            throw ServiceError(PlanStrings.wrongJob)
+        }
+        // The follow-up omits the session. Use the matching visit only to check
+        // the queue, keeping the office job and promise intact for comparison.
+        let saved = try local ?? cached("/jobs/" + jobID)
+        let user = profile.obj("user").id
+        let linked =
+            saved.id == jobID && saved.str("asset_id") == job.str("asset_id")
+            && visitWritable(saved, saved.obj("session"), user, [])
+        let blocked =
+            planRoute(job, jobID) == nil || !planAccess(pending)
+            || (saved.id == jobID && saved.int("version") > job.int("version"))
+            || (linked && jobView(saved, queue).flag("pending"))
+        if !blocked, let local { try recoverPlanRepair(local, state) }
+        return blocked ? state.adding(["blocked": true]) : state
+    }
+}
+
+extension FieldModel {
+    func companyDay(_ offset: Int = 0) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        return format(calendar.date(byAdding: .day, value: offset, to: Date()) ?? Date(), "yyyy-MM-dd")
+    }
+
+    func loadPlan(_ jobID: String, local: Record) async throws -> Record {
+        try await workspace.followUp(jobID, local: local)
+    }
+
+    func recheckPlan(_ state: Record, copy: @escaping @MainActor (String) -> Bool) {
+        let shown = route
+        let foreground = activity
+        let asset = shown.page == .plan ? shown.context : record.str("asset_id")
+        perform { [self] in
+            checkingPlan = true
+            copyResult = nil
+            defer { checkingPlan = false }
+            if shown.page == .job { results = [:] } else { record = [:] }
+            let fresh = try await workspace.followUp(shown.id)
+            guard foreground == activity, shown == route else { return }
+            if shown.page == .job { results = fresh } else { record = fresh }
+            guard samePlan(state, fresh), let update = customerPlanText(fresh, shown.id, asset, companyDay()) else {
+                editingPlan = false
+                notice = PlanStrings.changed
+                return
+            }
+            copyResult = CopyFeedback(target: .followUp, copied: copy(update))
+        }
+    }
+}

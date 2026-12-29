@@ -1,0 +1,120 @@
+"""Check the native sunlight palette without a simulator or an Android SDK."""
+import json
+import re
+import unittest
+from pathlib import Path
+
+
+NATIVE = Path(__file__).resolve().parents[1]
+IOS = NATIVE / "ios/DuctDelta"
+ANDROID = NATIVE / "android/app/src/main/java/com/ductdelta/mobile"
+
+# Swift name, Kotlin name and sRGB value from design/17-mobile.md §6 and mobile/src/ui/tokens.ts.
+TOKENS = (
+    ("ink", "Ink", "101318"),
+    ("muted", "Muted", "404957"),
+    ("mist", "Mist", "F5F6F8"),
+    ("sunken", "Sunken", "E9ECF0"),
+    ("cobalt", "Blue", "193FCD"),
+    ("sky", "Sky", "E7EEFF"),
+    ("onSecondary", "OnSecondary", "173CC9"),
+    ("safetySurface", "SafetySurface", "FFF3CD"),
+    ("safetyText", "SafetyText", "451A03"),
+    ("dangerSurface", "DangerSurface", "FFE8E6"),
+    ("danger", "Red", "961D21"),
+    ("dangerOnNavy", "DangerOnNavy", "FFACA8"),
+    ("navy", "Navy", "121929"),
+    ("accentMint", "Mint", "91F5D0"),
+    ("strongBorder", "StrongBorder", "707A8B"),
+)
+
+
+def luminance(rgb):
+    def linear(channel):
+        c = channel / 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    r, g, b = map(linear, bytes.fromhex(rgb))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a, b):
+    low, high = sorted((luminance(a), luminance(b)))
+    return (high + 0.05) / (low + 0.05)
+
+
+class NativeThemeTests(unittest.TestCase):
+    def test_native_colors_and_contrast(self):
+        swift = dict(re.findall(r"static let (\w+)\s*=\s*Color\(rgb:\s*0x([0-9a-fA-F]{6})\)",
+                                (IOS / "Studio.swift").read_text()))
+        kotlin = dict(re.findall(r"val (\w+)\s*=\s*Color\(0xFF([0-9a-fA-F]{6})\)",
+                                 (ANDROID / "Studio.kt").read_text()))
+        for ios, android, expected in TOKENS:
+            with self.subTest(token=ios):
+                self.assertEqual(swift.get(ios, "").upper(), expected)
+                self.assertEqual(kotlin.get(android, "").upper(), expected)
+
+        android_colors = {ios: kotlin.get(android) for ios, android, _ in TOKENS}
+        for platform, palette in (("iOS", swift), ("Android", android_colors)):
+            palette["white"] = "FFFFFF"
+            for foreground, background in (
+                ("ink", "white"), ("ink", "mist"), ("muted", "white"), ("muted", "mist"),
+                ("muted", "sunken"), ("white", "cobalt"), ("cobalt", "mist"), ("onSecondary", "sky"),
+                ("onSecondary", "white"), ("onSecondary", "mist"), ("ink", "sky"), ("muted", "sky"),
+                ("safetyText", "safetySurface"), ("danger", "dangerSurface"), ("white", "danger"), ("danger", "mist"),
+                ("dangerOnNavy", "navy"),
+                ("white", "navy"), ("accentMint", "navy"), ("sky", "navy"), ("strongBorder", "white"),
+            ):
+                with self.subTest(platform=platform, foreground=foreground, background=background):
+                    self.assertTrue(palette.get(foreground) and palette.get(background))
+                    target = 3 if foreground == "strongBorder" else 7
+                    self.assertGreaterEqual(contrast(palette[foreground], palette[background]), target)
+
+    def test_default_headings_on_secondary_panels(self):
+        # Job, visit and handoff panels all use the default kicker on sky.
+        for path, default in ((IOS / "Studio.swift", ".onSecondary"), (ANDROID / "Studio.kt", "OnSecondary")):
+            with self.subTest(path=path):
+                color = re.search(r"\b[Kk]icker\([^)]*color:\s*Color\s*=\s*([.\w]+)", path.read_text())
+                self.assertIsNotNone(color)
+                self.assertEqual(color.group(1), default)
+
+    def test_system_bars_keep_dark_icons_on_the_light_workspace(self):
+        # The native workspace stays white even if the phone requests night mode.
+        source = (ANDROID / "MainActivity.kt").read_text()
+        style = re.search(r"val\s+(\w+)\s*=\s*SystemBarStyle\.light\(", source)
+        self.assertIsNotNone(style)
+        setup = re.search(r"enableEdgeToEdge\(([^)]*)\)", source)
+        self.assertIsNotNone(setup)
+        for bar in ("statusBarStyle", "navigationBarStyle"):
+            self.assertRegex(setup[1], rf"\b{bar}\s*=\s*{style[1]}\b")
+
+    def test_android_icon_supplies_both_launcher_styles(self):
+        from xml.etree import ElementTree
+        sources = NATIVE.parent / "mobile/assets"
+        resources = NATIVE / "android/app/src/main/res"
+        attr = "{http://schemas.android.com/apk/res/android}drawable"
+        # Android 8 ignores the monochrome layer. Check the default icon too so
+        # the themed mark survives different launcher resource selections.
+        icons = list(resources.glob("mipmap-*/app_icon.xml"))
+        self.assertIn(resources / "mipmap-anydpi/app_icon.xml", icons)
+        for path in icons:
+            with self.subTest(folder=path.parent.name):
+                icon = ElementTree.parse(path)
+                self.assertEqual(icon.find("background").get(attr), "@drawable/android_icon_background")
+                self.assertEqual(icon.find("foreground").get(attr), "@drawable/android_icon_foreground")
+                self.assertIsNotNone(icon.find("monochrome"))
+                self.assertEqual(icon.find("monochrome").get(attr), "@drawable/android_icon_foreground")
+        # If the brand changes to a different mask, package that file separately.
+        self.assertEqual((sources / "android-icon-monochrome.png").read_bytes(),
+                         (sources / "android-icon-foreground.png").read_bytes())
+
+    def test_ios_logo_uses_original_launch_artwork(self):
+        asset = IOS / "Assets.xcassets/LaunchMark.imageset"
+        images = json.loads((asset / "Contents.json").read_text())["images"]
+        self.assertTrue(any((asset / image["filename"]).is_file() for image in images if "filename" in image))
+        self.assertRegex((IOS / "DuctDeltaApp.swift").read_text(),
+                         r'Image\("LaunchMark"\)\s*\.renderingMode\(\.original\)')
+
+
+if __name__ == "__main__":
+    unittest.main()

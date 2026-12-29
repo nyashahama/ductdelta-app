@@ -1,0 +1,1463 @@
+"""Exercise a fresh Android install through TalkBack-visible UI, keeping synthetic screenshots."""
+import json
+import os
+import pathlib
+import re
+import subprocess
+import time
+from urllib.request import urlopen
+import xml.etree.ElementTree as ET
+
+from android_controls import (
+    app_nodes, append_report_cause, day_rail, decline_microphone, issue_choices, keyboard_target, launch_timings,
+    library_swipe, move_to_end, package, restored_manual_row, saved_heading, saved_sync_button,
+    start_after_theme_change,
+)
+
+out = pathlib.Path("android-shots")
+out.mkdir(exist_ok=True)
+
+
+def adb(*args):
+    return subprocess.check_output(["adb", *map(str, args)],timeout=60)
+
+
+def shell(*args):
+    return adb("shell", *args).decode()
+
+
+def screen():
+    # On older Android versions a dump can exit successfully without writing
+    # when the UI is busy. Never act on a node from a previous screen.
+    shell("rm","-f","/sdcard/field.xml")
+    shell("uiautomator","dump","/sdcard/field.xml")
+    return ET.fromstring(adb("exec-out","cat","/sdcard/field.xml"))
+
+
+def find(text, scroll=False, action=False, *, contains=False, snapshot=False, attempts=None):
+    nodes = []
+    for attempt in range(attempts or (18 if scroll else 12)):
+        try:
+            nodes = list(screen().iter("node"))
+        except (ET.ParseError,subprocess.CalledProcessError):
+            time.sleep(1)
+            continue
+        # On cold KVM boots the emulator launcher can show a system ANR
+        # over a healthy app. Never dismiss a DuctDelta error.
+        if any(n.get("text") == "System UI isn't responding" for n in nodes):
+            wait = next((n for n in nodes if n.get("text") == "Wait"), None)
+            if wait is not None:
+                tap_node(wait)
+                time.sleep(1)
+                continue
+        if any(n.get("text") == "Quickstep isn't responding" for n in nodes):
+            dismiss = next((n for n in nodes if n.get("text") == "Close app"), None)
+            if dismiss is not None:
+                tap_node(dismiss)
+                time.sleep(1)
+                continue
+        # A cold boot can still be showing the launcher's search box
+        # when am start returns. Never type or swipe until the app appears.
+        controls = app_nodes(nodes)
+        if not controls:
+            time.sleep(0.5)
+            continue
+        parents = {child: parent for parent in controls for child in parent}
+        for node in controls:
+            if contains:
+                if text not in node.get("text",""):
+                    continue
+            elif text not in (node.get("content-desc"),node.get("text"),node.get("class"),node.get("resource-id")):
+                continue
+            if action:
+                # Compose can publish a fully clipped child at a scroll edge.
+                bounds = list(map(int,re.findall(r"-?\d+", node.get("bounds",""))))
+                if len(bounds) != 4 or bounds[2] <= bounds[0] or bounds[3] <= bounds[1]:
+                    continue
+                # The title and primary action may share a label. A Compose
+                # text child inherits the click target of its containing button.
+                target = node
+                while target is not None and target.get("clickable") != "true":
+                    target = parents.get(target)
+                if target is None or target.get("enabled") != "true":
+                    continue
+            return controls if snapshot else node
+        # The repair editor extends past several screens of readings and parts.
+        if scroll and attempt in (1,3,5,7,9,11,13):
+            # Use the active display bounds, including a compact override.
+            sizes = re.findall(r"(\d+)x(\d+)",shell("wm size"))
+            width, height = map(int,sizes[-1])
+            shell("input swipe",width//2,height*3//4,width//2,height//3,380)
+        time.sleep(0.5)
+    shot("failed")
+    print("Visible packages", sorted({n.get("package", "") for n in nodes}))
+    print("Preview labels", [n.get("text") for n in app_nodes(nodes) if n.get("text") and not n.get("text").isdigit()])
+    raise AssertionError(f"Missing {text}")
+
+
+def cold_day(connection):
+    """Take a single sample on a force-stopped, signed-in preview."""
+    shell("am force-stop", package)
+    start = shell("am start -W -n", package + "/com.ductdelta.mobile.MainActivity")
+    find("Your day")
+    find("Civic Center", action=True)
+    pid = shell("pidof", package).strip()
+    assert pid.isdigit(), pid
+    raw = shell("logcat", "-d", "-b", "main", "-v", "raw", "--pid=" + pid, "-s", "DuctDeltaStart:I")
+    first, ready = launch_timings(start, raw)
+    line = f"{connection} first_frame_ms={first} process_to_ready_ms={ready}"
+    print(line, flush=True)
+    (out / (connection + "-startup.txt")).write_text(line + "\n")
+
+
+def check_control(step, **expected):
+    with urlopen("http://127.0.0.1:8787/__field/" + step, timeout=40) as response:
+        actual = json.load(response)
+    assert actual == expected, actual
+
+
+def check_lead_reply():
+    # Stopping an unsafe check did not send a request. Ask explicitly.
+    tap("Ask a lead", True)
+    tap("Jo Field · Lead", True)
+    type_field("Review%spanel%saccess")
+    tap("Send question", True)
+    find("Waiting for acknowledgement.")
+    find("Cancel request", True, action=True)
+    check_control("hold-job", ready=False, requested=False)
+    check_control("await-reply", checking=True)
+    sent = "SENT · 1 JUL 2026 · 07:20 CDT"
+    replied = "REPLY FROM JO FIELD · 07:22 CDT"
+    waiting = find("Review panel access", snapshot=True)
+    assert sent in {n.get("text") for n in waiting}
+    shot("103-waiting-lead")
+    tap("Cancel request")
+    find("Cancel request?")
+    tap("Go back")
+    find("Waiting for acknowledgement.")
+    check_control("acknowledge", acknowledged=True)
+    find("Waiting for a reply.")
+    find("Acknowledged · 07:21 CDT")
+    shot("104-acknowledged")
+    check_control("answer", answered=True)
+    answer = "Call me to review the panel."
+    # Wait across a real 20-second interval, without pulling to refresh.
+    replies = find(answer, snapshot=True, attempts=68)
+    assert {sent, replied} <= {n.get("text") for n in replies}
+    assert not any(n.get("text") == "Cancel request" for n in replies)
+    shot("105-lead-reply")
+    shell("am force-stop", package)
+    check_control("disconnect", connected=False)
+    shell("am start -W -n", package + "/com.ductdelta.mobile.MainActivity")
+    tap("Review safety stop")
+    tap("Ask a lead", True)
+    find("Saved replies")
+    saved = find(answer, snapshot=True)
+    assert {sent, replied} <= {n.get("text") for n in saved}
+    assert not any(n.get("text") in {"Cancel request", "Jo Field · Lead", "Send question"} for n in saved)
+    shot("106-saved-reply")
+    check_control("reconnect", connected=True)
+
+
+def check_safety_stop():
+    """The warning must survive a cold start before and after the server records it."""
+    def start():
+        shell("am start -W -n", package + "/com.ductdelta.mobile.MainActivity")
+        find("Your day")
+
+    def review(message, capture):
+        tap("Review safety stop")
+        find("Safety stop. Do not perform this check. Consult your lead.", True)
+        labels = {n.get("text") for n in find(message, True, snapshot=True)}
+        assert not {"Is the fan running?", "Skip or report a concern", "Submit answer"} & labels, labels
+        shot(capture)
+
+    shell("am force-stop", package)
+    shell("wm size reset")
+    shell("wm density reset")
+    shell("settings put system font_scale 1.0")
+    time.sleep(2)
+    start()
+    tap("Civic Center", True)
+    tap("Continue diagnosis", True)
+    find("Is the fan running?", True)
+    tap("Skip or report a concern", True)
+    tap("Not safe to do", True)
+    find("Stop and skip unsafe check", True, action=True)
+    check_control("disconnect", connected=False)
+    tap("Stop and skip unsafe check")
+    find("Offline · 1 waiting")
+    shell("am force-stop", package)
+    check_control("safety-result", recorded=False)
+    start()
+    find("Offline · 1 waiting")
+    find("Review safety stop", action=True)
+    shot("100-offline-stop")
+    review("Safety report awaiting confirmation.", "101-unconfirmed-stop")
+    shell("am force-stop", package)
+    check_control("reconnect", connected=True)
+    start()
+    review("Safety report recorded on this visit.", "102-recorded-stop")
+    check_control("safety-result", recorded=True)
+
+
+def cold_saved_day():
+    # The server must still be waiting for Day when the job opens.
+    control = "http://127.0.0.1:8787/__field/"
+    with urlopen(control + "hold-day", timeout=5) as response:
+        assert not json.load(response)["ready"]
+    try:
+        cold_day("online")
+        find("CHECKING SAVED JOBS")
+        shot("86-checking-jobs")
+        with urlopen(control + "hold-job", timeout=5) as response:
+            assert not json.load(response)["ready"]
+        tap("Civic Center")
+        preview = find("No cooling in the west lobby", snapshot=True)
+        labels = {n.get("text") for n in preview}
+        assert {"Checking for updates…", "Civic Center"} <= labels, labels
+        assert "Continue diagnosis" not in labels, labels
+        shot("89-saved-preview")
+    finally:
+        with urlopen(control + "resume-day", timeout=5) as response:
+            receipt = json.load(response)
+        with urlopen(control + "resume-job", timeout=5) as response:
+            details = json.load(response)
+    assert receipt == {"ready": True, "opened": True}, receipt
+    assert details == {"ready": True, "requested": True}, details
+    current = find("Continue diagnosis", True, snapshot=True)
+    assert all(n.get("text") != "Checking for updates…" for n in current)
+    find("Work order")
+    tap("Back")
+    find("Your day")
+
+
+def tap(text, scroll=False):
+    tap_node(find(text,scroll,action=True))
+
+
+def tap_node(node):
+    left, top, right, bottom = map(int,re.findall(r"-?\d+",node.get("bounds")))
+    assert right>left and bottom>top
+    shell("input tap", (left+right)//2, (top+bottom)//2)
+
+
+def shot(name):
+    time.sleep(0.6)
+    data=adb("exec-out","screencap","-p")
+    assert data.startswith(b"\x89PNG") and len(data)>5000
+    (out/(name+".png")).write_bytes(data)
+
+
+def type_field(value, *, append=False):
+    field = "android.widget.EditText"
+    editor = find(field,action=True)
+    tap_node(editor)
+    if append:
+        move_to_end(lambda: find(field,action=True), shell, editor.get("text"))
+    shell("input text",value)
+    time.sleep(0.6)
+    if keyboard_shown():
+        shell("input keyevent KEYCODE_BACK")
+        wait_keyboard(False)
+
+
+def keyboard_shown():
+    # InputMethodService reports the visible decor on recent Android and
+    # the input view + window on API 26. Focus alone survives Back.
+    state = shell("dumpsys input_method")
+    if "mDecorViewVisible=" in state:
+        return "mDecorViewVisible=true" in state
+    if "mIsInputViewShown=" in state and "mWindowVisible=" in state:
+        return "mWindowVisible=true" in state and "mIsInputViewShown=true" in state
+    return "mInputShown=true" in state if "mInputShown=" in state else None
+
+
+def wait_keyboard(visible):
+    for _ in range(30):
+        shown = keyboard_shown()
+        if shown == visible:
+            return
+        time.sleep(0.2)
+    shot("failed-keyboard")
+    raise AssertionError(f"Expected keyboard visible={visible}")
+
+
+def reopen_field(partial, *, replacement=None):
+    # A connected hardware keyboard can otherwise suppress the software IME.
+    previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
+    try:
+        shell("settings put secure show_ime_with_hard_keyboard 1")
+        tap("android.widget.EditText")
+        wait_keyboard(True)
+        shell("input text",partial)
+        shell("input keyevent KEYCODE_BACK")
+        wait_keyboard(False)
+        tap("android.widget.EditText")
+        wait_keyboard(True)
+        field = find("android.widget.EditText",action=True)
+        expected = (partial, "•"*len(partial)) if partial.isdigit() else (partial,)
+        assert field.get("focused") == "true" and field.get("text") in expected
+        shell("input keyevent KEYCODE_BACK")
+        wait_keyboard(False)
+        if replacement:
+            button = find("Clear search",action=True)
+            assert button.get("content-desc") == "Clear search"  # Inline icon, not the results footer.
+            tap_node(button)
+            wait_keyboard(True)
+            field = find("android.widget.EditText",action=True)
+            assert field.get("focused") == "true" and field.get("text") in ("","Fault code, part or keyword")
+            # Submit with the keyboard open, just as a technician does.
+            shell("input text",replacement)
+            tap("Search")
+            wait_keyboard(False)
+            find("SEARCH RESULTS")
+            assert not any(n.get("class") == "android.widget.EditText" and n.get("focused") == "true"
+                           for n in screen().iter("node")), "Submitting search refocused the input"
+    finally:
+        if previous == "null":
+            shell("settings delete secure show_ime_with_hard_keyboard")
+        else:
+            shell("settings put secure show_ime_with_hard_keyboard",previous)
+
+
+def dark_system_sign_in():
+    # Use a separate cold launch. Restore the device theme before the IME tour.
+    previous = shell("cmd uimode night").strip().split()[-1]
+    if previous not in ("yes","no","auto"):
+        raise RuntimeError("Use a disposable emulator with standard night mode settings")
+    try:
+        shell("cmd uimode night yes")
+        time.sleep(2)
+        assert shell("cmd uimode night").strip().endswith("yes")
+        shell("pm clear",package)
+        start_after_theme_change(shell)
+        find("Send code")
+        find("Welcome back")
+        shot("83-dark-system")
+    finally:
+        shell("am force-stop",package)
+        shell("cmd uimode night",previous)
+        time.sleep(2)
+
+
+def compact_sign_in():
+    previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
+    scale = shell("settings get system font_scale").strip()
+    address = "alex@example.test"
+    adb("reverse","--remove","tcp:8787")
+    try:
+        shell("settings put secure show_ime_with_hard_keyboard 1")
+        shell("wm size 640x1136")
+        shell("wm density 320")
+        shell("settings put system font_scale 2.0")
+        time.sleep(2)
+        shell("pm clear",package)
+        shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
+        tap("android.widget.EditText",True)
+        wait_keyboard(True)
+        assert find("android.widget.EditText").get("focused") == "true"
+        shell("input text",address)
+        tap("Send code")
+        wait_keyboard(False)
+        find("No connection. Check your network and try again.")
+        tap("android.widget.EditText")
+        wait_keyboard(True)
+        # Do not scroll between checks. All three elements must be on screen.
+        for key, name in (("HOME","41-compact-email"),("END","42-compact-email-end")):
+            shell("input keyevent KEYCODE_MOVE_"+key)
+            assert find("android.widget.EditText",action=True).get("text") == address
+            find("No connection.")
+            find("Send code",action=True)
+            shot(name)
+        # Moving through a longer address should preserve all of the text.
+        shell("input keyevent KEYCODE_MOVE_HOME")
+        prefix = "regional.service."
+        shell("input text",prefix)
+        for key, name in (("HOME","43-long-email"),("END","44-long-email-end")):
+            shell("input keyevent KEYCODE_MOVE_"+key)
+            assert find("android.widget.EditText",action=True).get("text") == prefix+address
+            shot(name)
+    finally:
+        shell("am force-stop",package)
+        shell("wm size reset")
+        shell("wm density reset")
+        if previous == "null":
+            shell("settings delete secure show_ime_with_hard_keyboard")
+        else:
+            shell("settings put secure show_ime_with_hard_keyboard",previous)
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale",scale)
+        adb("reverse","tcp:8787","tcp:8787")
+        time.sleep(2)
+
+
+def check_landscape_day(banner):
+    if shell("getprop ro.build.version.sdk").strip() != "35":
+        return
+    scale = shell("settings get system font_scale").strip()
+    rotation = shell("wm user-rotation").strip()
+    assert re.fullmatch(r"free|lock [0-3]", rotation), rotation
+    try:
+        shell("wm size 640x1136")
+        shell("wm density 320")
+        shell("settings put system font_scale 2.0")
+        shell("wm user-rotation lock 1")
+        time.sleep(2)
+        find(banner, action=True)
+        for _ in range(6):
+            nodes = find("Continue visit", action=True, snapshot=True)
+            if day_rail(nodes, 320):
+                shot("93-landscape-day")
+                return
+            time.sleep(0.5)
+        shot("failed")
+        for node in app_nodes(nodes):
+            flags = ("selected", "enabled", "clickable", "scrollable")
+            if any(node.get(key) == "true" for key in ("selected", "clickable", "scrollable")):
+                print("Day layout", node.get("bounds"),
+                      {key: node.get(key) for key in flags},
+                      [n.get("text") for n in node.iter("node") if n.get("text")])
+        raise AssertionError("Expected a side rail, room to read Day and a pinned visit")
+    finally:
+        shell("wm user-rotation", rotation)
+        shell("wm size reset")
+        shell("wm density reset")
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale", scale)
+        time.sleep(2)
+
+
+def check_saved_pages():
+    compact = shell("getprop ro.build.version.sdk").strip() == "35"
+    scale = shell("settings get system font_scale").strip()
+    try:
+        if compact:
+            shell("wm size 640x1136")
+            shell("wm density 320")
+            shell("settings put system font_scale 2.0")
+            time.sleep(2)
+        for title, number, image in [("Specifications", 3, "90-specifications"),
+                                     ("Fault codes", 4, "91-fault-codes")]:
+            for _ in range(18):
+                try:
+                    nodes = app_nodes(screen().iter("node"))
+                except (ET.ParseError, subprocess.CalledProcessError):
+                    continue
+                header = saved_heading(nodes, title, number, compact)
+                swipe = library_swipe(nodes)
+                if header is not None:
+                    if compact:
+                        # The pinned shortcut used to leave only about 148 dp.
+                        assert swipe and swipe[3] >= 2 * 228, f"Short list at 200% type: {swipe}"
+                    break
+                if swipe is None:
+                    continue
+                x, y, end, _ = swipe
+                if any(n.get("text") == f"PAGE {number} · TEXT SAVED" for n in nodes):
+                    y, end = end, y
+                shell("input swipe", x, y, x, end, 460)
+            else:
+                shot("failed")
+                raise AssertionError(f"Missing {title} or page {number}")
+            # Open the last page with one tap while the scheduled account
+            # request is blocked. The saved manual must remain usable.
+            if number == 4:
+                with urlopen("http://127.0.0.1:8787/__field/hold-offline-poll", timeout=60) as response:
+                    assert json.load(response)["held"]
+            tap_node(header)
+            find("Manual page")
+            if number == 4:
+                with urlopen("http://127.0.0.1:8787/__field/resume-offline-poll", timeout=5) as response:
+                    assert json.load(response)["held"]
+            if number == 3:
+                find("Follow the manufacturer’s safety procedures.", True)
+                tap("Next page", True)
+            find("Check the unit model before using this table.", True)
+            shell("input keyevent KEYCODE_BACK")
+            # Allow the list to settle, without swiping. Even after Next page,
+            # Back should reveal the original heading and its whole page label.
+            for _ in range(5):
+                restored = find(title, action=True, snapshot=True)
+                if restored_manual_row(restored, title, number, compact):
+                    break
+            else:
+                shot("failed")
+                raise AssertionError(f"Clipped {title} or saved status for page {number} after Back")
+            shot(image)
+    finally:
+        if compact:
+            shell("wm size reset")
+            shell("wm density reset")
+            if scale == "null":
+                shell("settings delete system font_scale")
+            else:
+                shell("settings put system font_scale", scale)
+            time.sleep(2)
+
+
+def compact_meter():
+    # 320 × 568 dp including the system bars. Check the actual visible
+    # accessibility tree before any swipe can hide the readout.
+    try:
+        shell("wm size 640x1136")
+        shell("wm density 320")
+        time.sleep(2)
+        find("54")
+        find("Save reading",action=True)
+        nodes = list(screen().iter("node"))
+        shot("40-compact-meter")
+        visible = {n.get("text") for n in nodes}
+        missing = {"54", "Save reading", *"123456789±0."} - visible
+        assert not missing, f"Keypad clipped on compact Android: {missing}"
+        assert any(n.get("content-desc") == "Back" for n in nodes)
+    finally:
+        shell("wm size reset")
+        shell("wm density reset")
+        time.sleep(2)
+    find("54")
+
+
+def lost_note_receipt():
+    # The host commits this observation but drops the response and goes
+    # offline. The app must journal it and recover the original request.
+    previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
+    try:
+        shell("settings put secure show_ime_with_hard_keyboard 1")
+        tap("Note")
+        find("Visit note")
+        wait_keyboard(True)
+        shell("input text","Vent")
+        shell("input keyevent KEYCODE_BACK")
+        wait_keyboard(False)
+        tap("Close note")
+        find("Diagnosis")
+        wait_keyboard(False)
+        tap("More actions")
+        tap("Add note")
+        wait_keyboard(True)
+        # Continue the draft at its natural caret. Sending End here can hide an
+        # editor that opens at the beginning of the technician's observation.
+        editor = find("Vent")
+        assert editor.get("focused") == "true"
+        shell("input text","%schecked")
+        shell("input keyevent KEYCODE_BACK")
+        wait_keyboard(False)
+        find("Vent checked")
+        shot("39-visit-note")
+        tap("Save note",True)
+    finally:
+        if previous == "null":
+            shell("settings delete secure show_ime_with_hard_keyboard")
+        else:
+            shell("settings put secure show_ime_with_hard_keyboard",previous)
+    banner = "Offline · 1 waiting"
+    find(banner)
+    cold_day("offline")
+    find(banner)
+    assert all(n.get("text") != "Review earlier work" for n in screen().iter("node"))
+    shot("33-offline-day")
+    check_landscape_day(banner)
+    tap("Civic Center")
+    for label, name in (("Saved job", "87-saved-job"), ("Saved visit", "88-saved-visit")):
+        if label == "Saved visit":
+            tap("Continue diagnosis", True)
+        find(banner, action=True)
+        stamp = find(label + " · ", contains=True).get("text")
+        assert re.search(r"\d\d:\d\d", stamp), stamp
+        shot(name)
+        density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
+        button = saved_sync_button(find(banner, action=True, snapshot=True), banner, stamp, density)
+    # Tap the center of the actual control, between the two text runs.
+    tap_node(button)
+    waiting = find("1 waiting", True, snapshot=True)
+    # A closing editor may deliver one last selection or composing-text update.
+    # The observation belongs to the queue alone, even after a process restart.
+    assert all(n.get("text") != "Saved drafts" for n in waiting), "Queued note returned as a draft"
+    tap("Back")
+    find("Is the fan running?", True)
+    tap("Back")
+    find("Continue diagnosis", True)
+    tap("Back")
+    tap("Library")
+    tap("Open manual",True)
+    find("Showing the last saved copy. Reconnect to check for updates.",True)
+    find("AR-48 operating limits",True)
+    shot("34-saved-page")
+    shell("input keyevent KEYCODE_BACK")
+    find("Search manuals")
+    check_saved_pages()
+    tap(banner)
+    find("AWAITING CONFIRMATION",True)
+    find("Vent checked",True)
+    with urlopen("http://127.0.0.1:8787/__field/await-offline-poll",timeout=60) as response:
+        assert json.load(response)["checked"]
+    find("Sync now",action=True)
+    find("Vent checked")
+    shot("35-pending-note")
+    with urlopen("http://127.0.0.1:8787/__field/sync-on-refresh",timeout=5) as response:
+        assert response.status == 200
+    tap("Sync now")
+    replayed = find("All changes sent", snapshot=True)
+    assert all(n.get("text") != "Saved drafts" for n in replayed), "Sent note returned as a draft"
+    with urlopen("http://127.0.0.1:8787/__field/result",timeout=5) as response:
+        assert response.status == 200
+    shot("36-replayed")
+    shell("input keyevent KEYCODE_BACK")
+    tap("Day")
+    tap("Civic Center",True)
+    find("Continue diagnosis",True)
+
+
+def check_site_choice():
+    find("Create job",action=True)
+    wait_keyboard(False)
+    find("84 Willow Lane")
+    assert not any(n.get("class") == "android.widget.EditText" and n.get("focused") == "true"
+                   for n in screen().iter("node")), "Returning from site search refocused the issue"
+    wait_keyboard(False)
+
+
+def check_update():
+    for step in ("retire", "disconnect"):
+        with urlopen("http://127.0.0.1:8787/__field/"+step, timeout=5) as response:
+            assert response.status == 200
+        shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
+        find("Update DuctDelta")
+        find("Check access again",action=True)
+        find("1 change waiting to sync · 3 saved drafts")
+        find("Latest recorded save",contains=True)
+        find("Ask your company administrator for the latest version.")
+        for node in screen().iter("node"):
+            assert node.get("text") not in ("Open Google Play","1 needs attention")
+            assert "Earlier compressor note" not in node.get("text","")
+        if step == "retire":
+            shot("81-update")
+            shell("am force-stop",package)
+    for step in ("reconnect","support"):
+        with urlopen("http://127.0.0.1:8787/__field/"+step, timeout=5) as response:
+            assert response.status == 200
+    tap("Check access again")
+    tap("1 needs attention",True)
+    find("Reported issue\nEarlier compressor note",True)
+    shell("am force-stop",package)
+
+
+def find_job():
+    previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
+    compact = int(shell("getprop ro.build.version.sdk").strip()) == 35
+    try:
+        shell("settings put secure show_ime_with_hard_keyboard 1")
+        if compact:
+            shell("wm size 640x1136")
+            shell("wm density 320")
+            shell("settings put system font_scale 1.5")
+            time.sleep(2)
+        tap("Find a job")
+        wait_keyboard(True)
+        shell("input text","A1850")
+        find("1 match")
+        find("Opened 1 Jul 2026, 07:00")
+        shot("57-find-job")
+        tap("Clear search")
+        find("Search by site, address, work order, issue, make, model or serial.")
+        assert not any(node.get("text") == "Grove Bakery" for node in screen().iter("node"))
+        shot("58-clear-search")
+        wait_keyboard(True)
+        shell("input text","A1850")
+        find("1 match")
+        shell("input keyevent KEYCODE_BACK")
+        wait_keyboard(False)
+        tap("Grove Bakery",True)
+        find("Manage job",action=True)
+        tap("Back")
+        find("A1850")
+        find("1 match")
+        tap("Back")
+        find("Your day")
+    finally:
+        if previous == "null":
+            shell("settings delete secure show_ime_with_hard_keyboard")
+        else:
+            shell("settings put secure show_ime_with_hard_keyboard",previous)
+        if compact:
+            shell("wm size reset")
+            shell("wm density reset")
+            shell("settings put system font_scale 1.0")
+            time.sleep(2)
+
+
+def check_issue_exit(edited):
+    if shell("getprop ro.build.version.sdk").strip() != "35":
+        return
+    scale = shell("settings get system font_scale").strip()
+    try:
+        shell("wm size 640x960")
+        shell("wm density 320")
+        shell("settings put system font_scale 2.0")
+        time.sleep(2)
+        tap("Back")
+        find("Leave this issue?")
+        find("Save the issue and attachments", contains=True)
+        shot("94-issue-question")
+        # Finish the scroll before checking button sizes. Compose can expose
+        # the full label of a control that has only a few pixels in view.
+        for _ in range(5):
+            try:
+                nodes = list(screen().iter("node"))
+            except (ET.ParseError, subprocess.CalledProcessError):
+                time.sleep(0.5)
+                continue
+            if issue_choices(nodes, 320):
+                shot("95-issue-choices")
+                tap("Keep editing")
+                find("Back", action=True)
+                break
+            if not app_nodes(nodes):
+                time.sleep(0.5)
+                continue
+            shell("input swipe 320 710 320 220 380")
+            time.sleep(0.5)
+        else:
+            shot("failed")
+            raise AssertionError("Expected all three choices in the issue dialog")
+    finally:
+        shell("wm size reset")
+        shell("wm density reset")
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale", scale)
+        time.sleep(2)
+    assert find("android.widget.EditText").get("text") == edited
+
+
+def check_reported_issue():
+    reported = "Freezer temperature rising"
+    field = "android.widget.EditText"
+    use = "Use reported issue"
+    assert find(field).get("text") == reported
+    type_field("%sfast", append=True)
+    edited = find(field).get("text")
+    if edited != reported + " fast":
+        shot("failed-symptom")
+        raise AssertionError(edited)
+    tap(use,True)
+    find(use + "?")
+    find(reported,contains=True)
+    shot("85-restore-symptom")
+    tap("Go back")
+    assert find(field).get("text") == edited
+    check_issue_exit(edited)
+    tap(use,True)
+    find(use + "?")
+    tap(use)
+    assert find(field).get("text") == reported
+
+
+def check_microphone_denial():
+    # A fresh app has no microphone permission. Never select an allow action.
+    tap("Record symptom",True)
+    for _ in range(10):
+        try:
+            button = decline_microphone(screen().iter("node"))
+        except (ET.ParseError,subprocess.CalledProcessError):
+            button = None
+        if button is not None:
+            tap_node(button)
+            break
+        time.sleep(0.5)
+    else:
+        shot("failed")
+        raise AssertionError("Missing system microphone permission prompt")
+    find("Microphone access is off. You can type instead.",True)
+    find("Open Settings",True,action=True)
+    find("Continue without voice",True,action=True)
+    shot("84-voice-denied")
+    tap("Continue without voice")
+    find("Record symptom")
+    assert find("android.widget.EditText").get("text") == "Freezer temperature rising"
+
+
+def compact_issue_photos():
+    import picker
+    picker.album(adb,shell)
+    try:
+        shell("wm size 640x1136")
+        shell("wm density 320")
+        time.sleep(2)
+        # Verify the preview before any subsequent swipe for Choose photo.
+        for number,index in enumerate((0,1,0),start=1):
+            tap("Choose photo",True)
+            picker.pick(index,screen,tap_node,shot)
+            find("Review issue photo")
+            tap("Use photo",True)
+            label = "Open Issue photo" + ("" if number == 1 else f" {number} of {number}")
+            find(label,action=True)
+            remove = f"Remove photo {number}"
+            find(remove,action=True)
+            shot(f"{51+number}-issue-preview")
+            picker.verify_preview(screen,[label,remove,"Start diagnosis"])
+        tap("Open Issue photo 3 of 3")
+        find("Issue photo 3 of 3")
+        tap("Zoom in")
+        shot("55-issue-zoom")
+        tap("Previous")
+        find("Issue photo 2 of 3")
+        find("Zoom in")
+        tap("Next")
+        find("Issue photo 3 of 3")
+        tap("Done")
+        tap("Remove photo 3")
+        find("Open Issue photo 2 of 2",action=True)
+        shot("56-issue-removed")
+        tap("Remove photo 2")
+        find("Open Issue photo",action=True)
+        tap("Remove photo 1")
+    finally:
+        shell("wm size reset")
+        shell("wm density reset")
+        time.sleep(2)
+    sizes = re.findall(r"(\d+)x(\d+)",shell("wm size"))
+    width,height = map(int,sizes[-1])
+    shell("input swipe",width//2,height//3,width//2,height*3//4,380)
+
+
+def check_repair_fields():
+    sdk = int(shell("getprop ro.build.version.sdk").strip())
+    compact = sdk == 35
+    previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
+    try:
+        if compact:
+            shell("settings put secure show_ime_with_hard_keyboard 1")
+            shell("wm size 640x1136")
+            shell("wm density 320")
+            shell("settings put system font_scale 1.5")
+            time.sleep(2)
+        tap("Confirm and close")
+        if compact:
+            wait_keyboard(True)
+        find("Enter the confirmed cause.")
+        find("Confirm and close",action=True)
+        shot("71-repair-errors")
+        # Compose can place the accessible name on a parent of the editor.
+        # Type without tapping anything, then verify which warning disappeared.
+        shell("input text","Loose%swire")
+        entered = find("Loose wire")
+        assert entered.get("class") == "android.widget.EditText" and entered.get("focused") == "true"
+        assert not any(node.get("text") == "Enter the confirmed cause." for node in screen().iter("node"))
+        if keyboard_shown():
+            shell("input keyevent KEYCODE_BACK")
+            wait_keyboard(False)
+    finally:
+        if compact:
+            if previous == "null":
+                shell("settings delete secure show_ime_with_hard_keyboard")
+            else:
+                shell("settings put secure show_ime_with_hard_keyboard",previous)
+            shell("wm size reset")
+            shell("wm density reset")
+            shell("settings put system font_scale 1.0")
+            time.sleep(2)
+    if sdk >= 35:
+        check_fault_codes()
+
+
+def check_fault_codes():
+    tap("Fault codes",True)
+    # Match the editor itself, not the field label or disclosure button.
+    editor = find("input-pendingCode",True)
+    tap_node(editor)
+    code = "w" * 40
+    shell("input text",code + "e")
+    warning = "Use up to 40 characters per uppercase code."
+    find(warning)
+    shell("input keyevent KEYCODE_ENTER")
+    find(warning)
+    shot("74-code-limit")
+    shell("input keyevent KEYCODE_MOVE_END")
+    shell("input keyevent KEYCODE_DEL")
+    assert find(code).get("focused") == "true"
+    shell("input keyevent KEYCODE_ENTER")
+    if keyboard_shown():
+        shell("input keyevent KEYCODE_BACK")
+        wait_keyboard(False)
+    find("Remove code 1",action=True)
+    find(code.upper())
+    find("Next code")
+    find("input-pendingCode")
+    shot("75-code-added")
+    tap("Remove code 1")
+    find("input-pendingCode",True)
+    assert not any(n.get("text") == "Remove code 1" for n in screen().iter("node"))
+
+
+def form_action(action, value):
+    height = int(re.findall(r"\d+x(\d+)", shell("wm size"))[-1])
+    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
+    try:
+        target = keyboard_target(
+            lambda: find(action, action=True, snapshot=True), action, value, height, density,
+        )
+    except AssertionError:
+        shot("failed-form-keyboard")
+        raise
+    wait_keyboard(True)
+    print(action, "keyboard target", target.get("bounds"), "height", height, "density", density)
+    return target
+
+
+def save_report_edit(suffix):
+    tap("Edit report",True)
+    find("Confirmed cause",True)
+    previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
+    compact = suffix == "at filter" and int(shell("getprop ro.build.version.sdk").strip()) == 35
+    try:
+        shell("settings put secure show_ime_with_hard_keyboard 1")
+        if compact:
+            shell("wm size 640x1136")
+            shell("wm density 320")
+            shell("settings put system font_scale 1.5")
+            time.sleep(2)
+        tap("input-root_cause",True)
+        wait_keyboard(True)
+        cause = "Restricted airflow" if suffix == "at filter" else "Restricted airflow at filter"
+        try:
+            append_report_cause(lambda: find("input-root_cause", action=True), shell, cause, suffix)
+        except AssertionError:
+            shot("failed-report-cause")
+            raise
+        target = form_action("Save edits", cause + " " + suffix)
+        if suffix == "at filter":
+            shot("45-typing-report")
+            shell("input keyevent KEYCODE_BACK")
+            wait_keyboard(False)
+            tap("Cancel")
+            find("Discard report edits?")
+            tap("Keep editing")
+            find("Save edits",action=True)
+            shot("46-report-actions")
+            tap("Save edits")
+        else:
+            # Submit once, without dismissing the keyboard or retrying a tap.
+            shot("97-report-keyboard")
+            tap_node(target)
+        find("Save edits?")
+        tap("Save edits")
+        if compact:
+            find("Service report")
+    finally:
+        if previous == "null":
+            shell("settings delete secure show_ime_with_hard_keyboard")
+        else:
+            shell("settings put secure show_ime_with_hard_keyboard",previous)
+        if compact:
+            shell("wm size reset")
+            shell("wm density reset")
+            shell("settings put system font_scale 1.0")
+            time.sleep(2)
+
+
+adb("reverse","tcp:8787","tcp:8787")
+shell("input keyevent KEYCODE_WAKEUP")
+shell("wm dismiss-keyguard")
+if int(shell("getprop ro.build.version.sdk").strip()) == 35:
+    dark_system_sign_in()
+    compact_sign_in()
+shell("pm clear",package)
+shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
+find("Send code")
+find("Welcome back")
+find("DuctDelta")
+shot("01-login")
+reopen_field("alex")
+type_field("@example.test",append=True)
+tap("Send code",True)
+find("Verify & sign in")
+reopen_field("654")
+tap("android.widget.EditText")
+shell("input keyevent KEYCODE_MOVE_END")
+shell("input text","321")
+# Bring the warning back into view on short screens without dismissing the keypad.
+shell("input swipe 400 280 400 860 380")
+rejection = ("Enter the newest code sent to the address above.","Try the latest code.")
+for attempt in range(8):
+    if any(node.get("text") in rejection for node in screen().iter("node")):
+        break
+    time.sleep(0.5)
+else:
+    shot("failed")
+    raise AssertionError("Missing code rejection")
+find("alex@example.test")
+code = find("android.widget.EditText",action=True)
+assert code.get("focused") == "true" and code.get("text") in ("", "6 digits")
+shot("31-code-rejected")
+# Type directly, without tapping again or deleting the rejected digits.
+shell("input text","123456")
+find("Your day")
+find("Civic Center")
+find("Open profile")
+shot("02-day")
+cold_saved_day()
+find_job()
+tap("Continue visit",True)
+find("Enter reading",True)
+tap("View issue photo 1 of 2",True)
+find("Zoom in")
+tap("Next")
+find("Issue photo 2 of 2")
+find("Zoom in")
+shot("24-evidence")
+tap("Previous")
+find("Issue photo 1 of 2")
+find("Zoom in")
+tap("Done")
+# Wait until the dialog window has relinquished back handling.
+find("Diagnosis")
+tap("Back")
+tap("Civic Center",True)
+find("Continue diagnosis",True)
+find("Open in Maps",action=True)
+shot("03-work-order")
+tap("Copy address")
+find("Address copied")
+tap("Continue diagnosis")
+find("Enter reading",True)
+shot("04-visit")
+tap("Visit log")
+find("DIAGNOSIS ACTIVE · READ ONLY",True)
+find("Current unit · Aero · AR-48 · A1452",True)
+assert all(n.get("content-desc") not in ("Note","More actions") for n in screen().iter("node"))
+shot("47-visit-log")
+tap("Back")
+tap("Enter reading",True)
+tap("5")
+tap("4")
+tap("4")
+tap("4")
+over_limit = find("5444", snapshot=True)
+assert any("Check value and unit" in n.get("content-desc","") for n in over_limit)
+shot("96-meter-correction")
+tap("Delete last digit")
+tap("Delete last digit")
+corrected = find("54", snapshot=True)
+assert not any("Check value and unit" in n.get("content-desc","") for n in corrected)
+find("Save reading",True)
+shot("05-reading")
+if int(shell("getprop ro.build.version.sdk").strip()) == 35:
+    compact_meter()
+shell("input keyevent 4")
+tap("Enter reading",True)
+find("54")
+tap("Save reading",True)
+find("Is the fan running?",True)
+shot("06-next-step")
+tap("Ask a lead",True)
+find("Choose a lead")
+shot("07-help")
+shell("input keyevent 4")
+find("Is the fan running?",True)
+lost_note_receipt()
+tap("Leave a follow-up",True)
+find("Why is this open?",True)
+shot("08-follow-up")
+shell("input keyevent 4")
+tap("Aero · AR-48 · A1452",True)
+find("View nameplate",True)
+shot("09-equipment")
+tap("View nameplate")
+tap("Zoom in")
+shot("23-zoom")
+tap("Reset")
+tap("Done")
+tap("Unit manuals",True)
+find("Aero AR-48")
+find("Open manual",True)
+shot("32-unit-manual")
+tap("Open manual")
+find("Manual page")
+find("AR-48 operating limits",True)
+shell("input keyevent KEYCODE_BACK")
+find("Aero AR-48")
+shell("input keyevent KEYCODE_BACK")
+find("View report",True)
+tap("View report")
+find("After · 54 °F",True)
+shot("10-report")
+find("FL-12 · Quantity 1",True)
+tap("Visit log",True)
+find("Can’t reach it",True)
+find("Locked door to PANEL_A.",True)
+shot("98-skip-note")
+find("RTU_2 is set to COOL.",True)
+shell("input keyevent KEYCODE_BACK")
+find("Service report")
+tap("Edit report",True)
+find("Confirmed cause",True)
+shot("11-edit")
+shell("input keyevent 4")
+find("Restricted airflow")
+save_report_edit("at filter")
+find("Service report")
+find("Restricted airflow at filter")
+shot("29-report-saved")
+save_report_edit("Conflict")
+find("Report changed")
+find("Copy edits",True,action=True)
+shot("30-report-conflict")
+latest_action = "Office checked the replacement filter."
+find(latest_action,True,contains=True)
+tap("View latest report",True)
+find("Service report")
+find(latest_action,True)
+shell("input keyevent 4")
+find("View report",True)
+shell("input keyevent 4")
+find("Continue diagnosis",True)
+shell("input keyevent 4")
+tap("New job")
+find("Create job",True)
+shot("12-new")
+previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
+try:
+    shell("settings put secure show_ime_with_hard_keyboard 1")
+    tap("android.widget.EditText")
+    wait_keyboard(True)
+    shell("input text","Check%sfan%scoil")
+    form_action("Create job", "Check fan coil")
+    shot("48-job-keyboard")
+    shell("input keyevent KEYCODE_BACK")
+    wait_keyboard(False)
+finally:
+    if previous == "null":
+        shell("settings delete secure show_ime_with_hard_keyboard")
+    else:
+        shell("settings put secure show_ime_with_hard_keyboard",previous)
+find("Draft saved on this phone")
+tap("Choose a site",True)
+find("32 Grove Street",True)
+find("84 Willow Lane",True)
+shot("61-sites")
+type_field("Willow")
+tap("Search sites")
+find("84 Willow Lane",True)
+assert not any(node.get("text") == "32 Grove Street" for node in screen().iter("node"))
+tap("Grove Bakery",True)
+# Selecting a site should show the chosen address without a swipe through
+# a keyboard or another search. Check the reported issue after restoring.
+check_site_choice()
+find("Change site",True,action=True)
+shot("62-site-picked")
+tap("Change site",True)
+find("32 Grove Street",True)
+tap("Back")
+check_site_choice()
+tap("Back")
+tap("Profile")
+tap("Sign out",True)
+find("Sign out of DuctDelta?")
+find("Saved drafts",True,action=True)
+shot("50-draft-warning")
+tap("Saved drafts")
+find("Grove Bakery",True)
+assert not any("Check fan coil" in node.get("text","") for node in screen().iter("node"))
+shot("63-draft-label")
+tap("Discard draft, New job, Grove Bakery",True)
+find("Discard draft?")
+find("Grove Bakery",contains=True)
+shot("80-draft-choice")
+tap("Go back")
+find("Grove Bakery")
+tap("Edit report",True)
+find("Report changed",True)
+find("Copy edits",True,action=True)
+shot("70-reopened-edit")
+tap("Back")
+find("Saved drafts")
+tap("New job",True)
+find("Check fan coil")
+tap("Start over",True)
+find("Keep draft",action=True)
+shot("51-keep-draft")
+tap("Keep draft")
+tap("Start over",True)
+tap("Discard draft")
+find("Drafts stay on this phone",True)
+tap("Back")
+find("Saved drafts")
+tap("Back")
+tap("Day")
+tap("Choose job",True)
+find("WO-1050 · Grove Bakery")
+shot("27-job-picker")
+tap("WO-1050 · Grove Bakery")
+tap("Manage job")
+find("Cancel job")
+shot("28-job-actions")
+tap("Keep working")
+tap("Record repair",True)
+find("Symptom",True)
+type_field("Fan%sstopped")
+find("Fan stopped")
+check_repair_fields()
+tap("Back")
+find("Resume repair draft",True)
+tap("Start diagnosis",True)
+find("Confirm the symptom",True)
+shot("21-issue")
+check_reported_issue()
+check_microphone_denial()
+if os.getenv("GITHUB_ACTIONS") == "true" and int(shell("getprop ro.build.version.sdk").strip()) == 35:
+    compact_issue_photos()
+previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
+try:
+    shell("settings put secure show_ime_with_hard_keyboard 1")
+    tap("android.widget.EditText")
+    wait_keyboard(True)
+    target = form_action("Start diagnosis", "Freezer temperature rising")
+    shot("49-issue-keyboard")
+    tap_node(target)
+    wait_keyboard(False)
+finally:
+    if previous == "null":
+        shell("settings delete secure show_ime_with_hard_keyboard")
+    else:
+        shell("settings put secure show_ime_with_hard_keyboard",previous)
+waiting = find("Searching the manual…", True, snapshot=True)
+assert not any(n.get("text") == "Is the freezer display lit?" for n in waiting)
+shot("92-live-progress")
+with urlopen("http://127.0.0.1:8787/__field/release-check", timeout=5) as response:
+    assert json.load(response) == {"streaming": True}
+started = find("Is the freezer display lit?", True, snapshot=True)
+assert not any(n.get("text") == "Outdated notification" for n in started)
+shot("22-started")
+# Viewing the reasons alone must not draft or submit a response.
+tap("Skip or report a concern", True)
+find("Why can’t you do this check?", True)
+find("Can’t reach it", True)
+tap("Report a concern", True)
+find("What’s wrong with the guidance?", True)
+report_options = find("Unsafe suggestion", True, snapshot=True)
+assert not any(n.get("text") == "Can’t reach it" for n in report_options)
+shot("99-step-options")
+# Select a safety concern but do not submit it. The end review must
+# distinguish that unsent choice from the technician’s repair report.
+tap("Unsafe suggestion", True)
+find("No lead is notified.", True, contains=True)
+find("Stop and report safety concern", True, action=True)
+tap("More actions")
+tap("Earlier repair draft",True)
+find("Fan stopped",True,contains=True)
+find("Loose wire",True,contains=True)
+find("Use earlier draft",True,action=True)
+assert not any(node.get("text")=="Confirm and close" for node in screen().iter("node"))
+shot("65-earlier-repair")
+tap("Use earlier draft")
+find("Use earlier draft?")
+tap("Use earlier draft")
+find("Freezer temperature rising",True)
+assert find("android.widget.EditText",True).get("text")=="Fan stopped"
+shot("66-carried-symptom")
+tap("Back")
+find("Is the freezer display lit?",True)
+shell("input keyevent 4")
+find("Continue diagnosis",True)
+tap("Continue diagnosis")
+find("Is the freezer display lit?",True)
+tap("Contacted a lead",True)
+find("End and discard drafts",True,action=True)
+tap("End note",True)
+shell("input text","Called%sSam")
+time.sleep(0.6)
+if keyboard_shown():
+    shell("input keyevent KEYCODE_BACK")
+    wait_keyboard(False)
+tap("End and discard drafts",True)
+find("End and discard drafts?")
+find("repair report",contains=True)
+find("Your safety concern won’t be sent.", contains=True)
+shot("67-end-warning")
+tap("Go back")
+find("Called Sam",True)
+tap("End and discard drafts",True)
+find("End and discard drafts?")
+tap("End and discard drafts")
+find("View visit log",True,action=True)
+find("Contacted a lead · 1 step",True,contains=True)
+shot("68-ended-job")
+tap("View visit log")
+find("DIAGNOSIS ENDED · READ ONLY",True)
+find("A1850",True,contains=True)
+find("Called Sam",True)
+assert not any(n.get("text") in ("More actions","End diagnosis","Correct") for n in screen().iter("node"))
+shot("69-ended-log")
+shell("input keyevent 4")
+find("Start diagnosis",True)
+shell("input keyevent 4")
+tap("Library")
+find("Search manuals",True)
+shot("13-library")
+tap("Open manual",True)
+# Library also shows page previews. Wait for the reader before checking page 2.
+find("Manual page")
+find("PAGE 2 · OTHER · TEXT SAVED",True)
+find("AR-48 operating limits",True)
+shot("26-open-manual")
+shell("input keyevent 4")
+find("Search manuals",True)
+reopen_field("fan",replacement="E7")
+tap("Outdoor fan overload",True)
+find("Check the unit model before using this table.",True)
+shot("17-manual")
+tap("Previous page",True)
+find("Supply air specifications",True)
+shell("input keyevent 4")
+find("E7")
+find("Outdoor fan overload",True)
+tap("Profile")
+find("Saved drafts",True)
+shot("14-profile")
+tap("Signed-in devices",True)
+find("07:01:39",True,contains=True)
+shot("37-devices")
+tap("Chrome on Windows",True)
+find("Sign this device out?")
+find("07:01:39",contains=True)
+tap("Keep signed in",True)
+tap("Chrome on Windows",True)
+tap("Sign it out",True)
+find("Too many requests. Review this device before trying again.")
+find("Keep signed in",True,action=True)
+shot("38-confirm-device")
+tap("Sign it out",True)
+find("Chrome on Windows signed out.")
+find("07:01:09",True,contains=True)
+shell("input keyevent 4")
+find("Saved drafts",True,action=True)
+shell("am start -W -a android.intent.action.VIEW -d ductdelta-preview://profile/about",package)
+find("Android · 2.0.0",True)
+find("DuctDelta")
+assert re.fullmatch(r"Build [0-9]+",find("Build ",contains=True).get("text"))
+shot("25-link")
+tap("Data & privacy",True)
+find("Your work account")
+shot("59-data-use")
+find("Your choices",True)
+tap("Done")
+tap("Geist font license",True)
+find("SIL Open Font License",True,contains=True)
+shell("input keyevent 4")
+find("Saved drafts",True,action=True)
+tap("Day")
+find("Your day")
+shell("wm size 640x1136")
+shell("wm density 320")
+time.sleep(2)
+find("Your day")
+shot("15-compact")
+shell("settings put system font_scale 1.5")
+time.sleep(2)
+find("Your day")
+shot("16-large-text")
+tap("History")
+find("1 visit")
+find("Closed 16 Apr 2026, 09:15")
+find("Serial number A1452")
+find("120 Market Street")
+shot("60-history")
+tap("Civic Center")
+find("Service report")
+tap("Back")
+find("1 visit")
+find("Closed 16 Apr 2026, 09:15")
+tap("Back")
+find("Your day")
+check_safety_stop()
+check_lead_reply()
+
+
+# Exercise the actual earlier database schema after the normal clean-install tour.
+if int(shell("getprop ro.build.version.sdk").strip()) >= 36:
+    import upgrade
+    shell("am force-stop",package)
+    shell("wm size reset")
+    shell("wm density reset")
+    shell("settings put system font_scale 1.0")
+    upgrade.install()
+    shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
+    tap("Review earlier work",True)
+    find("Move and sync",True)
+    shot("18-upgrade")
+    tap("Move and sync")
+    find("Move and sync?")
+    tap("Move and sync")
+    find("Reported issue\nEarlier compressor note",True)
+    shot("19-recovered")
+    tap("Review visit photo",True)
+    find("Open full image",True,action=True)
+    shot("72-review-upload")
+    tap("Open full image")
+    tap("Zoom in")
+    shot("73-zoom-upload")
+    tap("Done")
+    tap("Try again",True)
+    width,height = map(int,re.findall(r"(\d+)x(\d+)",shell("wm size"))[-1])
+    for _ in range(3):
+        shell("input swipe",width//2,height//3,width//2,height*3//4,380)
+    find("4 need attention")
+    shell("am force-stop",package)
+    shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
+    tap("4 need attention",True)
+    tap("Review latest job",True)
+    tap("Review matching unit",True)
+    find("310 Market Street",True)
+    find("312 Market Street",True)
+    find("Different model. Check the nameplate before continuing.",True)
+    shot("76-unit-match")
+    find("Repair to review".upper(),True)
+    find("BR-10",True,contains=True)
+    find("Use existing unit",True,action=True)
+    shot("77-held-repair")
+    tap("Use existing unit")
+    find("Use existing unit?")
+    find("312 Market Street",contains=True)
+    find("S/N T-7021",contains=True)
+    shot("79-confirm-equipment")
+    tap("Go back")
+    tap("Use existing unit")
+    find("Use existing unit?")
+    tap("Use existing unit")
+    tap("Resume repair draft",True)
+    find("Loose bracket",True)
+    find("Replaced bracket",True)
+    shot("78-recovered-repair")
+    shell("am force-stop",package)
+    with urlopen("http://127.0.0.1:8787/__field/hold-account",timeout=5) as response:
+        assert response.status == 200
+    try:
+        shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
+        find("Checking access and saved work…")
+        assert not any(n.get("text") in ("Send code","Your day","1 needs attention")
+                       for n in screen().iter("node"))
+        shot("82-starting")
+    finally:
+        with urlopen("http://127.0.0.1:8787/__field/resume-account",timeout=5) as response:
+            assert response.status == 200
+    tap("1 needs attention",True)
+    find("Reported issue\nEarlier compressor note",True)
+    tap("Saved drafts",True)
+    find("No site selected",True)
+    assert not any("Earlier compressor note" in node.get("text","") for node in screen().iter("node"))
+    # The earlier edit survives beside the new job and recovered repair.
+    find("Edit report")
+    find("Repair report")
+    shot("20-drafts")
+    tap("New job",True)
+    find("Earlier compressor note",True)
+    shell("am force-stop",package)
+    check_update()
+    upgrade.check()

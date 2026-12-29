@@ -1,0 +1,95 @@
+import XCTest
+
+@testable import FieldKit
+
+final class DialStepTests: XCTestCase {
+    private var specs: [String: UnitSpec] = [:]
+
+    override func setUpWithError() throws {
+        let path = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../shared/units.json")
+        specs = try JSONDecoder().decode([String: UnitSpec].self, from: Data(contentsOf: path))
+    }
+
+    private func step(_ text: String, _ direction: Int, _ unit: String) -> String? {
+        adjustReading(text, direction, unit, specs[unit]!)
+    }
+
+    func testReadoutShowsTheCorrectionForTheDigitsOnScreen() throws {
+        let spec = try XCTUnwrap(specs["degF"])
+        func issue(_ raw: String) -> MeterCorrection? {
+            meterCorrection(raw, spec.parse(raw))
+        }
+        XCTAssertNil(issue(""))
+        XCTAssertNil(issue("-"))
+        XCTAssertNil(issue("-12.3456789012345"))
+        XCTAssertNil(issue("54,1"))
+        let extra = try XCTUnwrap(issue("-12.34567890123456"))
+        XCTAssertEqual(extra.hint, "Delete extra digit")
+        XCTAssertEqual(extra.explanation, "Use at most 15 digits. Delete the extra digit before saving.")
+        XCTAssertEqual(issue("9000000000000000"), extra)
+        let rejected = try XCTUnwrap(issue("99999"))
+        XCTAssertEqual(rejected.hint, "Check value and unit")
+        XCTAssertEqual(rejected.explanation, "Check the value and unit.")
+        XCTAssertEqual(issue("1.2.3"), rejected)
+        XCTAssertNil(issue("401"))  // Unusual but allowed with confirmation.
+    }
+
+    func testSmallMeterDifferencesKeepTheirDirectionAndTheOriginalDecision() throws {
+        let expected: Record = ["value": 1, "unit": "inWC", "tolerance": 0]
+        let above = try XCTUnwrap(meterScale(expected, "Pa", 249.088911))
+        let below = try XCTUnwrap(meterScale(expected, "Pa", 249.088909))
+        XCTAssertEqual(above.comparison("Pa"), "Less than 0.001 Pa above range")
+        XCTAssertEqual(below.comparison("Pa"), "Less than 0.001 Pa below range")
+        XCTAssertEqual(meterScale(expected, "Pa", 249.0889101)?.comparison("Pa"), "Within range")
+        XCTAssertEqual(meterScale(expected, "inWC", 1.001)?.comparison("in. WC"), "0.001 in. WC above range")
+    }
+
+    func testMeterLabelsRoundDecimalTiesAndKeepNarrowTolerances() {
+        XCTAssertEqual(formatReading(0.5005), "0.501")
+        XCTAssertEqual(formatReading(-0.5005), "-0.501")
+        XCTAssertEqual(formatReading(0.00001), "0.00001")
+        let fine: Record = ["value": 1e12, "unit": "ohm", "tolerance": 0.00001]
+        XCTAssertEqual(meterScale(fine, "ohm", nil)?.expected("Ω"), "1000000000000 ± 0.00001 Ω")
+        let temperature: Record = ["value": 68, "unit": "degF", "tolerance": 0.00018]
+        XCTAssertEqual(meterScale(temperature, "degC", nil)?.expected("°C"), "20 ± 0.0001 °C")
+    }
+
+    func testStepsInTheSelectedMeterUnitWithoutRounding() {
+        XCTAssertEqual(step("165", -1, "Pa"), "160")
+        XCTAssertEqual(step("165", 1, "Pa"), "170")
+        XCTAssertEqual(step("165.20", 1, "Pa"), "170.20")
+        XCTAssertEqual(step("1", 1, "inWC"), "1.01")
+        XCTAssertEqual(step("10.00", 1, "inWC"), "10.01")
+        XCTAssertEqual(step("0.12345", 1, "inWC"), "0.13345")
+        XCTAssertEqual(step("-0.01", 1, "inWC"), "0.00")
+        XCTAssertEqual(step("0.0", -1, "VDC"), "-1.0")
+        XCTAssertEqual(step("0.000000000001", 1, "VAC"), "1.000000000001")
+        XCTAssertEqual(step("24,50", 1, "VAC"), "25.50")
+        XCTAssertEqual(step("999999999999.00", 1, "ohm"), "1000000000000.00")
+    }
+
+    func testStopsOnlyTheDirectionThatWouldCrossTheLimit() {
+        for (unit, spec) in specs {
+            let low = formatReading(spec.hard[0])
+            let high = formatReading(spec.hard[1])
+            XCTAssertNil(step(low, -1, unit), unit)
+            XCTAssertNotNil(step(low, 1, unit), unit)
+            XCTAssertNil(step(high, 1, unit), unit)
+            XCTAssertNotNil(step(high, -1, unit), unit)
+        }
+        XCTAssertEqual(step("660", 1, "VAC"), "661")
+        XCTAssertEqual(step("14999", 1, "VAC"), "15000")
+        XCTAssertEqual(step("15000", -1, "VAC"), "14999")
+        XCTAssertNil(step("0.000001", -1, "VAC"))
+        XCTAssertNil(step("249999", 1, "Pa"))
+    }
+
+    func testDoesNotRepairInvalidInputOrDiscardPrecisionToFit() {
+        for text in ["", "-", "1e2", "1.2.3", "15001", "0.123456789012345"] {
+            XCTAssertNil(step(text, -1, "VAC"), text)
+        }
+        XCTAssertNil(step("9.12345678901234", 1, "VAC"))
+        XCTAssertEqual(step("9.12345678901234", -1, "VAC"), "8.12345678901234")
+    }
+}

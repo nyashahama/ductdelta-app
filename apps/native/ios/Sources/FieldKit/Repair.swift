@@ -1,0 +1,111 @@
+import Foundation
+
+let serviceResults = [("restored", ReportStrings.restored), ("unverified", ReportStrings.unverified)]
+
+extension FieldModel {
+    func reportBody(edit: Bool) throws -> Record {
+        let result = field("result")
+        let checked = validatedReport(edit: edit)
+        if let issue = checked.warnings.first { throw ServiceError(issue.message) }
+        let rows = checked.rows
+        let notes = checked.notes
+        let codes = checked.codes
+        var parts: [Record] = []
+        var gas: [Record] = []
+        func number(_ name: String) throws -> Double {
+            guard let value = amount(field(name)), value <= (name.hasPrefix("qty") ? 99_999_999.99 : 999_999.99)
+            else {
+                throw ServiceError(ReportStrings.quantityHint)
+            }
+            return value
+        }
+        for i in rows.parts {
+            var part: Record = ["part_number": field("part\(i)"), "quantity": try number("qty\(i)")]
+            if !field("desc\(i)").isEmpty { part["description"] = field("desc\(i)") }
+            parts.append(part)
+        }
+        for i in rows.gas {
+            gas.append([
+                "refrigerant": field("type\(i)").uppercased(),
+                "charged_lb": try number("charged\(i)"), "recovered_lb": try number("recovered\(i)"),
+            ])
+        }
+        var body: Record = [
+            "root_cause": try required("root_cause", ReportStrings.requiredCause),
+            "action": try required("action", ReportStrings.requiredWork),
+            "notes": notes, "service_result": result, "parts_used": parts, "refrigerant": gas, "fault_codes": codes,
+        ]
+        if !edit {
+            body["id"] = uuid7()
+            body["accepted_brain_conclusion"] =
+                field("accepted") == "yes" && field("root_cause") == acceptedCause(results)
+                && field("proposal") == field("root_cause")
+            if !field("symptom").isEmpty {
+                body["symptom"] = field("symptom")
+            } else if record.str("reported_fault").isEmpty
+                && !["active", "concluded"].contains(record.obj("session").str("status"))
+            {
+                throw ServiceError(ReportStrings.symptomRequired)
+            }
+        }
+        return body
+    }
+
+    func prefill(_ report: Record) {
+        fields = reportEditFields(report, evidence)
+    }
+
+    func closeOut() async throws {
+        let edit = route.page == .edit
+        guard edit || (route.page == .repair && repairReady) else {
+            throw ServiceError(ReportStrings.checkVisit)
+        }
+        if edit {
+            let reason = editProblem
+            guard reason.isEmpty, actionWait == 0 else {
+                throw ServiceError(reason.fallback(ReportStrings.wait))
+            }
+            if !editChanged {
+                try workspace.saveDraft(route.draft, fields: nil)
+                clearForm()
+                try await open(reportDestination, replace: true)
+                return
+            }
+        }
+        guard record.id == route.id, record.str("asset_id") == route.context, record.int("version") == route.version
+        else {
+            throw ServiceError(ReportStrings.reviewBeforeSave)
+        }
+        if !edit { try reconcileRepair() }
+        let fix = try reportBody(edit: edit)
+        let session = record.obj("session")
+        if edit {
+            guard flush() else { return }
+            let attempt = try workspace.stageEdit(route, record, fields, fix)
+            fields = attempt.fields
+            let response = try await workspace.sendEdit(attempt)
+            guard route == attempt.route && attempt.generation == workspace.epoch else { return }
+            if !response.accepted {
+                editFailure = response.reason
+                competingEdit = response.current
+                return
+            }
+            clearForm()
+            try await open(reportDestination, replace: true)
+            notice = ReportStrings.updated
+            return
+        }
+        let row: Record
+        if ["active", "concluded"].contains(session.str("status")) {
+            row = change(session.id, "/sessions/\(session.id)/close", ["fix_record": fix])
+        } else {
+            row = change(
+                route.id, "/jobs/\(route.id)/close",
+                [
+                    "fix_record": fix, "expected_asset_id": route.context,
+                    "expected_fix_count": record.strings("fix_record_ids").count,
+                ])
+        }
+        try await save([row], Route(.report, fix.id))
+    }
+}
