@@ -256,7 +256,7 @@ fun FieldModel.Reading(card: Record) {
     }
     val raw = field("reading")
     val number = spec.parse(raw)
-    val correction = meterCorrection(raw, number)
+    val correction = spec.meterCorrection(raw, number)
     val density = LocalDensity.current
     val layout = meterLayout()
     val compact = layout.compact

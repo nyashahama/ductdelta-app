@@ -24,7 +24,7 @@ class DialStepTests {
     @Test
     fun readoutShowsTheCorrectionForTheDigitsOnScreen() {
         val spec = specs.getValue("degF")
-        fun issue(raw: String) = meterCorrection(raw, spec.parse(raw))
+        fun issue(raw: String) = spec.meterCorrection(raw, spec.parse(raw))
         assertNull(issue(""))
         assertNull(issue("-"))
         assertNull(issue("-12.3456789012345"))
@@ -38,9 +38,28 @@ class DialStepTests {
         assertEquals(extra, issue("9000000000000000"))
         val rejected = checkNotNull(issue("99999"))
         assertEquals("Check value and unit", rejected.hint)
-        assertEquals("Check the value and unit.", rejected.explanation)
-        assertEquals(rejected, issue("1.2.3"))
+        assertEquals("Entry limits are -459.67 to 2500 °F.", rejected.explanation)
+        assertEquals(rejected, issue("-459,68"))
+        assertNull(issue("-459,67"))
+        assertNull(issue("2500"))
+        assertEquals("Use digits and at most one decimal point or comma.", issue("1.2.3")?.explanation)
+        assertEquals(issue("1.2.3"), issue("1e4"))
         assertNull(issue("401")) // Unusual but allowed with confirmation.
+    }
+
+    @Test
+    fun repairCheckUsesEntryLimitsForTheSelectedUnit() {
+        fun warning(unit: String, raw: String): String? {
+            val evidence = RepairEvidence(obj(), unit, specs.getValue(unit), 1.0)
+            return RepairValidation(mapOf("after" to raw), obj(), evidence, false)
+                .warnings.firstOrNull { it.field == "after" }?.message
+        }
+        assertEquals("Entry limits are -273.15 to 1370 °C.", warning("degC", "5444"))
+        assertEquals("Entry limits are -14.7 to 3000 psig.", warning("psig", "-14,71"))
+        assertEquals("Entry limits are 0 to 1000000000000 Ω.", warning("ohm", "-1"))
+        assertEquals(ReadingStrings.digitLimit, warning("uF", "1234567890123456"))
+        assertEquals(ReportStrings.confirmUnusual, warning("degF", "401"))
+        assertNull(warning("degF", "54"))
     }
 
     @Test

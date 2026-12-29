@@ -28,7 +28,7 @@ final class DialStepTests: XCTestCase {
     func testReadoutShowsTheCorrectionForTheDigitsOnScreen() throws {
         let spec = try XCTUnwrap(specs["degF"])
         func issue(_ raw: String) -> MeterCorrection? {
-            meterCorrection(raw, spec.parse(raw))
+            spec.meterCorrection(raw, spec.parse(raw))
         }
         XCTAssertNil(issue(""))
         XCTAssertNil(issue("-"))
@@ -40,9 +40,28 @@ final class DialStepTests: XCTestCase {
         XCTAssertEqual(issue("9000000000000000"), extra)
         let rejected = try XCTUnwrap(issue("99999"))
         XCTAssertEqual(rejected.hint, "Check value and unit")
-        XCTAssertEqual(rejected.explanation, "Check the value and unit.")
-        XCTAssertEqual(issue("1.2.3"), rejected)
+        XCTAssertEqual(rejected.explanation, "Entry limits are -459.67 to 2500 °F.")
+        XCTAssertEqual(issue("-459,68"), rejected)
+        XCTAssertNil(issue("-459,67"))
+        XCTAssertNil(issue("2500"))
+        XCTAssertEqual(issue("1.2.3")?.explanation, "Use digits and at most one decimal point or comma.")
+        XCTAssertEqual(issue("1.2.3"), issue("1e4"))
         XCTAssertNil(issue("401"))  // Unusual but allowed with confirmation.
+    }
+
+    func testRepairCheckUsesEntryLimitsForTheSelectedUnit() throws {
+        func warning(_ unit: String, _ raw: String) throws -> String? {
+            let spec = try XCTUnwrap(specs[unit])
+            let evidence = RepairEvidence(card: [:], unit: unit, spec: spec, before: 1)
+            return RepairValidation(["after": raw], [:], evidence, edit: false)
+                .warnings.first { $0.field == "after" }?.message
+        }
+        XCTAssertEqual(try warning("degC", "5444"), "Entry limits are -273.15 to 1370 °C.")
+        XCTAssertEqual(try warning("psig", "-14,71"), "Entry limits are -14.7 to 3000 psig.")
+        XCTAssertEqual(try warning("ohm", "-1"), "Entry limits are 0 to 1000000000000 Ω.")
+        XCTAssertEqual(try warning("uF", "1234567890123456"), ReadingStrings.digitLimit)
+        XCTAssertEqual(try warning("degF", "401"), ReportStrings.confirmUnusual)
+        XCTAssertNil(try warning("degF", "54"))
     }
 
     func testSmallMeterDifferencesKeepTheirDirectionAndTheOriginalDecision() throws {

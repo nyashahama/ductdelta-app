@@ -2467,8 +2467,13 @@ Twelve keys occupy four fixed rows of three, with at least 64 dp per key. Proces
 even rapid sequences of digits in order. Allow 15 digits, enough for the
 full resistance range and small decimals. Keep the first excess digit
 visible, including in a reopened draft. Explain the limit and block
-recording until the technician corrects the value. A change by one dial
-increment must retain the reading’s decimal precision.
+recording until the technician corrects the value. For a number beyond the
+selected unit’s hard limits, show both limits and the unit. Explain a
+malformed decimal separately. Use the same guidance on the instrument,
+a correction and the repair check. Keep the digits and update the limits
+in place when changing units. An unusual but allowed reading still needs
+confirmation. A change by one dial increment must retain the reading’s
+decimal precision.
 Apply every plus or minus press in order, including several presses before
 the next frame, on both a new reading and a correction. If a technician
 presses Record or Save before the adjusted number appears, keep editing.

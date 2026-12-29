@@ -44,11 +44,7 @@ struct RepairValidation {
                     reading = evidence.line(after, original: old)
                 }
             } else {
-                warn(
-                    "after",
-                    evidence == nil
-                        ? ReportStrings.checkUnit
-                        : ReadingStrings.limits)
+                warn("after", evidence?.spec.invalidEntry(value).explanation ?? ReportStrings.checkUnit)
             }
         }
         let result = field("result")

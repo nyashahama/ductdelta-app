@@ -91,7 +91,7 @@ struct ReadingInstrument: View {
         if compatible.contains(visibleUnit), let spec = m.specs[visibleUnit] {
             let number = spec.parse(raw)
             let unusual = number.map(spec.unusual) ?? false
-            let correction = meterCorrection(raw, number)
+            let correction = spec.meterCorrection(raw, number)
             display(spec, number, correction)
             if help {
                 action(ReadingStrings.keypad, primary: false) { help = false }

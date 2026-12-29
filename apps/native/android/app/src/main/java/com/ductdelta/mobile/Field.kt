@@ -217,13 +217,15 @@ class UnitSpec(data: Record) {
     val normal = range(data.getJSONArray("normal"))
     val hard = range(data.getJSONArray("hard"))
 
-    fun parse(text: String): Double? {
+    fun parse(text: String): Double? = decimalValue(text)?.takeIf { it in hard }
+
+    internal fun decimalValue(text: String): Double? {
         val input = text.replace(',', '.')
         if (
             input.count { it.isDigit() } > 15 ||
                 !input.matches(Regex("""-?([0-9]+\.?[0-9]*|\.[0-9]+)"""))
         )
             return null
-        return input.toDoubleOrNull()?.takeIf { it in hard }
+        return input.toDoubleOrNull()
     }
 }
