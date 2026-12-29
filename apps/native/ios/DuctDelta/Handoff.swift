@@ -1,5 +1,14 @@
 import SwiftUI
 
+// Offer manual selection only after a verified clipboard write failed for this message.
+@ViewBuilder func handoffText(_ text: String, _ target: CopyTarget, _ feedback: CopyFeedback?) -> some View {
+    if feedback?.allowsSelection(in: target) == true {
+        copy(text, .ink).textSelection(.enabled)
+    } else {
+        copy(text, .ink)
+    }
+}
+
 struct PlanCalendarButton: View {
     @Binding var value: String
     let calendar: () -> PlanCalendar?
@@ -84,11 +93,7 @@ extension FieldScreen {
                 let verified = customerPlanText(state, route.id, asset, m.companyDay())
             {
                 heading(PlanStrings.customerUpdate, 20)
-                if m.copyResult?.selectUpdate == true {
-                    copy(verified, .ink).textSelection(.enabled)
-                } else {
-                    copy(verified, .ink)
-                }
+                handoffText(verified, .followUp, m.copyResult)
                 copy(PlanStrings.reviewSharing, .muted, 15)
                 action(PlanStrings.copy, symbol: "doc.on.doc") {
                     m.recheckPlan(state) { text in copyLocally(text) }

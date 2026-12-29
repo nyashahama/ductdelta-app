@@ -2,7 +2,6 @@ package com.ductdelta.mobile
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
@@ -97,7 +96,7 @@ fun FieldModel.ReportActions() {
     if (update != null) {
         Panel {
             Heading(PlanStrings.customerUpdate, 21)
-            SelectionContainer { Copy(update, Ink) }
+            HandoffText(update, CopyTarget.CUSTOMER)
             Copy(PlanStrings.reviewSharing, Muted, 15)
             Action(PlanStrings.copy) { copyReport(true) { copyLocally(context, it) } }
             copyResult?.messageFor(CopyTarget.CUSTOMER)?.let { CopyStatus(it) }
@@ -109,10 +108,13 @@ fun FieldModel.ReportActions() {
         else Copy(OfficeStrings.unverifiedVisit)
     }
     if (office != null) {
-        var expanded by remember(record.id) { mutableStateOf(false) }
-        Link(OfficeStrings.notesTitle, expanded = expanded) { expanded = !expanded }
+        var expanded by remember(record.id, record.int("version")) { mutableStateOf(false) }
+        Link(OfficeStrings.notesTitle, expanded = expanded) {
+            expanded = !expanded
+            if (!expanded) copyResult = null
+        }
         if (expanded) {
-            SelectionContainer { Copy(office, Ink) }
+            HandoffText(office, CopyTarget.OFFICE)
             Action(ReportStrings.copyOffice, false) { copyReport(false) { copyLocally(context, it) } }
             copyResult?.messageFor(CopyTarget.OFFICE)?.let { CopyStatus(it) }
         }

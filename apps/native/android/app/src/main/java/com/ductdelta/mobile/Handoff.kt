@@ -91,6 +91,13 @@ private fun sameQuestion(receipt: Record, row: Record) =
         row.str(it).isNotEmpty() && receipt.str(it) == row.str(it)
     }
 
+// Offer manual selection only after a verified clipboard write failed for this message.
+@Composable
+fun FieldModel.HandoffText(text: String, target: CopyTarget) {
+    if (copyResult?.allowsSelection(target) == true) SelectionContainer { Copy(text, Ink) }
+    else Copy(text, Ink)
+}
+
 @Composable
 fun FieldModel.PlanSummary(state: Record) {
     val plan = state.obj("pending")
@@ -111,8 +118,7 @@ fun FieldModel.PlanSummary(state: Record) {
                 update != null
         ) {
             Heading(PlanStrings.customerUpdate, 20)
-            if (copyResult?.selectUpdate == true) SelectionContainer { Copy(update, Ink) }
-            else Copy(update, Ink)
+            HandoffText(update, CopyTarget.FOLLOW_UP)
             Copy(PlanStrings.reviewSharing, size = 15)
             Action(PlanStrings.copy) { recheckPlan(state) { copyLocally(context, it) } }
             copyResult?.messageFor(CopyTarget.FOLLOW_UP)?.let { Copy(it, Ink, 16, true) }

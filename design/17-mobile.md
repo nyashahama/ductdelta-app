@@ -202,7 +202,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 - Present the available customer update in its own panel with an explicit
   copy action. Place office notes behind a separate disclosure. Recheck
   the report before copying and keep each result beside its own button.
-  No action here sends a message.
+  Enable manual selection for that message only if the checked clipboard
+  write fails. Clear the feedback when the office disclosure closes and
+  collapse it when the report revision changes. Copying sends nothing.
 
 - A new save earns a Report synced receipt and one system confirmation
   haptic only after a matching, current server report loads. Respect system

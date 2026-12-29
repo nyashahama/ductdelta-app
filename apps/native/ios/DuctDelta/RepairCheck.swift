@@ -79,7 +79,7 @@ extension FieldScreen {
         if let update = messages.text(customer: true, offline: workspace.offline) {
             panel(.mist) {
                 heading(PlanStrings.customerUpdate, 21)
-                copy(update, .ink).textSelection(.enabled)
+                handoffText(update, .customer, m.copyResult)
                 copy(PlanStrings.reviewSharing, .muted, 15)
                 action(PlanStrings.copy, symbol: "doc.on.doc") {
                     m.copyReport(customer: true) { copyLocally($0) }
@@ -99,9 +99,7 @@ extension FieldScreen {
             }
         }
         if let office = messages.text(customer: false, offline: workspace.offline) {
-            OfficeNotes(text: office, feedback: m.copyResult?.message(for: .office)) {
-                m.copyReport(customer: false) { copyLocally($0) }
-            }.id(data.id)
+            OfficeNotes(text: office, model: m).id([data.id, String(data.int("version"))])
         } else {
             copy(OfficeStrings.unavailable)
         }
@@ -111,17 +109,23 @@ extension FieldScreen {
 // Keep private details out of the customer preview, including at large type.
 private struct OfficeNotes: View {
     let text: String
-    let feedback: String?
-    let onCopy: () -> Void
+    let model: FieldModel
     @State private var expanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            link(OfficeStrings.notesTitle, "doc.text", expanded: expanded) { expanded.toggle() }
+            link(OfficeStrings.notesTitle, "doc.text", expanded: expanded) {
+                expanded.toggle()
+                if !expanded { model.copyResult = nil }
+            }
             if expanded {
-                copy(text, .ink).textSelection(.enabled)
-                action(ReportStrings.copyOffice, primary: false, symbol: "doc.on.doc", onCopy)
-                if let feedback { copy(feedback, .onSecondary, 16, true) }
+                handoffText(text, .office, model.copyResult)
+                action(ReportStrings.copyOffice, primary: false, symbol: "doc.on.doc") {
+                    model.copyReport(customer: false) { copyLocally($0) }
+                }
+                if let feedback = model.copyResult?.message(for: .office) {
+                    copy(feedback, .onSecondary, 16, true)
+                }
             }
         }
     }

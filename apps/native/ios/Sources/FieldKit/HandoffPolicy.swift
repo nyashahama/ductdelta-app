@@ -79,7 +79,7 @@ struct CopyFeedback {
     let target: CopyTarget
     let copied: Bool
 
-    var selectUpdate: Bool { target == .followUp && !copied }
+    func allowsSelection(in section: CopyTarget) -> Bool { target == section && !copied }
 
     func message(for section: CopyTarget) -> String? {
         guard target == section else { return nil }

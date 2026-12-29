@@ -45,7 +45,7 @@ enum PlanStrings {
     static let needsLead = "Lead review needed"
     static let wrongJob = "The follow-up belongs to another job."
     static let changed = "The follow-up changed. Review it before copying."
-    static let selectUpdate = "Select the update below to copy it."
+    static let selectUpdate = "Select the update above to copy it."
     static let review = "Review your follow-up before saving."
     static let unconfirmed = "Couldn’t verify the follow-up."
 

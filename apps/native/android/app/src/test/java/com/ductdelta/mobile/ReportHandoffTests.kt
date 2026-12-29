@@ -23,8 +23,8 @@ class ReportHandoffTests {
                 val result = CopyFeedback(target, copied)
                 for (section in CopyTarget.entries) {
                     assertEquals(target == section, result.messageFor(section) != null)
+                    assertEquals(target == section && !copied, result.allowsSelection(section))
                 }
-                assertEquals(target == CopyTarget.FOLLOW_UP && !copied, result.selectUpdate)
             }
         }
     }

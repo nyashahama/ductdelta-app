@@ -50,7 +50,7 @@ object PlanStrings {
     const val needsLead = "Lead review needed"
     const val wrongJob = "The follow-up belongs to another job."
     const val changed = "The follow-up changed. Review it before copying."
-    const val selectUpdate = "Select the update below to copy it."
+    const val selectUpdate = "Select the update above to copy it."
     const val review = "Review your follow-up before saving."
     const val unconfirmed = "Couldn’t verify the follow-up."
 

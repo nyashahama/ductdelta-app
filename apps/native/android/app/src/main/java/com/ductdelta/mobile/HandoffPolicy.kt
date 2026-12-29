@@ -104,8 +104,7 @@ enum class CopyTarget {
 }
 
 data class CopyFeedback(val target: CopyTarget, val copied: Boolean) {
-    val selectUpdate
-        get() = target == CopyTarget.FOLLOW_UP && !copied
+    fun allowsSelection(section: CopyTarget) = target == section && !copied
 
     fun messageFor(section: CopyTarget): String? {
         if (target != section) return null
