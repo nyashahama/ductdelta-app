@@ -87,26 +87,57 @@ private func matchesJobReceipt(_ row: Record, _ body: Record) -> Bool {
     return !edits.isEmpty && edits.allSatisfy { sent[$0] is String && sent.str($0) == body[$0] as? String }
 }
 
-// Go stores these observations verbatim. Check the submitted fields before
-// retiring a note or the only local copy of a recording or photo.
-private func matchesEventPayload(_ kind: String, _ sent: Record, _ received: Record) -> Bool {
-    guard sent.int("for_card_seq") == received.int("for_card_seq") else { return false }
+// Go preserves the v1 fields. Compare JSON types as well as values, so a
+// numeric 1 cannot replace a true confirmation. Only quantities are nested.
+private func sameObservation(_ sent: Record, _ received: Record) -> Bool {
+    guard sent.int("v") == 1, sent.keys == received.keys else { return false }
+    return sent.keys.allSatisfy { name in
+        if name == "quantity" {
+            let original = sent.obj(name)
+            let quantity = received.obj(name)
+            guard original.count == 2, quantity.count == 2, !original.str("unit").isEmpty,
+                let value = original.number("value"), value.doubleValue.isFinite
+            else { return false }
+            return original.str("unit") == quantity.str("unit") && value == quantity.number("value")
+        }
+        if let text = sent[name] as? String { return text == received[name] as? String }
+        if let flag = sent.bool(name) { return flag == received.bool(name) }
+        guard let value = sent.number(name) as? Int, value >= 0 else { return false }
+        return value == received.number(name) as? Int
+    }
+}
+
+// Under the visit lock Go resolves provisional IDs to durable sequences.
+// The replacement itself, including its original card, is stored verbatim.
+private func matchesCorrection(_ sent: Record, _ received: Record, _ seq: Int) -> Bool {
+    let target = received.int("corrects_seq")
+    let expected = received.int("expected_result_seq")
+    let replacement = sent.obj("replacement")
+    let card = replacement.int("for_card_seq")
+    guard sent.int("v") == 1, received.int("v") == 1, card >= 2, card < target, target < seq,
+        (sent["corrects_seq"] != nil) != (sent["corrects_event_id"] != nil),
+        sent["corrects_seq"] == nil || sent.int("corrects_seq") == target,
+        sameObservation(replacement, received.obj("replacement"))
+    else { return false }
+    if sent["expected_result_id"] == nil { return received["expected_result_seq"] == nil }
+    return expected >= target && expected < seq
+}
+
+private func matchesEventPayload(_ kind: String, _ sent: Record, _ received: Record, _ seq: Int) -> Bool {
     switch kind {
     case "note":
         guard !sent.str("text").trimmed.isEmpty else { return false }
     case "photo", "audio":
         guard confirmsUpload(sent.str("key"), received.str("key")) else { return false }
         if kind == "audio", !(1...120000).contains(sent.int("duration_ms")) { return false }
-    default: return true
+    case "answer", "reading", "skip", "feedback":
+        guard (2..<seq).contains(sent.int("for_card_seq")) else { return false }
+        if kind == "reading", sent["quantity"] == nil { return false }
+    case "correction": return matchesCorrection(sent, received, seq)
+    case "resumed": break
+    default: return false
     }
-    // The flat v1 payload contains only strings and integers. A visit photo
-    // can omit its caption and a standalone observation has no card.
-    guard sent.int("v") == 1, sent.keys == received.keys else { return false }
-    return sent.keys.allSatisfy { name in
-        if let text = sent[name] as? String { return text == received[name] as? String }
-        guard let value = sent.number(name) as? Int, value >= 0 else { return false }
-        return value == received.number(name) as? Int
-    }
+    return sameObservation(sent, received)
 }
 
 /// A 2xx response is only a receipt for the same resource and operation.
@@ -168,7 +199,7 @@ func validReceipt(_ row: Record, _ body: Record, user: String? = nil) -> Bool {
         switch action {
         case "events":
             return received.id == sent.id && received.str("kind") == sent.str("kind")
-                && matchesEventPayload(sent.str("kind"), sent.obj("payload"), payload)
+                && matchesEventPayload(sent.str("kind"), sent.obj("payload"), payload, received.int("seq"))
                 && (!safetyStop(sent) || safetyStop(received))
         case "conclusion":
             // Go resolves an omitted legacy target under the session lock.

@@ -103,24 +103,7 @@ private fun submittedReading(row: Record): Route? {
 fun confirmsReadingDraft(row: Record, body: Record): Boolean {
     if (!row.has("reading_key")) return true
     val target = submittedReading(row) ?: return false
-    val event = body.obj("event")
-    val received = event.obj("payload")
-    val sent = row.obj("body").obj("payload")
-    if (
-        target.context != body.obj("session").str("job_id") ||
-            event.int("seq") <= target.version ||
-            received.int("v") != 1
-    )
-        return false
-    if (event.str("kind") == "skip")
-        return sent.str("reason") == received.str("reason") &&
-            sent.str("note") == received.str("note")
-    val original = sent.obj("quantity")
-    val quantity = received.obj("quantity")
-    val value = original.opt("value") as? Number ?: return false
-    return original.str("unit") == quantity.str("unit") &&
-        value.toDouble() == (quantity.opt("value") as? Number)?.toDouble() &&
-        sent.flag("confirmed_out_of_range") == received.flag("confirmed_out_of_range")
+    return target.context == body.obj("session").str("job_id")
 }
 
 // Discard operates on one visit. A later answer or a newer editable
