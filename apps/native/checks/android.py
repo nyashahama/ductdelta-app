@@ -1404,6 +1404,13 @@ resume = find("Continue visit", action=True)
 _, _, _, preview_bottom = map(int, re.findall(r"-?\d+", preview.get("bounds")))
 _, action_top, _, _ = map(int, re.findall(r"-?\d+", resume.get("bounds")))
 assert preview_bottom + 16 <= action_top, (preview.attrib, resume.attrib)
+# The saved time can scroll into view. Do not show a slice of its first line
+# between the question and the pinned action on first arrival.
+for row in find("Continue visit", action=True, snapshot=True):
+    if row.get("text", "").startswith("Saved "):
+        _, top, _, bottom = map(int, re.findall(r"-?\d+", row.get("bounds")))
+        if preview_bottom <= top < action_top and bottom > top:
+            assert min(bottom, action_top) - top >= 28, row.attrib
 shot("16-large-text")
 tap("History")
 find("1 visit")
