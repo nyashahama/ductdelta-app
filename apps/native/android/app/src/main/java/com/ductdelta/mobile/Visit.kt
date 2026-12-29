@@ -28,10 +28,14 @@ import androidx.compose.ui.unit.sp
 
 private fun FieldModel.displayUnit(unit: String) = specs[unit]?.label ?: unit
 
-private fun FieldModel.addMedia(bytes: ByteArray, kind: String, details: Record) = perform {
-    workspace.attach(route.id, bytes, kind, details, route.draft, fields)
-    clearForm()
-    finishSave(listOf(workspace.queue.last()), route)
+@Composable
+private fun FieldModel.VisitVoice(seq: Int? = null) {
+    val take = recording(visitTarget, record, seq) ?: return
+    key(take) {
+        Voice(if (seq == null) VoicePurpose.NOTE else VoicePurpose.ANSWER) { bytes, duration ->
+            saveRecording(take, bytes, duration)
+        }
+    }
 }
 
 @Composable
@@ -258,12 +262,7 @@ fun FieldModel.Visit() {
             Action(VisitStrings.saveNote, false, enabled = note.enabled) { saveNote(target) }
         }
         Photo(PhotoPurpose.VisitNote)
-        if (card?.str("kind") !in listOf("ask", "inspect"))
-            key(card?.int("seq")) {
-                Voice(VoicePurpose.NOTE) { bytes, duration ->
-                    addMedia(bytes, "audio", obj("duration_ms" to duration))
-                }
-            }
+        if (card?.str("kind") !in listOf("ask", "inspect")) VisitVoice()
     }
     if (active && !correcting) UnsentCorrections(latest?.field)
     var gallery by remember { mutableStateOf<PhotoGallery?>(null) }
@@ -508,16 +507,7 @@ private fun FieldModel.Step(card: Record) {
             Action(VisitStrings.submit, enabled = answer.enabled) {
                 submitStep(entry, StepEntry.Text(answer.text))
             }
-            if (!waiting)
-                key(seq) {
-                    Voice(VoicePurpose.ANSWER) { bytes, duration ->
-                        addMedia(
-                            bytes,
-                            "audio",
-                            obj("for_card_seq" to seq, "duration_ms" to duration),
-                        )
-                    }
-                }
+            if (!waiting) VisitVoice(seq)
             if (kind == "inspect") {
                 Copy(MediaStrings.answer, Ink, 16, true)
                 key(seq) { Photo(PhotoPurpose.Inspect(seq)) }
