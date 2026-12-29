@@ -668,6 +668,17 @@ def find_job():
         assert not any(node.get("text") == "Grove Bakery" for node in screen().iter("node"))
         shot("58-clear-search")
         wait_keyboard(True)
+        # Also exercise the padding below the icon, then type without tapping the field.
+        shell("input text","A185")
+        controls = find("Clear search", action=True, snapshot=True)
+        clear = next(node for node in controls if node.get("content-desc") == "Clear search")
+        parents = {child: parent for parent in controls for child in parent}
+        while clear.get("clickable") != "true":
+            clear = parents[clear]
+        left, top, right, bottom = map(int, re.findall(r"-?\d+", clear.get("bounds")))
+        shell("input tap", (left + right) // 2, top + (bottom - top) * 5 // 6)
+        find("Search by site, address, work order, issue, make, model or serial.")
+        wait_keyboard(True)
         shell("input text","A1850")
         find("1 match")
         shell("input keyevent KEYCODE_BACK")

@@ -545,11 +545,7 @@ struct FieldScreen: View {
         _ name: String, _ label: String, _ hint: String = "", lines: Int = 1,
         next: String? = nil, inlineWarning: String? = nil, initialValue: String = "", done: (() -> Void)? = nil
     ) -> some View {
-        let value = Binding(
-            get: { m.fields[name] ?? initialValue },
-            set: { text in
-                if name == "code" { m.enterCode(text) } else { set(name, text) }
-            })
+        let value = Binding(get: { m.fields[name] ?? initialValue }, set: m.inputChange(name))
         let problem = inlineWarning ?? m.reportWarnings.first(where: { $0.field == name })?.message
         let viewport = isReport && focus == name ? reportHeight : 0
         let correction = problem == nil ? 0 : warningHeights[name, default: 0]
@@ -589,19 +585,20 @@ struct FieldScreen: View {
                     }
                 } else if route.searchInput(name) && !value.wrappedValue.isEmpty {
                     Button {
-                        set(name, "")
+                        m.clearSearchInput(name)
                         focus = name
                     } label: {
-                        Image(systemName: "xmark.circle.fill").frame(width: 48, height: 48).contentShape(
-                            Rectangle())
-                    }.accessibilityLabel(CommonStrings.clearSearch).accessibilityIdentifier("clear-" + name)
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(Color.cobalt)
+                            .frame(width: 48, height: 55).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .accessibilityLabel(CommonStrings.clearSearch).accessibilityIdentifier("clear-" + name)
                 }
             }
             .frame(minHeight: 55).background(Color.white, in: RoundedRectangle(cornerRadius: 14))
             .overlay(
                 RoundedRectangle(cornerRadius: 14).stroke(
                     problem != nil ? Color.danger : focus == name ? Color.cobalt : .strongBorder,
-                    lineWidth: focus == name ? 2 : 1))
+                    lineWidth: focus == name ? 2 : 1).allowsHitTesting(false))
             if let problem {
                 copy(problem, .danger, 15, true)
                     .onGeometryChange(for: CGFloat.self) {

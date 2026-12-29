@@ -109,6 +109,7 @@ final class FieldModel {
     private(set) var currentWork: Record = [:]
     var results: Record = [:]
     var fields: [String: String] = [:]
+    private var inputGeneration = 0
     private(set) var correction: CheckCorrection?
     private var correctionEpoch = 0
     var repairSections = RepairSections()
@@ -352,6 +353,7 @@ final class FieldModel {
         stack = [Route(.day)]
         correction = nil
         editingResult = nil
+        inputGeneration += 1
         route = Route(.day)
         pendingSave?.cancel()
         dirty = false
@@ -372,6 +374,23 @@ final class FieldModel {
         guard !field(key).isEmpty else { throw ServiceError(CommonStrings.enter(label)) }
         return field(key)
     }
+    // A keyboard may deliver its last edit after Clear, navigation or sign-out.
+    // Ordinary keystrokes share a generation so rapid typing never drops a character.
+    func inputChange(_ name: String) -> (String) -> Void {
+        let opened = inputGeneration
+        return { [self] text in
+            guard opened == inputGeneration else { return }
+            if name == "code" { enterCode(text) } else { set(name, text) }
+        }
+    }
+
+    func clearSearchInput(_ name: String) {
+        guard route.searchInput(name) else { return }
+        inputGeneration += 1
+        set(name, "")
+        focusRequest = name
+    }
+
     func set(_ name: String, _ value: String) {
         if !signedIn && (name == "email" || name == "code") && fields[name, default: ""] != value { error = "" }
         if route.page == .repair {
@@ -433,6 +452,7 @@ final class FieldModel {
     }
 
     func clearForm() {
+        inputGeneration += 1
         pendingSave?.cancel()
         dirty = false
         draftWriteFailed = false
@@ -739,6 +759,7 @@ final class FieldModel {
         if next != route { editingResult = nil }
         if !next.id.isEmpty || ![Page.day, .library, .profile].contains(next.page) { selectDay([:]) }
         repairReady = false
+        inputGeneration += 1
         route = next
         devices.review = nil
         correction = next.page == .correct ? workspace.correction(next.id, job: next.context) : nil
@@ -1311,8 +1332,8 @@ final class FieldModel {
     }
     func clearManualSearch() {
         guard route.page == .library else { return }
-        for name in ["q", "kind", "document", "jump"] { set(name, "") }
-        focusRequest = "q"
+        clearSearchInput("q")
+        for name in ["kind", "document", "jump"] { set(name, "") }
     }
 
     func turnPage(_ id: String) {

@@ -1396,6 +1396,9 @@ On Android, a second tap on a field must bring the keyboard back after Back or a
 including for codes and search fields. Keep the text and leave a visible
 keyboard alone. The clear button inside a search field erases the
 query and brings back the keyboard so the technician can type again.
+Make the whole clear control tappable, including the padding around the
+symbol. Ignore delayed keyboard edits from before Clear, a form change
+or sign-out. Accept rapid consecutive edits in the current form.
 Back from the code returns to the entered address. Keep the code, the reason for a failed attempt
 and the resend action together on short screens. When space is limited,
 move Check your email into the header and leave out the extra explanation.

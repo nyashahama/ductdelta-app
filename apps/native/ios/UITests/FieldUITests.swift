@@ -394,13 +394,25 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(match.waitForExistence(timeout: 30))
         XCTAssertTrue(match.label.contains("Opened 1 Jul 2026, 07:00"))
         capture("57-find-job")
-        tap("clear-q")
+        let clear = touchTarget("clear-q")
+        clear.tap()
         XCTAssertTrue(
             app.staticTexts["Search by site, address, work order, issue, make, model or serial."].waitForExistence(
                 timeout: 10))
         XCTAssertFalse(match.exists)
+        XCTAssertFalse(clear.exists)
+        XCTAssertTrue(keyboardDone.exists)
         capture("58-clear-search")
+
+        // The padding must clear just as reliably as a tap on the symbol.
+        field.typeText("A185")
+        expectText(field, "A185")
+        touchTarget("clear-q").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.84)).tap()
+        let cleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: clear)
+        XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 10), .completed)
+        XCTAssertTrue(keyboardDone.exists)
         field.typeText("A1850")
+        expectText(field, "A1850")
         tap(bakeryMatchButton)
         XCTAssertTrue(app.buttons["Manage job"].firstMatch.waitForExistence(timeout: 30))
         tap("Back")
