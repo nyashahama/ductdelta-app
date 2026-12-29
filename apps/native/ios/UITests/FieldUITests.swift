@@ -830,6 +830,10 @@ final class FieldUITests: XCTestCase {
         XCTAssertFalse(limits.exists)
         XCTAssertFalse(saveReading.isEnabled)
         XCTAssertEqual(key.frame.midY, keyY, accuracy: 1)
+        if app.frame.height >= 667 {
+            XCTAssertLessThanOrEqual(saveReading.frame.maxY, app.frame.maxY - 4)
+        }
+        capture("111-meter-celsius")
         tap("°F")
         XCTAssertTrue(limits.waitForExistence(timeout: 10))
         tap("Delete last digit")

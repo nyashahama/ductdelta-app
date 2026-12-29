@@ -2517,7 +2517,9 @@ recording until the technician corrects the value. For a number beyond the
 selected unit’s hard limits, show both limits and the unit. Explain a
 malformed decimal separately. Use the same guidance on the instrument,
 a correction and the repair check. Keep the digits and update the limits
-in place when changing units. An unusual but allowed reading still needs
+in place when changing units. Give the expected range and the comparison
+separate lines in both units. Keep the keypad in the same position even
+when the converted tolerance needs more digits. An unusual but allowed reading still needs
 confirmation. A change by one dial increment must retain the reading’s
 decimal precision.
 Apply every plus or minus press in order, including several presses before
