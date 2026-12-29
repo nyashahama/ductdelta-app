@@ -125,7 +125,7 @@ struct ReadingInstrument: View {
     }
 
     private func display(_ spec: UnitSpec, _ number: Double?, _ correction: MeterCorrection?) -> some View {
-        VStack(alignment: .leading, spacing: short ? 1 : compact ? 3 : 5) {
+        VStack(alignment: .leading, spacing: compact ? 1 : 5) {
             HStack {
                 Text(card.str("title")).font(.custom("Geist-SemiBold", size: short ? 13 : 15))
                     .lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(Color.sky).accessibilityAddTraits(
@@ -156,15 +156,14 @@ struct ReadingInstrument: View {
         let comparison = correction?.hint
             ?? (scale.tolerance == nil && scale.reading != nil ? ReadingStrings.reference : scale.comparison(label))
         let color: Color = correction != nil ? .dangerOnNavy : scale.verdict.tint
-        // Choose the number of rows before entry so a changing difference never moves the keys.
-        let inline = compact && !help && size <= .xLarge && range.count <= 24
-        if !inline { copy(range, .sky, 15) }
+        // The same target can be much longer after conversion. Reserve a separate
+        // verdict row in every unit so changing units cannot push the keys down.
+        let tight = compact && !help && size <= .xLarge
+        copy(range, .sky, tight ? 13 : 15)
         if help {
             copy(comparison, color, 16, true)
         } else {
-            let prefix = inline ? range : ""
-            let prompt = !inline && scale.reading == nil ? ReadingStrings.enter : ""
-            let full = [prefix, comparison.fallback(prompt)].joinedNonEmpty()
+            let full = comparison.fallback(ReadingStrings.enter)
             let above = (scale.reading ?? scale.target) > scale.target
             let status = above ? ReadingStrings.above : ReadingStrings.below
             let brief = above ? ReadingStrings.high : ReadingStrings.low
@@ -172,13 +171,12 @@ struct ReadingInstrument: View {
                 Text(ReadingStrings.within).hidden()
                 ViewThatFits(in: .horizontal) {
                     Text(full).fixedSize()
-                    Text(scale.outside ? [prefix, status].joinedNonEmpty() : full).fixedSize()
-                    Text(scale.outside ? [prefix, brief].joinedNonEmpty() : full)
-                        .lineLimit(1).minimumScaleFactor(0.8)
+                    Text(scale.outside ? status : full).fixedSize()
+                    Text(scale.outside ? brief : full).lineLimit(1).minimumScaleFactor(0.8)
                 }
-            }.font(.custom("Geist-SemiBold", size: inline ? 13 : 16))
-                .foregroundStyle(inline && correction == nil ? .white : color)
-                .accessibilityElement(children: .ignore).accessibilityLabel(full).accessibilityHidden(full.isEmpty)
+            }.font(.custom("Geist-SemiBold", size: tight ? 13 : 16))
+                .foregroundStyle(color)
+                .accessibilityElement(children: .ignore).accessibilityLabel(full)
         }
     }
 
@@ -243,7 +241,7 @@ struct ReadingInstrument: View {
     }
 
     private func keypad(_ visibleUnit: String) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: short ? 3 : 5) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: compact ? 3 : 5) {
             ForEach(Array("123456789±0."), id: \.self) { digit in
                 Button {
                     changeValue(pressMeterKey(raw, digit), visibleUnit)

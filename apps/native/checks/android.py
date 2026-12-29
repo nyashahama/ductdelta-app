@@ -515,6 +515,15 @@ def compact_meter():
         missing = {"54", "Save reading", *"123456789±0."} - visible
         assert not missing, f"Keypad clipped on compact Android: {missing}"
         assert any(n.get("content-desc") == "Back" for n in nodes)
+        key = find("4", action=True).get("bounds")
+        tap("°C")
+        find("Expected 12.778 ± 1.667 °C")
+        assert find("4", action=True).get("bounds") == key
+        find("Save reading", action=True)
+        shot("41-compact-celsius")
+        tap("°F")
+        find("Expected 55 ± 3 °F")
+        assert find("4", action=True).get("bounds") == key
     finally:
         shell("wm size reset")
         shell("wm density reset")
@@ -1058,6 +1067,7 @@ celsius = find("Entry limits are -273.15 to 1370 °C.", snapshot=True)
 assert any(n.get("text") == "5444" for n in celsius)
 assert not any(n.get("text") == fahrenheit_limits for n in celsius)
 assert find("4", action=True).get("bounds") == key_bounds
+shot("111-meter-celsius")
 tap("°F")
 find(fahrenheit_limits)
 tap("Delete last digit")

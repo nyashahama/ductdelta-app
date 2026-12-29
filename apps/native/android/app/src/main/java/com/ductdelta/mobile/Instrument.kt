@@ -168,8 +168,7 @@ private fun MeterRange(
     scale: MeterScale,
     label: String,
     correction: MeterCorrection?,
-    compact: Boolean,
-    short: Boolean,
+    layout: MeterLayout,
     help: Boolean,
 ) {
     val range = ReadingStrings.expected(scale.expected(label))
@@ -183,39 +182,29 @@ private fun MeterRange(
         return
     }
     val density = LocalDensity.current
-    // Choose the number of rows before entry so a changing difference never moves the keys.
-    val inline = compact && density.fontScale <= 1.15f && range.length <= 24
-    val tight = short && density.fontScale <= 1.15f
-    val prefix = if (inline) range else ""
-    val prompt = if (!inline && scale.reading == null) ReadingStrings.enter else ""
-    val full = joined(prefix, comparison.ifEmpty { prompt })
+    // Reserve both rows in every unit. A longer converted target must never
+    // displace the keypad, even with a difference or correction beside it.
+    val tight = layout.inlineBack && density.fontScale <= 1.15f
+    val full = comparison.ifEmpty { ReadingStrings.enter }
     val above = (scale.reading ?: scale.target) > scale.target
     val status = if (above) ReadingStrings.above else ReadingStrings.below
     val brief = if (above) ReadingStrings.high else ReadingStrings.low
-    val size = if (inline) 13.sp else if (tight) 11.sp else 16.sp
-    val style =
-        TextStyle(
-            fontFamily = Face,
-            fontSize = size,
-            fontWeight = FontWeight.SemiBold,
-            color = if (inline && correction == null) White else color,
+    val size = if (tight) 12.sp else 16.sp
+    val style = TextStyle(fontFamily = Face, fontSize = size, fontWeight = FontWeight.SemiBold, color = color)
+    if (tight) {
+        BasicText(
+            range,
+            Modifier.fillMaxWidth().height(layout.rangeLine.dp),
+            style.copy(color = Sky),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(9.sp, size),
         )
-    if (!inline) {
-        if (tight)
-            BasicText(
-                range,
-                Modifier.fillMaxWidth().height(14.dp),
-                style.copy(color = Sky),
-                maxLines = 1,
-                autoSize = TextAutoSize.StepBased(8.sp, size),
-            )
-        else Copy(range, Sky, 15)
-    }
+    } else Copy(range, Sky, 15)
     val measure = rememberTextMeasurer()
-    val height = if (!tight) with(density) { 22.sp.toDp() } else if (inline) 19.dp else 14.dp
+    val height = if (tight) layout.rangeLine.dp else with(density) { 22.sp.toDp() }
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(height).clearAndSetSemantics {
-            if (full.isNotEmpty()) contentDescription = full
+            contentDescription = full
         },
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -223,9 +212,8 @@ private fun MeterRange(
             when {
                 !scale.outside || measure.measure(full, style).size.width <= constraints.maxWidth ->
                     full
-                measure.measure(joined(prefix, status), style).size.width <= constraints.maxWidth ->
-                    joined(prefix, status)
-                else -> joined(prefix, brief)
+                measure.measure(status, style).size.width <= constraints.maxWidth -> status
+                else -> brief
             }
         BasicText(
             visible,
@@ -355,7 +343,7 @@ fun FieldModel.Reading(card: Record) {
             }
             if (scale != null) {
                 ScaleMarks(scale, !compact)
-                MeterRange(scale, spec.label, correction, compact, short, help)
+                MeterRange(scale, spec.label, correction, layout, help)
             }
         }
         if (help) return@CompositionLocalProvider

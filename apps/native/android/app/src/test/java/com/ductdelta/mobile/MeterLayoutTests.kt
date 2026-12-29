@@ -18,7 +18,7 @@ class MeterLayoutTests {
         assertTrue(layout.inlineBack)
         assertTrue(layout.compact)
         val header = 17 + 1 + 34
-        val display = header + 1 + 21 + 1 + 14 * 2 + 1 + 4
+        val display = header + 1 + 21 + 1 + layout.rangeLine * 2 + 1 + 4
         val keypad = 4 * layout.keyHeight + 3 * layout.keyGap
         val total = 4 + display + 48 + keypad + 60 + 3 * layout.sectionGap + layout.bottom
         assertTrue("Needs $total dp", total <= 496)
