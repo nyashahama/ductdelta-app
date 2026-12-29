@@ -127,6 +127,9 @@ private fun FieldModel.JobMatch(job: Record, date: String, opened: String) {
     val status = jobStatus(job, workspace.offline)
     val simple = history && date.startsWith(status + " ")
     val unit = job.obj("asset")
+    val identity = visitUnit(unit)
+    val order =
+        joined(job.str("external_ref"), if (simple) "" else status, assignedToLabel(job, user.id))
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Mist).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -142,38 +145,25 @@ private fun FieldModel.JobMatch(job: Record, date: String, opened: String) {
         ) {
             Copy(date, OnSecondary, 14, true)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { Heading(unit.title(), 21) }
+                Box(Modifier.weight(1f)) { Heading(identity.title, 21) }
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Ink)
             }
+            if (identity.serial.isNotEmpty())
+                Copy(
+                    UnitStrings.shortSerial(identity.serial),
+                    Ink,
+                    16,
+                    true,
+                    Modifier.clearAndSetSemantics {
+                        contentDescription = UnitStrings.serialLabel(identity.serial)
+                    },
+                )
+            if (!history) Copy(order, Ink, 15, true)
+            Copy(unit.str("site_address"), Muted, 15)
+            if (identity.equipment != identity.title) Copy(identity.equipment, Muted, 15)
             if (history) {
-                val identity = visitUnit(unit)
-                if (identity.serial.isNotEmpty())
-                    Copy(
-                        UnitStrings.shortSerial(identity.serial),
-                        Ink,
-                        16,
-                        true,
-                        Modifier.clearAndSetSemantics {
-                            contentDescription = UnitStrings.serialLabel(identity.serial)
-                        },
-                    )
-                Copy(unit.str("site_address"), Muted, 15)
-                if (identity.equipment != unit.title()) Copy(identity.equipment, Muted, 15)
                 if (opened.isNotEmpty() && date != opened) Copy(opened, Muted, 15)
-            }
-            Copy(
-                joined(
-                    job.str("external_ref"),
-                    if (simple) "" else status,
-                    assignedToLabel(job, user.id),
-                ),
-                Ink,
-                15,
-                true,
-            )
-            if (!history) {
-                Copy(unit.str("site_address"), Muted, 15)
-                Copy(unit.equipment, Muted, 15)
+                Copy(order, Ink, 15, true)
             }
             Copy(job.str("reported_fault").take(140), Ink, 16)
         }
