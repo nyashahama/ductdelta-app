@@ -271,7 +271,10 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   before a loss of connectivity so a new status cannot change how
   the list scrolls. On windows under 400 dp high abbreviate the weekday
   and month and trim padding around History and Choose job. Keep both
-  touch targets at least 48 dp tall.
+  touch targets at least 48 dp tall. If the first card can fall below the
+  fold at that height, show the active site beside the app mark on Day.
+  Use the same verified visit as Continue visit. Restore the wordmark when
+  there is no active shortcut.
 - On Android use compact navigation labels below 388 dp of usable width.
   Leave breathing room on both sides of New job as text grows. Center
   each line of the pinned Day action. Draw the forward arrow only if

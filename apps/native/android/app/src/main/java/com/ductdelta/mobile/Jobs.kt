@@ -39,6 +39,10 @@ fun FieldModel.required(key: String, label: String) =
     field(key).ifEmpty { throw ServiceError(0, CommonStrings.enter(label)) }
 
 @Composable
+internal fun shortDayHeader() =
+    LocalWindowInfo.current.containerSize.height < with(LocalDensity.current) { 400.dp.roundToPx() }
+
+@Composable
 private fun FieldModel.DayHeader(
     jobs: List<Record>,
     labels: Map<String, WorkLabel>,
@@ -46,9 +50,7 @@ private fun FieldModel.DayHeader(
 ) {
     val count = if (hasMore) SearchStrings.allJobs else DayStrings.jobs(jobs.size)
     var expanded by remember { mutableStateOf(false) }
-    val short =
-        LocalWindowInfo.current.containerSize.height <
-            with(LocalDensity.current) { 400.dp.roundToPx() }
+    val short = shortDayHeader()
     val datePattern = if (short) "EEE, d MMM" else "EEEE, d MMMM"
     val buttonPadding =
         if (short) PaddingValues(horizontal = 8.dp, vertical = 4.dp)

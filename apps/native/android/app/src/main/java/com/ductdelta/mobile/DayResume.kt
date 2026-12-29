@@ -16,6 +16,7 @@ internal fun awaitingDayVisit(order: Record, visit: Record, failed: Boolean): Bo
 data class DayResume(
     val action: DayShortcut,
     val title: String,
+    val siteTitle: String,
     val preview: String,
     val warnings: List<String>,
     val stopped: Boolean,
@@ -30,10 +31,11 @@ fun Workspace.dayResume(order: Record, snapshot: Record, stage: String): DayResu
     val job = chooseDayJob(listOf(order), user, queue) ?: return null
     val visit = displayVisit(keepingSteps(snapshot, job.obj("session")))
     val action = dayShortcut(job, visit, user, drafts, queue) ?: return null
-    val title = joined(job.str("external_ref"), visitUnit(job.obj("asset")).title)
+    val siteTitle = visitUnit(job.obj("asset")).title
+    val title = joined(job.str("external_ref"), siteTitle)
     val stopped = visit.rows("events").any(::safetyStop)
     val warnings =
         if (stopped || missingStep(visit)) emptyList()
         else currentCard(visit)?.strings("safety").orEmpty()
-    return DayResume(action, title, visitPreview(visit, stage), warnings, stopped, visit)
+    return DayResume(action, title, siteTitle, visitPreview(visit, stage), warnings, stopped, visit)
 }

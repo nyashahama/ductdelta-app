@@ -97,6 +97,11 @@ class FieldSelectorTests(unittest.TestCase):
         # Compose exposes a selected Tab with no click action.
         root[2].set("clickable", "false")
         root[2].set("selected", "true")
+        # A technician must see which site the pinned action will resume
+        # before scrolling the list at 200% text.
+        self.assertFalse(day_rail(list(root), 320))
+        root.append(fromstring(f"""<node package="{package}" text="Civic Center"
+            bounds="[306,72][612,153]"/>"""))
         self.assertTrue(day_rail(list(root), 320))
         root[2].set("selected", "false")
         self.assertFalse(day_rail(list(root), 320))
@@ -104,7 +109,8 @@ class FieldSelectorTests(unittest.TestCase):
         for i, wrong in [(0, "[192,256][1040,318]"), (1, "[212,430][1020,628]"),
                          (2, "[12,56][178,150]"), (3, "[210,200][370,336]"),
                          (4, "[12,180][178,320]"), (6, "[232,421][512,496]"),
-                         (7, "[600,416][884,496]"), (8, "[904,422][1000,496]")]:
+                         (7, "[600,416][884,496]"), (8, "[904,422][1000,496]"),
+                         (9, "[306,488][612,501]"), (9, "[306,72][612,76]")]:
             old = root[i].get("bounds")
             root[i].set("bounds", wrong)
             self.assertFalse(day_rail(list(root), 320))
