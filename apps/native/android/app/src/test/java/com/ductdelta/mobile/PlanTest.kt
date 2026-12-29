@@ -18,6 +18,24 @@ class PlanTest {
         )
 
     @Test
+    fun calendarRespectsTheCompanyDayAndAcceptedDraftFormats() {
+        val today = "2032-02-28"
+        val date = planCalendar("20320229", obj(), today)
+        assertEquals("2032-02-29", date.selection.toString())
+        assertEquals(today, date.minimum.toString())
+        for (value in listOf("", "2032-02", "2031-02-29", "2032-02-27")) {
+            val fallback = planCalendar(value, obj(), today)
+            assertEquals(today, fallback.selection.toString())
+        }
+        val expired = plan.adding(obj("overdue" to true))
+        val corrected = planCalendar(today, expired, today)
+        assertEquals("2032-03-01", corrected.minimum.toString())
+        assertEquals(corrected.minimum, corrected.selection)
+        val later = planCalendar("", expired, "2032-03-08")
+        assertEquals("2032-03-08", later.minimum.toString())
+    }
+
+    @Test
     fun neverCopyUnconfirmedOrExpiredPlan() {
         val day = "2032-02-29"
         val state = obj("job" to job, "pending" to plan)

@@ -9,6 +9,23 @@ final class PlanTests: XCTestCase {
         "result": "awaiting_part", "summary": "Part ordered", "next_action": "Check delivery",
         "update_by": "2032-02-29",
     ]
+    func testCalendarRespectsTheCompanyDayAndAcceptedDraftFormats() throws {
+        let today = "2032-02-28"
+        let date = try XCTUnwrap(PlanCalendar("20320229", [:], today))
+        XCTAssertEqual(PlanCalendar.text(date.selection), "2032-02-29")
+        XCTAssertEqual(PlanCalendar.text(date.minimum), today)
+        for value in ["", "2032-02", "2031-02-29", "2032-02-27"] {
+            let fallback = try XCTUnwrap(PlanCalendar(value, [:], today))
+            XCTAssertEqual(PlanCalendar.text(fallback.selection), today)
+        }
+        let expired = plan.adding(["overdue": true])
+        let corrected = try XCTUnwrap(PlanCalendar(today, expired, today))
+        XCTAssertEqual(PlanCalendar.text(corrected.minimum), "2032-03-01")
+        XCTAssertEqual(corrected.selection, corrected.minimum)
+        let later = try XCTUnwrap(PlanCalendar("", expired, "2032-03-08"))
+        XCTAssertEqual(PlanCalendar.text(later.minimum), "2032-03-08")
+    }
+
     func testNeverCopyUnconfirmedOrExpiredPlan() {
         let day = "2032-02-29"
         let state: Record = ["job": job, "pending": plan]

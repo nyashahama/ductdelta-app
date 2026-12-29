@@ -15,12 +15,39 @@ func planDate(_ text: String) -> String? {
         ? [String(text.prefix(4)), String(text.dropFirst(4).prefix(2)), String(text.suffix(2))].joined(
             separator: "-") : text
     guard date.count == 10, !date.hasPrefix("0000-") else { return nil }
-    let format = DateFormatter()
-    format.locale = Locale(identifier: "en_US_POSIX")
-    format.timeZone = .gmt
-    format.dateFormat = "yyyy-MM-dd"
+    let format = PlanCalendar.formatter()
     guard let parsed = format.date(from: date), format.string(from: parsed) == date else { return nil }
     return date
+}
+
+// These are calendar days, independent of the phone's time zone. The picker
+// and the wire conversion both use GMT to represent the company's civil dates.
+struct PlanCalendar {
+    let minimum: Date
+    let selection: Date
+
+    fileprivate static func formatter() -> DateFormatter {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = .gmt
+        format.dateFormat = "yyyy-MM-dd"
+        return format
+    }
+
+    static func text(_ date: Date) -> String { formatter().string(from: date) }
+
+    init?(_ draft: String, _ plan: Record, _ today: String) {
+        let format = Self.formatter()
+        guard var first = format.date(from: today) else { return nil }
+        if plan.flag("overdue"), let due = planDate(plan.str("update_by")),
+            let expired = format.date(from: due), expired >= first
+        {
+            first = expired.addingTimeInterval(86_400)
+        }
+        minimum = first
+        let existing = planDate(draft).flatMap { format.date(from: $0) }
+        selection = max(first, existing ?? first)
+    }
 }
 
 // Only an explicit null means the visit is awaiting identification. A missing
