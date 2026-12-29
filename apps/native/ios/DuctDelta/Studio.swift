@@ -224,6 +224,16 @@ struct Confirm: View {
             }.buttonStyle(.plain)
                 .accessibilityLabel(text + ", " + removalContext.replacingOccurrences(of: "\n", with: ", "))
                 .frame(maxWidth: .infinity, alignment: .trailing)
+        } else if danger && !primary {
+            Button {
+                guard validate() else { return }
+                dismissKeyboard()
+                showing = true
+            } label: {
+                Text(text).font(.custom("Geist-SemiBold", size: 16))
+                    .foregroundStyle(Color.danger).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 10).fieldTapTarget()
+            }.buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             action(text, primary: primary, danger: danger, shortLabel: shortLabel, validate: validate) {
                 showing = true

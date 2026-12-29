@@ -349,7 +349,7 @@ extension FieldScreen {
                 Confirm(
                     LeadStrings.cancel,
                     LeadStrings.cancelQuestion(latest.str("recipient_name")),
-                    danger: true
+                    danger: true, primary: false
                 ) {
                     m.perform {
                         let receipt = try await workspace.request(

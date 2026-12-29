@@ -570,6 +570,14 @@ fun Confirm(
                 }
             }
         }
+    } else if (dangerous && !primary) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            TextButton(
+                { if (validate()) visible = true },
+                enabled = enabled,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Copy(label, if (enabled) Red else Muted, 16, true) }
+        }
     } else
         Action(
             label,

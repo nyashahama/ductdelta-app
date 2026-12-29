@@ -234,7 +234,8 @@ private fun FieldModel.AskLead() {
                 Confirm(
                     LeadStrings.cancel,
                     LeadStrings.cancelQuestion(latest.str("recipient_name")),
-                    true,
+                    dangerous = true,
+                    primary = false,
                 ) {
                     perform {
                         val receipt =
