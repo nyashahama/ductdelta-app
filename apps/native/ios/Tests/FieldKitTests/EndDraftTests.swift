@@ -35,6 +35,7 @@ final class EndDraftTests: XCTestCase {
                     ? visit.adding(["status": "abandoned"])
                     : [
                         "id": "repair", "job_id": "job", "session_id": "visit", "asset_id": "unit", "version": 1,
+                        "confirmed_by": "tech",
                         "root_cause": "Filter",
                     ]
             try work.enqueue([row])
@@ -78,6 +79,7 @@ final class EndDraftTests: XCTestCase {
         let staged = try XCTUnwrap(resumed.queue.first)
         let saved: Record = [
             "id": "fix", "job_id": "job", "session_id": "visit", "asset_id": "unit", "version": 1,
+            "confirmed_by": "tech",
             "root_cause": "Filter",
         ]
         XCTAssertFalse(validReceipt(staged, saved.adding(["job_id": "other"])))

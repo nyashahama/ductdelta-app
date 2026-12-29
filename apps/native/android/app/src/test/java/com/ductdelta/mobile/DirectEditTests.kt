@@ -133,4 +133,27 @@ class DirectEditTests {
         assertEquals("Retested", api.restore().drafts.obj(route.draft).str("notes"))
         assertEquals(0, work.cached(route.path).length())
     }
+
+    @Test
+    fun rightRevisionWithOldWorkDoesNotRetireTheEdit() = runBlocking {
+        val api = ServiceStub()
+        val work = api.restore()
+        work.store(route.path, report)
+        val first = work.stageEdit(route, report, fields, patch)
+        api.request = { _, _ -> report.adding(obj("version" to 4, "notes" to "Retested")) }
+        try {
+            work.sendEdit(first)
+            fail("The repair still says Inspected")
+        } catch (issue: ServiceError) {
+            assertEquals(ReportStrings.editNotConfirmed, issue.message)
+        }
+        val restored = api.restore()
+        assertEquals(3, restored.cached(route.path).int("version"))
+        assertEquals("Replaced belt", restored.drafts.obj(route.draft).str("action"))
+        val retry = restored.stageEdit(route, report, fields, patch)
+        assertEquals(first.key, retry.key)
+        api.request = { _, _ -> report.adding(patch).put("version", 4) }
+        assertTrue(restored.sendEdit(retry).accepted)
+        assertFalse(restored.drafts.has(route.draft))
+    }
 }

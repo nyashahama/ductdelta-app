@@ -57,6 +57,7 @@ class EndDraftTests {
                         "session_id" to "visit",
                         "asset_id" to "unit",
                         "version" to 1,
+                        "confirmed_by" to "tech",
                         "root_cause" to "Filter",
                     )
             work.enqueue(listOf(row))
@@ -112,6 +113,7 @@ class EndDraftTests {
                 "session_id" to "visit",
                 "asset_id" to "unit",
                 "version" to 1,
+                "confirmed_by" to "tech",
                 "root_cause" to "Filter",
             )
         assertFalse(validReceipt(staged, saved.adding(obj("job_id" to "other"))))
