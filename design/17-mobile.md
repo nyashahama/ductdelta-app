@@ -189,6 +189,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 
 ### Field interactions
 
+- In Profile, show a single readable sync status and any draft count.
+  Keep draft storage distinct from delivery. Prioritize changes that need
+  attention, group work shortcuts together, and separate Sign out from
+  everyday navigation.
+
 - Single-choice controls reserve a check indicator in both states. Let
   choices wrap with text size, keep the whole row tappable and expose
   the selection to assistive technology. Use vertical chevrons for
