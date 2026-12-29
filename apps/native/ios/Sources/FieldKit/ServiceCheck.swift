@@ -74,13 +74,12 @@ struct RepairEvidence {
 }
 
 func repairReading(_ session: Record, _ specs: [String: UnitSpec]) -> RepairEvidence? {
-    guard !missingStep(session) else { return nil }
-    let events = session.rows("events")
-    guard !events.contains(where: safetyStop) else { return nil }
+    guard !missingStep(session), let events = reviewableEvents(session) else { return nil }
     guard let response = events.last(where: { $0.str("kind") == "reading" }) else { return nil }
     let corrected = events.last {
         $0.str("kind") == "correction" && $0.obj("payload").int("corrects_seq") == response.int("seq")
     }
+    if let corrected, corrected.int("seq") <= response.int("seq") { return nil }
     let reading = corrected?.obj("payload").obj("replacement") ?? response.obj("payload")
     let cardID = reading.int("for_card_seq")
     guard !response.flag("pending"), corrected?.flag("pending") != true,

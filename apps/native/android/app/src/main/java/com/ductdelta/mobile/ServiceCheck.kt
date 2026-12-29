@@ -85,8 +85,7 @@ class RepairEvidence(val card: Record, val unit: String, val spec: UnitSpec, val
 
 fun repairReading(session: Record, specs: Map<String, UnitSpec>): RepairEvidence? {
     if (missingStep(session)) return null
-    val events = session.rows("events")
-    if (events.any(::safetyStop)) return null
+    val events = session.reviewableEvents() ?: return null
     val response = events.lastOrNull { it.str("kind") == "reading" } ?: return null
     val corrected =
         events.lastOrNull {
@@ -98,6 +97,7 @@ fun repairReading(session: Record, specs: Map<String, UnitSpec>): RepairEvidence
     if (
         response.flag("pending") ||
             corrected?.flag("pending") == true ||
+            (corrected != null && corrected.int("seq") <= response.int("seq")) ||
             cardID != response.obj("payload").int("for_card_seq") ||
             cardID >= response.int("seq")
     )

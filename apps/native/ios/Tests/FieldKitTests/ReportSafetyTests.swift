@@ -53,6 +53,66 @@ final class ReportSafetyTests: XCTestCase {
         return proposal.adding(["events": proposal.rows("events") + [decision]])
     }
 
+    func testMergingQueuedNotesCannotHideAGapOrReviveAnEarlierInstruction() {
+        let note = event("visit", "note", ["text": "Keep this note"])
+        let raw: [Any] = proposal.rows("events") + ["missing"]
+        let damaged = proposal.adding(["events": raw])
+        XCTAssertNil(currentCard(damaged))
+        XCTAssertNil(currentCard(sessionView(damaged, [])))
+        XCTAssertNil(currentCard(sessionView(damaged, [note])))
+        let acceptance: Record = ["seq": 4, "kind": "conclusion_accepted", "payload": ["card_seq": 2]]
+        let broken = proposal.adding(["events": raw + [acceptance]])
+        XCTAssertNil(acceptedCause(broken))
+        XCTAssertNil(acceptedCause(sessionView(broken, [note])))
+        let stop: Record = ["seq": 5, "kind": "skip", "payload": ["reason": "unsafe"]]
+        let merged = sessionView(proposal.adding(["events": raw + [acceptance, stop]]), [note])
+        XCTAssertTrue(merged.rows("events").contains(where: safetyStop))
+        XCTAssertEqual(merged.rows("events").last?.obj("payload").str("text"), "Keep this note")
+    }
+
+    func testReportOnlyComparesAnOrderedReadingAndItsLaterCorrection() {
+        let specs = ["degF": UnitSpec(label: "°F", dimension: "temperature", normal: [0, 130], hard: [-459, 2000])]
+        var events = proposal.rows("events")
+        var payload = events[1].obj("payload")
+        var card = payload.obj("card")
+        card["kind"] = "test"
+        card["conclusion"] = nil
+        card["expected"] = ["unit": "degF", "value": 55]
+        payload["card"] = card
+        events[1]["payload"] = payload
+        func measurement(_ value: Double) -> Record {
+            ["for_card_seq": 2, "quantity": ["unit": "degF", "value": value]]
+        }
+        let reading: Record = ["seq": 4, "kind": "reading", "payload": measurement(72)]
+        let replacement: Record = ["corrects_seq": 4, "replacement": measurement(74)]
+        let correction: Record = ["seq": 5, "kind": "correction", "payload": replacement]
+        func evidence(_ tail: [Record]) -> Double? {
+            repairReading(proposal.adding(["events": events + tail]), specs)?.before
+        }
+        XCTAssertEqual(evidence([reading]), 72)
+        XCTAssertEqual(evidence([reading, correction]), 74)
+        XCTAssertNil(evidence([correction.adding(["seq": 3]), reading]))
+        XCTAssertNil(evidence([reading, correction.adding(["seq": 4])]))
+        XCTAssertNil(evidence([reading, [:]]))
+    }
+
+    func testExhaustedSequenceKeepsPendingTextButCannotSupplyAnInstruction() {
+        let last: Record = ["seq": Int.max, "kind": "note"]
+        let full = proposal.adding(["events": proposal.rows("events") + [last]])
+        let note = event("visit", "note", ["text": "Retain observation"])
+        let merged = sessionView(full, [note])
+        XCTAssertEqual(merged.rows("events").last?.int("seq"), 0)
+        XCTAssertEqual(merged.rows("events").last?.obj("payload").str("text"), "Retain observation")
+        XCTAssertNil(currentCard(merged))
+    }
+
+    func testDecisionHasToFollowTheCardAndAllTheEvidence() {
+        for seq: Any in [0, 1, 2, 2.5, "3"] {
+            let row: Record = ["seq": seq, "kind": "conclusion_accepted", "payload": ["card_seq": 2]]
+            XCTAssertNil(acceptedCause(proposal.adding(["events": proposal.rows("events") + [row]])))
+        }
+    }
+
     func testOnlyAnExplicitQueuedAcceptanceOfThisCardCanSupplyTheCause() {
         func queued(_ seq: Int, _ decision: String) -> Record {
             change(

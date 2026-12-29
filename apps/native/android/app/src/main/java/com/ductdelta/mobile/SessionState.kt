@@ -1,7 +1,5 @@
 package com.ductdelta.mobile
 
-import org.json.JSONArray
-
 private val triggers =
     setOf("symptom", "reading", "answer", "skip", "correction", "resumed", "conclusion_rejected")
 
@@ -70,16 +68,29 @@ fun awaitingCheck(visit: Record): Boolean {
     return !last.flag("pending") && triggersCheck(last, events)
 }
 
+// A proposal and a repair comparison both require an ordered, unstopped log.
+internal fun Record.reviewableEvents(): List<Record>? {
+    val events = rows("events")
+    if (events.size != optJSONArray("events")?.length()) return null
+    var previous = 0
+    for (row in events) {
+        val seq = row.int("seq")
+        if (seq <= previous || safetyStop(row)) return null
+        previous = seq
+    }
+    return events
+}
+
 fun acceptedProposal(visit: Record): Record? {
-    val events = visit.rows("events")
-    if (visit.str("status") != "concluded" || events.any(::safetyStop)) return null
+    if (visit.str("status") != "concluded") return null
+    val events = visit.reviewableEvents() ?: return null
     val last =
         events.lastOrNull {
             it.str("kind") !in listOf("note", "audio", "photo", "transcript", "feedback") ||
                 triggersCheck(it, events)
         } ?: return null
     if (last.str("kind") != "conclusion_accepted") return null
-    val before = visit.adding(obj("events" to JSONArray(events.takeWhile { it !== last })))
+    val before = visit.withVisitEvents(events.takeWhile { it !== last })
     val proposal = currentCard(before) ?: return null
     val target = last.obj("payload").int("card_seq")
     if (target <= 0 || target != proposal.int("seq") || proposal.str("kind") != "conclude")

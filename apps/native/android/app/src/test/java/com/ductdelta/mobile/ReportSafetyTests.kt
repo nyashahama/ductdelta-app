@@ -69,6 +69,68 @@ class ReportSafetyTests {
         )
 
     @Test
+    fun mergingQueuedNotesCannotHideAGapOrReviveAnEarlierInstruction() {
+        val note = event("visit", "note", obj("text" to "Keep this note"))
+        val broken = proposal.adding(obj())
+        val raw = broken.getJSONArray("events").put("missing")
+        assertNull(currentCard(broken))
+        for (queue in listOf(emptyList(), listOf(note))) {
+            assertNull(currentCard(sessionView(broken, queue)))
+        }
+        raw.put(obj("seq" to 4, "kind" to "conclusion_accepted", "payload" to obj("card_seq" to 2)))
+        assertNull(acceptedCause(broken))
+        assertNull(acceptedCause(sessionView(broken, listOf(note))))
+        raw.put(obj("seq" to 5, "kind" to "skip", "payload" to obj("reason" to "unsafe")))
+        val merged = sessionView(broken, listOf(note))
+        assertTrue(merged.rows("events").any(::safetyStop))
+        assertEquals("Keep this note", merged.rows("events").last().obj("payload").str("text"))
+        assertEquals(5, raw.length())
+    }
+
+    @Test
+    fun reportOnlyComparesAnOrderedReadingAndItsLaterCorrection() {
+        val spec = UnitSpec(json("""{"label":"°F","dimension":"temperature","normal":[0,130],"hard":[-459,2000]}"""))
+        val events = proposal.adding(obj()).rows("events")
+        val card = events[1].obj("payload").obj("card")
+        card.put("kind", "test").remove("conclusion")
+        card.put("expected", obj("unit" to "degF", "value" to 55))
+        fun measurement(value: Int) =
+            obj("for_card_seq" to 2, "quantity" to obj("unit" to "degF", "value" to value))
+        val reading = obj("seq" to 4, "kind" to "reading", "payload" to measurement(72))
+        val replacement = obj("corrects_seq" to 4, "replacement" to measurement(74))
+        val correction = obj("seq" to 5, "kind" to "correction", "payload" to replacement)
+        fun evidence(vararg tail: Record): Double? {
+            val visit = proposal.adding(obj("events" to JSONArray(events + tail)))
+            return repairReading(visit, mapOf("degF" to spec))?.before
+        }
+        assertEquals(72.0, evidence(reading))
+        assertEquals(74.0, evidence(reading, correction))
+        assertNull(evidence(correction.adding(obj("seq" to 3)), reading))
+        assertNull(evidence(reading, correction.adding(obj("seq" to 4))))
+        assertNull(evidence(reading, obj()))
+    }
+
+    @Test
+    fun exhaustedSequenceKeepsPendingTextButCannotSupplyAnInstruction() {
+        val full = proposal.adding(obj())
+        full.getJSONArray("events").put(obj("seq" to Int.MAX_VALUE, "kind" to "note"))
+        val note = event("visit", "note", obj("text" to "Retain observation"))
+        val merged = sessionView(full, listOf(note))
+        assertEquals(0, merged.rows("events").last().int("seq"))
+        assertEquals("Retain observation", merged.rows("events").last().obj("payload").str("text"))
+        assertNull(currentCard(merged))
+    }
+
+    @Test
+    fun decisionHasToFollowTheCardAndAllTheEvidence() {
+        for (seq in listOf(0, 1, 2, 2.5, "3")) {
+            val row = obj("seq" to seq, "kind" to "conclusion_accepted", "payload" to obj("card_seq" to 2))
+            val all = JSONArray(proposal.rows("events")).put(row)
+            assertNull(acceptedCause(proposal.adding(obj("events" to all))))
+        }
+    }
+
+    @Test
     fun onlyAnExplicitQueuedAcceptanceOfThisCardCanSupplyTheCause() {
         fun queued(seq: Int, decision: String) =
             change(

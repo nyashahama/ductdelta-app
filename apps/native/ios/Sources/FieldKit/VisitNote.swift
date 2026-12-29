@@ -51,12 +51,14 @@ func visitTools(_ route: Route, _ job: Record, _ session: Record, _ user: String
 }
 
 extension FieldModel {
+    // Called on every edit. Visit permissions depend on the assignment and
+    // pending changes, never on a replay of the visit's event history.
     var visitTarget: VisitTools? {
         guard route.page == .visit, workspace.signedIn, !locked, !workspace.updateRequired,
             editingResult == nil, !photo.pending
         else { return nil }
         return visitTools(
-            route, currentWork, workspace.displayVisit(record), user.id, workspace.queue, workspace.epoch)
+            route, currentWork, record, user.id, workspace.queue, workspace.epoch)
     }
 
     func saveNote(_ target: VisitTools) {
@@ -76,7 +78,7 @@ extension FieldModel {
             guard
                 target
                     == visitTools(
-                        route, job, workspace.displayVisit(record), user.id, workspace.queue, workspace.epoch)
+                        route, job, record, user.id, workspace.queue, workspace.epoch)
             else {
                 throw ServiceError(VisitStrings.jobChanged)
             }
