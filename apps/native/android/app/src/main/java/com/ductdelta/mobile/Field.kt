@@ -60,27 +60,42 @@ fun safetyStop(event: Record): Boolean {
         p.obj("validation").flag("technician_stopped")
 }
 
-// Re-check the server verdict and the fields used by the UI, including when offline.
-internal val measurementUnits =
-    setOf(
-        "VAC",
-        "VDC",
-        "A",
-        "ohm",
-        "uF",
-        "psig",
-        "kPa",
-        "inWC",
-        "Pa",
-        "degF",
-        "degC",
-        "RPM",
-        "percent",
-        "Hz",
+// Card review also runs during recovery, before a field model exists.
+// CardReviewTests checks the endpoints against every entry in shared/units.json.
+private val targetLimits =
+    mapOf(
+        "VAC" to 0.0..15000.0,
+        "VDC" to -1500.0..1500.0,
+        "A" to 0.0..5000.0,
+        "ohm" to 0.0..1_000_000_000_000.0,
+        "uF" to 0.0..100000.0,
+        "psig" to -14.7..3000.0,
+        "kPa" to -101.3..20700.0,
+        "inWC" to -400.0..1000.0,
+        "Pa" to -100000.0..250000.0,
+        "degF" to -459.67..2500.0,
+        "degC" to -273.15..1370.0,
+        "RPM" to 0.0..50000.0,
+        "percent" to -10.0..150.0,
+        "Hz" to 0.0..10000.0,
     )
+internal val measurementUnits = targetLimits.keys
 
-private fun Record.validText(key: String, limit: Int) =
-    str(key).isNotBlank() && str(key).length <= limit
+private fun String.validCardText(limit: Int, allowEmpty: Boolean = false) =
+    (allowEmpty || isNotBlank()) && '\u0000' !in this && codePointCount(0, length) <= limit
+
+private fun Record.validText(key: String, limit: Int, allowEmpty: Boolean = false) =
+    (opt(key) as? String)?.validCardText(limit, allowEmpty) == true
+
+private fun Record.probability(key: String) =
+    (opt(key) as? Number)?.toDouble()?.let { it in 0.0..1.0 } == true
+
+private fun Record.validParts(): Boolean {
+    val parts = rows("parts")
+    return validList("parts", parts.size) && parts.size <= 10 && parts.all {
+        it.validText("part_number", 60) && it.validText("description", 200, allowEmpty = true)
+    }
+}
 
 private fun Record.validList(key: String, count: Int) =
     !has(key) || optJSONArray(key)?.length() == count
@@ -93,6 +108,7 @@ fun reviewedCard(event: Record): Record? {
     val v = p.obj("validation")
     if (
         event.str("kind") != "step_card" ||
+            (p.has("v") && p.int("v") != 1) ||
             p.int("for_seq") !in 1 until seq ||
             step !in 1..40 ||
             !v.flag("evidence_reviewed") ||
@@ -123,16 +139,16 @@ fun reviewedCard(event: Record): Record? {
     if (
         !card.validList("safety", notes.size) ||
             notes.size > 5 ||
-            notes.any { it.isBlank() || it.length > 400 } ||
+            notes.any { !it.validCardText(400) } ||
             !card.validList("choices", choices.size) ||
             choices.size > 6 ||
             choices.distinct().size != choices.size ||
-            choices.any { it.isBlank() || it.length > 200 } ||
+            choices.any { !it.validCardText(200) } ||
             (kind == "ask" && choices.size == 1) ||
             !card.validList("hypotheses", hypotheses.size) ||
             hypotheses.size > 5 ||
             hypotheses.any {
-                !it.validText("cause", 200) || it.optDouble("likelihood") !in 0.0..1.0
+                !it.validText("cause", 200) || !it.probability("likelihood")
             }
     )
         return null
@@ -141,15 +157,16 @@ fun reviewedCard(event: Record): Record? {
     when (kind) {
         "test" -> {
             val expected = card.obj("expected")
-            val value = expected.opt("value") as? Number ?: return null
+            val value = (expected.opt("value") as? Number)?.toDouble() ?: return null
+            val source = expected.str("unit")
+            val limits = targetLimits[source] ?: return null
+            val metric = preferredUnit(source, "metric")
+            val imperial = preferredUnit(source, "imperial")
             if (
                 choices.isNotEmpty() ||
-                    expected.str("unit") !in measurementUnits ||
-                    !value.toDouble().isFinite() ||
-                    (expected.has("tolerance") &&
-                        (expected.opt("tolerance") as? Number)?.toDouble()?.let {
-                            it.isFinite() && it >= 0
-                        } != true)
+                    value !in limits ||
+                    meterScale(expected, metric, null) == null ||
+                    (imperial != metric && meterScale(expected, imperial, null) == null)
             )
                 return null
         }
@@ -159,8 +176,8 @@ fun reviewedCard(event: Record): Record? {
                 choices.isNotEmpty() ||
                     !result.validText("cause", 500) ||
                     !result.validText("action", 2000) ||
-                    result.optDouble("confidence") !in 0.0..1.0 ||
-                    result.rows("parts").size > 10
+                    !result.probability("confidence") ||
+                    !result.validParts()
             )
                 return null
         }
