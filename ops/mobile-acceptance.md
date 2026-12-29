@@ -39,6 +39,27 @@ revision, device, OS, network conditions and result of each run.
    the other session and the phone still work. Check a 429 response keeps
    both cancellation and the retry countdown visible.
 
+### First-use field walkthrough
+
+Try the following tasks on the current release and the candidate with
+synthetic records. Alternate which build goes first. Let the technician
+choose how to complete each task. Record the first tap, elapsed time,
+corrections, requests for help and the final record. Repeat outdoors and
+with the technician’s normal work gloves when safe. Keep all equipment
+simulated. Avoid timing a live service or safety decision.
+
+| Give the technician this task | Observe the result |
+|---|---|
+| Resume the second of two calls at the same site. The serials differ only at the beginning. | Check the complete serial and street before opening the job. Confirm the active visit stays identifiable at larger type. |
+| Enter a temperature on the boundary of the expected range, then try a check without a tolerance. | Ask what each result means. Check that the needle remains distinct from the band and the second reading gives no pass or fail signal. |
+| Close a repair without signal. Show the office what happened when the connection returns. | Confirm the technician can find the exact queued item and distinguish a local save from a server receipt. Listen for repeated success feedback after reopening History. |
+| Copy a customer summary after adding a private service note. Change the report on a second phone during review. | Paste into a local scratch field. Confirm no private text appears and a changed report requires fresh review. Simulate a clipboard failure and check that only the intended message becomes selectable. |
+| Schedule the next customer update while the phone and company are on different dates. | Cancel the calendar over a partial draft. Verify the text survives. Pick a later day, then check the company date on the saved follow-up. |
+
+Review any wrong-unit choice, mistaken delivery confirmation or disclosure
+of private text before interpreting time savings. Record physical results
+separately from automated simulator and emulator output.
+
 ### Data disclosures
 
 Before store submission, compare the Apple privacy report and Play Data
