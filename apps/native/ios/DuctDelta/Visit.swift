@@ -272,12 +272,11 @@ extension FieldScreen {
         }
     }
 
-    func attach(_ bytes: Data, _ kind: String, _ details: Record) {
-        m.perform {
-            try workspace.attach(
-                route.id, bytes: bytes, kind: kind, details: details, draft: route.draft, fields: m.fields)
-            m.clearForm()
-            if let row = workspace.queue.last { try await m.finishSave([row], route) }
+    @ViewBuilder func visitVoice(_ seq: Int? = nil) -> some View {
+        if let take = VisitRecording(m.visitTarget, data, seq) {
+            Voice(purpose: seq == nil ? .note : .answer) { bytes, duration in
+                m.saveRecording(take, bytes, duration)
+            }.id(take)
         }
     }
 
@@ -294,10 +293,7 @@ extension FieldScreen {
         }
         Photo(m: m, purpose: .visitNote)
         let card = currentCard(workspace.displayVisit(data))
-        if !["ask", "inspect"].contains(card?.str("kind") ?? "") {
-            Voice(purpose: .note) { bytes, duration in attach(bytes, "audio", ["duration_ms": duration]) }
-                .id(card?.int("seq") ?? 0)
-        }
+        if !["ask", "inspect"].contains(card?.str("kind") ?? "") { visitVoice() }
     }
 
     @ViewBuilder func unsentAnswers(_ current: Int?, _ active: Bool) -> some View {
@@ -309,9 +305,9 @@ extension FieldScreen {
                 kicker(VisitStrings.earlierAnswer)
                 copy(field(name), .ink).textSelection(.enabled)
                 copy(VisitStrings.unsentAnswer)
-                if active {
+                if active, let target = m.visitTarget {
                     action(VisitStrings.saveAsNote, primary: false) {
-                        m.submit(event(route.id, "note", ["text": field(name)]).adding(["input": name]))
+                        m.saveNote(target, input: name)
                     }
                 }
                 link(VisitStrings.dismissAnswer, danger: true) { set(name, "") }
@@ -436,11 +432,7 @@ extension FieldScreen {
                 action(VisitStrings.submit, enabled: answer.enabled) {
                     m.submitStep(entry, .text(answer.text))
                 }
-                if !waiting {
-                    Voice(purpose: .answer) { bytes, duration in
-                        attach(bytes, "audio", ["duration_ms": duration, "for_card_seq": seq])
-                    }.id(seq)
-                }
+                if !waiting { visitVoice(seq) }
                 if kind == "inspect" {
                     copy(MediaStrings.answer, .ink, 16, true)
                     Photo(m: m, purpose: .inspect(seq)).id(seq)

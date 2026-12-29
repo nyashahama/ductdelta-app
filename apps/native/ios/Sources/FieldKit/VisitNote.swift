@@ -50,6 +50,16 @@ func visitTools(_ route: Route, _ job: Record, _ session: Record, _ user: String
     return VisitTools(id: route.id, job: job.id, unit: job.str("asset_id"), epoch: epoch)
 }
 
+extension Workspace {
+    // A form can outlive the assignment shown when it opened.
+    func visitForEntry(_ target: VisitTools, _ route: Route, _ original: Record) throws -> RepairStart {
+        let current = try currentDecision(route, original)
+        guard target == visitTools(route, current.job, current.visit, profile.obj("user").id, queue, epoch)
+        else { throw ServiceError(VisitStrings.changed) }
+        return current
+    }
+}
+
 extension FieldModel {
     // Called on every edit. Visit permissions depend on the assignment and
     // pending changes, never on a replay of the visit's event history.
@@ -61,13 +71,13 @@ extension FieldModel {
             route, currentWork, record, user.id, workspace.queue, workspace.epoch)
     }
 
-    func saveNote(_ target: VisitTools) {
+    func saveNote(_ target: VisitTools, input: String = "note") {
         perform { [self] in
-            try workspace.expireIfNeeded()
-            guard let row = target.note(field("note"), visitTarget) else {
+            guard let row = target.note(field(input), visitTarget) else {
                 throw ServiceError(VisitStrings.checkNote)
             }
-            try await save([row], route)
+            _ = try workspace.visitForEntry(target, route, currentWork)
+            try await save([row.adding(["input": input])], route)
         }
     }
 

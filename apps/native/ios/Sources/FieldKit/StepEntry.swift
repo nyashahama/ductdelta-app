@@ -1,18 +1,26 @@
 import Foundation
 
+// Pin both typed and recorded answers to a delivered instruction.
+func stepEventID(_ visit: Record, _ seq: Int) -> String? {
+    guard let step = visit.rows("events").last(where: { $0.str("kind") == "step_card" }),
+        step.int("seq") == seq, !step.id.trimmed.isEmpty, !step.flag("pending")
+    else { return nil }
+    return step.id
+}
+
 // Capture the check when drawing the control, including the event identity.
 // Another phone or a pending sync may update the journal before the tap.
 struct StepEntry {
     let screen: Route
     let epoch: Int
     let sequence: Int
-    private let eventID: String
+    private let eventID: String?
 
     init(_ screen: Route, _ epoch: Int, _ visit: Record, _ sequence: Int) {
         self.screen = screen
         self.epoch = epoch
         self.sequence = sequence
-        eventID = visit.rows("events").last { $0.str("kind") == "step_card" }?.id ?? ""
+        eventID = stepEventID(visit, sequence)
     }
 
     enum Value {
@@ -26,14 +34,13 @@ struct StepEntry {
     {
         guard screen.id == current.id, screen.context == current.str("job_id"), current.str("status") == "active",
             let card = currentCard(current), card.int("seq") == sequence,
-            let step = current.rows("events").last(where: { $0.str("kind") == "step_card" }),
-            !eventID.isEmpty, step.id == eventID, !step.flag("pending")
+            let eventID, stepEventID(current, sequence) == eventID
         else { return nil }
 
         var payload: Record = ["for_card_seq": sequence]
         let kind = card.str("kind")
         switch input {
-        case let .reading(digits, unit, confirmed):
+        case .reading(let digits, let unit, let confirmed):
             guard screen.page == .reading, screen.version == sequence, kind == "test",
                 fields["reading"]?.trimmed == digits, fields["unit"]?.trimmed == unit,
                 meterUnits(card.obj("expected").str("unit"), specs).contains(unit),

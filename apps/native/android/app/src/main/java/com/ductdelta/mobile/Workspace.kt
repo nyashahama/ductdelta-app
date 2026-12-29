@@ -1136,7 +1136,7 @@ class Workspace(
         details: Record,
         draft: String = "",
         fields: Map<String, String> = emptyMap(),
-    ) {
+    ): Record {
         val row = event(session, kind, details)
         val remaining = remainingVisitFields(fields, row)
         enqueueWithCapture(
@@ -1147,6 +1147,7 @@ class Workspace(
             draft,
             if (remaining.isEmpty()) null else Record(remaining),
         )
+        return row
     }
 
     fun stageNameplate(

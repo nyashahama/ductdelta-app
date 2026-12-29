@@ -76,12 +76,12 @@ val FieldModel.visitTarget: VisitTools?
         )
     }
 
-fun FieldModel.saveNote(target: VisitTools) {
+fun FieldModel.saveNote(target: VisitTools, input: String = "note") {
     perform {
-        workspace.expireIfNeeded()
         val row =
-            target.note(field("note"), visitTarget) ?: throw ServiceError(0, VisitStrings.checkNote)
-        save(listOf(row), route)
+            target.note(field(input), visitTarget) ?: throw ServiceError(0, VisitStrings.checkNote)
+        workspace.visitForEntry(target, route, currentWork)
+        save(listOf(row.put("input", input)), route)
     }
 }
 
@@ -103,4 +103,12 @@ fun FieldModel.visitDestination(page: Page, target: VisitTools) {
             throw ServiceError(0, VisitStrings.jobChanged)
         open(Route(page, job.id, target.unit, job.int("version")))
     }
+}
+
+// A form can outlive the assignment shown when it opened.
+fun Workspace.visitForEntry(target: VisitTools, route: Route, original: Record): RepairStart {
+    val current = currentDecision(route, original)
+    if (target != visitTools(route, current.job, current.visit, profile.obj("user").id, queue, epoch))
+        throw ServiceError(0, VisitStrings.changed)
+    return current
 }

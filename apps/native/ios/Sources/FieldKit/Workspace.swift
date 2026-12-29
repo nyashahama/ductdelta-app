@@ -857,15 +857,17 @@ final class Workspace {
         return slot.str("key")
     }
 
+    @discardableResult
     func attach(
         _ session: String, bytes: Data, kind: String, details: Record, draft: String = "",
         fields: [String: String] = [:]
-    ) throws {
+    ) throws -> Record {
         let row = event(session, kind, details)
         let remaining = remainingVisitFields(fields, row)
         try enqueueWithCapture(
             [row], row: row.id, bytes: bytes, kind: kind, draft: draft,
             retaining: remaining.isEmpty ? nil : remaining)
+        return row
     }
 
     func stageNameplate(_ draft: String, fields: [String: String], bytes: Data) throws -> [String: String] {

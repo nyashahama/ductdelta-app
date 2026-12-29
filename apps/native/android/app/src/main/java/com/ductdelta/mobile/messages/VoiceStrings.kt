@@ -21,6 +21,7 @@ object VoiceStrings {
     const val notAvailable = "Recording unavailable. You can type instead."
     const val noMicrophone = "Microphone unavailable. You can type instead."
     const val interrupted = "Recording interrupted. Try again or type instead."
+    const val changed = "Recording wasn’t saved. Check the visit and record again."
     const val tooShort = "Recording too short or interrupted. Try again or type instead."
     const val handsFree = "Start hands-free recording"
     const val answerLabel = "voice answer"
