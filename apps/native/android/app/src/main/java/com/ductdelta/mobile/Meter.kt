@@ -126,6 +126,9 @@ fun meterScale(expected: Record, unit: String, reading: Double?): MeterScale? {
     val original = (expected.opt("value") as? Number)?.toDouble() ?: return null
     val target = convertReading(original, source, unit) ?: return null
     val originalTolerance = (expected.opt("tolerance") as? Number)?.toDouble()
+    if (expected.has("tolerance") &&
+        (originalTolerance == null || !originalTolerance.isFinite() || originalTolerance < 0)
+    ) return null
     // Adding a narrow tolerance to a large target can erase it before subtraction.
     val tolerance =
         originalTolerance?.let { delta ->
@@ -140,5 +143,8 @@ fun meterScale(expected: Record, unit: String, reading: Double?): MeterScale? {
         measured != null &&
             originalTolerance != null &&
             abs(measured - original) > originalTolerance + 1e-9
-    return MeterScale(target, tolerance, reading, outside)
+    // A finite offset can still overflow when converted or expanded into a dial.
+    return MeterScale(target, tolerance, reading, outside).takeIf {
+        (it.maximum - it.minimum).isFinite() && reading?.isFinite() != false
+    }
 }
