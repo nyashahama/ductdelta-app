@@ -454,10 +454,14 @@ struct FieldScreen: View {
         }
     }
 
+    var brandMark: some View {
+        Image("LaunchMark").renderingMode(.original).resizable().frame(width: 34, height: 34)
+            .clipShape(RoundedRectangle(cornerRadius: 9)).accessibilityHidden(true)
+    }
+
     var logo: some View {
         HStack(spacing: 8) {
-            Image("LaunchMark").renderingMode(.original).resizable().frame(width: 34, height: 34)
-                .clipShape(RoundedRectangle(cornerRadius: 9)).accessibilityHidden(true)
+            brandMark
             Text(AccountStrings.appName).font(.custom("Geist-SemiBold", size: 23)).tracking(-1).foregroundStyle(
                 Color.ink)
         }
@@ -629,7 +633,7 @@ struct FieldScreen: View {
         if !typing || (!m.codeSent && layout.showWelcome) {
             logo
             if !typing && !m.codeSent && !workspace.serverChanged && height > 560 && !narrow && m.error.isEmpty {
-                StudioPhoto(height: min(290, max(120, height - 480)))
+                StudioPhoto(height: min(290, max(120, height - 496)))
             }
         }
         if m.codeSent {

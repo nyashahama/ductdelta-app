@@ -9,6 +9,11 @@ unit catalog, data use explanation and branded artwork. The [API contract](opena
 rules and field workflows below apply to both targets. The Expo-specific
 source paths, schema and web checks describe the earlier client.
 
+Use the same rounded mark and visual size in the phone headers. Keep the
+system launcher artwork separate. On sign-in explain that a six-digit code
+comes by email. On a 375 × 667 point iPhone at standard text size, fit help
+and Data & privacy below the primary action without scrolling.
+
 ### English messages
 
 Use the corresponding message groups in

@@ -716,6 +716,12 @@ final class FieldUITests: XCTestCase {
         capture("01-login")
         if !login { print("Initial screen", app.debugDescription) }
         XCTAssertTrue(login, "A fresh simulator must show the sign-in form")
+        XCTAssertTrue(app.staticTexts["We’ll email you a six-digit code."].firstMatch.exists)
+        if app.frame.height >= 667 {
+            let privacy = app.buttons["Data & privacy"].firstMatch
+            XCTAssertTrue(privacy.isHittable)
+            XCTAssertLessThanOrEqual(privacy.frame.maxY, app.frame.maxY - 4)
+        }
         type("email", "alex@example.test")
         tap("Send code")
         let code = app.textFields["code"].firstMatch
