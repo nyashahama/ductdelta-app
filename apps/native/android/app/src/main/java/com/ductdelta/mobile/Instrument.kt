@@ -69,13 +69,19 @@ fun ScaleMarks(scale: MeterScale, dial: Boolean) {
                 StrokeCap.Round,
             )
         }
-        drawCircle(Mint, 3.dp.toPx(), point(scale.position(scale.target), 16.dp.toPx()))
+        val target = point(scale.position(scale.target), 16.dp.toPx())
+        drawCircle(if (scale.tolerance == null) MeterBlue else Mint, 3.dp.toPx(), target)
         scale.reading?.let { reading ->
             val position = scale.position(reading)
             val color = scale.verdict.tint
             val base = if (dial) center else point(position, size.height - 5.dp.toPx())
-            drawLine(color, base, point(position, 2.dp.toPx()), 3.dp.toPx(), StrokeCap.Round)
+            // Separate the needle from a matching tick or band.
+            val tip = point(position, 3.dp.toPx())
+            drawLine(Navy, base, tip, 6.dp.toPx(), StrokeCap.Round)
+            drawCircle(Navy, 5.dp.toPx(), base)
+            drawLine(color, base, tip, 3.dp.toPx(), StrokeCap.Round)
             drawCircle(color, 4.dp.toPx(), base)
+            drawCircle(Navy, 1.5.dp.toPx(), base)
         }
     }
 }

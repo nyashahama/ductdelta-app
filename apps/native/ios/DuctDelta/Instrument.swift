@@ -53,13 +53,19 @@ struct ScaleMarks: View {
                 let color = inRange ? Color.accentMint : major ? .white : Color(rgb: 0x8190AA)
                 line(point(index, 1), point(index, major || inRange ? 12 : 7), color, major || inRange ? 2 : 1)
             }
-            dot(point(scale.position(scale.target), 16), 3, .accentMint)
+            let target = point(scale.position(scale.target), 16)
+            dot(target, 3, scale.tolerance == nil ? .meterBlue : .accentMint)
             if let reading = scale.reading {
                 let index = scale.position(reading)
                 let color = scale.verdict.tint
                 let base = dial ? center : point(index, size.height - 5)
-                line(base, point(index, 2), color, 3)
+                // Separate the needle from a matching tick or band.
+                let tip = point(index, 3)
+                line(base, tip, .navy, 6)
+                dot(base, 5, .navy)
+                line(base, tip, color, 3)
                 dot(base, 4, color)
+                dot(base, 1.5, .navy)
             }
         }.frame(height: dial ? 80 : 21).accessibilityHidden(true)
     }
