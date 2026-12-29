@@ -139,7 +139,7 @@ fun FieldModel.Jobs() {
         Heading(
             if (workspace.offline || record.flag("saved")) DayStrings.noSaved else DayStrings.empty
         )
-        Copy(DayStrings.tryAgain)
+        Copy(if (workspace.offline) DayStrings.emptyOffline else DayStrings.tryAgain)
         Action(Page.NEW.title, icon = Icons.Default.Add) { go(Page.NEW) }
         if (!workspace.offline) Action(DayStrings.refresh, false) { resume() }
     }

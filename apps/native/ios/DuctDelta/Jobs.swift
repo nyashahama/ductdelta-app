@@ -50,7 +50,7 @@ extension FieldScreen {
         }
         if orders.isEmpty && !m.busy {
             heading((workspace.offline || data.flag("saved")) ? DayStrings.noSaved : DayStrings.empty)
-            copy(DayStrings.tryAgain)
+            copy(workspace.offline ? DayStrings.emptyOffline : DayStrings.tryAgain)
             action(Page.new.title, symbol: "plus") { m.go(.new) }
             if !workspace.offline { action(DayStrings.refresh, primary: false) { m.resume() } }
         }

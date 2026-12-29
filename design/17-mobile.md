@@ -189,6 +189,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 
 ### Field interactions
 
+- On an empty Day, offer New job even offline. Only suggest Refresh when
+  connected. A saved list with no rows says nothing about live assignments.
+
 - Keep Android status and navigation icons dark on the white field
   workspace, including when the phone uses its dark theme. On Android 15
   dim only the workspace behind a dialog. Keep the status and navigation

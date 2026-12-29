@@ -58,3 +58,10 @@ class NativeMessagesTests(unittest.TestCase):
         for folder, extension in ((NATIVE / "ios/DuctDelta", "swift"), (KOTLIN, "kt")):
             for source in sorted(folder.glob("*." + extension)):
                 self.assertEqual(direct.findall(source.read_text()), [], source.name)
+
+    def test_empty_day_offers_only_available_actions(self):
+        for folder, extension in ((IOS_MESSAGES, "swift"), (ANDROID_MESSAGES, "kt")):
+            day = catalogue(folder, extension)["DayStrings"]
+            self.assertIn("Reconnect", day["emptyOffline"])
+            self.assertNotIn("refresh", day["emptyOffline"].lower())
+            self.assertIn("Refresh", day["tryAgain"])
