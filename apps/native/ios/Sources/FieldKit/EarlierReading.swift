@@ -10,7 +10,10 @@ struct EarlierReading: Hashable {
 
 extension Workspace {
     func discardEarlierReading(_ review: EarlierReading, _ route: Route, _ job: Record, _ visit: Record) throws {
-        guard earlierReading(route, job, visit) == review else {
+        let current = try currentDecision(Route(.visit, route.id, route.context), job)
+        guard earlierReading(route, job, visit) == review,
+            earlierReading(route, current.job, current.visit) == review
+        else {
             throw ServiceError(DraftStrings.readingChanged)
         }
         try discardDraft(review.removal)
