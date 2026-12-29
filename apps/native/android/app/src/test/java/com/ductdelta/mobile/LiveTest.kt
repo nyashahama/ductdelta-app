@@ -321,6 +321,19 @@ class LiveTest {
                 meter,
                 otherPhone.draftChoices(java.time.ZoneId.of("UTC"))[meter.draft]?.route,
             )
+            // Both phones save against the same check before either sees the other's reply.
+            val offline =
+                event(
+                    visit,
+                    "reading",
+                    obj(
+                        "for_card_seq" to first.int("seq"),
+                        "quantity" to obj("unit" to "uF", "value" to 3),
+                        "confirmed_out_of_range" to false,
+                    ),
+                )
+            otherPhone.enqueue(listOf(offline), meter.draft)
+            assertFalse(otherPhone.drafts.has(meter.draft))
             submit(
                 event(
                     visit,
@@ -333,7 +346,11 @@ class LiveTest {
                 )
             )
             val ask = card("ask")
+            otherPhone.syncFieldChanges()
+            assertEquals(409, otherPhone.queue.single().int("status"))
             val recorded = otherPhone.get(path)
+            val refusal = requireNotNull(otherPhone.refusedEvent(otherPhone.queue.single()))
+            otherPhone.discardRefusedEvent(refusal)
             val review = requireNotNull(otherPhone.earlierReading(meter, peerJob, recorded))
             assertEquals("3.", review.value)
             assertEquals("3.5", review.recorded)

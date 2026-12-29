@@ -73,6 +73,11 @@ final class SavedStepsTests: XCTestCase {
         let changed = visit([corrected])
         let updated = try XCTUnwrap(work.earlierReading(one, job, changed))
         XCTAssertEqual(updated.recorded, "24.5")
+        try work.store("/jobs/" + b, job)
+        try work.store(one.path, changed)
+        // The confirmation is still showing 24 when a background refresh saves 24.5.
+        XCTAssertThrowsError(try work.discardEarlierReading(previous, one, job, visit()))
+        XCTAssertEqual(work.drafts.obj(one.draft).str("reading"), "23.")
         XCTAssertThrowsError(try work.discardEarlierReading(previous, one, job, changed))
         let skip: Record = [
             "kind": "skip", "id": "later", "seq": 12,

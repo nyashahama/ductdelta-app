@@ -498,6 +498,7 @@ extension FieldScreen {
                 let stop = safetyStop(body) ? SyncStrings.paused : ""
                 let detail = [
                     ending?.reason ?? "", file, stop,
+                    change["reading_draft"] != nil ? SyncStrings.keepReading : "",
                     SyncStrings.keepOthers,
                 ].joinedNonEmpty("\n")
                 let title =

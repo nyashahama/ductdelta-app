@@ -19,7 +19,11 @@ fun Workspace.discardEarlierReading(
     job: Record,
     visit: Record,
 ) {
-    if (earlierReading(route, job, visit) != review)
+    val current = currentDecision(Route(Page.VISIT, route.id, route.context), job)
+    if (
+        earlierReading(route, job, visit) != review ||
+            earlierReading(route, current.job, current.visit) != review
+    )
         throw ServiceError(0, DraftStrings.readingChanged)
     discardDraft(review.removal)
 }

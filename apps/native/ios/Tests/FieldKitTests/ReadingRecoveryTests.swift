@@ -155,4 +155,57 @@ final class ReadingRecoveryTests: XCTestCase {
         XCTAssertTrue(work.queue.isEmpty)
         XCTAssertEqual(work.drafts.obj(later).str("reading"), "20.00")
     }
+
+    @MainActor func testOnlyAnExactServerCopyRetiresTheDraftAfterDiscard() async throws {
+        for row in [reading, skip] {
+            for mode in ["another phone", "lost reply", "wrong value", "wrong owner"] {
+                let api = ServiceStub()
+                let work = try api.restore()
+                try work.saveDraft(key, fields: digits)
+                let original = work.drafts[key] as? [String: String]
+                try work.enqueue([row], draft: visit.draft)
+                let result = receipt(row).obj("body")
+                var saved = result.obj("event")
+                switch mode {
+                case "another phone": saved["id"] = uuid7()
+                case "wrong owner": saved["actor_user_id"] = "other"
+                case "wrong value":
+                    let change: Record =
+                        row.id == reading.id
+                        ? ["quantity": ["value": 19, "unit": "degC"] as Record] : ["reason": "other"]
+                    saved["payload"] = saved.obj("payload").adding(change)
+                default: break
+                }
+                if mode == "lost reply" {
+                    api.request = { _, _ in throw URLError(.notConnectedToInternet) }
+                    do {
+                        try await work.sync()
+                        XCTFail("Expected a lost reply")
+                    } catch {}
+                } else {
+                    api.request = { _, _ in ["results": [["id": row.id, "status": 409] as Record]] }
+                    try await work.sync()
+                }
+                try work.store(visit.path, summary.adding(["events": [saved]]))
+                let again = try api.restore()
+                try again.discard("v")
+                let final = try api.restore()
+                XCTAssertTrue(final.queue.isEmpty)
+                XCTAssertEqual(final.drafts[key] as? [String: String], mode == "lost reply" ? nil : original, mode)
+                XCTAssertEqual(try final.cached(visit.path).rows("events").first?.id, saved.id, mode)
+            }
+        }
+    }
+
+    @MainActor func testDiscardExplainsWhereToFindTheUnsentReading() async throws {
+        let work = try ServiceStub().restore()
+        try work.saveDraft(key, fields: digits)
+        try work.enqueue([reading], draft: key)
+        let shown = try XCTUnwrap(work.queueReview("v"))
+        XCTAssertTrue(shown.consequences.contains("Saved drafts"))
+        try work.saveDraft(key, fields: nil)
+        let after = try XCTUnwrap(work.queueReview("v"))
+        XCTAssertFalse(after.consequences.contains("Saved drafts"))
+        XCTAssertThrowsError(try work.discard(shown))
+    }
 }

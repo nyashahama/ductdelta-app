@@ -248,6 +248,15 @@ final class LiveTests: XCTestCase {
         _ = try await otherPhone.get(visitPath)
         try otherPhone.saveDraft(meter.draft, fields: ["reading": "3.", "unit": "uF"])
         XCTAssertEqual(otherPhone.draftChoices(.gmt)[meter.draft]?.route, meter)
+        // Both phones save against the same check before either sees the other's reply.
+        let offline = event(
+            visitID, "reading",
+            [
+                "for_card_seq": first.int("seq"),
+                "quantity": ["unit": "uF", "value": 3] as Record, "confirmed_out_of_range": false,
+            ])
+        try otherPhone.enqueue([offline], draft: meter.draft)
+        XCTAssertNil(otherPhone.drafts[meter.draft])
         let reading = event(
             visitID, "reading",
             [
@@ -258,7 +267,11 @@ final class LiveTests: XCTestCase {
         try await restored.syncFieldChanges()
         XCTAssertTrue(restored.queue.isEmpty, restored.queue.first?.str("error") ?? "Pending reading")
         let ask = try await card("ask")
+        try await otherPhone.syncFieldChanges()
+        XCTAssertEqual(otherPhone.queue.first?.int("status"), 409)
         let recorded = try await otherPhone.get(visitPath)
+        let refusal = try XCTUnwrap(otherPhone.queue.first.flatMap(otherPhone.refusedEvent))
+        try otherPhone.discardRefusedEvent(refusal)
         let review = try XCTUnwrap(otherPhone.earlierReading(meter, peerJob, recorded))
         XCTAssertEqual(review.value, "3.")
         XCTAssertEqual(review.recorded, "3.5")
