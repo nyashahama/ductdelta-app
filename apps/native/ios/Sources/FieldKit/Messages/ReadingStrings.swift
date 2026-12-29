@@ -8,6 +8,7 @@ enum ReadingStrings {
     static let below = "Below range"
     static let high = "High"
     static let low = "Low"
+    static let reference = "No tolerance given"
     static let within = "Within range"
     static let changeUnit = "Change unit"
     static let decrease = "Decrease reading"

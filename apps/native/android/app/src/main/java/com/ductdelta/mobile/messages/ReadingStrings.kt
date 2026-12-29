@@ -11,6 +11,7 @@ object ReadingStrings {
     const val below = "Below range"
     const val high = "High"
     const val low = "Low"
+    const val reference = "No tolerance given"
     const val within = "Within range"
     const val changeUnit = "Change unit"
     const val decrease = "Decrease reading"

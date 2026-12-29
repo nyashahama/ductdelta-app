@@ -428,12 +428,14 @@ private fun FieldModel.Step(card: Record) {
     Kicker(VisitStrings.stepTitle(card.int("step"), VisitStrings.stepKind(kind)))
     Heading(card.str("title"), 28)
     Copy(card.str("instruction"), Ink, 18)
-    if (expected.has("value"))
-        Panel(Sky) {
-            Kicker(VisitStrings.expected)
-            val unit = preferredUnit(expected.str("unit"), company.str("unit_system"))
-            meterScale(expected, unit, null)?.let { Heading(it.expected(displayUnit(unit))) }
+    val unit = preferredUnit(expected.str("unit"), company.str("unit_system"))
+    meterScale(expected, unit, null)?.let { scale ->
+        Panel(Navy) {
+            Kicker(VisitStrings.expected, Mint)
+            Heading(scale.expected(displayUnit(unit)), 24, White)
+            ScaleMarks(scale, dial = false)
         }
+    }
     if (kind == "conclude") {
         val proposal = card.obj("conclusion")
         Panel(Navy) {
@@ -493,7 +495,7 @@ private fun FieldModel.Step(card: Record) {
     }
     var show by remember(seq) { mutableStateOf(false) }
     if (card.rows("hypotheses").isNotEmpty())
-        Link(VisitStrings.causes, Icons.AutoMirrored.Filled.List) { show = !show }
+        Link(VisitStrings.causes, Icons.AutoMirrored.Filled.List, expanded = show) { show = !show }
     if (show) card.rows("hypotheses").forEach { Copy(it.str("cause")) }
 }
 

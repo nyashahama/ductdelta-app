@@ -6,6 +6,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -44,6 +46,8 @@ val Mist = Color(0xFFF5F6F8)
 val Sunken = Color(0xFFE9ECF0)
 val Sky = Color(0xFFE7EEFF)
 val OnSecondary = Color(0xFF173CC9)
+val MeterAmber = Color(0xFFFFBB61)
+val MeterBlue = Color(0xFF97B7FF)
 val Mint = Color(0xFF91F5D0)
 val Navy = Color(0xFF121929)
 val SafetySurface = Color(0xFFFFF3CD)
@@ -193,12 +197,13 @@ fun Link(
     detail: String = "",
     danger: Boolean = false,
     expanded: Boolean? = null,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth()
             .clip(rounded)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics {
                 if (expanded != null)
                     stateDescription =
@@ -217,12 +222,15 @@ fun Link(
                 Icon(icon, null, tint = if (danger) Red else OnSecondary)
             }
         Column(Modifier.weight(1f)) {
-            Copy(label, if (danger) Red else Ink, 17, true)
+            Copy(label, if (!enabled) Muted else if (danger) Red else Ink, 17, true)
             Copy(detail, size = 14)
         }
         Icon(
-            if (expanded == true) Icons.Default.KeyboardArrowUp
-            else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            when (expanded) {
+                true -> Icons.Default.KeyboardArrowUp
+                false -> Icons.Default.KeyboardArrowDown
+                null -> Icons.AutoMirrored.Filled.KeyboardArrowRight
+            },
             null,
             tint = Muted,
         )
@@ -258,6 +266,7 @@ fun FieldModel.Input(
     onSearch: (() -> Unit)? = null,
     inlineWarning: String? = null,
     initialValue: String = "",
+    accessory: (@Composable () -> Unit)? = null,
     onDone: (() -> Unit)? = null,
 ) {
     val focus = LocalFocusManager.current
@@ -388,12 +397,15 @@ fun FieldModel.Input(
             colors =
                 OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = Blue,
+                    cursorColor = Blue,
+                    errorBorderColor = Red,
+                    errorCursorColor = Red,
                     unfocusedBorderColor = StrongBorder,
                     unfocusedContainerColor = White,
                     focusedContainerColor = White,
                 ),
             placeholder = { Copy(hint, Muted, 16) },
-            trailingIcon = if (onSearch != null && value.isNotEmpty()) clear else null,
+            trailingIcon = if (onSearch != null && value.isNotEmpty()) clear else accessory,
             keyboardOptions =
                 KeyboardOptions(
                     keyboardType = type,
@@ -439,20 +451,23 @@ fun FieldModel.Input(
 @Composable
 fun Options(values: List<Pair<String, String>>, selected: String, select: (String) -> Unit) {
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for ((key, label) in values) {
             val active = key == selected
-            Box(
-                Modifier.clip(pill)
+            Row(
+                Modifier.clip(RoundedCornerShape(14.dp))
                     .background(if (active) Blue else Mist)
-                    .semantics { this.selected = active }
-                    .clickable(role = Role.RadioButton) { select(key) }
+                    .selectable(active, role = Role.RadioButton) { select(key) }
                     .heightIn(min = 48.dp)
-                    .padding(15.dp, 10.dp),
-                contentAlignment = Alignment.Center,
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (active) Icon(Icons.Default.CheckCircle, null, Modifier.size(18.dp), tint = White)
+                else Box(Modifier.size(18.dp).border(1.5.dp, StrongBorder, pill))
                 Copy(label, if (active) White else Ink, 15, true)
             }
         }
@@ -534,6 +549,7 @@ fun Confirm(
     shortLabel: String? = null,
     removalContext: String? = null,
     primary: Boolean = true,
+    review: List<Pair<String, String>> = emptyList(),
     confirm: () -> Unit,
 ) {
     var visible by remember { mutableStateOf(false) }
@@ -556,6 +572,14 @@ fun Confirm(
                 }
             }
         }
+    } else if (dangerous && !primary) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            TextButton(
+                { if (validate()) visible = true },
+                enabled = enabled,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Copy(label, if (enabled) Red else Muted, 16, true) }
+        }
     } else
         Action(
             label,
@@ -570,8 +594,14 @@ fun Confirm(
         FieldAlert(
             onDismissRequest = { visible = false },
             title = { Heading(label + "?") },
+            review = review.isNotEmpty(),
             text = {
                 Copy(if (removalContext != null) removalContext + "\n\n" + detail else detail)
+                for ((heading, value) in review) {
+                    Spacer(Modifier.height(14.dp))
+                    Copy(heading, Ink, bold = true)
+                    Copy(value)
+                }
             },
             confirmButton = {
                 AlertChoice(label, danger = dangerous) {

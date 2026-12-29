@@ -94,12 +94,18 @@ extension FieldScreen {
             previousWork
             unsentReports
             syncStatus
-            link(Page.drafts.title, "pencil") { m.go(.drafts) }
-            link(AccountStrings.history, "calendar") { m.go(.history) }
-            if m.lead { link(Page.inbox.title, "envelope") { m.go(.inbox) } }
-            link(AccountStrings.manuals, "book") { m.go(.library) }
-            link(Page.devices.title, "lock") { m.go(.devices) }
-            link(Page.account.title, "info.circle") { m.go(.account) }
+            VStack(spacing: 8) {
+                link(Page.drafts.title, "pencil") { m.go(.drafts) }
+                link(AccountStrings.history, "calendar") { m.go(.history) }
+                if m.lead { link(Page.inbox.title, "envelope") { m.go(.inbox) } }
+                link(AccountStrings.manuals, "book") { m.go(.library) }
+            }
+            Divider()
+            VStack(spacing: 8) {
+                link(Page.devices.title, "lock") { m.go(.devices) }
+                link(Page.account.title, "info.circle") { m.go(.account) }
+            }
+            Divider()
             link(Page.signOut.title, "rectangle.portrait.and.arrow.right", danger: true) { m.go(.signOut) }
         case .account:
             heading(AccountStrings.appName)
@@ -262,29 +268,27 @@ extension FieldScreen {
         }.frame(width: 48, height: 48)
     }
 
-    private func syncNumber(_ title: String, _ count: Int, danger: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            heading(String(count), 23, danger ? .danger : .ink)
-            copy(title, danger ? .danger : .muted, 14, true)
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     var syncStatus: some View {
         let counts = workspace.counts
         return Button {
             m.go(.sync)
         } label: {
-            panel(.mist) {
-                HStack {
-                    kicker(workspace.offline ? SyncStrings.offlineTitle : Page.sync.title)
-                    Image(systemName: "chevron.right").foregroundStyle(Color.ink)
+            HStack(spacing: 12) {
+                let problem = counts.attention > 0
+                let waiting = counts.waiting > 0 || workspace.offline
+                Image(systemName: problem ? "exclamationmark.triangle.fill" : waiting ? "clock" : "checkmark.circle.fill")
+                    .font(.title2).foregroundStyle(problem ? Color.danger : .onSecondary)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    kicker(Page.sync.title, problem ? .danger : .onSecondary)
+                    copy(counts.status(workspace.offline), problem ? .danger : .ink, 16, true)
+                    if counts.drafts > 0 { copy([SyncStrings.draftsCount(counts.drafts), NewJobStrings.draftsLocal].joinedNonEmpty(), .muted, 15) }
                 }
-                HStack(alignment: .top, spacing: 9) {
-                    syncNumber(SyncStrings.waiting, counts.waiting)
-                    syncNumber(SyncStrings.attention, counts.attention, danger: counts.attention > 0)
-                    syncNumber(SyncStrings.drafts, counts.drafts)
-                }
+                Image(systemName: "chevron.right").foregroundStyle(Color.ink).accessibilityHidden(true)
             }
+            .padding(16)
+            .background(Color.mist, in: RoundedRectangle(cornerRadius: 16))
+            .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(workspace.offline ? SyncStrings.offlineStatus : SyncStrings.status)
             .accessibilityValue(counts.summary)
     }

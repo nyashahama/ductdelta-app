@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.core.net.toUri
 import androidx.lifecycle.*
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
                     )
             ) {
                 Connectivity(model)
+                model.ReportFeedback()
                 if (model.signedIn && !model.workspace.updateRequired) model.ObserveDay()
                 // A new screen owns its scroll, text input, focus and layout nodes.
                 DialogHost {
@@ -112,6 +114,21 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         model.pause()
         super.onPause()
+    }
+}
+
+// The destination can finish loading before its first composition. Observe
+// the transition outside the keyed route, and stay quiet on Activity recreation.
+@Composable
+private fun FieldModel.ReportFeedback() {
+    val haptic = LocalHapticFeedback.current
+    val delivered = reportDelivered
+    var previous by remember { mutableStateOf(delivered) }
+    LaunchedEffect(delivered) {
+        if (delivered && !previous) {
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
+        }
+        previous = delivered
     }
 }
 
@@ -251,9 +268,11 @@ private fun FieldModel.FieldApp() {
                         if (page == Page.JOB && record.id.isNotEmpty() && record.id == route.id)
                             JobMenu()
                     } else {
+                        // The first job can sit below the fold on a short display.
+                        // Reuse the wordmark space without shrinking the safety viewport.
+                        val site = if (page == Page.DAY && shortDayHeader()) dayAction?.siteTitle else null
                         Spacer(Modifier.width(8.dp))
-                        Logo()
-                        Spacer(Modifier.weight(1f))
+                        Box(Modifier.weight(1f)) { Logo(site) }
                     }
                     if (!nested || page == Page.HISTORY) {
                         IconButton({ go(Page.FIND, context = field("assigned")) }) {
@@ -477,19 +496,21 @@ private fun FieldModel.FieldApp() {
 }
 
 @Composable
-private fun Logo() {
+private fun Logo(site: String? = null) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Image(painterResource(R.drawable.launcher), null, Modifier.size(34.dp))
         Text(
-            AccountStrings.appName,
+            site ?: AccountStrings.appName,
             color = Ink,
             fontFamily = Face,
-            fontSize = 23.sp,
+            fontSize = if (site == null) 23.sp else 18.sp,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = (-1).sp,
+            letterSpacing = if (site == null) (-1).sp else 0.sp,
+            maxLines = if (site == null) Int.MAX_VALUE else 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -580,7 +601,7 @@ private fun FieldModel.Login(typing: Boolean, insets: SignInInsets) {
         if (!typing) Link(SignInStrings.changeEmail, Icons.Default.Edit) { back() }
     }
     if (!typing) {
-        Link(SignInStrings.missingCode, Icons.Default.Info) { help = !help }
+        Link(SignInStrings.missingCode, Icons.Default.Info, expanded = help) { help = !help }
         if (help) {
             Copy(SignInStrings.checkInvite)
             Action(SignInStrings.emailAdmin, false) {

@@ -408,6 +408,10 @@ struct FieldScreen: View {
         .fullScreenCover(item: $gallery) { selection in
             EvidenceViewer(workspace: workspace, source: selection) { gallery = nil }
         }
+        .sensoryFeedback(.success, trigger: m.reportDelivered) { _, delivered in delivered }
+        .onChange(of: m.copyResult?.announcement) { _, message in
+            if let message { UIAccessibility.post(notification: .announcement, argument: message) }
+        }
         .onChange(of: workspace.epoch) { _, _ in gallery = nil }
         .onChange(of: m.record.id) { _, id in
             if id.isEmpty || id != route.id { gallery = nil }
@@ -518,6 +522,7 @@ struct FieldScreen: View {
             ForEach(tabs.indices, id: \.self) { index in
                 let item = tabs[index]
                 let selected = item.0 == route.page
+                let shape = RoundedRectangle(cornerRadius: 16)
                 Button {
                     m.go(item.0)
                 } label: {
@@ -526,10 +531,11 @@ struct FieldScreen: View {
                         Text(item.0.title).font(.custom("Geist-SemiBold", size: 13))
                             .lineLimit(1).minimumScaleFactor(0.8).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     }.padding(.vertical, 9).frame(maxWidth: .infinity, minHeight: 60)
-                        .foregroundStyle(item.0 == .new ? Color.white : selected ? .onSecondary : .muted)
-                        .background(
-                            item.0 == .new ? Color.cobalt : selected ? .sky : .white,
-                            in: RoundedRectangle(cornerRadius: 16))
+                        .foregroundStyle(item.0 == .new ? Color.cobalt : selected ? .onSecondary : .muted)
+                        .background(selected ? Color.sky : .white, in: shape)
+                        .overlay {
+                            if item.0 == .new { shape.strokeBorder(Color.cobalt, lineWidth: 1.5) }
+                        }
                 }.accessibilityLabel(item.0.title).accessibilityAddTraits(selected ? .isSelected : [])
             }
         }.padding(7).overlay(alignment: .top) { Divider() }
@@ -560,7 +566,7 @@ struct FieldScreen: View {
                 .keyboardType(
                     name == "email"
                         ? .emailAddress
-                        : name == "code"
+                        : name == "code" || name == "update_by"
                             ? .numberPad
                             : name.hasPrefix("qty") || name.hasPrefix("charged") || name.hasPrefix("recovered")
                                 ? .decimalPad : .default
@@ -577,7 +583,11 @@ struct FieldScreen: View {
                 .padding(14)
                 .accessibilityLabel(label).accessibilityIdentifier(name)
                 .accessibilityHint(problem ?? hint)
-                if route.searchInput(name) && !value.wrappedValue.isEmpty {
+                if name == "update_by" {
+                    PlanCalendarButton(value: value) {
+                        PlanCalendar(value.wrappedValue, data.obj("pending"), m.companyDay())
+                    }
+                } else if route.searchInput(name) && !value.wrappedValue.isEmpty {
                     Button {
                         set(name, "")
                         focus = name
@@ -590,7 +600,7 @@ struct FieldScreen: View {
             .frame(minHeight: 55).background(Color.white, in: RoundedRectangle(cornerRadius: 14))
             .overlay(
                 RoundedRectangle(cornerRadius: 14).stroke(
-                    problem != nil ? Color.red : focus == name ? Color.cobalt : .strongBorder,
+                    problem != nil ? Color.danger : focus == name ? Color.cobalt : .strongBorder,
                     lineWidth: focus == name ? 2 : 1))
             if let problem {
                 copy(problem, .danger, 15, true)
@@ -678,7 +688,7 @@ struct FieldScreen: View {
             ) { m.login() }
         }
         if focus == nil {
-            link(SignInStrings.missingCode, "questionmark.circle") { signInHelp.toggle() }
+            link(SignInStrings.missingCode, "questionmark.circle", expanded: signInHelp) { signInHelp.toggle() }
             if signInHelp {
                 copy(
                     SignInStrings.checkInvite

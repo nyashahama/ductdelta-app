@@ -25,6 +25,8 @@ TOKENS = (
     ("dangerOnNavy", "DangerOnNavy", "FFACA8"),
     ("navy", "Navy", "121929"),
     ("accentMint", "Mint", "91F5D0"),
+    ("meterBlue", "MeterBlue", "97B7FF"),
+    ("meterAmber", "MeterAmber", "FFBB61"),
     ("strongBorder", "StrongBorder", "707A8B"),
 )
 
@@ -63,12 +65,35 @@ class NativeThemeTests(unittest.TestCase):
                 ("onSecondary", "white"), ("onSecondary", "mist"), ("ink", "sky"), ("muted", "sky"),
                 ("safetyText", "safetySurface"), ("danger", "dangerSurface"), ("white", "danger"), ("danger", "mist"),
                 ("dangerOnNavy", "navy"),
+                ("meterBlue", "navy"), ("meterAmber", "navy"),
                 ("white", "navy"), ("accentMint", "navy"), ("sky", "navy"), ("strongBorder", "white"),
             ):
                 with self.subTest(platform=platform, foreground=foreground, background=background):
                     self.assertTrue(palette.get(foreground) and palette.get(background))
                     target = 3 if foreground == "strongBorder" else 7
                     self.assertGreaterEqual(contrast(palette[foreground], palette[background]), target)
+
+    def test_meter_uses_backspace_for_one_digit_corrections(self):
+        swift = (IOS / "Instrument.swift").read_text()
+        kotlin = (ANDROID / "Instrument.kt").read_text()
+        self.assertIn('Image(systemName: "delete.left")', swift)
+        self.assertIn("painterResource(R.drawable.backspace)", kotlin)
+        for source in (swift, kotlin):
+            self.assertIn("ReadingStrings.delete", source)
+
+    def test_new_job_stays_distinct_from_the_filled_visit_action(self):
+        swift = (IOS / "DuctDeltaApp.swift").read_text().split("var tabBar: some View", 1)[1].split("func input(", 1)[0]
+        android = (ANDROID / "FieldNavigation.kt").read_text().split("fun FieldModel.FieldTabs(", 1)[1]
+        self.assertIn("strokeBorder(Color.cobalt", swift)
+        self.assertIn("border(1.5.dp, Blue, rounded)", android)
+        self.assertIn(".background(selected ? Color.sky : .white", swift)
+        self.assertIn(".background(if (active) Sky else White", android)
+
+    def test_date_dialog_uses_the_workspace_accent(self):
+        from xml.etree import ElementTree
+        resource = NATIVE / "android/app/src/main/res/values/calendar.xml"
+        style = ElementTree.parse(resource).find("style[@name='FieldCalendar']")
+        self.assertEqual(style.find("item[@name='android:colorAccent']").text, "#193FCD")
 
     def test_default_headings_on_secondary_panels(self):
         # Job, visit and handoff panels all use the default kicker on sky.

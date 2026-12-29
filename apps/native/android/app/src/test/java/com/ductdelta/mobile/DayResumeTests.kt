@@ -37,6 +37,7 @@ class DayResumeTests {
         val work = service.restore()
         val next = requireNotNull(work.dayResume(job, visit, ""))
         assertEquals("WO-5 · Grove", next.title)
+        assertEquals("Grove", next.siteTitle)
         assertEquals(Route(Page.VISIT, "v", "j"), next.action.route)
         assertNull(work.dayResume(job, obj(), ""))
         assertNull(work.dayResume(job, visit.adding(obj("status" to "closed")), ""))

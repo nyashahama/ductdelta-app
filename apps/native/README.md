@@ -342,6 +342,28 @@ The server then retires the running version. Both clients must show the
 verified change and draft counts after an offline restart, keep job details
 private, and reopen the original queue after a successful access check.
 
+### Review both platforms
+
+Download and extract the **phone-review** artifact from a successful
+Native mobile run. Open `review-ios-screens-36.html` in the extracted
+folder. Keep the PNG directories beside it. The other indexes pair the
+compact iPhone and Android 8, 15 and 16. Click an image to check it at
+native size. Each index works offline.
+
+Compare the active visit, safety stop, meter correction, report handoff,
+and enlarged text. Verify that both phones show the same next action,
+units, warnings and delivery state. The job, manual and enlarged-text
+captures have different numbers on each platform. The index pairs them
+by meaning and labels any missing counterpart. It cannot judge visual quality.
+
+To rebuild the index from the individual artifacts, extract them into
+one folder with a subdirectory per artifact and run from the repository root.
+
+```sh
+python3 apps/native/checks/review.py /path/to/captures
+python3 apps/native/checks/review.py /path/to/captures --compact --api 26
+```
+
 ### Validate an unsigned build
 
 Run `just native-android-release-check` and, on macOS, `just native-ios-release-check`.

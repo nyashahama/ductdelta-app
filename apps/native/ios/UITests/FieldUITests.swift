@@ -588,6 +588,10 @@ final class FieldUITests: XCTestCase {
         tap("Save edits")
         let alert = app.alerts["Save edits?"]
         XCTAssertTrue(alert.waitForExistence(timeout: 30))
+        if suffix == "at filter" {
+            XCTAssertTrue(alert.buttons["Save edits"].isHittable)
+            capture("110-report-review")
+        }
         alert.buttons["Save edits"].tap()
     }
 
@@ -802,6 +806,16 @@ final class FieldUITests: XCTestCase {
         tap("Leave a follow-up")
         XCTAssertTrue(app.staticTexts["Why is this open?"].waitForExistence(timeout: 30))
         capture("08-follow-up")
+        _ = reveal("Choose update date")
+        touchTarget("Choose update date").tap()
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 15))
+        capture("109-update-date")
+        tap("Cancel")
+        XCTAssertTrue(app.buttons["Choose update date"].waitForExistence(timeout: 15))
+        let due = app.textFields["update_by"]
+        XCTAssertTrue(due.waitForExistence(timeout: 5))
+        let savedDate = due.value as? String ?? ""
+        XCTAssertTrue(savedDate.isEmpty || savedDate == due.placeholderValue)
         tap("Back")
         tap("Aero · AR-48 · A1452")
         XCTAssertTrue(app.buttons["View report"].waitForExistence(timeout: 30))
@@ -825,7 +839,22 @@ final class FieldUITests: XCTestCase {
         tap("View report")
         XCTAssertTrue(reveal(app.staticTexts["After · 54 °F"].firstMatch).waitForExistence(timeout: 30))
         capture("10-report")
+        XCTAssertFalse(app.staticTexts["Report synced"].exists, "Opening a past report is not a save")
         XCTAssertTrue(reveal(app.staticTexts["FL-12 · Quantity 1"].firstMatch).waitForExistence(timeout: 10))
+        ready(reveal("Copy customer update"), "Customer copy")
+        XCTAssertFalse(app.buttons["Copy office notes"].exists)
+        capture("107-customer-update")
+        touchTarget("Copy customer update").tap()
+        let customerCopied = app.staticTexts["Customer update copied"].firstMatch
+        XCTAssertTrue(customerCopied.waitForExistence(timeout: 15))
+        let office = reveal("Office notes")
+        ready(office, "Office notes")
+        office.tap()
+        ready(reveal("Copy office notes"), "Office copy")
+        capture("108-office-notes")
+        touchTarget("Copy office notes").tap()
+        XCTAssertTrue(app.staticTexts["Office notes copied"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertFalse(customerCopied.exists)
         tap("Visit log")
         XCTAssertTrue(app.staticTexts["Can’t reach it"].firstMatch.waitForExistence(timeout: 30))
         let skipNote = app.staticTexts["Locked door to PANEL_A."].firstMatch

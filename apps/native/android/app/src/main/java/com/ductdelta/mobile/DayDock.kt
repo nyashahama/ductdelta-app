@@ -121,8 +121,9 @@ fun FieldModel.DayDock(inList: Boolean = false) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun FieldModel.ActiveDay(job: Record) {
+fun FieldModel.ActiveDay(job: Record, label: WorkLabel?) {
     val unit = job.obj("asset")
     val identity = visitUnit(unit)
     val overview = dayAction
@@ -155,14 +156,11 @@ fun FieldModel.ActiveDay(job: Record) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (identity.caption.isNotEmpty())
-                Copy(
-                    identity.caption,
-                    Sky,
-                    15,
-                    true,
-                    Modifier.clearAndSetSemantics { contentDescription = identity.spoken },
-                )
+            val context = dayContext(job, label, includeAddress = false)
+            if (context.isNotEmpty()) {
+                val spoken = dayContext(job, label, includeAddress = false, spoken = true)
+                Copy(context, Sky, 15, true, Modifier.clearAndSetSemantics { contentDescription = spoken })
+            }
         }
         if (overview != null) {
             if (overview.stopped) Alert(DayStrings.safetyStop, true)
@@ -188,8 +186,21 @@ fun FieldModel.ActiveDay(job: Record) {
             Copy(DayStrings.visitUnavailable, White, 15)
             Action(DayStrings.retryVisit, false) { dayGeneration++ }
         }
-        Copy(job.str("reported_fault").take(140), White, 16)
-        Copy(unit.str("site_address"), Sky, 15)
-        workspace.manuals.state.summary(unit)?.let { Copy(DayStrings.manual(it), Sky, 14) }
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            val issue = singleLine(job.str("reported_fault"))
+            if (issue.isNotEmpty())
+                Text(
+                    issue, color = White, fontFamily = Face, fontSize = 16.sp, lineHeight = 22.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Copy(singleLine(unit.str("site_address")), Sky, 14)
+                workspace.manuals.state.summary(unit)?.let { Copy(DayStrings.manual(it), Sky, 14) }
+            }
+        }
     }
 }

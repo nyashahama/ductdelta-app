@@ -23,6 +23,17 @@ fun planDate(text: String): String? {
     else runCatching { LocalDate.parse(date).toString() }.getOrNull()
 }
 
+// Interpret dates as company calendar days, never as instants in the phone's time zone.
+data class PlanCalendar(val minimum: LocalDate, val selection: LocalDate)
+
+fun planCalendar(draft: String, plan: Record, today: String): PlanCalendar {
+    val first = LocalDate.parse(today)
+    val expired = if (plan.flag("overdue")) planDate(plan.str("update_by")) else null
+    val minimum = expired?.let { maxOf(first, LocalDate.parse(it).plusDays(1)) } ?: first
+    val selection = planDate(draft)?.let { LocalDate.parse(it) } ?: minimum
+    return PlanCalendar(minimum, maxOf(minimum, selection))
+}
+
 // Only an explicit null means the visit is awaiting identification. A missing
 // or malformed unit must never confirm a draft with an empty route context.
 private fun planUnit(job: Record): String? {

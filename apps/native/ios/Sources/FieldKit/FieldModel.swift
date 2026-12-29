@@ -124,6 +124,7 @@ final class FieldModel {
         if !transferProgress.isEmpty { operation?.cancel() }
     }
     var busy = false
+    private(set) var reportDelivered = false
     var notice = ""
     var error = ""
     var signedIn = false
@@ -283,6 +284,7 @@ final class FieldModel {
         busy = true
         error = ""
         notice = ""
+        reportDelivered = false
         operation = Task {
             defer {
                 operation = nil
@@ -325,6 +327,7 @@ final class FieldModel {
     }
 
     private func reset() {
+        reportDelivered = false
         dayCheck = nil
         photo = PhotoReview()
         preferredDayJob = ""
@@ -1249,6 +1252,10 @@ final class FieldModel {
                 ? MediaStrings.waiting : SyncStrings.saved
         let receipt = destination.page == .report ? waiting.first.map { Route(.sync, $0.id) } : nil
         try await open(receipt ?? destination, replace: true)
+        if route == destination, deliveredReport(route, record, rows, waiting: !waiting.isEmpty) {
+            notice = ""
+            reportDelivered = true
+        }
     }
 
     func submit(_ row: Record, _ destination: Route? = nil) {

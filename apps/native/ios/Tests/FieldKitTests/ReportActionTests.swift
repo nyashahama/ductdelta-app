@@ -3,6 +3,23 @@ import XCTest
 @testable import FieldKit
 
 final class ReportActionTests: XCTestCase {
+    func testFinalReviewKeepsWarningsFirstAndPrivateDetailsOut() {
+        let fields = [
+            "root_cause": "Loose\nconnector", "action": String(repeating: "🔧", count: 120),
+            "notes": "internal", "result": "unverified", "restored": "stale", "unverified": "No access",
+        ]
+        let summary = repairReview(fields, "Safety warning")
+        XCTAssertTrue(summary.hasPrefix("Safety warning\n\n"))
+        XCTAssertTrue(summary.contains("Loose connector"))
+        XCTAssertTrue(summary.contains("…"))
+        XCTAssertTrue(summary.contains(ReportStrings.unverified))
+        XCTAssertTrue(summary.contains("No access"))
+        XCTAssertFalse(summary.contains("internal"))
+        XCTAssertFalse(summary.contains("stale"))
+        XCTAssertEqual(repairReview([:], "Check"), "Check")
+        XCTAssertTrue(repairReview(["result": "restored"], "Check").contains(ReportStrings.restored))
+    }
+
     let data: Record = ["id": "job", "asset_id": "unit", "version": 6]
     let edit = Route(.edit, "job", "unit", 6)
     let repair = Route(.repair, "job", "unit", 6)

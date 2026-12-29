@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -143,7 +144,7 @@ fun FieldModel.Library() {
     }
     val model = libraryModel
     if (route.id.isEmpty()) {
-        Heading(Page.LIBRARY.title, 34)
+        Heading(Page.LIBRARY.title, 30)
         UnsentReports()
     }
     val title =
@@ -158,16 +159,32 @@ fun FieldModel.Library() {
         val coverage = state.coverage(ids.mapNotNull { state.index.byID[it] })
         val active = shelf.isDownloading(model)
         if (model in shelf.stale && !active) Alert(ManualStrings.stale)
-        if (ids.isNotEmpty()) Copy(coverage.summary)
+        if (coverage.summary.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(
+                    if (coverage.needsDownload) Icons.Default.Refresh else Icons.Default.Info,
+                    null, Modifier.size(20.dp), tint = Muted,
+                )
+                Copy(coverage.summary, Muted, 15)
+            }
+        }
         val unit =
             if (route.id.isEmpty()) shelf.assigned.firstOrNull { it.model == model }
             else workspace.linkedManual(route)
-        if (active) Copy(ManualStrings.updating, Blue, 15, true)
-        else if (unit != null)
+        if (active) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(Modifier.size(18.dp), color = Blue, strokeWidth = 2.dp)
+                Copy(ManualStrings.updating, Blue, 15, true)
+            }
+        } else if (unit != null)
             Action(
                 if (model in shelf.stale || coverage.needsDownload) ManualStrings.retryDownload
                 else ManualStrings.update,
-                false,
+                primary = false,
+                icon = Icons.Default.Refresh,
             ) {
                 saveManuals(unit)
             }
@@ -315,6 +332,7 @@ private fun FieldModel.ModelPicker(title: String) {
         title.ifEmpty { ManualStrings.allModels },
         Icons.Default.Build,
         if (open) ManualStrings.hideFilters else ManualStrings.filterByEquipment,
+        expanded = open,
     ) {
         set("selectModel", if (open) "" else "yes")
     }
@@ -438,7 +456,10 @@ private fun FieldModel.ReferenceRows(rows: List<Record>, model: String, inBook: 
                     go(Page.DOCUMENT, page, model)
                 }
             ) {
-                Heading(label.title, 18)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { Heading(label.title, 18) }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Muted)
+                }
                 Kicker(label.locator)
                 if (label.source.isNotEmpty()) Copy(label.source, Ink, 16, true)
                 Copy(

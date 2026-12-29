@@ -1,11 +1,70 @@
 package com.ductdelta.mobile
 
+import android.app.DatePickerDialog
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List as EvidenceList
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.KeyboardType
+import java.time.LocalDate
+import java.time.ZoneId
+
+@Composable
+private fun FieldModel.PlanDateField(plan: Record) {
+    val context = LocalContext.current
+    val focus = LocalFocusManager.current
+    var calendar by remember(route) { mutableStateOf<PlanCalendar?>(null) }
+    Input(
+        "update_by", PlanStrings.date, PlanStrings.dateHint,
+        keyboard = KeyboardType.Number,
+        accessory = {
+            IconButton(
+                onClick = {
+                    focus.clearFocus()
+                    calendar = planCalendar(field("update_by"), plan, companyDay())
+                },
+                enabled = !busy,
+            ) { Icon(Icons.Default.DateRange, PlanStrings.calendar, tint = Blue) }
+        },
+        onDone = {},
+    )
+    calendar?.let { dates ->
+        val calendarDialog = remember(context, dates) {
+            val initial = dates.selection
+            val dialog = DatePickerDialog(
+                context, R.style.FieldCalendar,
+                { _, year, month, day ->
+                    if (!busy) set("update_by", LocalDate.of(year, month + 1, day).toString())
+                },
+                initial.year, initial.monthValue - 1, initial.dayOfMonth,
+            )
+            // Android expects local milliseconds for the bounds, but the chosen
+            // year, month and day are already in company time.
+            val device = ZoneId.systemDefault()
+            val picker = dialog.datePicker
+            val initialMillis = initial.atStartOfDay(device).toInstant().toEpochMilli()
+            if (initialMillis > picker.maxDate) picker.maxDate = initialMillis
+            picker.minDate = dates.minimum.atStartOfDay(device).toInstant().toEpochMilli()
+            picker.updateDate(initial.year, initial.monthValue - 1, initial.dayOfMonth)
+            dialog
+        }
+        DisposableEffect(calendarDialog) {
+            calendarDialog.setOnDismissListener { calendar = null }
+            calendarDialog.show()
+            onDispose {
+                calendarDialog.setOnDismissListener(null)
+                calendarDialog.dismiss()
+            }
+        }
+        DimWorkspace(calendarDialog.window)
+    }
+}
 
 private fun peopleChoices(people: Collection<Record>): List<Pair<String, String>> {
     val names = people.groupingBy { it.str("name") to it.str("role") }.eachCount()
@@ -36,6 +95,13 @@ private fun sameQuestion(receipt: Record, row: Record) =
         row.str(it).isNotEmpty() && receipt.str(it) == row.str(it)
     }
 
+// Offer manual selection only after a verified clipboard write failed for this message.
+@Composable
+fun FieldModel.HandoffText(text: String, target: CopyTarget) {
+    if (copyResult?.allowsSelection(target) == true) SelectionContainer { Copy(text, Ink) }
+    else Copy(text, Ink)
+}
+
 @Composable
 fun FieldModel.PlanSummary(state: Record) {
     val plan = state.obj("pending")
@@ -56,11 +122,10 @@ fun FieldModel.PlanSummary(state: Record) {
                 update != null
         ) {
             Heading(PlanStrings.customerUpdate, 20)
-            if (copyResult?.selectUpdate == true) SelectionContainer { Copy(update, Ink) }
-            else Copy(update, Ink)
+            HandoffText(update, CopyTarget.FOLLOW_UP)
             Copy(PlanStrings.reviewSharing, size = 15)
-            Action(PlanStrings.copy, false) { recheckPlan(state) { copyLocally(context, it) } }
-            copyResult?.messageFor(CopyTarget.FOLLOW_UP)?.let { Copy(it, Ink, 16, true) }
+            Action(PlanStrings.copy, enabled = !busy) { recheckPlan(state) { copyLocally(context, it) } }
+            copyResult?.messageFor(CopyTarget.FOLLOW_UP)?.let { CopyStatus(it) }
         } else {
             Heading(result, 20)
             Copy(plan.str("summary"), Ink)
@@ -93,6 +158,7 @@ private fun FieldModel.Message(row: Record) {
         } else if (row.str("status") == "ended") Copy(LeadStrings.ended)
         else if (row.str("status") == "answered" && row.str("reply").isNotBlank()) {
             val time = leadTime(row.str("answered_at"), zone, sent)
+            HorizontalDivider(color = Border)
             Kicker(LeadStrings.replyFrom(row.str("recipient_name"), time))
             SelectionContainer { Copy(row.str("reply"), Ink, 17, true) }
         } else if (route.page == Page.HELP && openQuestion(row)) {
@@ -168,7 +234,8 @@ private fun FieldModel.AskLead() {
                 Confirm(
                     LeadStrings.cancel,
                     LeadStrings.cancelQuestion(latest.str("recipient_name")),
-                    true,
+                    dangerous = true,
+                    primary = false,
                 ) {
                     perform {
                         val receipt =
@@ -429,13 +496,18 @@ private fun FieldModel.FollowUp() {
         Options(peopleChoices(record.rows("owners")), owner) { if (!busy) set("owner_id", it) }
         if (record.rows("owners").none { it.id == owner }) Alert(PlanStrings.chooseActiveOwner)
     }
-    Input("update_by", PlanStrings.date, PlanStrings.dateHint)
-    planDate(field("update_by"))?.let { dateProblem(it, plan, companyDay()) }?.let { Alert(it) }
+    PlanDateField(plan)
+    val dateValue = planDate(field("update_by"))
+    dateValue?.let { dateProblem(it, plan, companyDay()) }?.let { Alert(it) }
+    val focus = LocalFocusManager.current
     Options(
         listOf(companyDay() to PlanStrings.today, companyDay(1) to PlanStrings.tomorrow),
-        field("update_by"),
+        dateValue.orEmpty(),
     ) {
-        if (!busy) set("update_by", it)
+        if (!busy) {
+            focus.clearFocus()
+            set("update_by", it)
+        }
     }
     Copy(PlanStrings.dateHelp(zone.id))
     if (offline) Action(PlanStrings.saveDraft, enabled = !busy) { if (flush()) back() }

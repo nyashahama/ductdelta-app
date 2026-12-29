@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -29,8 +30,15 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+val MeterVerdict.tint: Color
+    get() = when (this) {
+        MeterVerdict.REFERENCE -> MeterBlue
+        MeterVerdict.WITHIN -> Mint
+        MeterVerdict.OUTSIDE -> MeterAmber
+    }
+
 @Composable
-private fun ScaleMarks(scale: MeterScale, dial: Boolean) {
+fun ScaleMarks(scale: MeterScale, dial: Boolean) {
     val low = scale.position(scale.target - (scale.tolerance ?: 0.0))
     val high = scale.position(scale.target + (scale.tolerance ?: 0.0))
     Canvas(Modifier.fillMaxWidth().height(if (dial) 80.dp else 21.dp)) {
@@ -42,9 +50,17 @@ private fun ScaleMarks(scale: MeterScale, dial: Boolean) {
             return center +
                 Offset(cos(radians).toFloat(), sin(radians).toFloat()) * (radius - inset)
         }
+        // Narrow tolerances can fall entirely between ticks.
+        if (high > low) {
+            for (segment in 0 until 32) {
+                val a = low + (high - low) * segment / 32
+                val b = low + (high - low) * (segment + 1) / 32
+                drawLine(Mint, point(a, 2.dp.toPx()), point(b, 2.dp.toPx()), 3.dp.toPx(), StrokeCap.Round)
+            }
+        }
         for (tick in 0..50) {
             val index = tick / 50f
-            val inRange = index in low..high
+            val inRange = scale.tolerance != null && index in low..high
             val major = tick % 5 == 0
             drawLine(
                 if (inRange) Mint else if (major) White else Color(0xFF8190AA),
@@ -54,13 +70,19 @@ private fun ScaleMarks(scale: MeterScale, dial: Boolean) {
                 StrokeCap.Round,
             )
         }
-        drawCircle(Mint, 3.dp.toPx(), point(scale.position(scale.target), 16.dp.toPx()))
+        val target = point(scale.position(scale.target), 16.dp.toPx())
+        drawCircle(if (scale.tolerance == null) MeterBlue else Mint, 3.dp.toPx(), target)
         scale.reading?.let { reading ->
             val position = scale.position(reading)
-            val color = if (scale.outside) Color(0xFFFFBB61) else Color(0xFF97B7FF)
+            val color = scale.verdict.tint
             val base = if (dial) center else point(position, size.height - 5.dp.toPx())
-            drawLine(color, base, point(position, 2.dp.toPx()), 3.dp.toPx(), StrokeCap.Round)
+            // Separate the needle from a matching tick or band.
+            val tip = point(position, 3.dp.toPx())
+            drawLine(Navy, base, tip, 6.dp.toPx(), StrokeCap.Round)
+            drawCircle(Navy, 5.dp.toPx(), base)
+            drawLine(color, base, tip, 3.dp.toPx(), StrokeCap.Round)
             drawCircle(color, 4.dp.toPx(), base)
+            drawCircle(Navy, 1.5.dp.toPx(), base)
         }
     }
 }
@@ -145,13 +167,10 @@ private fun MeterRange(
     help: Boolean,
 ) {
     val range = ReadingStrings.expected(scale.expected(label))
-    val comparison = correction?.hint ?: scale.comparison(label)
-    val color =
-        when {
-            correction != null -> DangerOnNavy
-            scale.outside -> Color(0xFFFFCE88)
-            else -> Mint
-        }
+    val comparison = correction?.hint ?:
+        if (scale.tolerance == null && scale.reading != null) ReadingStrings.reference
+        else scale.comparison(label)
+    val color = if (correction != null) DangerOnNavy else scale.verdict.tint
     if (help) {
         Copy(range, Sky, 15)
         Copy(comparison, color, 16, true)
@@ -362,7 +381,7 @@ fun FieldModel.Reading(card: Record) {
             }
             IconButton({ changeValue(field("reading").dropLast(1)) }, enabled = raw.isNotEmpty()) {
                 Icon(
-                    Icons.Default.Clear,
+                    painterResource(R.drawable.backspace),
                     ReadingStrings.delete,
                     tint = if (raw.isEmpty()) Muted else Blue,
                 )

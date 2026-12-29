@@ -27,6 +27,25 @@ def app_nodes(nodes):
     return [node for node in nodes if node.get("package") == package]
 
 
+def wait_for_clipboard(shell, pause):
+    """Wait for the Android 13+ clipboard preview to leave the next tap target."""
+    if int(shell("getprop ro.build.version.sdk").strip()) < 33:
+        return
+    # UIAutomator still exposes the underlying app's buttons. Only inspect
+    # current window titles, never the clipboard or historical focus records.
+    clear = 0
+    for _ in range(40):
+        titles = re.findall(r"^\s*Window #\d+\s+Window\{([^}\n]+)\}", shell("dumpsys window windows"), re.M)
+        if any(package in title for title in titles) and not any("clipboard" in title.lower() for title in titles):
+            clear += 1
+            if clear == 2:
+                return
+        else:
+            clear = 0
+        pause(0.3)
+    raise AssertionError("The Android clipboard preview did not clear over the app")
+
+
 def decline_microphone(nodes):
     """Only the negative action on DuctDelta's recording prompt."""
     controllers = {"com.android.packageinstaller", "com.google.android.packageinstaller",
@@ -144,6 +163,7 @@ def day_rail(nodes, density):
     tabs = ("Day", "Library", "Profile", "New job")
     names = (*tabs, "Continue visit", "Choose job", "Open profile")
     heading = None
+    sites = []
     buttons = {}
     regions = []
     for node in app_nodes(nodes):
@@ -154,6 +174,8 @@ def day_rail(nodes, density):
             regions.append(bounds)
         if node.get("text") == "Your day":
             heading = bounds
+        if node.get("text") == "Civic Center":
+            sites.append(bounds)
         if node.get("enabled") != "true":
             continue
         for child in node.iter("node"):
@@ -182,6 +204,11 @@ def day_rail(nodes, density):
     if any(a[3] > b[1] for a, b in zip(rail, rail[1:])):
         return False
     edge = max(b[2] for b in rail)
+    # The work card starts below the fold. Require a visible site in the
+    # header, separate from the pinned action’s accessibility description.
+    if not any(edge <= x and end - x >= 2 * minimum and 0 <= y < bottom <= heading[1]
+               and bottom - y >= minimum / 2 for x, y, end, bottom in sites):
+        return False
     # Two lines of a 16 sp warning at 200% type need about 77 dp.
     return any(edge <= x <= left < right <= end and y < bottom <= top
                and bottom - y >= round(80 * density / 160)

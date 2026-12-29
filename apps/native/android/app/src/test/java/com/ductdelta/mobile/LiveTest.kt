@@ -226,19 +226,17 @@ class LiveTest {
                     "parts_used" to JSONArray(),
                     "refrigerant" to JSONArray(),
                 )
-            restored.enqueue(
-                listOf(
-                    change(
-                        offlineJob,
-                        "/jobs/$offlineJob/close",
-                        obj(
-                            "fix_record" to localFix,
-                            "expected_asset_id" to offlineUnit,
-                            "expected_fix_count" to 0,
-                        ),
-                    )
+            val jobClose =
+                change(
+                    offlineJob,
+                    "/jobs/$offlineJob/close",
+                    obj(
+                        "fix_record" to localFix,
+                        "expected_asset_id" to offlineUnit,
+                        "expected_fix_count" to 0,
+                    ),
                 )
-            )
+            restored.enqueue(listOf(jobClose))
             assertNull(restored.firstUnitRepairRoute(order))
             restored.syncFieldChanges()
             assertTrue(
@@ -385,9 +383,13 @@ class LiveTest {
                     "fault_codes" to JSONArray(),
                     "refrigerant" to JSONArray(),
                 )
-            submit(change(visit, "$path/close", obj("fix_record" to fix)))
+            val guidedClose = change(visit, "$path/close", obj("fix_record" to fix))
+            submit(guidedClose)
             val report = restored.get("/fix-records/$fixID")
             assertEquals(diagnosis, report.str("job_id"))
+            assertTrue(deliveredReport(Route(Page.REPORT, fixID), report, listOf(guidedClose), waiting = false))
+            val direct = restored.get("/fix-records/${localFix.id}")
+            assertTrue(deliveredReport(Route(Page.REPORT, localFix.id), direct, listOf(jobClose), waiting = false))
             assertEquals("restored", report.str("service_result"))
             val source = restored.get(path)
             val reopened = requireNotNull(repairReading(source, specs))

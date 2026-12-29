@@ -9,19 +9,20 @@ struct RepairChart: View {
         let maximum = max(
             abs(source.before), abs(after ?? 0), abs(range?.target ?? 0) + (range?.tolerance ?? 0), 0.001)
         let signed = source.before < 0 || (after ?? 0) < 0
-        let outside = range?.outside == true
+        let tint = range?.verdict.tint ?? .meterBlue
         panel(.navy) {
             kicker(ReadingStrings.repairCheck(source.card.int("step")), .accentMint)
             heading(source.title, 21, .white)
-            bar(ReadingStrings.before, source.before, maximum, signed, Color(rgb: 0xFFBB61))
+            bar(ReadingStrings.before, source.before, maximum, signed, .meterBlue)
             if let after {
-                bar(ReadingStrings.after, after, maximum, signed, outside ? Color(rgb: 0xFFBB61) : .accentMint)
+                bar(ReadingStrings.after, after, maximum, signed, tint)
             }
             if let range {
                 copy(ReadingStrings.expected(range.expected(source.spec.label)), .white, 15)
                 if after != nil {
                     copy(
-                        range.comparison(source.spec.label), outside ? Color(rgb: 0xFFBB61) : .accentMint, 16, true)
+                        range.tolerance == nil ? ReadingStrings.reference : range.comparison(source.spec.label),
+                        tint, 16, true)
                 }
             }
         }
@@ -75,29 +76,57 @@ extension FieldScreen {
 
     @ViewBuilder var reportActions: some View {
         let messages = ReportHandoff(data, m.evidence)
-        heading(OfficeStrings.notesTitle)
-        if let office = messages.text(customer: false, offline: workspace.offline) {
-            copy(office).textSelection(.enabled)
-            action(ReportStrings.copyOffice, primary: false, symbol: "doc.on.doc") {
-                m.copyReport(customer: false) { copyLocally($0) }
+        if let update = messages.text(customer: true, offline: workspace.offline) {
+            panel(.mist) {
+                heading(PlanStrings.customerUpdate, 21)
+                handoffText(update, .customer, m.copyResult)
+                copy(PlanStrings.reviewSharing, .muted, 15)
+                action(PlanStrings.copy, symbol: "doc.on.doc") {
+                    m.copyReport(customer: true) { copyLocally($0) }
+                }
+                if let message = m.copyResult?.message(for: .customer) {
+                    copy(message, .onSecondary, 16, true)
+                }
             }
-            if let message = m.copyResult?.message(for: .office) { copy(message, .cobalt, 16, true) }
+        } else {
+            heading(PlanStrings.customerUpdate, 21)
+            if messages.current == false {
+                copy(OfficeStrings.earlier)
+            } else if workspace.offline {
+                copy(OfficeStrings.reconnect)
+            } else {
+                copy(OfficeStrings.unverifiedVisit)
+            }
+        }
+        if let office = messages.text(customer: false, offline: workspace.offline) {
+            OfficeNotes(text: office, model: m).id([data.id, String(data.int("version"))])
         } else {
             copy(OfficeStrings.unavailable)
         }
-        heading(PlanStrings.customerUpdate)
-        if let update = messages.text(customer: true, offline: workspace.offline) {
-            copy(update).textSelection(.enabled)
-            action(PlanStrings.copy, primary: false, symbol: "doc.on.doc") {
-                m.copyReport(customer: true) { copyLocally($0) }
+    }
+}
+
+// Keep private details out of the customer preview, including at large type.
+private struct OfficeNotes: View {
+    let text: String
+    let model: FieldModel
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            link(OfficeStrings.notesTitle, "doc.text", expanded: expanded) {
+                expanded.toggle()
+                if !expanded { model.copyResult = nil }
             }
-            if let message = m.copyResult?.message(for: .customer) { copy(message, .cobalt, 16, true) }
-        } else if messages.current == false {
-            copy(OfficeStrings.earlier)
-        } else if workspace.offline {
-            copy(OfficeStrings.reconnect)
-        } else {
-            copy(OfficeStrings.unverifiedVisit)
+            if expanded {
+                handoffText(text, .office, model.copyResult)
+                action(ReportStrings.copyOffice, primary: false, symbol: "doc.on.doc") {
+                    model.copyReport(customer: false) { copyLocally($0) }
+                }
+                if let feedback = model.copyResult?.message(for: .office) {
+                    copy(feedback, .onSecondary, 16, true)
+                }
+            }
         }
     }
 }

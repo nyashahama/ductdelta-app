@@ -13,6 +13,40 @@ final class WorkLabelsTests: XCTestCase {
         ["id": id, "opened_at": opened, "external_ref": "WO-1050", "asset": unit]
     }
 
+    func testDayContextExpandsOnlyAmbiguousCalls() {
+        let first = job("one")
+        let other = job("two").adding(["asset": unit.adding(["site_address": "99 Grove Street"])])
+        let single = workLabels([first], zone)["one"]!
+        XCTAssertEqual(dayContext(first, single), "AR-48 · S/N A1452")
+        let pair = workLabels([first, other], zone)
+        XCTAssertEqual(dayContext(first, pair["one"]), "32 Grove Street · Aero AR-48 · S/N A1452")
+        let same = workLabels([first, job("two")], zone)
+        XCTAssertTrue(dayContext(first, same["one"]).contains("01:35:12 · 1 of 2"))
+    }
+
+    func testDifferentOrderNumbersDoNotHideMatchingSitesOrSerialSuffixes() {
+        func order(_ id: String, _ street: String, _ prefix: String, _ second: String) -> Record {
+            let asset = unit.adding(["site_address": street, "serial": prefix + "-123456789012"])
+            return job(id, "2026-11-01T05:35:" + second + "Z").adding(["external_ref": id, "asset": asset])
+        }
+        let first = order("WO-1050", "32 Grove Street", "XX", "10")
+        let second = order("WO-1051", "32 Grove Street", "YY", "12")
+        let third = order("WO-1052", "79 Grove Street", "XX", "12")
+        let fourth = order("WO-1053", "32 Grove Street", "XX", "11")
+        let labels = workLabels([first, second, third, fourth], zone)
+        XCTAssertTrue(dayContext(first, labels[first.id]).contains("S/N XX-123456789012"))
+        XCTAssertTrue(dayContext(second, labels[second.id]).contains("S/N YY-123456789012"))
+        let spoken = dayContext(second, labels[second.id], spoken: true)
+        XCTAssertTrue(spoken.contains("Serial number YY-123456789012"))
+        XCTAssertTrue(spoken.contains("32 Grove Street"))
+        XCTAssertTrue(labels[third.id]?.picker.contains("79 Grove Street") == true)
+        XCTAssertEqual(labels[first.id]?.detail, "Opened 1 Nov 2026, 01:35:10")
+        XCTAssertEqual(labels[second.id]?.detail, "")
+        let active = dayContext(fourth, labels[fourth.id], includeAddress: false)
+        XCTAssertEqual(active, "Aero AR-48 · S/N XX-123456789012 · Opened 1 Nov 2026, 01:35:11")
+        XCTAssertEqual(dayContext(["asset": ["site_name": "East", "site_address": "A St"]], nil), "A St")
+    }
+
     func testSearchSeparatesOpeningTimesFromCompletionTimes() {
         let first = job("one").adding(["status": "closed", "closed_at": "2026-11-04T20:31:58Z"])
         let second = job("two").adding(["status": "cancelled", "closed_at": "2026-11-04T20:31:59Z"])

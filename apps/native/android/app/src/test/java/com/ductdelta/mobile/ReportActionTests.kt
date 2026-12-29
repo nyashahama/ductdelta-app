@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReportActionTests {
+    @Test
+    fun finalReviewGroupsLabelsAndValuesAndKeepsPrivateDetailsOut() {
+        val fields = mapOf(
+            "root_cause" to "Loose\nconnector", "action" to "🔧".repeat(120),
+            "notes" to "internal", "result" to "unverified", "restored" to "stale", "unverified" to "No access",
+        )
+        val items = repairReview(fields)
+        assertEquals(listOf(ReportStrings.cause, ReportStrings.work, ReportStrings.unverified), items.map { it.first })
+        assertEquals("Loose connector", items[0].second)
+        assertTrue(items[1].second.endsWith("…"))
+        assertEquals("No access", items[2].second)
+        assertTrue(repairReview(emptyMap()).isEmpty())
+        assertEquals(listOf(ReportStrings.restored to ""), repairReview(mapOf("result" to "restored")))
+    }
+
     val data = obj("id" to "job", "asset_id" to "unit", "version" to 6)
     val edit = Route(Page.EDIT, "job", "unit", 6)
     val repair = Route(Page.REPAIR, "job", "unit", 6)

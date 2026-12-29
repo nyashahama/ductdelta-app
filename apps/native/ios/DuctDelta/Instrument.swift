@@ -1,7 +1,17 @@
 import Darwin
 import SwiftUI
 
-private struct ScaleMarks: View {
+extension MeterVerdict {
+    var tint: Color {
+        switch self {
+        case .reference: return .meterBlue
+        case .within: return .accentMint
+        case .outside: return .meterAmber
+        }
+    }
+}
+
+struct ScaleMarks: View {
     let scale: MeterScale
     let dial: Bool
 
@@ -28,20 +38,34 @@ private struct ScaleMarks: View {
                 let rect = CGRect(x: p.x - radius, y: p.y - radius, width: radius * 2, height: radius * 2)
                 context.fill(Path(ellipseIn: rect), with: .color(color))
             }
+            // Join the in-range ticks so narrow tolerances remain visible between ticks.
+            if high > low {
+                for segment in 0..<32 {
+                    let a = low + (high - low) * Double(segment) / 32
+                    let b = low + (high - low) * Double(segment + 1) / 32
+                    line(point(a, 2), point(b, 2), .accentMint, 3)
+                }
+            }
             for tick in 0...50 {
                 let index = Double(tick) / 50
-                let inRange = index >= low && index <= high
+                let inRange = scale.tolerance != nil && index >= low && index <= high
                 let major = tick.isMultiple(of: 5)
                 let color = inRange ? Color.accentMint : major ? .white : Color(rgb: 0x8190AA)
                 line(point(index, 1), point(index, major || inRange ? 12 : 7), color, major || inRange ? 2 : 1)
             }
-            dot(point(scale.position(scale.target), 16), 3, .accentMint)
+            let target = point(scale.position(scale.target), 16)
+            dot(target, 3, scale.tolerance == nil ? .meterBlue : .accentMint)
             if let reading = scale.reading {
                 let index = scale.position(reading)
-                let color = scale.outside ? Color(rgb: 0xFFBB61) : Color(rgb: 0x97B7FF)
+                let color = scale.verdict.tint
                 let base = dial ? center : point(index, size.height - 5)
-                line(base, point(index, 2), color, 3)
+                // Separate the needle from a matching tick or band.
+                let tip = point(index, 3)
+                line(base, tip, .navy, 6)
+                dot(base, 5, .navy)
+                line(base, tip, color, 3)
                 dot(base, 4, color)
+                dot(base, 1.5, .navy)
             }
         }.frame(height: dial ? 80 : 21).accessibilityHidden(true)
     }
@@ -124,8 +148,9 @@ struct ReadingInstrument: View {
         -> some View
     {
         let range = ReadingStrings.expected(scale.expected(label))
-        let comparison = correction?.hint ?? scale.comparison(label)
-        let color: Color = correction != nil ? .dangerOnNavy : (scale.outside ? Color(rgb: 0xFFCE88) : .accentMint)
+        let comparison = correction?.hint
+            ?? (scale.tolerance == nil && scale.reading != nil ? ReadingStrings.reference : scale.comparison(label))
+        let color: Color = correction != nil ? .dangerOnNavy : scale.verdict.tint
         // Choose the number of rows before entry so a changing difference never moves the keys.
         let inline = compact && !help && size <= .xLarge && range.count <= 24
         if !inline { copy(range, .sky, 15) }

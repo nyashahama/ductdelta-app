@@ -18,3 +18,21 @@ class ReviewDecision(report: Record) {
             }
     }
 }
+
+// A history navigation or a cache hit is never a delivery acknowledgement.
+fun deliveredReport(route: Route, report: Record, rows: List<Record>, waiting: Boolean): Boolean {
+    val row = rows.singleOrNull() ?: return false
+    if (
+        waiting || route.page != Page.REPORT || !validReportSession(route.id) || report.id != route.id ||
+            report.int("version") <= 0 || report.opt("current_for_job") != true ||
+            report.flag("saved") || reportTime(report.str("confirmed_at")) == null ||
+            row.str("method") != "POST" || row.obj("body").obj("fix_record").id != route.id
+    ) return false
+    val id = row.str("resource_id")
+    if (!validReportSession(id)) return false
+    return when (row.str("path")) {
+        "/v1/jobs/$id/close" -> report.str("job_id") == id
+        "/v1/sessions/$id/close" -> report.str("session_id") == id
+        else -> false
+    }
+}

@@ -7,13 +7,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
  * Keep the whole decision reachable in a short window. Material's fixed title and action slots can
@@ -27,32 +30,36 @@ internal fun FieldAlert(
     text: @Composable () -> Unit,
     confirmButton: @Composable () -> Unit,
     dismissButton: (@Composable () -> Unit)? = null,
+    review: Boolean = false,
 ) {
     BasicAlertDialog(onDismissRequest = onDismissRequest) {
         DimWorkspace()
-        Column(
-            Modifier.fillMaxWidth()
-                .clip(AlertDialogDefaults.shape)
-                .background(White)
-                .verticalScroll(rememberScrollState())
-                .padding(20.dp)
-        ) {
-            title()
-            Spacer(Modifier.height(12.dp))
-            text()
-            Spacer(Modifier.height(20.dp))
-            // Use the measured height of each row when just one label wraps.
-            // The safe choice comes first on separate lines and in reading order.
-            if (dismissButton == null) Box(Modifier.align(Alignment.End)) { confirmButton() }
-            else
+        BoxWithConstraints(Modifier.fillMaxWidth().clip(AlertDialogDefaults.shape).background(White)) {
+            // Reserve room for the two wrapping report choices and several lines
+            // of detail. In a very short window the whole decision scrolls.
+            val line = with(LocalDensity.current) { 22.sp.toDp() }
+            val pin = review && maxWidth >= 240.dp && maxHeight >= 112.dp + line * 8
+            val scroll = rememberScrollState()
+            Column(if (pin) Modifier else Modifier.verticalScroll(scroll)) {
+                val body = if (pin) Modifier.weight(1f, fill = false).verticalScroll(scroll) else Modifier
+                Column(body.fillMaxWidth().padding(20.dp)) {
+                    title()
+                    Spacer(Modifier.height(12.dp))
+                    text()
+                }
+                val divided = pin && (scroll.canScrollForward || scroll.canScrollBackward)
+                if (divided) HorizontalDivider(color = Border)
+                // Keep the safe choice first, even when the second occupies its own line.
                 FlowRow(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, top = if (divided) 8.dp else 0.dp, bottom = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    dismissButton()
+                    dismissButton?.invoke()
                     confirmButton()
                 }
+            }
         }
     }
 }

@@ -79,14 +79,18 @@ struct CopyFeedback {
     let target: CopyTarget
     let copied: Bool
 
-    var selectUpdate: Bool { target == .followUp && !copied }
+    func allowsSelection(in section: CopyTarget) -> Bool { target == section && !copied }
 
     func message(for section: CopyTarget) -> String? {
-        guard target == section else { return nil }
+        target == section ? announcement : nil
+    }
+
+    // Announce the destination, never the content of the clipboard.
+    var announcement: String {
         switch target {
         case .office: return copied ? ReportStrings.copied : ReportStrings.selectOffice
         case .customer: return copied ? OfficeStrings.customerCopied : OfficeStrings.selectCustomer
-        case .followUp: return copied ? CommonStrings.copied : PlanStrings.selectUpdate
+        case .followUp: return copied ? OfficeStrings.customerCopied : PlanStrings.selectUpdate
         }
     }
 }

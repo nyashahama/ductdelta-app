@@ -89,7 +89,14 @@ func adjustReading(_ text: String, _ direction: Int, _ unit: String, _ spec: Uni
     return spec.parse(value) == nil ? nil : value
 }
 
+enum MeterVerdict { case reference, within, outside }
+
 struct MeterScale {
+    var verdict: MeterVerdict {
+        guard reading != nil, tolerance != nil else { return .reference }
+        return outside ? .outside : .within
+    }
+
     let target: Double
     let tolerance: Double?
     let reading: Double?

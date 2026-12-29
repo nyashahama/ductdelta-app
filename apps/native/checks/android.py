@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 from android_controls import (
     app_nodes, append_report_cause, day_rail, decline_microphone, issue_choices, keyboard_target, launch_timings,
     library_swipe, move_to_end, package, restored_manual_row, saved_heading, saved_sync_button,
-    start_after_theme_change,
+    start_after_theme_change, wait_for_clipboard,
 )
 
 out = pathlib.Path("android-shots")
@@ -947,7 +947,14 @@ def save_report_edit(suffix):
             shot("97-report-keyboard")
             tap_node(target)
         find("Save edits?")
-        tap("Save edits")
+        # On the small display at 150% the preview must leave both choices
+        # in reach before the technician scrolls through the detail.
+        find("Go back", action=True)
+        submit = find("Save edits", action=True)
+        if suffix == "at filter":
+            find("Check your changes before sending.")
+            shot("110-report-review")
+        tap_node(submit)
         if compact:
             find("Service report")
     finally:
@@ -1025,6 +1032,7 @@ find("Open in Maps",action=True)
 shot("03-work-order")
 tap("Copy address")
 find("Address copied")
+wait_for_clipboard(shell, time.sleep)
 tap("Continue diagnosis")
 find("Enter reading",True)
 shot("04-visit")
@@ -1043,6 +1051,7 @@ over_limit = find("5444", snapshot=True)
 assert any("Check value and unit" in n.get("content-desc","") for n in over_limit)
 shot("96-meter-correction")
 tap("Delete last digit")
+find("544")
 tap("Delete last digit")
 corrected = find("54", snapshot=True)
 assert not any("Check value and unit" in n.get("content-desc","") for n in corrected)
@@ -1065,6 +1074,12 @@ lost_note_receipt()
 tap("Leave a follow-up",True)
 find("Why is this open?",True)
 shot("08-follow-up")
+tap("Choose update date", True)
+find("android:id/button1")
+shot("109-update-date")
+shell("input keyevent 4")
+find("Choose update date", action=True)
+assert not re.search(r"\d", find("input-update_by").get("text", "")), "Cancel changed the date"
 shell("input keyevent 4")
 tap("Aero · AR-48 · A1452",True)
 find("View nameplate",True)
@@ -1089,6 +1104,19 @@ tap("View report")
 find("After · 54 °F",True)
 shot("10-report")
 find("FL-12 · Quantity 1",True)
+handoff = find("Copy customer update", True, action=True, snapshot=True)
+assert not any("Copy office notes" in (node.get("text"), node.get("content-desc")) for node in handoff)
+shot("107-customer-update")
+tap("Copy customer update")
+find("Customer update copied", True)
+wait_for_clipboard(shell, time.sleep)
+tap("Office notes", True)
+find("Copy office notes", True, action=True)
+shot("108-office-notes")
+tap("Copy office notes")
+receipt = find("Office notes copied", True, snapshot=True)
+assert not any(node.get("text") == "Customer update copied" for node in receipt)
+wait_for_clipboard(shell, time.sleep)
 tap("Visit log",True)
 find("Can’t reach it",True)
 find("Locked door to PANEL_A.",True)

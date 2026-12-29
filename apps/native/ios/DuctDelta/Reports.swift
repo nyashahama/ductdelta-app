@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 extension FieldScreen {
     @ViewBuilder var reportUnitLabel: some View {
@@ -48,6 +49,14 @@ extension FieldScreen {
         if review.source == review.target {
             link(ReportStrings.manageDrafts, "doc.text") { m.go(.drafts) }
         }
+    }
+
+    private func reportSection(_ number: String, _ title: String) -> some View {
+        HStack(spacing: 10) {
+            Text(number).font(.custom("GeistMono-Medium", size: 14, relativeTo: .body))
+                .foregroundStyle(Color.onSecondary).accessibilityHidden(true)
+            heading(title, 20)
+        }.padding(.top, 10)
     }
 
     @ViewBuilder var repair: some View {
@@ -104,11 +113,13 @@ extension FieldScreen {
                     }
                 }
             }
+            reportSection("01", ReportStrings.repairWork)
             input("root_cause", ReportStrings.cause, ReportStrings.causeHint, lines: 2)
             input("action", ReportStrings.work, ReportStrings.workHint, lines: 3)
             copy(
                 ReportStrings.workWarning, .muted,
                 15)
+            reportSection("02", ReportStrings.service)
             if let evidence = m.evidence {
                 readingCheck(evidence)
             } else if !field("after").isEmpty {
@@ -119,7 +130,6 @@ extension FieldScreen {
                     action(ReadingStrings.remove, primary: false) { set("after", "") }
                 }.id("after")
             }
-            heading(ReportStrings.service, 21)
             if !field("_previousVerification").isEmpty {
                 copy(ReportStrings.previous, .ink, 16, true)
                 copy(field("_previousVerification")).textSelection(.enabled)
@@ -141,6 +151,7 @@ extension FieldScreen {
                     repairPlan
                 }
             }
+            reportSection("03", ReportStrings.details)
             repairSection(.codes) { faultCodes }
             supplies
             input("notes", ReportStrings.privateNotes, lines: 3)
@@ -172,8 +183,9 @@ extension FieldScreen {
                 } else if choice == .done {
                     action(label, enabled: false) {}
                 } else {
+                    let reviewedFields = m.fields
                     Confirm(
-                        label, confirmation,
+                        label, repairReview(reviewedFields, confirmation),
                         shortLabel: brief
                             ? (choice == .close ? m.repairPrompt.shortLabel : ReportStrings.save) : nil,
                         validate: {
@@ -181,7 +193,7 @@ extension FieldScreen {
                             return m.validatedReport(edit: shown.page == .edit).warnings.isEmpty
                         }
                     ) {
-                        guard m.route == shown,
+                        guard m.route == shown, m.fields == reviewedFields,
                             choice != .close
                                 || (label == m.repairPrompt.label && confirmation == m.repairPrompt.confirmation)
                         else { return }
@@ -338,6 +350,7 @@ extension FieldScreen {
         let evidence = m.evidence
         let check = serviceCheck(data.str("notes"), evidence)
         let earlier = data.bool("current_for_job") == false
+        if m.reportDelivered { SyncReceipt() }
         kicker(
             [
                 earlier ? ReportStrings.earlierVisit : ReportStrings.confirmed, m.reportLinks?.source?.label ?? "",
@@ -428,5 +441,24 @@ extension FieldScreen {
             }
             if links.needsConnection { copy(ReportStrings.reconnectHistory) }
         }
+    }
+}
+
+private struct SyncReceipt: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared = false
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.title2).foregroundStyle(Color.onSecondary)
+                .scaleEffect(appeared || reduceMotion ? 1 : 0.75)
+                .accessibilityHidden(true)
+            copy(ReportStrings.delivered, .onSecondary, 17, true)
+        }.padding(14).background(Color.sky, in: RoundedRectangle(cornerRadius: 16))
+            .onAppear {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { appeared = true }
+                UIAccessibility.post(notification: .announcement, argument: ReportStrings.delivered)
+            }
     }
 }

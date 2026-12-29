@@ -1,0 +1,5 @@
+<resources>
+    <style name="FieldCalendar" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#193FCD</item>
+    </style>
+</resources>

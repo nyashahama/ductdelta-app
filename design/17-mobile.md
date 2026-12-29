@@ -98,8 +98,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   requires a second choice between Keep draft and Discard draft.
   Show a native alert on iPhone so Keep draft and Keep editing remain
   explicit choices even where the system hides a popover’s cancel button.
-  On Android let the full warning and actions scroll as one dialog. At
-  enlarged text sizes each row fits its own labels. Give actions at least
+  On Android let the full warning and actions scroll as one dialog.
+  For the longer repair preview, keep Go back and the save action visible
+  below the scrolling details when space allows. Fall back to scrolling
+  the whole dialog in very short windows. At enlarged text sizes each
+  row fits its own labels. Give actions at least
   48 dp of height, including when one choice wraps onto two lines.
   On Leave this issue, put Save for later and Keep editing above Discard
   changes. Keeping the editor open preserves the typed issue and photos.
@@ -189,6 +192,61 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 
 ### Field interactions
 
+- In Profile, show a single readable sync status and any draft count.
+  Keep draft storage distinct from delivery. Prioritize changes that need
+  attention, group work shortcuts together, and separate Sign out from
+  everyday navigation.
+
+- Single-choice controls reserve a check indicator in both states. Let
+  choices wrap with text size, keep the whole row tappable and expose
+  the selection to assistive technology. Use vertical chevrons for
+  disclosures and a forward chevron for navigation.
+
+- Present the available customer update in its own panel with an explicit
+  copy action. Place office notes behind a separate disclosure. Recheck
+  the report before copying and keep each result beside its own button.
+  Enable manual selection for that message only if the checked clipboard
+  write fails. Clear the feedback when the office disclosure closes and
+  collapse it when the report revision changes. Copying sends nothing.
+
+- A new save earns a Report synced receipt and one system confirmation
+  haptic only after a matching, current server report loads. Match the
+  submitted repair ID and the job or diagnosis that closed. Respect system
+  motion preferences. Cached reports, edits, earlier visits and queued or
+  refused saves never trigger the receipt. Open the specific Sync item for
+  a queued repair on both phones. Keep callback review separate from the
+  service check performed on site.
+
+- Keep the report in one scrollable form with three sections for the
+  repair, service check and additional details. Review the cause, work
+  and selected check in the existing confirmation. Keep safety and sync
+  warnings first. Limit each preview to 96 Unicode scalars and exclude
+  team notes and answers from the other service option. Submit full values.
+
+- Use the same target and tolerance scale on the check and keypad.
+  Draw a continuous band between the range limits, even if no tick falls
+  inside. Use blue for a reference, mint for a reading within tolerance,
+  and amber for one outside. Pair the reading with text and use the same
+  verdict for the follow-up bar. Never infer a pass from a missing tolerance.
+  Use a backspace key labeled “Delete last digit” for a one-digit correction.
+  Reserve a plain X for clearing or closing a control.
+
+- Reserve the navy Day panel for the active visit. Keep its safety message
+  and next check ahead of the issue. Fit the address and manual status on
+  one line when space allows and wrap them in full otherwise. Group other
+  jobs in divided rows. Show a two-line issue preview and a compact unit label.
+  For repeated sites show the address, equipment and full serial even with
+  distinct order numbers. Distinguish repeated calls on the same equipment
+  with a time or sequence. Read the full serial to screen readers. Keep assignments
+  in team view, pending states and correction actions visible. Show the
+  complete issue and address in the work order.
+  Keep New job in the same place with a cobalt outline on white. Reserve
+  the solid fill for the main action, including Continue visit and Review
+  safety stop. Apply the same distinction in the Android navigation rail.
+
+- On an empty Day, offer New job even offline. Only suggest Refresh when
+  connected. A saved list with no rows says nothing about live assignments.
+
 - Keep Android status and navigation icons dark on the white field
   workspace, including when the phone uses its dark theme. On Android 15
   dim only the workspace behind a dialog. Keep the status and navigation
@@ -213,7 +271,10 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   before a loss of connectivity so a new status cannot change how
   the list scrolls. On windows under 400 dp high abbreviate the weekday
   and month and trim padding around History and Choose job. Keep both
-  touch targets at least 48 dp tall.
+  touch targets at least 48 dp tall. If the first card can fall below the
+  fold at that height, show the active site beside the app mark on Day.
+  Use the same verified visit as Continue visit. Restore the wordmark when
+  there is no active shortcut.
 - On Android use compact navigation labels below 388 dp of usable width.
   Leave breathing room on both sides of New job as text grows. Center
   each line of the pinned Day action. Draw the forward arrow only if
@@ -452,8 +513,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 - Show parts quantities and refrigerant amounts as plain numbers. Keep
   fractions and measured zeros. Mark an absent or invalid amount unavailable.
   Attach copy confirmations to the office notes, customer update or follow-up
-  action that was used. If the clipboard is unavailable, identify the text
-  the technician can select for that action.
+  action that was used. Announce the result to screen readers without
+  reading clipboard contents. If the clipboard is unavailable, identify
+  the text the technician can select for that action.
 
 ### Moving an installed app
 
@@ -2607,8 +2669,11 @@ On the job, check this person's local draft on each return. Offer to
 continue a draft offline. When the office already has a plan, distinguish
 that owner's commitment from any unsent edit, including for screen readers.
 
-Use the company calendar for Today and Tomorrow even if the phone is in
-another time zone. Accept eight digits in year, month, day order or a
+Use the company calendar for Today, Tomorrow and the native date picker even
+if the phone is in another time zone. Start the picker on the draft date
+or the first eligible day, whichever is later. An overdue office commitment
+requires a later date. Cancelling must preserve even a partial draft.
+Accept eight digits in year, month, day order or a
 YYYY-MM-DD date. Keep incomplete input in the local draft and prevent
 submission of impossible dates. Check for a past date in company time on
 the phone and on the server. A date is still valid today. Flag an overdue

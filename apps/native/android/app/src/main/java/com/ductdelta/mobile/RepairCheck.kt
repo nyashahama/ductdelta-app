@@ -2,18 +2,17 @@ package com.ductdelta.mobile
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.*
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
-
-private val amber = Color(0xFFFFBB61)
 
 @Composable
 fun RepairChart(source: RepairEvidence, after: Double?) {
@@ -26,14 +25,14 @@ fun RepairChart(source: RepairEvidence, after: Double?) {
             0.001,
         )
     val signed = source.before < 0 || (after ?: 0.0) < 0
-    val outside = range?.outside == true
+    val tint = range?.verdict?.tint ?: MeterBlue
     Panel(Navy) {
         Kicker(ReadingStrings.repairCheck(source.card.int("step")), Mint)
         Heading(source.title, 21, White)
         val bars =
             listOf(
-                Triple(ReadingStrings.before, source.before, amber),
-                Triple(ReadingStrings.after, after, if (outside) amber else Mint),
+                Triple(ReadingStrings.before, source.before, MeterBlue),
+                Triple(ReadingStrings.after, after, tint),
             )
         for ((label, value, color) in bars) {
             if (value == null) continue
@@ -55,7 +54,11 @@ fun RepairChart(source: RepairEvidence, after: Double?) {
         if (range != null) {
             Copy(ReadingStrings.expected(range.expected(source.spec.label)), White, 15)
             if (after != null)
-                Copy(range.comparison(source.spec.label), if (outside) amber else Mint, 16, true)
+                Copy(
+                    if (range.tolerance == null) ReadingStrings.reference
+                    else range.comparison(source.spec.label),
+                    tint, 16, true,
+                )
         }
     }
 }
@@ -89,19 +92,38 @@ fun FieldModel.ReportActions() {
     val context = LocalContext.current
     val messages = ReportHandoff(record, evidence)
     val office = messages.text(false, workspace.offline)
-    Heading(OfficeStrings.notesTitle)
-    if (office != null) {
-        SelectionContainer { Copy(office) }
-        Action(ReportStrings.copyOffice, false) { copyReport(false) { copyLocally(context, it) } }
-        copyResult?.messageFor(CopyTarget.OFFICE)?.let { Copy(it, Blue, 16, true) }
-    } else Copy(OfficeStrings.unavailable)
-    Heading(PlanStrings.customerUpdate)
     val update = messages.text(true, workspace.offline)
     if (update != null) {
-        SelectionContainer { Copy(update) }
-        Action(PlanStrings.copy, false) { copyReport(true) { copyLocally(context, it) } }
-        copyResult?.messageFor(CopyTarget.CUSTOMER)?.let { Copy(it, Blue, 16, true) }
-    } else if (messages.current == false) Copy(OfficeStrings.earlier)
-    else if (workspace.offline) Copy(OfficeStrings.reconnect)
-    else Copy(OfficeStrings.unverifiedVisit)
+        Panel {
+            Heading(PlanStrings.customerUpdate, 21)
+            HandoffText(update, CopyTarget.CUSTOMER)
+            Copy(PlanStrings.reviewSharing, Muted, 15)
+            Action(PlanStrings.copy, enabled = !busy) { copyReport(true) { copyLocally(context, it) } }
+            copyResult?.messageFor(CopyTarget.CUSTOMER)?.let { CopyStatus(it) }
+        }
+    } else {
+        Heading(PlanStrings.customerUpdate, 21)
+        if (messages.current == false) Copy(OfficeStrings.earlier)
+        else if (workspace.offline) Copy(OfficeStrings.reconnect)
+        else Copy(OfficeStrings.unverifiedVisit)
+    }
+    if (office != null) {
+        var expanded by remember(record.id, record.int("version")) { mutableStateOf(false) }
+        Link(OfficeStrings.notesTitle, expanded = expanded, enabled = !busy) {
+            expanded = !expanded
+            if (!expanded) copyResult = null
+        }
+        if (expanded) {
+            HandoffText(office, CopyTarget.OFFICE)
+            Action(ReportStrings.copyOffice, primary = false, enabled = !busy) {
+                copyReport(false) { copyLocally(context, it) }
+            }
+            copyResult?.messageFor(CopyTarget.OFFICE)?.let { CopyStatus(it) }
+        }
+    } else Copy(OfficeStrings.unavailable)
+}
+
+@Composable
+internal fun CopyStatus(message: String) {
+    Copy(message, OnSecondary, 16, true, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
 }

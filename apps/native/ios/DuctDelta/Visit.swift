@@ -372,9 +372,10 @@ extension FieldScreen {
         copy(card.str("instruction"), .ink, 18)
         let unit = preferredUnit(expected.str("unit"), m.company.str("unit_system"))
         if let scale = meterScale(expected, unit, nil) {
-            panel(.sky) {
-                kicker(VisitStrings.expected)
-                heading(scale.expected(displayUnit(unit)))
+            panel(.navy) {
+                kicker(VisitStrings.expected, .accentMint)
+                heading(scale.expected(displayUnit(unit)), 24, .white)
+                ScaleMarks(scale: scale, dial: false)
             }
         }
         if kind == "conclude" {
@@ -435,7 +436,7 @@ extension FieldScreen {
                 m.go(ref.str("source") == "page" ? .document : .report, ref.id)
             }
         }
-        if !card.rows("hypotheses").isEmpty { link(VisitStrings.causes, "list.bullet") { showCauses.toggle() } }
+        if !card.rows("hypotheses").isEmpty { link(VisitStrings.causes, "list.bullet", expanded: showCauses) { showCauses.toggle() } }
         if showCauses {
             ForEach(card.rows("hypotheses").indices, id: \.self) { index in
                 copy(card.rows("hypotheses")[index].str("cause"))

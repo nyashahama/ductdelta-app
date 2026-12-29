@@ -11,6 +11,17 @@ class DialStepTests {
         adjustReading(text, direction, unit, specs.getValue(unit))
 
     @Test
+    fun meterVerdictRequiresBothAValueAndATolerance() {
+        val target = obj("value" to 10, "unit" to "degC")
+        val range = target.adding(obj("tolerance" to 2))
+        assertEquals(MeterVerdict.REFERENCE, meterScale(target, "degC", 10.0)?.verdict)
+        assertEquals(MeterVerdict.REFERENCE, meterScale(range, "degC", null)?.verdict)
+        assertEquals(MeterVerdict.WITHIN, meterScale(range, "degC", 12.0)?.verdict)
+        assertEquals(MeterVerdict.OUTSIDE, meterScale(range, "degC", 7.0)?.verdict)
+        assertEquals(MeterVerdict.OUTSIDE, meterScale(range, "degC", 14.0)?.verdict)
+    }
+
+    @Test
     fun readoutShowsTheCorrectionForTheDigitsOnScreen() {
         val spec = specs.getValue("degF")
         fun issue(raw: String) = meterCorrection(raw, spec.parse(raw))

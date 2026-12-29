@@ -3,10 +3,13 @@ import Foundation
 struct WorkLabel: Equatable {
     let detail: String
     let picker: String
+    var expanded = false
 }
 
 private struct WorkRow {
     let id: String
+    let title: String
+    let equipmentKey: String
     let short: String
     let full: String
     let date: String
@@ -20,12 +23,15 @@ private struct WorkRow {
         let completed = search && ["closed", "cancelled"].contains(status) && !job.str("closed_at").isEmpty
         date = job.str(completed ? "closed_at" : "opened_at")
         action = completed ? (status == "closed" ? JobStrings.closed : LeadStrings.cancelled) : JobStrings.opened
-        short = [singleLine(job.str("external_ref")), singleLine(unit.title)].joinedNonEmpty()
-        full = [
-            short, singleLine(asset.str("site_address")),
+        let reference = singleLine(job.str("external_ref"))
+        title = singleLine(unit.title)
+        short = [reference, title].joinedNonEmpty()
+        equipmentKey = [
+            title, singleLine(asset.str("site_address")),
             unit.title == unit.equipment ? "" : singleLine(unit.equipment),
             unit.serial.isEmpty ? "" : UnitStrings.shortSerial(singleLine(unit.serial)),
         ].joinedNonEmpty()
+        full = [reference, equipmentKey].joinedNonEmpty()
     }
 }
 
@@ -39,11 +45,12 @@ func workLabels(_ jobs: [Record], _ zone: TimeZone, search: Bool = false) -> [St
     clock.dateFormat = "d MMM yyyy, HH:mm:ss"
     let precise = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
     let rows = jobs.map { WorkRow($0, search) }
-    let titles = Dictionary(grouping: rows) { $0.short.lowercased() }
-    for group in Dictionary(grouping: rows, by: { $0.full.lowercased() }).values {
+    // Distinct order numbers do not help a technician tell similar units apart.
+    let titles = Dictionary(grouping: rows) { $0.title.lowercased() }
+    for group in Dictionary(grouping: rows, by: { $0.equipmentKey.lowercased() }).values {
         if !search, group.count == 1, let row = group.first {
-            let unique = titles[row.short.lowercased()]?.count == 1
-            labels[row.id] = WorkLabel(detail: "", picker: unique ? row.short : row.full)
+            let unique = titles[row.title.lowercased()]?.count == 1
+            labels[row.id] = WorkLabel(detail: "", picker: unique ? row.short : row.full, expanded: !unique)
             continue
         }
         let times = group.map { row in
@@ -64,7 +71,7 @@ func workLabels(_ jobs: [Record], _ zone: TimeZone, search: Bool = false) -> [St
                     stamp.isEmpty
                     ? (number.isEmpty ? "" : JobStrings.visit(number))
                     : [item.row.action + " " + stamp, number].joinedNonEmpty()
-                labels[item.row.id] = WorkLabel(detail: detail, picker: [item.row.full, detail].joinedNonEmpty())
+                labels[item.row.id] = WorkLabel(detail: detail, picker: [item.row.full, detail].joinedNonEmpty(), expanded: true)
             }
         }
     }
@@ -73,4 +80,17 @@ func workLabels(_ jobs: [Record], _ zone: TimeZone, search: Bool = false) -> [St
 
 func visitDates(_ jobs: [Record], _ zone: TimeZone) -> [String: String] {
     workLabels(jobs, zone, search: true).mapValues(\.detail)
+}
+
+// The active visit already displays the address in its footer.
+func dayContext(_ job: Record, _ label: WorkLabel?, includeAddress: Bool = true, spoken: Bool = false) -> String {
+    let asset = job.obj("asset")
+    let unit = visitUnit(asset)
+    let address = includeAddress ? singleLine(asset.str("site_address")) : ""
+    guard let label, label.expanded else { return (spoken ? unit.spoken : unit.caption).fallback(address) }
+    if spoken { return [address, unit.spoken, label.detail].joinedNonEmpty() }
+    return [
+        address, unit.title == unit.equipment ? "" : singleLine(unit.equipment),
+        unit.serial.isEmpty ? "" : UnitStrings.shortSerial(singleLine(unit.serial)), label.detail,
+    ].joinedNonEmpty()
 }

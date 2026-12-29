@@ -13,6 +13,7 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -154,30 +155,34 @@ fun FieldModel.TechnicianBadge() {
 }
 
 @Composable
-private fun RowScope.SyncNumber(title: String, count: Int, danger: Boolean = false) {
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Heading(count.toString(), 23, if (danger) Red else Ink)
-        Copy(title, if (danger) Red else Muted, 14, true)
-    }
-}
-
-@Composable
 private fun FieldModel.SyncStatus() {
     val counts = workspace.counts
+    val problem = counts.attention > 0
+    val waiting = counts.waiting > 0 || workspace.offline
     Panel(Mist, { go(Page.SYNC) }) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                Kicker(if (workspace.offline) SyncStrings.offlineTitle else Page.SYNC.title)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                when {
+                    problem -> Icons.Default.Warning
+                    waiting -> Icons.Default.Refresh
+                    else -> Icons.Default.CheckCircle
+                },
+                null,
+                tint = if (problem) Red else OnSecondary,
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Kicker(
+                    Page.SYNC.title,
+                    if (problem) Red else OnSecondary,
+                )
+                Copy(counts.status(workspace.offline), if (problem) Red else Ink, 16, true)
+                if (counts.drafts > 0) Copy(joined(SyncStrings.draftsCount(counts.drafts), NewJobStrings.draftsLocal), Muted, 15)
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Ink)
-        }
-        Row(
-            Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = counts.summary },
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-        ) {
-            SyncNumber(SyncStrings.waiting, counts.waiting)
-            SyncNumber(SyncStrings.attention, counts.attention, counts.attention > 0)
-            SyncNumber(SyncStrings.drafts, counts.drafts)
         }
     }
 }
@@ -265,12 +270,18 @@ fun FieldModel.Profile() {
             PreviousWork()
             UnsentReports()
             SyncStatus()
-            Link(Page.DRAFTS.title, Icons.Default.Edit) { go(Page.DRAFTS) }
-            Link(AccountStrings.history, Icons.Default.DateRange) { go(Page.HISTORY) }
-            if (lead) Link(Page.INBOX.title, Icons.Default.Email) { go(Page.INBOX) }
-            Link(AccountStrings.manuals, Icons.AutoMirrored.Filled.List) { go(Page.LIBRARY) }
-            Link(Page.DEVICES.title, Icons.Default.Lock) { go(Page.DEVICES) }
-            Link(Page.ACCOUNT.title, Icons.Default.Info) { go(Page.ACCOUNT) }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Link(Page.DRAFTS.title, Icons.Default.Edit) { go(Page.DRAFTS) }
+                Link(AccountStrings.history, Icons.Default.DateRange) { go(Page.HISTORY) }
+                if (lead) Link(Page.INBOX.title, Icons.Default.Email) { go(Page.INBOX) }
+                Link(AccountStrings.manuals, Icons.AutoMirrored.Filled.List) { go(Page.LIBRARY) }
+            }
+            HorizontalDivider(color = Border)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Link(Page.DEVICES.title, Icons.Default.Lock) { go(Page.DEVICES) }
+                Link(Page.ACCOUNT.title, Icons.Default.Info) { go(Page.ACCOUNT) }
+            }
+            HorizontalDivider(color = Border)
             Link(Page.SIGNOUT.title, Icons.AutoMirrored.Filled.ExitToApp, danger = true) {
                 go(Page.SIGNOUT)
             }

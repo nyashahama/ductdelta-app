@@ -5,7 +5,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-data class WorkLabel(val detail: String, val picker: String)
+data class WorkLabel(val detail: String, val picker: String, val expanded: Boolean = false)
 
 private class WorkRow(job: Record, search: Boolean) {
     private val asset = job.obj("asset")
@@ -18,14 +18,17 @@ private class WorkRow(job: Record, search: Boolean) {
     val action =
         if (!completed) JobStrings.opened
         else if (status == "closed") JobStrings.closed else LeadStrings.cancelled
-    val short = joined(singleLine(job.str("external_ref")), singleLine(unit.title))
-    val full =
+    private val reference = singleLine(job.str("external_ref"))
+    val title = singleLine(unit.title)
+    val short = joined(reference, title)
+    val equipmentKey =
         joined(
-            short,
+            title,
             singleLine(asset.str("site_address")),
             if (unit.title == unit.equipment) "" else singleLine(unit.equipment),
             if (unit.serial.isEmpty()) "" else UnitStrings.shortSerial(singleLine(unit.serial)),
         )
+    val full = joined(reference, equipmentKey)
 }
 
 // Pass one visible group (one local completion date in History) after withJobSite.
@@ -35,12 +38,14 @@ fun workLabels(jobs: List<Record>, zone: ZoneId, search: Boolean = false): Map<S
     val labels = mutableMapOf<String, WorkLabel>()
     val clock = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm:ss", Locale.ENGLISH).withZone(zone)
     val rows = jobs.map { WorkRow(it, search) }
-    val titles = rows.groupingBy { it.short.lowercase() }.eachCount()
-    for (group in rows.groupBy { it.full.lowercase() }.values) {
+    // Distinct order numbers do not help a technician tell similar units apart.
+    val titles = rows.groupingBy { it.title.lowercase() }.eachCount()
+    for (group in rows.groupBy { it.equipmentKey.lowercase() }.values) {
         if (!search && group.size == 1) {
             val row = group.single()
             labels[row.id] =
-                WorkLabel("", if (titles[row.short.lowercase()] == 1) row.short else row.full)
+                if (titles[row.title.lowercase()] == 1) WorkLabel("", row.short)
+                else WorkLabel("", row.full, expanded = true)
             continue
         }
         val times =
@@ -60,7 +65,7 @@ fun workLabels(jobs: List<Record>, zone: ZoneId, search: Boolean = false): Map<S
                     if (stamp.isEmpty()) {
                         if (number.isEmpty()) "" else JobStrings.visit(number)
                     } else joined(item.row.action + " " + stamp, number)
-                labels[item.row.id] = WorkLabel(detail, joined(item.row.full, detail))
+                labels[item.row.id] = WorkLabel(detail, joined(item.row.full, detail), expanded = true)
             }
         }
     }
@@ -69,3 +74,23 @@ fun workLabels(jobs: List<Record>, zone: ZoneId, search: Boolean = false): Map<S
 
 fun visitDates(jobs: List<Record>, zone: ZoneId): Map<String, String> =
     workLabels(jobs, zone, search = true).mapValues { it.value.detail }
+
+// The active visit already displays the address in its footer.
+fun dayContext(
+    job: Record,
+    label: WorkLabel?,
+    includeAddress: Boolean = true,
+    spoken: Boolean = false,
+): String {
+    val asset = job.obj("asset")
+    val unit = visitUnit(asset)
+    val address = if (includeAddress) singleLine(asset.str("site_address")) else ""
+    if (label?.expanded != true) return (if (spoken) unit.spoken else unit.caption).ifEmpty { address }
+    if (spoken) return joined(address, unit.spoken, label.detail)
+    return joined(
+        address,
+        if (unit.title == unit.equipment) "" else singleLine(unit.equipment),
+        if (unit.serial.isEmpty()) "" else UnitStrings.shortSerial(singleLine(unit.serial)),
+        label.detail,
+    )
+}

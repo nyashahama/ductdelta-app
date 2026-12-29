@@ -81,12 +81,21 @@ fun adjustReading(text: String, direction: Int, unit: String, spec: UnitSpec): S
     return next.toPlainString().takeIf { spec.parse(it) != null }
 }
 
+enum class MeterVerdict { REFERENCE, WITHIN, OUTSIDE }
+
 data class MeterScale(
     val target: Double,
     val tolerance: Double?,
     val reading: Double?,
     val outside: Boolean,
 ) {
+    val verdict: MeterVerdict
+        get() = when {
+            reading == null || tolerance == null -> MeterVerdict.REFERENCE
+            outside -> MeterVerdict.OUTSIDE
+            else -> MeterVerdict.WITHIN
+        }
+
     private val offset = tolerance ?: 0.0
     private val span = maxOf(offset * 2, abs(target) * 0.25, 0.001)
     val minimum = minOf(0.0, target - offset - span * 0.25, reading ?: target)

@@ -76,7 +76,7 @@ extension FieldScreen {
             if !route.id.isEmpty && data.id == route.id { manualPage }
         } else {
             if route.id.isEmpty {
-                heading(Page.library.title, 34)
+                heading(Page.library.title, 30)
                 unsentReports
             }
             if route.context.isEmpty {
@@ -193,14 +193,24 @@ extension FieldScreen {
         let active = shelf.isDownloading(modelID)
         let stale = shelf.stale.contains(modelID)
         if stale && !active { warning(ManualStrings.stale) }
-        if !ids.isEmpty { copy(coverage.summary) }
+        if !coverage.summary.isEmpty {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: coverage.needsDownload ? "arrow.down.circle" : "book")
+                    .foregroundStyle(Color.muted).accessibilityHidden(true)
+                copy(coverage.summary, .muted, 15)
+            }
+        }
         let unit =
             route.id.isEmpty ? shelf.assigned.first(where: { $0.model == modelID }) : workspace.linkedManual(route)
         if active {
-            copy(ManualStrings.updating, .cobalt, 15, true)
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small).tint(Color.cobalt).accessibilityHidden(true)
+                copy(ManualStrings.updating, .cobalt, 15, true)
+            }
         } else if let unit {
             action(
-                stale || coverage.needsDownload ? ManualStrings.retryDownload : ManualStrings.update, primary: false
+                stale || coverage.needsDownload ? ManualStrings.retryDownload : ManualStrings.update,
+                primary: false, symbol: "arrow.clockwise"
             ) {
                 m.saveManuals(unit)
             }
@@ -231,7 +241,7 @@ extension FieldScreen {
         let open = field("selectModel") == "yes"
         link(
             modelTitle.fallback(ManualStrings.allModels), "wrench.and.screwdriver",
-            open ? ManualStrings.hideFilters : ManualStrings.filterByEquipment
+            open ? ManualStrings.hideFilters : ManualStrings.filterByEquipment, expanded: open
         ) {
             set("selectModel", open ? "" : "yes")
         }
@@ -355,7 +365,10 @@ extension FieldScreen {
             m.go(.document, id, modelID)
         } label: {
             panel {
-                heading(label.title, 18)
+                HStack(spacing: 8) {
+                    heading(label.title, 18)
+                    Image(systemName: "chevron.right").foregroundStyle(Color.muted).accessibilityHidden(true)
+                }
                 if !label.locator.isEmpty { kicker(label.locator) }
                 if !label.source.isEmpty { copy(label.source, .ink, 16, true) }
                 if !detail.isEmpty { copy(detail) }

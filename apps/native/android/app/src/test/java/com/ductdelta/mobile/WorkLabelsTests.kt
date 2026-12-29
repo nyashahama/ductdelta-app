@@ -20,6 +20,43 @@ class WorkLabelsTests {
         obj("id" to id, "opened_at" to opened, "external_ref" to "WO-1050", "asset" to unit)
 
     @Test
+    fun dayContextExpandsOnlyAmbiguousCalls() {
+        val first = job("one")
+        val other = job("two").put("asset", unit.adding(obj("site_address" to "99 Grove Street")))
+        val single = workLabels(listOf(first), zone)["one"]
+        assertEquals("AR-48 · S/N A1452", dayContext(first, single))
+        val pair = workLabels(listOf(first, other), zone)
+        assertEquals("32 Grove Street · Aero AR-48 · S/N A1452", dayContext(first, pair["one"]))
+        val same = workLabels(listOf(first, job("two")), zone)
+        assertTrue(dayContext(first, same["one"]).contains("01:35:12 · 1 of 2"))
+    }
+
+    @Test
+    fun differentOrderNumbersDoNotHideMatchingSitesOrSerialSuffixes() {
+        fun order(id: String, street: String, prefix: String, second: String): Record {
+            val asset = unit.adding(obj("site_address" to street, "serial" to "$prefix-123456789012"))
+            return job(id, "2026-11-01T05:35:${second}Z").put("external_ref", id).put("asset", asset)
+        }
+        val first = order("WO-1050", "32 Grove Street", "XX", "10")
+        val second = order("WO-1051", "32 Grove Street", "YY", "12")
+        val third = order("WO-1052", "79 Grove Street", "XX", "12")
+        val fourth = order("WO-1053", "32 Grove Street", "XX", "11")
+        val labels = workLabels(listOf(first, second, third, fourth), zone)
+        assertTrue(dayContext(first, labels[first.id]).contains("S/N XX-123456789012"))
+        assertTrue(dayContext(second, labels[second.id]).contains("S/N YY-123456789012"))
+        val spoken = dayContext(second, labels[second.id], spoken = true)
+        assertTrue(spoken.contains("Serial number YY-123456789012"))
+        assertTrue(spoken.contains("32 Grove Street"))
+        assertTrue(labels.getValue(third.id).picker.contains("79 Grove Street"))
+        assertEquals("Opened 1 Nov 2026, 01:35:10", labels[first.id]?.detail)
+        assertEquals("", labels[second.id]?.detail)
+        val active = dayContext(fourth, labels[fourth.id], includeAddress = false)
+        assertEquals("Aero AR-48 · S/N XX-123456789012 · Opened 1 Nov 2026, 01:35:11", active)
+        val site = obj("asset" to obj("site_name" to "East", "site_address" to "A St"))
+        assertEquals("A St", dayContext(site, null))
+    }
+
+    @Test
     fun searchSeparatesOpeningTimesFromCompletionTimes() {
         val first = job("one").put("status", "closed").put("closed_at", "2026-11-04T20:31:58Z")
         val second = job("two").put("status", "cancelled").put("closed_at", "2026-11-04T20:31:59Z")

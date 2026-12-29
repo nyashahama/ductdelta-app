@@ -185,11 +185,10 @@ final class LiveTests: XCTestCase {
             "accepted_brain_conclusion": false,
             "fault_codes": [], "parts_used": [], "refrigerant": [],
         ]
-        try restored.enqueue([
-            change(
-                offlineJob, "/jobs/" + offlineJob + "/close",
-                ["fix_record": localFix, "expected_asset_id": offlineUnit, "expected_fix_count": 0])
-        ])
+        let jobClose = change(
+            offlineJob, "/jobs/" + offlineJob + "/close",
+            ["fix_record": localFix, "expected_asset_id": offlineUnit, "expected_fix_count": 0])
+        try restored.enqueue([jobClose])
         XCTAssertNil(restored.firstUnitRepairRoute(order))
         try await restored.syncFieldChanges()
         XCTAssertTrue(restored.queue.isEmpty, restored.queue.first?.str("error") ?? "pending")
@@ -296,11 +295,15 @@ final class LiveTests: XCTestCase {
             "service_result": "restored", "parts_used": [["part_number": "CAP-4505", "quantity": 1] as Record],
             "fault_codes": [String](), "refrigerant": [Record](),
         ]
-        try restored.enqueue([change(visitID, visitPath + "/close", ["fix_record": fix])])
+        let guidedClose = change(visitID, visitPath + "/close", ["fix_record": fix])
+        try restored.enqueue([guidedClose])
         try await restored.syncFieldChanges()
         XCTAssertTrue(restored.queue.isEmpty, restored.queue.first?.str("error") ?? "Pending report")
         let report = try await restored.get("/fix-records/" + fixID)
         XCTAssertEqual(report.str("job_id"), diagnosis)
+        XCTAssertTrue(deliveredReport(Route(.report, fixID), report, [guidedClose], waiting: false))
+        let direct = try await restored.get("/fix-records/" + localFix.id)
+        XCTAssertTrue(deliveredReport(Route(.report, localFix.id), direct, [jobClose], waiting: false))
         XCTAssertEqual(report.str("service_result"), "restored")
         let source = try await restored.get(visitPath)
         let reopened = try XCTUnwrap(repairReading(source, specs))

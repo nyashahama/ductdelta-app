@@ -183,6 +183,8 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     var busy by mutableStateOf(false)
+    var reportDelivered by mutableStateOf(false)
+        private set
     var notice by mutableStateOf("")
     var error by mutableStateOf("")
     var signedIn by mutableStateOf(false)
@@ -408,6 +410,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         busy = true
         error = ""
         notice = ""
+        reportDelivered = false
         operation =
             viewModelScope.launch {
                 try {
@@ -447,6 +450,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun reset() {
+        reportDelivered = false
         dayCheck = null
         photo = PhotoReview()
         preferredDayJob = ""
@@ -1492,6 +1496,10 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             else destination,
             replace = true,
         )
+        if (route == destination && deliveredReport(route, record, rows, waiting.isNotEmpty())) {
+            notice = ""
+            reportDelivered = true
+        }
     }
 
     fun submit(row: Record, destination: Route = route) = perform { save(listOf(row), destination) }
