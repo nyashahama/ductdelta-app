@@ -60,7 +60,8 @@ internal suspend fun reopenJob(tech: Workspace, asset: String) {
     assertEquals(first, applied.rows("results").single().obj("body").id)
     val closed = dispatch.get(path)
     assertEquals("closed", closed.str("status"))
-    assertTrue(tech.get(report).flag("current_for_job"))
+    val original = tech.get(report)
+    assertTrue(original.flag("current_for_job"))
 
     val reason = obj("reason" to "Weak airflow returned", "reopen_kind" to "same_fault")
     val version = closed.int("version")
@@ -94,6 +95,10 @@ internal suspend fun reopenJob(tech: Workspace, asset: String) {
     assertEquals("in_progress", current.str("status"))
     assertEquals(asset, current.str("asset_id"))
     assertEquals(listOf(first), current.strings("fix_record_ids"))
+    // Day knows the job reopened before the report endpoint is read again.
+    val old = requireNotNull(tech.handoffSource(original, Route(Page.REPORT, first, job), ReportHandoff(original)))
+    assertNull(ReportHandoff(old).text(customer = true, offline = false))
+    assertNotNull(ReportHandoff(old).text(customer = false, offline = true))
 
     // The exact replay clears the outbox without closing the return visit locally.
     tech.sync()

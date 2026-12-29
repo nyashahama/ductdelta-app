@@ -79,6 +79,10 @@ extension LiveTests {
         XCTAssertEqual(current.str("status"), "in_progress")
         XCTAssertEqual(current.str("asset_id"), asset)
         XCTAssertEqual(current.strings("fix_record_ids"), [first])
+        // Day knows the job reopened before the report endpoint is read again.
+        let old = try XCTUnwrap(tech.handoffSource(original, Route(.report, first, job), ReportHandoff(original)))
+        XCTAssertNil(ReportHandoff(old).text(customer: true, offline: false))
+        XCTAssertNotNil(ReportHandoff(old).text(customer: false, offline: true))
 
         // The exact replay clears the outbox without closing the return visit locally.
         try await tech.sync()
