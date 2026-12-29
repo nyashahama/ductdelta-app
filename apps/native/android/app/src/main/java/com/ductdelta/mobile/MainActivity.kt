@@ -270,6 +270,11 @@ private fun FieldModel.FieldApp() {
                         else Copy(page.title, Ink, 18, true, Modifier.weight(1f))
                         if (page == Page.JOB && record.id.isNotEmpty() && record.id == route.id)
                             JobMenu()
+                    } else if (compactDayTools()) {
+                        Spacer(Modifier.width(8.dp))
+                        BrandMark()
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.weight(1f)) { DayTools(inToolbar = true) }
                     } else {
                         // The first job can sit below the fold on a short display.
                         // Reuse the wordmark space without shrinking the safety viewport.
@@ -279,7 +284,7 @@ private fun FieldModel.FieldApp() {
                     }
                     if (!nested || page == Page.HISTORY) {
                         IconButton({ go(Page.FIND, context = field("assigned")) }) {
-                            Icon(Icons.Default.Search, Page.FIND.title, tint = Ink)
+                            Icon(Icons.Default.Search, Page.FIND.title, tint = Blue)
                         }
                     }
                     if (target != null) VisitMenu(target)

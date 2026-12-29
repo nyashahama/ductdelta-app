@@ -745,7 +745,10 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Continue visit"].waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Open profile"].firstMatch.waitForExistence(timeout: 10))
-        _ = touchTarget("History")
+        let history = touchTarget("History")
+        if app.frame.height == 667 {
+            XCTAssertEqual(history.frame.midY, touchTarget("Find a job").frame.midY, accuracy: 2)
+        }
         capture("02-day")
         try checkRestoredDay()
         findJob()

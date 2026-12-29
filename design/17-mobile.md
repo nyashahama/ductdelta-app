@@ -329,6 +329,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   first page to a server cursor or bring back a reopened visit.
   Keep the serial on its own line. A tap opens the matching current report
   or, when unavailable, the work order. Back returns to the same scope.
+- On short portrait phones put the company-local date and History beside
+  the app mark, ahead of Search and Refresh. Give the active visit the
+  extra row. Keep the full date available to screen readers when the
+  displayed date needs to use an abbreviated month or omit the weekday.
+  Leave the existing active-site header on short landscape windows.
 - Day highlights one active visit and gives the technician a job picker.
   Distinguish similar calls with equipment, serial, site and precise opening
   time. Keep the continuation action available from the top-level screens.

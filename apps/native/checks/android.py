@@ -1391,6 +1391,12 @@ shot("15-compact")
 shell("settings put system font_scale 1.5")
 time.sleep(2)
 find("Your day")
+# On the small portrait phone, History shares the toolbar at 150% text.
+history = find("History", action=True)
+search = find("Find a job", action=True)
+_, h_top, _, h_bottom = map(int, re.findall(r"-?\d+", history.get("bounds")))
+_, s_top, _, s_bottom = map(int, re.findall(r"-?\d+", search.get("bounds")))
+assert s_top <= (h_top + h_bottom) // 2 <= s_bottom
 shot("16-large-text")
 tap("History")
 find("1 visit")

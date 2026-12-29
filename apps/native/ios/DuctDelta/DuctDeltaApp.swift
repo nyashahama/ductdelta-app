@@ -166,7 +166,7 @@ struct FieldScreen: View {
                 login(size.height)
             } else {
                 if inList { DayDock(model: m, inList: true) }
-                content.id(route)
+                content(compactDay: compactDay(size)).id(route)
             }
         }
         .padding(.horizontal, inset)
@@ -350,7 +350,7 @@ struct FieldScreen: View {
         GeometryReader { geometry in
             let inList = showsTabs && focus == nil && scrollDayShortcut(route.page, geometry.size.height, fieldSize)
             VStack(spacing: 0) {
-                if m.signedIn && !workspace.updateRequired { topBar }
+                if m.signedIn && !workspace.updateRequired { topBar(compactDay: compactDay(geometry.size)) }
                 if m.checkingPlan { copy(CommonStrings.checkingPlan, .muted, 15) }
                 if m.busy && (!m.opening || workspace.updateRequired) {
                     ProgressView().controlSize(.small).accessibilityLabel(CommonStrings.loading)
@@ -467,7 +467,12 @@ struct FieldScreen: View {
         }
     }
 
-    @ViewBuilder var topBar: some View {
+    // Both the toolbar and the scrollable list use the same safe-area measurement.
+    private func compactDay(_ size: CGSize) -> Bool {
+        route.page == .day && !nested && !data.isEmpty && size.width < size.height && size.height < 700
+    }
+
+    @ViewBuilder func topBar(compactDay: Bool) -> some View {
         HStack(spacing: 5) {
             if nested {
                 Button {
@@ -486,6 +491,9 @@ struct FieldScreen: View {
                     copy(route.page.title, .ink, 18, true)
                 }
                 if route.page == .job && !data.id.isEmpty && data.id == route.id { JobMenu(m: m) }
+            } else if compactDay {
+                brandMark.padding(.leading, 10)
+                dayTools(inToolbar: true)
             } else {
                 logo.padding(.leading, 10)
                 Spacer()
@@ -711,7 +719,7 @@ struct FieldScreen: View {
         }
     }
 
-    @ViewBuilder var content: some View {
+    @ViewBuilder func content(compactDay: Bool) -> some View {
         if !route.path.isEmpty && data.isEmpty {
             if m.busy && [.job, .report, .visit, .log].contains(route.page) {
                 LoadingDetail(workspace: workspace, route: route)
@@ -722,7 +730,7 @@ struct FieldScreen: View {
             if !m.busy { action(CommonStrings.tryAgain) { m.perform { try await m.load() } } }
         } else {
             switch route.page {
-            case .day: jobs
+            case .day: jobs(compactDay: compactDay)
             case .find, .history: jobMatches
             case .new, .job, .start, .unit, .identify: workOrder
             case .profile, .sync, .correct, .account, .drafts, .devices, .signOut: profile

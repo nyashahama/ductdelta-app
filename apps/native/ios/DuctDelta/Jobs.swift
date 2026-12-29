@@ -6,16 +6,33 @@ extension Dictionary where Key == String, Value == Any {
 }
 
 extension FieldScreen {
-    private func dayHeader(_ orders: [Record], _ more: Bool) -> some View {
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                kicker(m.dayCheck != nil ? DayStrings.checkingSaved : m.format(Date(), "EEEE, d MMMM"))
-                Button {
-                    m.go(.history, "", field("assigned"))
-                } label: {
-                    Text(Page.history.title).font(.custom("Geist-SemiBold", size: 16)).fieldTapTarget()
+    func dayTools(inToolbar: Bool) -> some View {
+        let now = Date()
+        let full = m.format(now, "EEEE, d MMMM")
+        return HStack(spacing: 8) {
+            if m.dayCheck != nil {
+                kicker(DayStrings.checkingSaved)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    if !inToolbar { kicker(full).fixedSize() }
+                    kicker(m.format(now, "EEE, d MMM")).fixedSize()
+                    kicker(m.format(now, "d MMM"))
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .ignore).accessibilityLabel(full)
             }
+            Button {
+                m.go(.history, "", field("assigned"))
+            } label: {
+                Text(Page.history.title).font(.custom("Geist-SemiBold", size: 16))
+                    .fixedSize().fieldTapTarget()
+            }
+        }
+    }
+
+    private func dayHeader(_ orders: [Record], _ more: Bool, compactDay: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !compactDay { dayTools(inToolbar: false) }
             HStack(spacing: 10) {
                 heading(DayStrings.title, 30)
                 if !orders.isEmpty { DayJobPicker(m: m, orders: orders, more: more) }
@@ -29,9 +46,9 @@ extension FieldScreen {
         }
     }
 
-    @ViewBuilder var jobs: some View {
+    @ViewBuilder func jobs(compactDay: Bool) -> some View {
         let orders = listJobs(data.rows("items"), workspace.queue, .day, "", false)
-        dayHeader(orders, !data.str("next_cursor").isEmpty)
+        dayHeader(orders, !data.str("next_cursor").isEmpty, compactDay: compactDay)
         if !workspace.earlierClear {
             link(DayStrings.reviewEarlier, "arrow.triangle.2.circlepath", DayStrings.earlierVersion) {
                 m.go(.sync)
