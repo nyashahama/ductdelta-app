@@ -13,6 +13,17 @@ final class WorkLabelsTests: XCTestCase {
         ["id": id, "opened_at": opened, "external_ref": "WO-1050", "asset": unit]
     }
 
+    func testDayContextExpandsOnlyAmbiguousCalls() {
+        let first = job("one")
+        let other = job("two").adding(["asset": unit.adding(["site_address": "99 Grove Street"])])
+        let single = workLabels([first], zone)["one"]!
+        XCTAssertEqual(dayContext(first, single), "AR-48 · S/N A1452")
+        let pair = workLabels([first, other], zone)
+        XCTAssertEqual(dayContext(first, pair["one"]), "32 Grove Street · Aero AR-48 · S/N A1452")
+        let same = workLabels([first, job("two")], zone)
+        XCTAssertTrue(dayContext(first, same["one"]).contains("01:35:12 · 1 of 2"))
+    }
+
     func testSearchSeparatesOpeningTimesFromCompletionTimes() {
         let first = job("one").adding(["status": "closed", "closed_at": "2026-11-04T20:31:58Z"])
         let second = job("two").adding(["status": "cancelled", "closed_at": "2026-11-04T20:31:59Z"])

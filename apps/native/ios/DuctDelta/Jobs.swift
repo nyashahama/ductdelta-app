@@ -69,30 +69,43 @@ extension FieldScreen {
     @ViewBuilder func jobGroup(_ label: String, _ jobs: [Record]) -> some View {
         let labels = workLabels(jobs.map { workspace.withJobSite($0) }, m.zone)
         if !jobs.isEmpty && !label.isEmpty { kicker(DayStrings.group(label, jobs.count), .muted) }
-        ForEach(jobs, id: \.id) { job in
-            let unit = workspace.withJobSite(job).obj("asset")
-            panel(.mist) {
-                Button {
-                    m.go(.job, job.id)
-                } label: {
-                    VStack(alignment: .leading, spacing: 9) {
-                        HStack {
-                            kicker(
-                                [job.str("external_ref"), jobStatus(job, offline: workspace.offline)]
-                                    .joinedNonEmpty(), .cobalt)
-                            Image(systemName: "chevron.right").foregroundStyle(Color.ink)
-                        }
-                        heading(unit.site, 21, .ink)
-                        copy(unit.str("site_address"), .muted, 15)
-                        copy(String(job.str("reported_fault").prefix(140)), .ink, 17)
-                        copy(unit.equipment, .muted, 15)
-                        let distinct = labels[job.id]?.detail ?? ""
-                        let time = distinct.fallback(m.format(job.str("closed_at").fallback(job.str("opened_at"))))
-                        copy([assignedToLabel(job, m.user.id), time].joinedNonEmpty(), .muted, 14)
-                    }.contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityIdentifier("job-" + job.id)
-                if let item = workspace.corrections(for: job.id).first {
-                    action(ReportStrings.openUnsent) { m.go(.correct, item.id, item.job) }
+        if !jobs.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(jobs, id: \.id) { job in
+                    if job.id != jobs.first?.id { Divider().accessibilityHidden(true) }
+                    let row = workspace.withJobSite(job)
+                    let unit = visitUnit(row.obj("asset"))
+                    let label = labels[job.id]
+                    let context = dayContext(row, label)
+                    let owner = assignedToLabel(job, m.user.id)
+                    let assignment = field("assigned") != "anyone" && owner == DayStrings.assignedToYou ? "" : owner
+                    let extra = [assignment, m.format(job.str("closed_at"))].joinedNonEmpty()
+                    Button {
+                        m.go(.job, job.id)
+                    } label: {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                kicker([job.str("external_ref"), jobStatus(job, offline: workspace.offline)]
+                                    .joinedNonEmpty(), .onSecondary)
+                                heading(unit.title, 20)
+                                let issue = singleLine(job.str("reported_fault"))
+                                if !issue.isEmpty {
+                                    Text(issue).font(.custom("Geist-Regular", size: 16))
+                                        .foregroundStyle(Color.ink).lineLimit(2)
+                                }
+                                if !context.isEmpty {
+                                    copy(context, .muted, 15)
+                                        .accessibilityLabel(label?.expanded == true ? context : unit.spoken)
+                                }
+                                if !extra.isEmpty { copy(extra, .muted, 15) }
+                            }
+                            Image(systemName: "chevron.right").foregroundStyle(Color.muted).accessibilityHidden(true)
+                        }.padding(.vertical, 14).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityIdentifier("job-" + job.id)
+                    if let item = workspace.corrections(for: job.id).first {
+                        action(ReportStrings.openUnsent, primary: false) { m.go(.correct, item.id, item.job) }
+                            .padding(.bottom, 12)
+                    }
                 }
             }
         }

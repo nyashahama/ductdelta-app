@@ -5,7 +5,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-data class WorkLabel(val detail: String, val picker: String)
+data class WorkLabel(val detail: String, val picker: String, val expanded: Boolean = false)
 
 private class WorkRow(job: Record, search: Boolean) {
     private val asset = job.obj("asset")
@@ -40,7 +40,8 @@ fun workLabels(jobs: List<Record>, zone: ZoneId, search: Boolean = false): Map<S
         if (!search && group.size == 1) {
             val row = group.single()
             labels[row.id] =
-                WorkLabel("", if (titles[row.short.lowercase()] == 1) row.short else row.full)
+                if (titles[row.short.lowercase()] == 1) WorkLabel("", row.short)
+                else WorkLabel("", row.full, expanded = true)
             continue
         }
         val times =
@@ -60,7 +61,7 @@ fun workLabels(jobs: List<Record>, zone: ZoneId, search: Boolean = false): Map<S
                     if (stamp.isEmpty()) {
                         if (number.isEmpty()) "" else JobStrings.visit(number)
                     } else joined(item.row.action + " " + stamp, number)
-                labels[item.row.id] = WorkLabel(detail, joined(item.row.full, detail))
+                labels[item.row.id] = WorkLabel(detail, joined(item.row.full, detail), expanded = true)
             }
         }
     }
@@ -69,3 +70,16 @@ fun workLabels(jobs: List<Record>, zone: ZoneId, search: Boolean = false): Map<S
 
 fun visitDates(jobs: List<Record>, zone: ZoneId): Map<String, String> =
     workLabels(jobs, zone, search = true).mapValues { it.value.detail }
+
+// Keep every distinguishing field when two jobs have the same reference and site.
+fun dayContext(job: Record, label: WorkLabel?): String {
+    val asset = job.obj("asset")
+    val unit = visitUnit(asset)
+    if (label?.expanded != true) return unit.caption
+    return joined(
+        singleLine(asset.str("site_address")),
+        if (unit.title == unit.equipment) "" else unit.equipment,
+        if (unit.serial.isEmpty()) "" else UnitStrings.shortSerial(unit.serial),
+        label.detail,
+    )
+}

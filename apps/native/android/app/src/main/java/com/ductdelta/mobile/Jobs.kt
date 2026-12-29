@@ -1,6 +1,11 @@
 package com.ductdelta.mobile
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -147,34 +152,57 @@ fun FieldModel.Jobs() {
     val active = jobs.filter { it.str("status") == "in_progress" && it.id != dayOrder.id }
     val waiting = jobs.filter { it.str("status") !in listOf("closed", "cancelled", "in_progress") }
     val recent = jobs.filter { it.str("status") in listOf("closed", "cancelled") }
-    if (active.isNotEmpty()) Kicker(DayStrings.group(DayStrings.inProgress, active.size), Muted)
-    active.forEach { JobTile(it, labels[it.id]?.detail.orEmpty()) }
-    if (waiting.isNotEmpty()) Kicker(DayStrings.group(DayStrings.openJobs, waiting.size), Muted)
-    waiting.forEach { JobTile(it, labels[it.id]?.detail.orEmpty()) }
-    if (recent.isNotEmpty()) Kicker(DayStrings.recent, Muted)
-    recent.forEach { JobTile(it, labels[it.id]?.detail.orEmpty()) }
+    JobGroup(DayStrings.inProgress, active, labels)
+    JobGroup(DayStrings.openJobs, waiting, labels)
+    JobGroup(DayStrings.recent, recent, labels)
     if (record.str("next_cursor").isNotBlank()) Action(CommonStrings.showMore, false) { more() }
 }
 
 @Composable
-fun FieldModel.JobTile(job: Record, distinct: String) {
-    val asset = workspace.withJobSite(job).obj("asset")
-    Panel(Mist, { go(Page.JOB, job.id) }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                Kicker(joined(job.str("external_ref"), jobStatus(job, workspace.offline)), Blue)
-            }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Ink)
+private fun FieldModel.JobGroup(title: String, jobs: List<Record>, labels: Map<String, WorkLabel>) {
+    if (jobs.isEmpty()) return
+    Kicker(DayStrings.group(title, jobs.size), Muted)
+    Column {
+        jobs.forEachIndexed { index, job ->
+            if (index > 0) HorizontalDivider(color = Border)
+            JobTile(job, labels[job.id])
         }
-        Heading(asset.title(), 21, Ink)
-        Copy(asset.str("site_address"), Muted, 15)
-        Copy(job.str("reported_fault").take(140), Ink, 17)
-        Copy(asset.equipment, Muted, 15)
-        val time =
-            distinct.ifBlank { format(job.str("closed_at").ifBlank { job.str("opened_at") }) }
-        Copy(joined(assignedToLabel(job, user.id), time), Muted, 14)
-        val item = workspace.corrections(job.id).firstOrNull()
-        if (item != null) Action(ReportStrings.openUnsent) { go(Page.CORRECT, item.id, item.job) }
+    }
+}
+
+@Composable
+private fun FieldModel.JobTile(job: Record, label: WorkLabel?) {
+    val row = workspace.withJobSite(job)
+    val unit = visitUnit(row.obj("asset"))
+    val context = dayContext(row, label)
+    val owner = assignedToLabel(job, user.id)
+    val assignment = if (field("assigned") != "anyone" && owner == DayStrings.assignedToYou) "" else owner
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button) { go(Page.JOB, job.id) }
+            .padding(vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Kicker(joined(job.str("external_ref"), jobStatus(job, workspace.offline)))
+            Heading(unit.title, 20)
+            val issue = singleLine(job.str("reported_fault"))
+            if (issue.isNotEmpty())
+                Text(
+                    issue, color = Ink, fontFamily = Face, fontSize = 16.sp, lineHeight = 22.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            if (context.isNotEmpty())
+                Copy(context, Muted, 15, modifier = Modifier.semantics {
+                    if (label?.expanded != true) contentDescription = unit.spoken
+                })
+            Copy(joined(assignment, format(job.str("closed_at"))), Muted, 15)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Muted)
+    }
+    workspace.corrections(job.id).firstOrNull()?.let { item ->
+        Action(ReportStrings.openUnsent, false) { go(Page.CORRECT, item.id, item.job) }
+        Spacer(Modifier.height(12.dp))
     }
 }
 

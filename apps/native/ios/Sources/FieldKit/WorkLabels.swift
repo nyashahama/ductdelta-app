@@ -3,6 +3,7 @@ import Foundation
 struct WorkLabel: Equatable {
     let detail: String
     let picker: String
+    var expanded = false
 }
 
 private struct WorkRow {
@@ -43,7 +44,7 @@ func workLabels(_ jobs: [Record], _ zone: TimeZone, search: Bool = false) -> [St
     for group in Dictionary(grouping: rows, by: { $0.full.lowercased() }).values {
         if !search, group.count == 1, let row = group.first {
             let unique = titles[row.short.lowercased()]?.count == 1
-            labels[row.id] = WorkLabel(detail: "", picker: unique ? row.short : row.full)
+            labels[row.id] = WorkLabel(detail: "", picker: unique ? row.short : row.full, expanded: !unique)
             continue
         }
         let times = group.map { row in
@@ -64,7 +65,7 @@ func workLabels(_ jobs: [Record], _ zone: TimeZone, search: Bool = false) -> [St
                     stamp.isEmpty
                     ? (number.isEmpty ? "" : JobStrings.visit(number))
                     : [item.row.action + " " + stamp, number].joinedNonEmpty()
-                labels[item.row.id] = WorkLabel(detail: detail, picker: [item.row.full, detail].joinedNonEmpty())
+                labels[item.row.id] = WorkLabel(detail: detail, picker: [item.row.full, detail].joinedNonEmpty(), expanded: true)
             }
         }
     }
@@ -73,4 +74,15 @@ func workLabels(_ jobs: [Record], _ zone: TimeZone, search: Bool = false) -> [St
 
 func visitDates(_ jobs: [Record], _ zone: TimeZone) -> [String: String] {
     workLabels(jobs, zone, search: true).mapValues(\.detail)
+}
+
+// Keep every distinguishing field when two jobs have the same reference and site.
+func dayContext(_ job: Record, _ label: WorkLabel?) -> String {
+    let asset = job.obj("asset")
+    let unit = visitUnit(asset)
+    guard label?.expanded == true else { return unit.caption }
+    return [
+        singleLine(asset.str("site_address")), unit.title == unit.equipment ? "" : unit.equipment,
+        unit.serial.isEmpty ? "" : UnitStrings.shortSerial(unit.serial), label?.detail ?? "",
+    ].joinedNonEmpty()
 }

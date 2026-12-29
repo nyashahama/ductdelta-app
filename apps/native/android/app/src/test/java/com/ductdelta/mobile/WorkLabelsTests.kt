@@ -20,6 +20,18 @@ class WorkLabelsTests {
         obj("id" to id, "opened_at" to opened, "external_ref" to "WO-1050", "asset" to unit)
 
     @Test
+    fun dayContextExpandsOnlyAmbiguousCalls() {
+        val first = job("one")
+        val other = job("two").put("asset", unit.adding(obj("site_address" to "99 Grove Street")))
+        val single = workLabels(listOf(first), zone)["one"]
+        assertEquals("AR-48 · S/N A1452", dayContext(first, single))
+        val pair = workLabels(listOf(first, other), zone)
+        assertEquals("32 Grove Street · Aero AR-48 · S/N A1452", dayContext(first, pair["one"]))
+        val same = workLabels(listOf(first, job("two")), zone)
+        assertTrue(dayContext(first, same["one"]).contains("01:35:12 · 1 of 2"))
+    }
+
+    @Test
     fun searchSeparatesOpeningTimesFromCompletionTimes() {
         val first = job("one").put("status", "closed").put("closed_at", "2026-11-04T20:31:58Z")
         val second = job("two").put("status", "cancelled").put("closed_at", "2026-11-04T20:31:59Z")

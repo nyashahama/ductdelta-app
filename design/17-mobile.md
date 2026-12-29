@@ -189,6 +189,13 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 
 ### Field interactions
 
+- Reserve the navy Day panel for the active visit. Group other jobs in
+  divided rows. Show a two-line issue preview and a compact unit label.
+  Expand matching reference and site pairs with the address, equipment,
+  full serial and any distinguishing time or sequence. Keep assignments
+  in team view, pending states and correction actions visible. Show the
+  complete issue and address in the work order.
+
 - On an empty Day, offer New job even offline. Only suggest Refresh when
   connected. A saved list with no rows says nothing about live assignments.
 
