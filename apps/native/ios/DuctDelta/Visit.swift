@@ -305,9 +305,9 @@ extension FieldScreen {
                 kicker(VisitStrings.earlierAnswer)
                 copy(field(name), .ink).textSelection(.enabled)
                 copy(VisitStrings.unsentAnswer)
-                if active {
+                if active, let target = m.visitTarget {
                     action(VisitStrings.saveAsNote, primary: false) {
-                        m.submit(event(route.id, "note", ["text": field(name)]).adding(["input": name]))
+                        m.saveNote(target, input: name)
                     }
                 }
                 link(VisitStrings.dismissAnswer, danger: true) { set(name, "") }

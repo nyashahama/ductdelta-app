@@ -48,10 +48,9 @@ private fun FieldModel.UnsentAnswers(current: Int?, active: Boolean) {
         Kicker(VisitStrings.earlierAnswer)
         SelectionContainer { Copy(field(name), Ink) }
         Copy(VisitStrings.unsentAnswer)
-        if (active)
-            Action(VisitStrings.saveAsNote, false) {
-                submit(event(route.id, "note", obj("text" to field(name))).put("input", name))
-            }
+        if (active) visitTarget?.let { target ->
+            Action(VisitStrings.saveAsNote, false) { saveNote(target, name) }
+        }
         Link(VisitStrings.dismissAnswer, danger = true) { set(name, "") }
     }
 }

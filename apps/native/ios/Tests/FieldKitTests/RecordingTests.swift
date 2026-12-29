@@ -88,4 +88,30 @@ final class RecordingTests: XCTestCase {
         XCTAssertThrowsError(try work.commitRecording(answer, route, job, fields, bytes: bytes, duration: 900))
         XCTAssertEqual(work.queue.map(\.id), [stop.id])
     }
+
+    @MainActor func testStaleNoteButtonKeepsTheDraftWhenAnAssignmentChanges() async throws {
+        let api = ServiceStub()
+        let work = try api.restore()
+        api.request = { [self] path, _ in
+            if path == "/jobs/job" { return job }
+            if path == route.path { return visit() }
+            return ["requests": [Record]()]
+        }
+        let model = FieldModel(workspace: work, specs: [:])
+        model.signedIn = true
+        try await model.open(route)
+        let target = try XCTUnwrap(model.visitTarget)
+        for (name, value) in fields { model.set(name, value) }
+        XCTAssertTrue(model.flush())
+        try work.store("/jobs/job", job.adding(["assigned_to": "other", "version": 2]))
+        api.request = { _, _ in throw URLError(.notConnectedToInternet) }
+        for (name, value) in fields {
+            model.saveNote(target, input: name)
+            while model.busy { await Task.yield() }
+            XCTAssertTrue(work.queue.isEmpty)
+            XCTAssertEqual(model.error, VisitStrings.changed)
+            XCTAssertEqual(work.drafts.obj(route.draft).str(name), value)
+            XCTAssertEqual(model.field(name), value)
+        }
+    }
 }

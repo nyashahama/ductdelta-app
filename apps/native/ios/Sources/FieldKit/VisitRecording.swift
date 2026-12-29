@@ -28,11 +28,10 @@ extension Workspace {
         bytes: Data, duration: Int
     ) throws -> Record {
         let changed = ServiceError(VoiceStrings.changed)
-        guard take.visit.epoch == epoch, (500...60000).contains(duration) else { throw changed }
-        let current = try currentDecision(route, job)
+        let current = try visitForEntry(take.visit, route, job)
         let visit = current.visit
-        let target = visitTools(route, current.job, visit, profile.obj("user").id, queue, epoch)
-        guard VisitRecording(target, visit, take.seq) == take else { throw changed }
+        guard (500...60000).contains(duration), VisitRecording(take.visit, visit, take.seq) == take
+        else { throw changed }
 
         var details: Record = ["duration_ms": duration]
         if let seq = take.seq {

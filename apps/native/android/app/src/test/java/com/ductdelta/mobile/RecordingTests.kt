@@ -59,6 +59,7 @@ class RecordingTests {
         val answer = take(work.epoch)
         val note = take(work.epoch, null)
         work.store("/jobs/job", job.adding(obj("assigned_to" to "other", "version" to 2)))
+        assertThrows(ServiceError::class.java) { work.visitForEntry(note.visit, route, job) }
         for (clip in listOf(answer, note)) {
             assertThrows(ServiceError::class.java) {
                 work.commitRecording(clip, route, job, fields, bytes, 900)

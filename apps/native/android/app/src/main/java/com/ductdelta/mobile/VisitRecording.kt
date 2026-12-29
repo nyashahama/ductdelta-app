@@ -21,11 +21,9 @@ fun Workspace.commitRecording(
     duration: Int,
 ): Record {
     fun changed(): Nothing = throw ServiceError(0, VoiceStrings.changed)
-    if (take.visit.epoch != epoch || duration !in 500..60000) changed()
-    val current = currentDecision(route, job)
+    val current = visitForEntry(take.visit, route, job)
     val visit = current.visit
-    val target = visitTools(route, current.job, visit, profile.obj("user").id, queue, epoch)
-    if (recording(target, visit, take.seq) != take) changed()
+    if (duration !in 500..60000 || recording(take.visit, visit, take.seq) != take) changed()
 
     val details = obj("duration_ms" to duration)
     val seq = take.seq
