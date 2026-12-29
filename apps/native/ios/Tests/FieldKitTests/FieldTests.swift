@@ -30,6 +30,8 @@ final class FieldTests: XCTestCase {
         let fields = ["answer-4": "Typed", "answer-2": "Older", "note": "Private"]
         let answer = event("v", "answer", ["for_card_seq": 4, "text": "Typed"] as Record)
         XCTAssertEqual(remainingVisitFields(fields, answer), ["answer-2": "Older", "note": "Private"])
+        let choice = event("v", "answer", ["for_card_seq": 4, "choice": "No"] as Record)
+        XCTAssertEqual(remainingVisitFields(fields, choice), fields)
         let photo = event("v", "photo", ["caption": "Private"])
         XCTAssertEqual(remainingVisitFields(fields, photo), ["answer-2": "Older", "answer-4": "Typed"])
         let clip = event("v", "audio", ["for_card_seq": 4])

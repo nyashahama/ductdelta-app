@@ -165,7 +165,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   labels without losing their distinguishing details.
 - Use the current authenticated visit and verified evidence for a step.
   Preserve local safety stops even after a failed send or discard. Keep
-  unsent observations out of read-only logs. Bind corrections to the
+  unsent observations out of read-only logs. Choosing a preset answer
+  keeps any typed observation with its original check for review. Send
+  that text only when the technician saves it. Bind corrections to the
   original result. Recheck accepted causes when a delayed decision lands
   and before the technician closes a repair.
 - Keep Start diagnosis accessible above the keyboard. Hide it while
