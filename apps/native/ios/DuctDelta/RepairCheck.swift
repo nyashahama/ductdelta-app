@@ -6,20 +6,18 @@ struct RepairChart: View {
 
     var body: some View {
         let range = meterScale(source.card.obj("expected"), source.unit, after)
-        let maximum = max(
-            abs(source.before), abs(after ?? 0), abs(range?.target ?? 0) + (range?.tolerance ?? 0), 0.001)
-        let signed = source.before < 0 || (after ?? 0) < 0
+        let axis = RepairAxis(source.before, after, range)
         let tint = range?.verdict.tint ?? .meterBlue
         panel(.navy) {
             kicker(ReadingStrings.repairCheck(source.card.int("step")), .accentMint)
             heading(source.title, 21, .white)
-            bar(ReadingStrings.before, source.before, maximum, signed, .meterBlue)
-            if let after {
-                bar(ReadingStrings.after, after, maximum, signed, tint)
-            }
-            if let range {
+            if let range, axis.reference != nil {
                 copy(ReadingStrings.expected(range.expected(source.spec.label)), .white, 15)
-                if after != nil {
+            }
+            bar(ReadingStrings.before, source.before, axis, .meterBlue)
+            if let after {
+                bar(ReadingStrings.after, after, axis, tint)
+                if let range, axis.reference != nil {
                     copy(
                         range.tolerance == nil ? ReadingStrings.reference : range.comparison(source.spec.label),
                         tint, 16, true)
@@ -28,18 +26,29 @@ struct RepairChart: View {
         }
     }
 
-    func bar(_ label: String, _ value: Double, _ maxValue: Double, _ signed: Bool, _ color: Color) -> some View {
-        VStack(spacing: 6) {
+    private func bar(_ label: String, _ value: Double, _ axis: RepairAxis, _ color: Color) -> some View {
+        VStack(spacing: 4) {
             copy(label + " · " + plainNumber(value) + " " + source.spec.label, .white, 17, true)
             GeometryReader { proxy in
-                let origin = signed ? proxy.size.width / 2 : 0
-                let length = abs(value / maxValue) * (proxy.size.width - origin)
+                let width = proxy.size.width
+                let origin = width * CGFloat(axis.origin)
+                let end = width * CGFloat(axis.position(value))
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.white.opacity(0.17))
-                    Capsule().fill(color).frame(width: length).offset(x: value < 0 ? origin - length : origin)
-                    if signed { Rectangle().fill(.white).frame(width: 1).offset(x: origin) }
+                    Capsule().fill(color).frame(width: abs(end - origin)).offset(x: min(origin, end))
+                    if origin > 0 { Rectangle().fill(.white).frame(width: 1).offset(x: origin) }
+                }.frame(height: 10).offset(y: 8)
+                if let reference = axis.reference {
+                    let left = max(1, min(width - 1, width * CGFloat(reference.lowerBound)))
+                    let right = max(1, min(width - 1, width * CGFloat(reference.upperBound)))
+                    Path { path in
+                        path.move(to: CGPoint(x: left, y: 6))
+                        path.addLine(to: CGPoint(x: left, y: 2))
+                        path.addLine(to: CGPoint(x: right, y: 2))
+                        path.addLine(to: CGPoint(x: right, y: 6))
+                    }.stroke(.white, lineWidth: 2)
                 }
-            }.frame(height: 10).accessibilityHidden(true)
+            }.frame(height: 18).accessibilityHidden(true)
         }
     }
 }
