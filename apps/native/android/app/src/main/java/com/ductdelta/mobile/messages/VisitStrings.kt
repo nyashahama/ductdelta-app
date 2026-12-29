@@ -87,6 +87,7 @@ object VisitStrings {
         "Voice answer saved. You can type instead while transcription is pending."
     const val type = "Type answer"
     const val answer = "Your answer"
+    const val quickAnswer = "Tap an answer to submit"
     const val submit = "Submit answer"
     const val skipOrReport = "Skip or report a concern"
     const val skipMode = "Skip this check"

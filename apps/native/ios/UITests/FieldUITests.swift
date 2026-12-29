@@ -797,6 +797,19 @@ final class FieldUITests: XCTestCase {
         tap("Enter reading")
         tap("Save reading")
         XCTAssertTrue(app.staticTexts["Is the fan running?"].waitForExistence(timeout: 30))
+        // Check the first screen without using the scrolling helpers.
+        let yes = app.buttons["Yes"].firstMatch
+        let no = app.buttons["No"].firstMatch
+        let concern = app.buttons["Skip or report a concern"].firstMatch
+        for button in [yes, no, concern] {
+            XCTAssertTrue(button.isHittable && button.isEnabled)
+            XCTAssertGreaterThanOrEqual(button.frame.height, minimumTouchExtent)
+            XCTAssertTrue(app.frame.contains(button.frame))
+        }
+        XCTAssertEqual(yes.frame.width, no.frame.width, accuracy: 1)
+        XCTAssertEqual(yes.frame.midY, no.frame.midY, accuracy: 1)
+        XCTAssertLessThan(yes.frame.maxX, no.frame.minX)
+        XCTAssertLessThan(yes.frame.maxY, concern.frame.minY)
         capture("06-next-step")
         tap("Ask a lead")
         XCTAssertTrue(app.staticTexts["Choose a lead"].waitForExistence(timeout: 30))
