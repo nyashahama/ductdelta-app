@@ -5,21 +5,18 @@ import org.junit.Test
 
 class ReportActionTests {
     @Test
-    fun finalReviewKeepsWarningsFirstAndPrivateDetailsOut() {
+    fun finalReviewGroupsLabelsAndValuesAndKeepsPrivateDetailsOut() {
         val fields = mapOf(
             "root_cause" to "Loose\nconnector", "action" to "🔧".repeat(120),
             "notes" to "internal", "result" to "unverified", "restored" to "stale", "unverified" to "No access",
         )
-        val summary = repairReview(fields, "Safety warning")
-        assertTrue(summary.startsWith("Safety warning\n\n"))
-        assertTrue(summary.contains("Loose connector"))
-        assertTrue(summary.contains("…"))
-        assertTrue(summary.contains(ReportStrings.unverified))
-        assertTrue(summary.contains("No access"))
-        assertFalse(summary.contains("internal"))
-        assertFalse(summary.contains("stale"))
-        assertEquals("Check", repairReview(emptyMap(), "Check"))
-        assertTrue(repairReview(mapOf("result" to "restored"), "Check").contains(ReportStrings.restored))
+        val items = repairReview(fields)
+        assertEquals(listOf(ReportStrings.cause, ReportStrings.work, ReportStrings.unverified), items.map { it.first })
+        assertEquals("Loose connector", items[0].second)
+        assertTrue(items[1].second.endsWith("…"))
+        assertEquals("No access", items[2].second)
+        assertTrue(repairReview(emptyMap()).isEmpty())
+        assertEquals(listOf(ReportStrings.restored to ""), repairReview(mapOf("result" to "restored")))
     }
 
     val data = obj("id" to "job", "asset_id" to "unit", "version" to 6)

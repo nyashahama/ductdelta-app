@@ -363,7 +363,8 @@ fun FieldModel.ReportFooter(typing: Boolean, brief: Boolean, tight: Boolean) {
                         val reviewedFields = fields
                         Confirm(
                             label,
-                            repairReview(reviewedFields, confirmation),
+                            confirmation,
+                            review = repairReview(reviewedFields),
                             shortLabel = short,
                             validate = {
                                 route == shown &&

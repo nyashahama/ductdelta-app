@@ -947,7 +947,14 @@ def save_report_edit(suffix):
             shot("97-report-keyboard")
             tap_node(target)
         find("Save edits?")
-        tap("Save edits")
+        # On the small display at 150% the preview must leave both choices
+        # in reach before the technician scrolls through the detail.
+        find("Go back", action=True)
+        submit = find("Save edits", action=True)
+        if suffix == "at filter":
+            find("Check your changes before sending.")
+            shot("110-report-review")
+        tap_node(submit)
         if compact:
             find("Service report")
     finally:

@@ -548,6 +548,7 @@ fun Confirm(
     shortLabel: String? = null,
     removalContext: String? = null,
     primary: Boolean = true,
+    review: List<Pair<String, String>> = emptyList(),
     confirm: () -> Unit,
 ) {
     var visible by remember { mutableStateOf(false) }
@@ -592,8 +593,14 @@ fun Confirm(
         FieldAlert(
             onDismissRequest = { visible = false },
             title = { Heading(label + "?") },
+            review = review.isNotEmpty(),
             text = {
                 Copy(if (removalContext != null) removalContext + "\n\n" + detail else detail)
+                for ((heading, value) in review) {
+                    Spacer(Modifier.height(14.dp))
+                    Copy(heading, Ink, bold = true)
+                    Copy(value)
+                }
             },
             confirmButton = {
                 AlertChoice(label, danger = dangerous) {

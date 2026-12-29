@@ -588,6 +588,10 @@ final class FieldUITests: XCTestCase {
         tap("Save edits")
         let alert = app.alerts["Save edits?"]
         XCTAssertTrue(alert.waitForExistence(timeout: 30))
+        if suffix == "at filter" {
+            XCTAssertTrue(alert.buttons["Save edits"].isHittable)
+            capture("110-report-review")
+        }
         alert.buttons["Save edits"].tap()
     }
 

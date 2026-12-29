@@ -98,8 +98,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   requires a second choice between Keep draft and Discard draft.
   Show a native alert on iPhone so Keep draft and Keep editing remain
   explicit choices even where the system hides a popover’s cancel button.
-  On Android let the full warning and actions scroll as one dialog. At
-  enlarged text sizes each row fits its own labels. Give actions at least
+  On Android let the full warning and actions scroll as one dialog.
+  For the longer repair preview, keep Go back and the save action visible
+  below the scrolling details when space allows. Fall back to scrolling
+  the whole dialog in very short windows. At enlarged text sizes each
+  row fits its own labels. Give actions at least
   48 dp of height, including when one choice wraps onto two lines.
   On Leave this issue, put Save for later and Keep editing above Discard
   changes. Keeping the editor open preserves the typed issue and photos.
