@@ -133,4 +133,108 @@ final class ReportHandoffTests: XCTestCase {
             XCTAssertEqual(ReportHandoff(model.record), ReportHandoff(replacement))
         }
     }
+
+    @MainActor func testCopyNeverPublishesAnUnreadableOrRelinkedResponse() async throws {
+        for change: Record in [
+            ["tenant_id": "other"], ["refused": true], ["session_id": "other"],
+            ["confirmed_by": "other"], ["saved": true], ["pending": true],
+        ] {
+            let service = ServiceStub()
+            let work = try service.restore()
+            let model = FieldModel(workspace: work, specs: [:])
+            service.request = { [report] _, _ in report }
+            try await model.open(Route(.report, "fix"))
+            service.request = { [report] _, _ in report.adding(change) }
+            model.copyReport(customer: true) { _ in
+                XCTFail("Copied after a change to \(change.keys)")
+                return true
+            }
+            while model.busy { await Task.yield() }
+            let cached = try work.cached(model.route.path)
+            for key in change.keys {
+                XCTAssertNil(cached[key], "Installed unverified \(key) in the saved copy")
+                XCTAssertNil(model.record[key], "Displayed unverified \(key)")
+            }
+            XCTAssertNil(model.copyResult)
+            XCTAssertFalse(model.error.isEmpty)
+        }
+    }
+
+    @MainActor func testOfflineOfficeCopyComparesTheSavedRevisionAndRequiresReview() async throws {
+        let service = ServiceStub()
+        let work = try service.restore()
+        let model = FieldModel(workspace: work, specs: [:])
+        let screen = Route(.report, "fix")
+        try work.store(screen.path, report)
+        try await model.open(screen)
+        XCTAssertTrue(work.offline)
+        try work.store(screen.path, report.adding(["version": 3, "fsm_summary": "Updated notes"]))
+        var copied = [String]()
+        @MainActor func copy() async {
+            model.copyReport(customer: false) {
+                copied.append($0)
+                return true
+            }
+            while model.busy { await Task.yield() }
+        }
+        await copy()
+        XCTAssertTrue(copied.isEmpty)
+        XCTAssertEqual(model.record.int("version"), 3)
+        XCTAssertTrue(model.record.flag("saved"))
+        XCTAssertEqual(model.notice, OfficeStrings.savedChanged)
+        await copy()
+        XCTAssertEqual(copied, ["Updated notes"])
+    }
+
+    func testSavedFallbackCannotPresentAConfirmedCustomerUpdate() {
+        for state in ["saved", "pending", "refused"] {
+            let handoff = ReportHandoff(report.adding([state: true]))
+            XCTAssertNil(handoff.text(customer: true, offline: false), state)
+        }
+    }
+
+    @MainActor func testOfficeCopyCannotPromoteAnEarlierVisit() async throws {
+        let service = ServiceStub()
+        let work = try service.restore()
+        let model = FieldModel(workspace: work, specs: [:])
+        try work.store("/jobs/job", [
+            "id": "job", "assigned_to": "tech", "asset_id": "unit", "version": 3,
+            "status": "open", "fix_record_id": "fix",
+        ])
+        // The stored report still says current while the job shows it was reopened.
+        service.request = { [report] _, _ in report }
+        try await model.open(Route(.report, "fix", "job"))
+        XCTAssertEqual(model.record.bool("current_for_job"), false)
+        var copied = [String]()
+        model.copyReport(customer: false) {
+            copied.append($0)
+            return true
+        }
+        while model.busy { await Task.yield() }
+        XCTAssertEqual(copied, ["Office notes"])
+        XCTAssertEqual(model.record.bool("current_for_job"), false)
+        XCTAssertNil(ReportHandoff(model.record).text(customer: true, offline: false))
+    }
+
+    @MainActor func testRevokedOfflineReportCannotBeCopiedOrSelected() async throws {
+        let service = ServiceStub()
+        let work = try service.restore()
+        let model = FieldModel(workspace: work, specs: [:])
+        service.request = { [report] _, _ in report }
+        try await model.open(Route(.report, "fix"))
+        model.copyResult = CopyFeedback(target: .office, copied: false)
+        service.request = { _, _ in throw ServiceError("Gone", status: 410) }
+        _ = try? await work.get(model.route.path)
+        service.request = { _, _ in throw URLError(.notConnectedToInternet) }
+        _ = try? await work.get("/me", save: false)
+        XCTAssertTrue(work.offline)
+        model.copyReport(customer: false) { _ in
+            XCTFail("Copied a withdrawn report")
+            return false
+        }
+        while model.busy { await Task.yield() }
+        XCTAssertTrue(model.record.isEmpty && model.results.isEmpty && model.reportEquipment.isEmpty)
+        XCTAssertNil(model.copyResult)
+        XCTAssertEqual(model.error, OfficeStrings.verifyFailed)
+    }
 }

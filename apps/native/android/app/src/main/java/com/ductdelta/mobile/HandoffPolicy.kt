@@ -124,6 +124,7 @@ data class ReportHandoff(
     val job: String,
     val asset: String,
     val session: String,
+    val confirmer: String,
     val version: Int,
     val current: Boolean?,
     val office: String,
@@ -137,6 +138,7 @@ data class ReportHandoff(
         report.str("job_id"),
         report.str("asset_id"),
         report.str("session_id"),
+        report.str("confirmed_by"),
         report.int("version"),
         report.opt("current_for_job") as? Boolean,
         // This is the service's stored FSM summary format, independent of the app's labels.
@@ -147,7 +149,9 @@ data class ReportHandoff(
                 .split('\n')
                 .filterNot { it.startsWith("Service at visit: Repaired and checked") }
                 .joinToString("\n"),
-        if (report.str("action").isBlank()) "" else customerReport(report, evidence),
+        if (report.str("action").isBlank() || listOf("saved", "pending", "refused").any(report::flag))
+            ""
+        else customerReport(report, evidence),
     )
 
     fun text(customer: Boolean, offline: Boolean): String? {
@@ -160,7 +164,25 @@ data class ReportHandoff(
         id == previous.id &&
             job == previous.job &&
             asset == previous.asset &&
+            session == previous.session &&
+            confirmer == previous.confirmer &&
             version >= previous.version
+}
+
+// A reopened job can retire its latest report without changing the report version.
+fun Workspace.handoffSource(row: Record, route: Route, previous: ReportHandoff): Record? {
+    if (
+        route.page != Page.REPORT ||
+            !validSession(origin, profile) ||
+            !readableReport(row, route.id) ||
+            row.flag("pending") ||
+            row.flag("saved") ||
+            !ReportHandoff(row).verifies(previous)
+    )
+        return null
+    val source = reportOptions(previous.job, row, offline = false)?.source
+    if (route.context.isNotEmpty() && (route.context != previous.job || source == null)) return null
+    return if (source == null) row else source.verified(row, profile)
 }
 
 fun reportRefused(status: Int) = status in listOf(403, 404, 410)
