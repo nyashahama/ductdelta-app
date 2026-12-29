@@ -148,7 +148,7 @@ fun FieldModel.Jobs() {
         Action(Page.NEW.title, icon = Icons.Default.Add) { go(Page.NEW) }
         if (!workspace.offline) Action(DayStrings.refresh, false) { resume() }
     }
-    if (dayOrder.id.isNotEmpty()) ActiveDay(dayOrder)
+    if (dayOrder.id.isNotEmpty()) ActiveDay(dayOrder, labels[dayOrder.id])
     val active = jobs.filter { it.str("status") == "in_progress" && it.id != dayOrder.id }
     val waiting = jobs.filter { it.str("status") !in listOf("closed", "cancelled", "in_progress") }
     val recent = jobs.filter { it.str("status") in listOf("closed", "cancelled") }
@@ -193,10 +193,8 @@ private fun FieldModel.JobTile(job: Record, label: WorkLabel?) {
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             if (context.isNotEmpty()) {
-                val spoken =
-                    if (label?.expanded == true) Modifier
-                    else Modifier.clearAndSetSemantics { contentDescription = unit.spoken }
-                Copy(context, Muted, 15, modifier = spoken)
+                val spoken = dayContext(row, label, spoken = true)
+                Copy(context, Muted, 15, modifier = Modifier.clearAndSetSemantics { contentDescription = spoken })
             }
             Copy(joined(assignment, format(job.str("closed_at"))), Muted, 15)
         }

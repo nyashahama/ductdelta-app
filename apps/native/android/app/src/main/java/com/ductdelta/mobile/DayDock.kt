@@ -123,7 +123,7 @@ fun FieldModel.DayDock(inList: Boolean = false) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun FieldModel.ActiveDay(job: Record) {
+fun FieldModel.ActiveDay(job: Record, label: WorkLabel?) {
     val unit = job.obj("asset")
     val identity = visitUnit(unit)
     val overview = dayAction
@@ -156,14 +156,11 @@ fun FieldModel.ActiveDay(job: Record) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (identity.caption.isNotEmpty())
-                Copy(
-                    identity.caption,
-                    Sky,
-                    15,
-                    true,
-                    Modifier.clearAndSetSemantics { contentDescription = identity.spoken },
-                )
+            val context = dayContext(job, label, includeAddress = false)
+            if (context.isNotEmpty()) {
+                val spoken = dayContext(job, label, includeAddress = false, spoken = true)
+                Copy(context, Sky, 15, true, Modifier.clearAndSetSemantics { contentDescription = spoken })
+            }
         }
         if (overview != null) {
             if (overview.stopped) Alert(DayStrings.safetyStop, true)

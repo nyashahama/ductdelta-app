@@ -42,7 +42,7 @@ struct DayDock: View {
 }
 
 extension FieldScreen {
-    @ViewBuilder func activeDay(_ job: Record) -> some View {
+    @ViewBuilder func activeDay(_ job: Record, _ label: WorkLabel?) -> some View {
         let unit = job.obj("asset")
         let identity = visitUnit(unit)
         let overview = m.dayAction
@@ -57,8 +57,10 @@ extension FieldScreen {
                     }
                     Text(identity.title).font(.custom("Geist-SemiBold", size: identity.title.count > 32 ? 21 : 26))
                         .tracking(-0.8).foregroundStyle(.white).lineLimit(2)
-                    if !identity.caption.isEmpty {
-                        copy(identity.caption, .sky, 15, true).accessibilityLabel(identity.spoken)
+                    let context = dayContext(job, label, includeAddress: false)
+                    if !context.isEmpty {
+                        copy(context, .sky, 15, true)
+                            .accessibilityLabel(dayContext(job, label, includeAddress: false, spoken: true))
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityIdentifier("job-" + job.id)

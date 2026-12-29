@@ -55,8 +55,8 @@ extension FieldScreen {
             if !workspace.offline { action(DayStrings.refresh, primary: false) { m.resume() } }
         }
         let selected = m.dayOrder
-        if !selected.id.isEmpty { activeDay(selected) }
         let labels = workLabels(orders.map { workspace.withJobSite($0) }, m.zone)
+        if !selected.id.isEmpty { activeDay(selected, labels[selected.id]) }
         jobGroup(
             DayStrings.inProgress, orders.filter { $0.str("status") == "in_progress" && $0.id != selected.id },
             labels)
@@ -97,7 +97,7 @@ extension FieldScreen {
                                 }
                                 if !context.isEmpty {
                                     copy(context, .muted, 15)
-                                        .accessibilityLabel(label?.expanded == true ? context : unit.spoken)
+                                        .accessibilityLabel(dayContext(row, label, spoken: true))
                                 }
                                 if !extra.isEmpty { copy(extra, .muted, 15) }
                             }

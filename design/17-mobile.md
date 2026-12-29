@@ -229,8 +229,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   and next check ahead of the issue. Fit the address and manual status on
   one line when space allows and wrap them in full otherwise. Group other
   jobs in divided rows. Show a two-line issue preview and a compact unit label.
-  Expand matching reference and site pairs with the address, equipment,
-  full serial and any distinguishing time or sequence. Keep assignments
+  For repeated sites show the address, equipment and full serial even with
+  distinct order numbers. Distinguish repeated calls on the same equipment
+  with a time or sequence. Read the full serial to screen readers. Keep assignments
   in team view, pending states and correction actions visible. Show the
   complete issue and address in the work order.
 
