@@ -124,8 +124,8 @@ fun FieldModel.PlanSummary(state: Record) {
             Heading(PlanStrings.customerUpdate, 20)
             HandoffText(update, CopyTarget.FOLLOW_UP)
             Copy(PlanStrings.reviewSharing, size = 15)
-            Action(PlanStrings.copy) { recheckPlan(state) { copyLocally(context, it) } }
-            copyResult?.messageFor(CopyTarget.FOLLOW_UP)?.let { Copy(it, Ink, 16, true) }
+            Action(PlanStrings.copy, enabled = !busy) { recheckPlan(state) { copyLocally(context, it) } }
+            copyResult?.messageFor(CopyTarget.FOLLOW_UP)?.let { CopyStatus(it) }
         } else {
             Heading(result, 20)
             Copy(plan.str("summary"), Ink)

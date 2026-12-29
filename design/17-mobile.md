@@ -505,8 +505,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 - Show parts quantities and refrigerant amounts as plain numbers. Keep
   fractions and measured zeros. Mark an absent or invalid amount unavailable.
   Attach copy confirmations to the office notes, customer update or follow-up
-  action that was used. If the clipboard is unavailable, identify the text
-  the technician can select for that action.
+  action that was used. Announce the result to screen readers without
+  reading clipboard contents. If the clipboard is unavailable, identify
+  the text the technician can select for that action.
 
 ### Moving an installed app
 

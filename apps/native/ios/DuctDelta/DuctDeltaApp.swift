@@ -409,6 +409,9 @@ struct FieldScreen: View {
             EvidenceViewer(workspace: workspace, source: selection) { gallery = nil }
         }
         .sensoryFeedback(.success, trigger: m.reportDelivered) { _, delivered in delivered }
+        .onChange(of: m.copyResult?.announcement) { _, message in
+            if let message { UIAccessibility.post(notification: .announcement, argument: message) }
+        }
         .onChange(of: workspace.epoch) { _, _ in gallery = nil }
         .onChange(of: m.record.id) { _, id in
             if id.isEmpty || id != route.id { gallery = nil }

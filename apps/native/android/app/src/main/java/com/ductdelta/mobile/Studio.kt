@@ -197,12 +197,13 @@ fun Link(
     detail: String = "",
     danger: Boolean = false,
     expanded: Boolean? = null,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth()
             .clip(rounded)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics {
                 if (expanded != null)
                     stateDescription =
@@ -221,7 +222,7 @@ fun Link(
                 Icon(icon, null, tint = if (danger) Red else OnSecondary)
             }
         Column(Modifier.weight(1f)) {
-            Copy(label, if (danger) Red else Ink, 17, true)
+            Copy(label, if (!enabled) Muted else if (danger) Red else Ink, 17, true)
             Copy(detail, size = 14)
         }
         Icon(

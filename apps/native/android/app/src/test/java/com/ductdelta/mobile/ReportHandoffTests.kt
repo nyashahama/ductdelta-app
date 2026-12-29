@@ -21,6 +21,11 @@ class ReportHandoffTests {
         for (target in CopyTarget.entries) {
             for (copied in listOf(false, true)) {
                 val result = CopyFeedback(target, copied)
+                if (copied) {
+                    val expected =
+                        if (target == CopyTarget.OFFICE) ReportStrings.copied else OfficeStrings.customerCopied
+                    assertEquals(expected, result.messageFor(target))
+                }
                 for (section in CopyTarget.entries) {
                     assertEquals(target == section, result.messageFor(section) != null)
                     assertEquals(target == section && !copied, result.allowsSelection(section))

@@ -12,6 +12,11 @@ final class ReportHandoffTests: XCTestCase {
         for target in [CopyTarget.office, .customer, .followUp] {
             for copied in [false, true] {
                 let result = CopyFeedback(target: target, copied: copied)
+                XCTAssertEqual(result.announcement, result.message(for: target))
+                if copied {
+                    XCTAssertEqual(
+                        result.announcement, target == .office ? ReportStrings.copied : OfficeStrings.customerCopied)
+                }
                 for section in [CopyTarget.office, .customer, .followUp] {
                     XCTAssertEqual(result.message(for: section) != nil, target == section)
                     XCTAssertEqual(result.allowsSelection(in: section), target == section && !copied)

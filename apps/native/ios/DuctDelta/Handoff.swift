@@ -98,7 +98,7 @@ extension FieldScreen {
                 action(PlanStrings.copy, symbol: "doc.on.doc") {
                     m.recheckPlan(state) { text in copyLocally(text) }
                 }
-                if let message = m.copyResult?.message(for: .followUp) { copy(message, .ink, 16, true) }
+                if let message = m.copyResult?.message(for: .followUp) { copy(message, .onSecondary, 16, true) }
             } else {
                 heading(result, 20)
                 copy(plan.str("summary"), .ink)

@@ -98,7 +98,7 @@ fun FieldModel.ReportActions() {
             Heading(PlanStrings.customerUpdate, 21)
             HandoffText(update, CopyTarget.CUSTOMER)
             Copy(PlanStrings.reviewSharing, Muted, 15)
-            Action(PlanStrings.copy) { copyReport(true) { copyLocally(context, it) } }
+            Action(PlanStrings.copy, enabled = !busy) { copyReport(true) { copyLocally(context, it) } }
             copyResult?.messageFor(CopyTarget.CUSTOMER)?.let { CopyStatus(it) }
         }
     } else {
@@ -109,19 +109,21 @@ fun FieldModel.ReportActions() {
     }
     if (office != null) {
         var expanded by remember(record.id, record.int("version")) { mutableStateOf(false) }
-        Link(OfficeStrings.notesTitle, expanded = expanded) {
+        Link(OfficeStrings.notesTitle, expanded = expanded, enabled = !busy) {
             expanded = !expanded
             if (!expanded) copyResult = null
         }
         if (expanded) {
             HandoffText(office, CopyTarget.OFFICE)
-            Action(ReportStrings.copyOffice, false) { copyReport(false) { copyLocally(context, it) } }
+            Action(ReportStrings.copyOffice, primary = false, enabled = !busy) {
+                copyReport(false) { copyLocally(context, it) }
+            }
             copyResult?.messageFor(CopyTarget.OFFICE)?.let { CopyStatus(it) }
         }
     } else Copy(OfficeStrings.unavailable)
 }
 
 @Composable
-private fun CopyStatus(message: String) {
+internal fun CopyStatus(message: String) {
     Copy(message, OnSecondary, 16, true, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
 }

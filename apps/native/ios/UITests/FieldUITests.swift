@@ -844,11 +844,17 @@ final class FieldUITests: XCTestCase {
         ready(reveal("Copy customer update"), "Customer copy")
         XCTAssertFalse(app.buttons["Copy office notes"].exists)
         capture("107-customer-update")
+        touchTarget("Copy customer update").tap()
+        let customerCopied = app.staticTexts["Customer update copied"].firstMatch
+        XCTAssertTrue(customerCopied.waitForExistence(timeout: 15))
         let office = reveal("Office notes")
         ready(office, "Office notes")
         office.tap()
         ready(reveal("Copy office notes"), "Office copy")
         capture("108-office-notes")
+        touchTarget("Copy office notes").tap()
+        XCTAssertTrue(app.staticTexts["Office notes copied"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertFalse(customerCopied.exists)
         tap("Visit log")
         XCTAssertTrue(app.staticTexts["Can’t reach it"].firstMatch.waitForExistence(timeout: 30))
         let skipNote = app.staticTexts["Locked door to PANEL_A."].firstMatch

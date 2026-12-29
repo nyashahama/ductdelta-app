@@ -112,7 +112,7 @@ data class CopyFeedback(val target: CopyTarget, val copied: Boolean) {
             CopyTarget.OFFICE -> if (copied) ReportStrings.copied else ReportStrings.selectOffice
             CopyTarget.CUSTOMER ->
                 if (copied) OfficeStrings.customerCopied else OfficeStrings.selectCustomer
-            CopyTarget.FOLLOW_UP -> if (copied) CommonStrings.copied else PlanStrings.selectUpdate
+            CopyTarget.FOLLOW_UP -> if (copied) OfficeStrings.customerCopied else PlanStrings.selectUpdate
         }
     }
 }
