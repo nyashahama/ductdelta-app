@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
                     )
             ) {
                 Connectivity(model)
+                model.ReportFeedback()
                 if (model.signedIn && !model.workspace.updateRequired) model.ObserveDay()
                 // A new screen owns its scroll, text input, focus and layout nodes.
                 DialogHost {
@@ -115,20 +116,25 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+// The destination can finish loading before its first composition. Observe
+// the transition outside the keyed route, and stay quiet on Activity recreation.
+@Composable
+private fun FieldModel.ReportFeedback() {
+    val haptic = LocalHapticFeedback.current
+    val delivered = reportDelivered
+    var previous by remember { mutableStateOf(delivered) }
+    LaunchedEffect(delivered) {
+        if (delivered && !previous) {
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
+        }
+        previous = delivered
+    }
+}
+
 @Composable
 private fun FieldModel.FieldApp() {
     LaunchedEffect(workspace.signedIn) {
         if (signedIn && !workspace.signedIn) streamFailed(ServiceError(401, refusal(401, obj())))
-    }
-    // Hold the edge across recompositions. Recreating the Activity on a
-    // completed report should not fire a second confirmation.
-    val haptic = LocalHapticFeedback.current
-    var delivered by remember { mutableStateOf(reportDelivered) }
-    LaunchedEffect(reportDelivered) {
-        if (reportDelivered && !delivered) {
-            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
-        }
-        delivered = reportDelivered
     }
     val page = route.page
     val nested = signedIn && (canBack || page !in listOf(Page.DAY, Page.PROFILE, Page.LIBRARY))
