@@ -228,6 +228,8 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   inside. Use blue for a reference, mint for a reading within tolerance,
   and amber for one outside. Pair the reading with text and use the same
   verdict for the follow-up bar. Never infer a pass from a missing tolerance.
+  Use a backspace key labeled “Delete last digit” for a one-digit correction.
+  Reserve a plain X for clearing or closing a control.
 
 - Reserve the navy Day panel for the active visit. Keep its safety message
   and next check ahead of the issue. Fit the address and manual status on

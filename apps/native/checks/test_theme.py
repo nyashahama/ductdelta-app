@@ -73,6 +73,14 @@ class NativeThemeTests(unittest.TestCase):
                     target = 3 if foreground == "strongBorder" else 7
                     self.assertGreaterEqual(contrast(palette[foreground], palette[background]), target)
 
+    def test_meter_uses_backspace_for_one_digit_corrections(self):
+        swift = (IOS / "Instrument.swift").read_text()
+        kotlin = (ANDROID / "Instrument.kt").read_text()
+        self.assertIn('Image(systemName: "delete.left")', swift)
+        self.assertIn("painterResource(R.drawable.backspace)", kotlin)
+        for source in (swift, kotlin):
+            self.assertIn("ReadingStrings.delete", source)
+
     def test_date_dialog_uses_the_workspace_accent(self):
         from xml.etree import ElementTree
         resource = NATIVE / "android/app/src/main/res/values/calendar.xml"

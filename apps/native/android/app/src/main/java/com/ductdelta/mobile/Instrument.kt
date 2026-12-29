@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -380,7 +381,7 @@ fun FieldModel.Reading(card: Record) {
             }
             IconButton({ changeValue(field("reading").dropLast(1)) }, enabled = raw.isNotEmpty()) {
                 Icon(
-                    Icons.Default.Clear,
+                    painterResource(R.drawable.backspace),
                     ReadingStrings.delete,
                     tint = if (raw.isEmpty()) Muted else Blue,
                 )
