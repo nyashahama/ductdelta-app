@@ -48,6 +48,8 @@ class FieldTest {
             mapOf("answer-2" to "Older", "note" to "Private"),
             remainingVisitFields(fields, answer),
         )
+        val choice = event("v", "answer", obj("for_card_seq" to 4, "choice" to "No"))
+        assertEquals(fields, remainingVisitFields(fields, choice))
         val photo = event("v", "photo", obj("caption" to "Private"))
         assertEquals(
             mapOf("answer-2" to "Older", "answer-4" to "Typed"),

@@ -41,7 +41,9 @@ func remainingVisitFields(_ fields: [String: String], _ row: Record) -> [String:
     case "photo": if !payload.str("caption").isEmpty { next["note"] = nil }
     case "note":
         if let saved = row["input"] as? String { next[saved] = nil } else { next["note"] = nil }
-    case "answer": next["answer-\(payload.int("for_card_seq"))"] = nil
+    case "answer":
+        let key = "answer-\(payload.int("for_card_seq"))"
+        if next[key]?.trimmed == payload.str("text") { next[key] = nil }
     case "feedback", "skip":
         let draft = StepDraft(payload.int("for_card_seq"))
         next[body.str("kind") == "skip" ? draft.skip : draft.feedback] = nil

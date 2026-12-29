@@ -165,7 +165,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   labels without losing their distinguishing details.
 - Use the current authenticated visit and verified evidence for a step.
   Preserve local safety stops even after a failed send or discard. Keep
-  unsent observations out of read-only logs. Bind corrections to the
+  unsent observations out of read-only logs. Choosing a preset answer
+  keeps any typed observation with its original check for review. Send
+  that text only when the technician saves it. Bind corrections to the
   original result. Recheck accepted causes when a delayed decision lands
   and before the technician closes a repair.
 - Keep Start diagnosis accessible above the keyboard. Hide it while
@@ -1446,6 +1448,10 @@ Back returns to the same check. Keep safety warnings above the step
 and within view on small phones.
 Start each new card or conclusion at the top, even if the previous answer
 was at the bottom. Keep the technician’s place when refreshing the same card.
+Before saving a reading, choice or typed answer, recheck the current
+sign-in, assignment, check event, safety state and displayed input against
+the local visit. An older active log cannot override a conclusion in the
+work order. Keep the draft intact if the check or input changed.
 If another phone advances the visit, close answer controls for the earlier
 step. Keep unsent readings tied to their own check and never apply a value,
 inspection photo, skip or reason to a different one. Notes and evidence

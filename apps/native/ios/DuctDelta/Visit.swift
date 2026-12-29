@@ -118,9 +118,6 @@ private struct StepActions: View {
 
 extension FieldScreen {
     func displayUnit(_ key: String) -> String { m.specs[key]?.label ?? key }
-    func observe(_ kind: String, _ payload: Record) {
-        m.submit(event(route.id, kind, payload), Route(.visit, route.id, route.context))
-    }
 
     @ViewBuilder private func compareReading(_ review: EarlierReading) -> some View {
         kicker(VisitStrings.answered(review.step))
@@ -238,7 +235,7 @@ extension FieldScreen {
                         VisitStrings.paused
                     )
                     if events.last?.str("kind") == "error" {
-                        action(VisitStrings.tryAgain, primary: false) { observe("resumed", [:]) }
+                        action(VisitStrings.tryAgain, primary: false) { m.submit(event(route.id, "resumed", [:])) }
                     }
                 }
             }
@@ -402,8 +399,9 @@ extension FieldScreen {
             }
         } else {
             if kind == "test" { action(VisitStrings.reading) { m.go(.reading, route.id, route.context, seq) } }
+            let entry = StepEntry(route, workspace.epoch, data, seq)
             ForEach(card.strings("choices"), id: \.self) { choice in
-                action(choice, primary: false) { observe("answer", ["for_card_seq": seq, "choice": choice]) }
+                action(choice, primary: false) { m.submitStep(entry, .choice(choice)) }
             }
             if kind != "test" {
                 let name = "answer-\(seq)"
@@ -413,7 +411,7 @@ extension FieldScreen {
                 let answer = VisitText(field(name))
                 if !answer.problem.isEmpty { warning(answer.problem, danger: true) }
                 action(VisitStrings.submit, enabled: answer.enabled) {
-                    observe("answer", ["for_card_seq": seq, "text": field(name)])
+                    m.submitStep(entry, .text(answer.text))
                 }
                 if !waiting {
                     Voice(purpose: .answer) { bytes, duration in

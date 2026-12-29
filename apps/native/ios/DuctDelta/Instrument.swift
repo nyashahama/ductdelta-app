@@ -260,15 +260,12 @@ struct ReadingInstrument: View {
     }
 
     @ViewBuilder private func submit(_ spec: UnitSpec, _ number: Double?, _ unusual: Bool) -> some View {
+        let entry = StepEntry(m.route, m.workspace.epoch, m.record, card.int("seq"))
         let displayed = raw
         let visibleUnit = unit
         let save = {
-            guard !m.draftWriteFailed, let number, raw == displayed, visibleUnit == unit else { return }
-            let quantity: Record = ["unit": unit, "value": number]
-            let payload: Record = [
-                "for_card_seq": m.route.version, "quantity": quantity, "confirmed_out_of_range": unusual,
-            ]
-            m.submit(event(m.route.id, "reading", payload), Route(.visit, m.route.id, m.route.context))
+            guard number != nil else { return }
+            m.submitStep(entry, .reading(displayed, visibleUnit, confirmed: unusual))
         }
         if unusual {
             Confirm(ReadingStrings.unusualTitle, ReadingStrings.unusualQuestion(displayed, spec.label), save)
