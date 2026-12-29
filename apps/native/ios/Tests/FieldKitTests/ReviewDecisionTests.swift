@@ -3,6 +3,20 @@ import XCTest
 @testable import FieldKit
 
 final class ReviewDecisionTests: XCTestCase {
+    func testOnlyTheDeliveredCurrentReportGetsSuccessFeedback() {
+        let route = Route(.report, "fix")
+        let report: Record = [
+            "id": "fix", "version": 1, "current_for_job": true, "confirmed_at": "2026-11-08T12:00:00Z",
+        ]
+        XCTAssertTrue(deliveredReport(route, report, waiting: false))
+        XCTAssertFalse(deliveredReport(route, report, waiting: true))
+        XCTAssertFalse(deliveredReport(Route(.sync, "fix"), report, waiting: false))
+        for change: Record in [["id": "other"], ["current_for_job": false], ["saved": true],
+                              ["version": 0], ["confirmed_at": ""]] {
+            XCTAssertFalse(deliveredReport(route, report.adding(change), waiting: false))
+        }
+    }
+
     func testOnlyOutcomeSourceCanConfirmHeldOrCallback() {
         let saved: Record = [
             "saved": true, "reviewed_at": "2026-11-08T12:00:00Z", "reviewed_by": "lead",
@@ -27,7 +41,7 @@ final class ReviewDecisionTests: XCTestCase {
         let review = ReviewDecision([
             "outcome": "pending", "reviewed_at": date, "team_note": "  Check filter.\nCall lead.  ",
         ])
-        XCTAssertEqual(review.label, "Waiting on outcome")
+        XCTAssertEqual(review.label, "Callback review pending")
         XCTAssertEqual(review.reviewedAt, date)
         XCTAssertEqual(review.teamNote, "Check filter.\nCall lead.")
         for value: Any in [NSNull(), false, "", "2026-02-30T12:00:00Z", "2026-11-09T00:30:00Zextra"] {

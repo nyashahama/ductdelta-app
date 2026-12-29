@@ -6,6 +6,24 @@ import org.junit.Test
 
 class ReviewDecisionTests {
     @Test
+    fun onlyTheDeliveredCurrentReportGetsSuccessFeedback() {
+        val route = Route(Page.REPORT, "fix")
+        val report = obj(
+            "id" to "fix", "version" to 1, "current_for_job" to true,
+            "confirmed_at" to "2026-11-08T12:00:00Z",
+        )
+        assertTrue(deliveredReport(route, report, waiting = false))
+        assertFalse(deliveredReport(route, report, waiting = true))
+        assertFalse(deliveredReport(Route(Page.SYNC, "fix"), report, waiting = false))
+        for (change in listOf(
+            obj("id" to "other"), obj("current_for_job" to false), obj("saved" to true),
+            obj("version" to 0), obj("confirmed_at" to ""),
+        )) {
+            assertFalse(deliveredReport(route, report.adding(change), waiting = false))
+        }
+    }
+
+    @Test
     fun onlyOutcomeSourceCanConfirmHeldOrCallback() {
         val saved =
             obj(
@@ -43,7 +61,7 @@ class ReviewDecisionTests {
                     "team_note" to "  Check filter.\nCall lead.  ",
                 )
             )
-        assertEquals("Waiting on outcome", review.label)
+        assertEquals("Callback review pending", review.label)
         assertEquals(date, review.reviewedAt)
         assertEquals("Check filter.\nCall lead.", review.teamNote)
         for (value in

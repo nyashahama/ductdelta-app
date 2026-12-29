@@ -189,6 +189,13 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 
 ### Field interactions
 
+- A new save earns a Report synced receipt and one system confirmation
+  haptic only after a matching, current server report loads. Respect system
+  motion preferences. Cached reports, edits, earlier visits and queued or
+  refused saves never trigger the receipt. Open the specific Sync item for
+  a queued repair on both phones. Keep callback review separate from the
+  service check performed on site.
+
 - Keep the report in one scrollable form with three sections for the
   repair, service check and additional details. Review the cause, work
   and selected check in the existing confirmation. Keep safety and sync

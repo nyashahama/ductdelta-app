@@ -18,3 +18,9 @@ class ReviewDecision(report: Record) {
             }
     }
 }
+
+// A history navigation or a cache hit is never a delivery acknowledgement.
+fun deliveredReport(route: Route, report: Record, waiting: Boolean): Boolean =
+    !waiting && route.page == Page.REPORT && route.id.isNotEmpty() && report.id == route.id &&
+        report.int("version") > 0 && report.opt("current_for_job") == true &&
+        !report.flag("saved") && reportTime(report.str("confirmed_at")) != null

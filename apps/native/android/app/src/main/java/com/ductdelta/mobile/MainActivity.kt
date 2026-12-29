@@ -120,6 +120,16 @@ private fun FieldModel.FieldApp() {
     LaunchedEffect(workspace.signedIn) {
         if (signedIn && !workspace.signedIn) streamFailed(ServiceError(401, refusal(401, obj())))
     }
+    // Hold the edge across recompositions. Recreating the Activity on a
+    // completed report should not fire a second confirmation.
+    val haptic = LocalHapticFeedback.current
+    var delivered by remember { mutableStateOf(reportDelivered) }
+    LaunchedEffect(reportDelivered) {
+        if (reportDelivered && !delivered) {
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
+        }
+        delivered = reportDelivered
+    }
     val page = route.page
     val nested = signedIn && (canBack || page !in listOf(Page.DAY, Page.PROFILE, Page.LIBRARY))
     val tabs = signedIn && !nested && !workspace.updateRequired

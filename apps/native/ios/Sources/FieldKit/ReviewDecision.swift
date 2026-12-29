@@ -18,3 +18,11 @@ struct ReviewDecision {
         teamNote = note.isEmpty ? nil : note
     }
 }
+
+// Called only after a save, once the destination has loaded. Opening history
+// or finding a cached report must never acknowledge delivery.
+func deliveredReport(_ route: Route, _ report: Record, waiting: Bool) -> Bool {
+    !waiting && route.page == .report && !route.id.isEmpty && report.id == route.id
+        && report.int("version") > 0 && report.bool("current_for_job") == true
+        && !report.flag("saved") && reportTime(report.str("confirmed_at")) != nil
+}
