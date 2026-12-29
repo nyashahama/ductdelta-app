@@ -12,12 +12,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -267,6 +270,11 @@ private fun FieldModel.FieldApp() {
                         else Copy(page.title, Ink, 18, true, Modifier.weight(1f))
                         if (page == Page.JOB && record.id.isNotEmpty() && record.id == route.id)
                             JobMenu()
+                    } else if (compactDayTools()) {
+                        Spacer(Modifier.width(8.dp))
+                        BrandMark()
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.weight(1f)) { DayTools(inToolbar = true) }
                     } else {
                         // The first job can sit below the fold on a short display.
                         // Reuse the wordmark space without shrinking the safety viewport.
@@ -276,7 +284,7 @@ private fun FieldModel.FieldApp() {
                     }
                     if (!nested || page == Page.HISTORY) {
                         IconButton({ go(Page.FIND, context = field("assigned")) }) {
-                            Icon(Icons.Default.Search, Page.FIND.title, tint = Ink)
+                            Icon(Icons.Default.Search, Page.FIND.title, tint = Blue)
                         }
                     }
                     if (target != null) VisitMenu(target)
@@ -496,12 +504,22 @@ private fun FieldModel.FieldApp() {
 }
 
 @Composable
+private fun BrandMark() {
+    // The launcher has an extra safe area around the same three strokes.
+    Image(
+        painterResource(R.drawable.launcher),
+        null,
+        Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).scale(1.18f),
+    )
+}
+
+@Composable
 private fun Logo(site: String? = null) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Image(painterResource(R.drawable.launcher), null, Modifier.size(34.dp))
+        BrandMark()
         Text(
             site ?: AccountStrings.appName,
             color = Ink,

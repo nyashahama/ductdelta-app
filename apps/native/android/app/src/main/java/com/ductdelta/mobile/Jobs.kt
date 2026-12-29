@@ -43,6 +43,44 @@ internal fun shortDayHeader() =
     LocalWindowInfo.current.containerSize.height < with(LocalDensity.current) { 400.dp.roundToPx() }
 
 @Composable
+internal fun FieldModel.compactDayTools(): Boolean {
+    val window = LocalWindowInfo.current.containerSize
+    return route.page == Page.DAY && !canBack && record.length() > 0 &&
+        window.height > window.width && window.height < with(LocalDensity.current) { 700.dp.roundToPx() }
+}
+
+@Composable
+internal fun FieldModel.DayTools(inToolbar: Boolean) {
+    val short = inToolbar || shortDayHeader()
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        BoxWithConstraints(Modifier.weight(1f)) {
+            if (dayCheck != null) Kicker(DayStrings.checkingSaved)
+            else {
+                val now = Instant.now().toString()
+                val full = format(now, "EEEE, d MMMM")
+                // The uppercase 12 sp monospaced date occupies just under 8 sp per character.
+                val available = maxWidth / with(LocalDensity.current) { 8.sp.toDp() }
+                val visible = when {
+                    !short && available >= full.length -> full
+                    available >= 11 -> format(now, "EEE, d MMM")
+                    else -> format(now, "d MMM")
+                }
+                Box(Modifier.clearAndSetSemantics { contentDescription = full }) { Kicker(visible) }
+            }
+        }
+        TextButton(
+            { go(Page.HISTORY, context = field("assigned")) },
+            Modifier.heightIn(min = 48.dp),
+            contentPadding =
+                if (short) PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                else ButtonDefaults.TextButtonContentPadding,
+        ) {
+            Copy(Page.HISTORY.title, Blue, 16, true)
+        }
+    }
+}
+
+@Composable
 private fun FieldModel.DayHeader(
     jobs: List<Record>,
     labels: Map<String, WorkLabel>,
@@ -50,27 +88,13 @@ private fun FieldModel.DayHeader(
 ) {
     val count = if (hasMore) SearchStrings.allJobs else DayStrings.jobs(jobs.size)
     var expanded by remember { mutableStateOf(false) }
-    val short = shortDayHeader()
-    val datePattern = if (short) "EEE, d MMM" else "EEEE, d MMMM"
+    val compact = compactDayTools()
+    val short = compact || shortDayHeader()
     val buttonPadding =
         if (short) PaddingValues(horizontal = 8.dp, vertical = 4.dp)
         else ButtonDefaults.TextButtonContentPadding
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                Kicker(
-                    if (dayCheck != null) DayStrings.checkingSaved
-                    else format(Instant.now().toString(), datePattern)
-                )
-            }
-            TextButton(
-                { go(Page.HISTORY, context = field("assigned")) },
-                Modifier.heightIn(min = 48.dp),
-                contentPadding = buttonPadding,
-            ) {
-                Copy(Page.HISTORY.title, Blue, 16, true)
-            }
-        }
+        if (!compact) DayTools(inToolbar = false)
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

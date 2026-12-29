@@ -9,6 +9,11 @@ unit catalog, data use explanation and branded artwork. The [API contract](opena
 rules and field workflows below apply to both targets. The Expo-specific
 source paths, schema and web checks describe the earlier client.
 
+Use the same rounded mark and visual size in the phone headers. Keep the
+system launcher artwork separate. On sign-in explain that a six-digit code
+comes by email. On a 375 × 667 point iPhone at standard text size, fit help
+and Data & privacy below the primary action without scrolling.
+
 ### English messages
 
 Use the corresponding message groups in
@@ -336,6 +341,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   first page to a server cursor or bring back a reopened visit.
   Keep the serial on its own line. A tap opens the matching current report
   or, when unavailable, the work order. Back returns to the same scope.
+- On short portrait phones put the company-local date and History beside
+  the app mark, ahead of Search and Refresh. Give the active visit the
+  extra row. Keep the full date available to screen readers when the
+  displayed date needs to use an abbreviated month or omit the weekday.
+  Leave the existing active-site header on short landscape windows.
 - Day highlights one active visit and gives the technician a job picker.
   Distinguish similar calls with equipment, serial, site and precise opening
   time. Keep the continuation action available from the top-level screens.

@@ -168,7 +168,7 @@ struct FieldScreen: View {
                 login(size.height)
             } else {
                 if inList { DayDock(model: m, inList: true) }
-                content.id(route)
+                content(compactDay: compactDay(size)).id(route)
             }
         }
         .padding(.horizontal, inset)
@@ -352,7 +352,7 @@ struct FieldScreen: View {
         GeometryReader { geometry in
             let inList = showsTabs && focus == nil && scrollDayShortcut(route.page, geometry.size.height, fieldSize)
             VStack(spacing: 0) {
-                if m.signedIn && !workspace.updateRequired { topBar }
+                if m.signedIn && !workspace.updateRequired { topBar(compactDay: compactDay(geometry.size)) }
                 if m.checkingPlan { copy(CommonStrings.checkingPlan, .muted, 15) }
                 if m.busy && (!m.opening || workspace.updateRequired) {
                     ProgressView().controlSize(.small).accessibilityLabel(CommonStrings.loading)
@@ -456,16 +456,25 @@ struct FieldScreen: View {
         }
     }
 
+    var brandMark: some View {
+        Image("LaunchMark").renderingMode(.original).resizable().frame(width: 34, height: 34)
+            .clipShape(RoundedRectangle(cornerRadius: 9)).accessibilityHidden(true)
+    }
+
     var logo: some View {
         HStack(spacing: 8) {
-            Image("LaunchMark").renderingMode(.original).resizable().frame(width: 34, height: 34)
-                .clipShape(RoundedRectangle(cornerRadius: 9)).accessibilityHidden(true)
+            brandMark
             Text(AccountStrings.appName).font(.custom("Geist-SemiBold", size: 23)).tracking(-1).foregroundStyle(
                 Color.ink)
         }
     }
 
-    @ViewBuilder var topBar: some View {
+    // Both the toolbar and the scrollable list use the same safe-area measurement.
+    private func compactDay(_ size: CGSize) -> Bool {
+        route.page == .day && !nested && !data.isEmpty && size.width < size.height && size.height < 700
+    }
+
+    @ViewBuilder func topBar(compactDay: Bool) -> some View {
         HStack(spacing: 5) {
             if nested {
                 Button {
@@ -484,6 +493,9 @@ struct FieldScreen: View {
                     copy(route.page.title, .ink, 18, true)
                 }
                 if route.page == .job && !data.id.isEmpty && data.id == route.id { JobMenu(m: m) }
+            } else if compactDay {
+                brandMark.padding(.leading, 10)
+                dayTools(inToolbar: true)
             } else {
                 logo.padding(.leading, 10)
                 Spacer()
@@ -628,7 +640,7 @@ struct FieldScreen: View {
         if !typing || (!m.codeSent && layout.showWelcome) {
             logo
             if !typing && !m.codeSent && !workspace.serverChanged && height > 560 && !narrow && m.error.isEmpty {
-                StudioPhoto(height: min(290, max(120, height - 480)))
+                StudioPhoto(height: min(290, max(120, height - 496)))
             }
         }
         if m.codeSent {
@@ -706,7 +718,7 @@ struct FieldScreen: View {
         }
     }
 
-    @ViewBuilder var content: some View {
+    @ViewBuilder func content(compactDay: Bool) -> some View {
         if !route.path.isEmpty && data.isEmpty {
             if m.busy && [.job, .report, .visit, .log].contains(route.page) {
                 LoadingDetail(workspace: workspace, route: route)
@@ -717,7 +729,7 @@ struct FieldScreen: View {
             if !m.busy { action(CommonStrings.tryAgain) { m.perform { try await m.load() } } }
         } else {
             switch route.page {
-            case .day: jobs
+            case .day: jobs(compactDay: compactDay)
             case .find, .history: jobMatches
             case .new, .job, .start, .unit, .identify: workOrder
             case .profile, .sync, .correct, .account, .drafts, .devices, .signOut: profile
