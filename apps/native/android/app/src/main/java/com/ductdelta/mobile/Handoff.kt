@@ -35,7 +35,7 @@ private fun FieldModel.PlanDateField(plan: Record) {
         onDone = {},
     )
     calendar?.let { dates ->
-        DisposableEffect(context, dates) {
+        val calendarDialog = remember(context, dates) {
             val initial = dates.selection
             val dialog = DatePickerDialog(
                 context, R.style.FieldCalendar,
@@ -52,13 +52,17 @@ private fun FieldModel.PlanDateField(plan: Record) {
             if (initialMillis > picker.maxDate) picker.maxDate = initialMillis
             picker.minDate = dates.minimum.atStartOfDay(device).toInstant().toEpochMilli()
             picker.updateDate(initial.year, initial.monthValue - 1, initial.dayOfMonth)
-            dialog.setOnDismissListener { calendar = null }
-            dialog.show()
+            dialog
+        }
+        DisposableEffect(calendarDialog) {
+            calendarDialog.setOnDismissListener { calendar = null }
+            calendarDialog.show()
             onDispose {
-                dialog.setOnDismissListener(null)
-                dialog.dismiss()
+                calendarDialog.setOnDismissListener(null)
+                calendarDialog.dismiss()
             }
         }
+        DimWorkspace(calendarDialog.window)
     }
 }
 

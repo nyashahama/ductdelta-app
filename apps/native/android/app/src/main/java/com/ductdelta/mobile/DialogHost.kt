@@ -50,9 +50,9 @@ internal fun DialogHost(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun DimWorkspace() {
+internal fun DimWorkspace(window: Window? = (LocalView.current.parent as? DialogWindowProvider)?.window) {
     val windows = LocalDialogDimming.current ?: return
-    val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
+    if (window == null) return
     DisposableEffect(window, windows) {
         val attrs = window.attributes
         if ((attrs.flags and FLAG_DIM_BEHIND) != 0) {

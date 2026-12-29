@@ -26,7 +26,7 @@ fi
 
 # CI uses the three-button Pixel 4 emulator. A local device may use gestures.
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
-    shots=(android-shots/{03,23,24,28,39,51,59,67,80,85}-*.png)
+    shots=(android-shots/{03,23,24,28,39,51,59,67,80,85,109}-*.png)
     if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') == 35 ]]; then
         shots+=(android-shots/{94,95}-*.png)
     fi
