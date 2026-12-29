@@ -14,7 +14,8 @@ revision, device, OS, network conditions and result of each run.
 2. Run `just native-check` and `just native-live`. Run `just native-ios-ui`
    on a clean simulator and `just native-android-ui` on a disposable emulator.
    Check the login, Day, unit, guided reading, report edit, manual, photo and
-   upgrade captures. Inspect compact and enlarged text at actual size.
+   upgrade captures [side by side](../apps/native/README.md#review-both-platforms).
+   Inspect compact and enlarged text at actual size.
 3. Rehearse a signed in-place upgrade with a synthetic offline draft and an
    unsent change belonging to a second user. Review and move work from Sync.
    Interrupt the move once. Confirm one copy after retry, verify the second
