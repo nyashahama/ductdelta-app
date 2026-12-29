@@ -100,6 +100,11 @@ func visitWritable(_ job: Record, _ session: Record, _ user: String, _ changes: 
         ["active", "concluded"].contains(session.str("status")),
         !job.str("asset_id").isEmpty, asset.isEmpty || asset == job.str("asset_id")
     else { return false }
+    // A later check can reopen a diagnosis. An older active log cannot
+    // override a conclusion already known from the work order.
+    if link.str("status") == "concluded", session.str("status") == "active",
+        link.int("step_count") >= session.int("step_count")
+    { return false }
     let pending = changes.filter { change in
         let target = change.str("resource_id")
         let path = change.str("path")

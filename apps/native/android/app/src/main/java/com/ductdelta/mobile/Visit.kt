@@ -24,9 +24,6 @@ import androidx.compose.ui.unit.sp
 
 private fun FieldModel.displayUnit(unit: String) = specs[unit]?.label ?: unit
 
-private fun FieldModel.observation(kind: String, payload: Record) =
-    submit(event(route.id, kind, payload), Route(Page.VISIT, route.id, route.context))
-
 private fun FieldModel.addMedia(bytes: ByteArray, kind: String, details: Record) = perform {
     workspace.attach(route.id, bytes, kind, details, route.draft, fields)
     clearForm()
@@ -232,7 +229,7 @@ fun FieldModel.Visit() {
         else if (active) {
             Alert(VisitStrings.paused)
             if (events.lastOrNull()?.str("kind") == "error")
-                Action(VisitStrings.tryAgain, false) { observation("resumed", obj()) }
+                Action(VisitStrings.tryAgain, false) { submit(event(route.id, "resumed", obj())) }
         }
     }
     val proposal = if (active && !correcting) proposalFeedback(view) else null
@@ -456,8 +453,9 @@ private fun FieldModel.Step(card: Record) {
     } else {
         if (kind == "test")
             Action(VisitStrings.reading) { go(Page.READING, id, route.context, seq) }
+        val entry = StepEntry(route, workspace.epoch, record, seq)
         for (choice in card.strings("choices")) Action(choice, false) {
-            observation("answer", obj("for_card_seq" to seq, "choice" to choice))
+            submitStep(entry, StepEntry.Choice(choice))
         }
         if (kind != "test") {
             val name = "answer-$seq"
@@ -467,7 +465,7 @@ private fun FieldModel.Step(card: Record) {
             val answer = VisitText(field(name))
             if (answer.problem.isNotEmpty()) Alert(answer.problem, true)
             Action(VisitStrings.submit, enabled = answer.enabled) {
-                observation("answer", obj("for_card_seq" to seq, "text" to field(name)))
+                submitStep(entry, StepEntry.Text(answer.text))
             }
             if (!waiting)
                 key(seq) {
