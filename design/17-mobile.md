@@ -189,6 +189,12 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 
 ### Field interactions
 
+- Use the same target and tolerance scale on the check and keypad.
+  Draw a continuous band between the range limits, even if no tick falls
+  inside. Use blue for a reference, mint for a reading within tolerance,
+  and amber for one outside. Pair the reading with text and use the same
+  verdict for the follow-up bar. Never infer a pass from a missing tolerance.
+
 - Reserve the navy Day panel for the active visit. Group other jobs in
   divided rows. Show a two-line issue preview and a compact unit label.
   Expand matching reference and site pairs with the address, equipment,

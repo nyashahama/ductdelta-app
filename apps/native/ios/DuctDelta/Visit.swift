@@ -372,9 +372,10 @@ extension FieldScreen {
         copy(card.str("instruction"), .ink, 18)
         let unit = preferredUnit(expected.str("unit"), m.company.str("unit_system"))
         if let scale = meterScale(expected, unit, nil) {
-            panel(.sky) {
-                kicker(VisitStrings.expected)
-                heading(scale.expected(displayUnit(unit)))
+            panel(.navy) {
+                kicker(VisitStrings.expected, .accentMint)
+                heading(scale.expected(displayUnit(unit)), 24, .white)
+                ScaleMarks(scale: scale, dial: false)
             }
         }
         if kind == "conclude" {

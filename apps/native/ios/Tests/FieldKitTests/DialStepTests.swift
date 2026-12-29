@@ -15,6 +15,16 @@ final class DialStepTests: XCTestCase {
         adjustReading(text, direction, unit, specs[unit]!)
     }
 
+    func testMeterVerdictRequiresBothAValueAndATolerance() {
+        let target: Record = ["value": 10, "unit": "degC"]
+        let range = target.adding(["tolerance": 2])
+        XCTAssertEqual(meterScale(target, "degC", 10)?.verdict, .reference)
+        XCTAssertEqual(meterScale(range, "degC", nil)?.verdict, .reference)
+        XCTAssertEqual(meterScale(range, "degC", 12)?.verdict, .within)
+        XCTAssertEqual(meterScale(range, "degC", 7)?.verdict, .outside)
+        XCTAssertEqual(meterScale(range, "degC", 14)?.verdict, .outside)
+    }
+
     func testReadoutShowsTheCorrectionForTheDigitsOnScreen() throws {
         let spec = try XCTUnwrap(specs["degF"])
         func issue(_ raw: String) -> MeterCorrection? {

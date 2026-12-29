@@ -8,12 +8,9 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.*
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
-
-private val amber = Color(0xFFFFBB61)
 
 @Composable
 fun RepairChart(source: RepairEvidence, after: Double?) {
@@ -26,14 +23,14 @@ fun RepairChart(source: RepairEvidence, after: Double?) {
             0.001,
         )
     val signed = source.before < 0 || (after ?: 0.0) < 0
-    val outside = range?.outside == true
+    val tint = range?.verdict?.tint ?: MeterBlue
     Panel(Navy) {
         Kicker(ReadingStrings.repairCheck(source.card.int("step")), Mint)
         Heading(source.title, 21, White)
         val bars =
             listOf(
-                Triple(ReadingStrings.before, source.before, amber),
-                Triple(ReadingStrings.after, after, if (outside) amber else Mint),
+                Triple(ReadingStrings.before, source.before, MeterBlue),
+                Triple(ReadingStrings.after, after, tint),
             )
         for ((label, value, color) in bars) {
             if (value == null) continue
@@ -55,7 +52,11 @@ fun RepairChart(source: RepairEvidence, after: Double?) {
         if (range != null) {
             Copy(ReadingStrings.expected(range.expected(source.spec.label)), White, 15)
             if (after != null)
-                Copy(range.comparison(source.spec.label), if (outside) amber else Mint, 16, true)
+                Copy(
+                    if (range.tolerance == null) ReadingStrings.reference
+                    else range.comparison(source.spec.label),
+                    tint, 16, true,
+                )
         }
     }
 }

@@ -20,6 +20,8 @@ extension Color {
     static let sunken = Color(rgb: 0xE9ECF0)
     static let sky = Color(rgb: 0xE7EEFF)
     static let onSecondary = Color(rgb: 0x173CC9)
+    static let meterAmber = Color(rgb: 0xFFBB61)
+    static let meterBlue = Color(rgb: 0x97B7FF)
     static let accentMint = Color(rgb: 0x91F5D0)
     static let navy = Color(rgb: 0x121929)
     static let safetySurface = Color(rgb: 0xFFF3CD)

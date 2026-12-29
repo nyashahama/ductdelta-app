@@ -25,6 +25,8 @@ TOKENS = (
     ("dangerOnNavy", "DangerOnNavy", "FFACA8"),
     ("navy", "Navy", "121929"),
     ("accentMint", "Mint", "91F5D0"),
+    ("meterBlue", "MeterBlue", "97B7FF"),
+    ("meterAmber", "MeterAmber", "FFBB61"),
     ("strongBorder", "StrongBorder", "707A8B"),
 )
 
@@ -63,6 +65,7 @@ class NativeThemeTests(unittest.TestCase):
                 ("onSecondary", "white"), ("onSecondary", "mist"), ("ink", "sky"), ("muted", "sky"),
                 ("safetyText", "safetySurface"), ("danger", "dangerSurface"), ("white", "danger"), ("danger", "mist"),
                 ("dangerOnNavy", "navy"),
+                ("meterBlue", "navy"), ("meterAmber", "navy"),
                 ("white", "navy"), ("accentMint", "navy"), ("sky", "navy"), ("strongBorder", "white"),
             ):
                 with self.subTest(platform=platform, foreground=foreground, background=background):

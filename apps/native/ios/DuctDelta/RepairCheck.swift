@@ -9,19 +9,20 @@ struct RepairChart: View {
         let maximum = max(
             abs(source.before), abs(after ?? 0), abs(range?.target ?? 0) + (range?.tolerance ?? 0), 0.001)
         let signed = source.before < 0 || (after ?? 0) < 0
-        let outside = range?.outside == true
+        let tint = range?.verdict.tint ?? .meterBlue
         panel(.navy) {
             kicker(ReadingStrings.repairCheck(source.card.int("step")), .accentMint)
             heading(source.title, 21, .white)
-            bar(ReadingStrings.before, source.before, maximum, signed, Color(rgb: 0xFFBB61))
+            bar(ReadingStrings.before, source.before, maximum, signed, .meterBlue)
             if let after {
-                bar(ReadingStrings.after, after, maximum, signed, outside ? Color(rgb: 0xFFBB61) : .accentMint)
+                bar(ReadingStrings.after, after, maximum, signed, tint)
             }
             if let range {
                 copy(ReadingStrings.expected(range.expected(source.spec.label)), .white, 15)
                 if after != nil {
                     copy(
-                        range.comparison(source.spec.label), outside ? Color(rgb: 0xFFBB61) : .accentMint, 16, true)
+                        range.tolerance == nil ? ReadingStrings.reference : range.comparison(source.spec.label),
+                        tint, 16, true)
                 }
             }
         }
