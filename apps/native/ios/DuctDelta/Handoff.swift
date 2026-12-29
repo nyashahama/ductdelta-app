@@ -50,7 +50,7 @@ extension FieldScreen {
                     copy(verified, .ink)
                 }
                 copy(PlanStrings.reviewSharing, .muted, 15)
-                action(PlanStrings.copy, primary: false, symbol: "doc.on.doc") {
+                action(PlanStrings.copy, symbol: "doc.on.doc") {
                     m.recheckPlan(state) { text in copyLocally(text) }
                 }
                 if let message = m.copyResult?.message(for: .followUp) { copy(message, .ink, 16, true) }
@@ -82,6 +82,7 @@ extension FieldScreen {
                 copy(LeadStrings.ended)
             } else if row.str("status") == "answered" && !row.str("reply").isEmpty {
                 let time = leadTime(row.str("answered_at"), m.zone, sent: sent)
+                Divider().accessibilityHidden(true)
                 kicker(LeadStrings.replyFrom(row.str("recipient_name"), time))
                 copy(row.str("reply"), .ink, 17, true).textSelection(.enabled)
             } else if route.page == .help && openQuestion(row) {

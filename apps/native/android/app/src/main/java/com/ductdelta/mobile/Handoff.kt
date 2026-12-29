@@ -4,6 +4,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List as EvidenceList
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 
@@ -59,7 +60,7 @@ fun FieldModel.PlanSummary(state: Record) {
             if (copyResult?.selectUpdate == true) SelectionContainer { Copy(update, Ink) }
             else Copy(update, Ink)
             Copy(PlanStrings.reviewSharing, size = 15)
-            Action(PlanStrings.copy, false) { recheckPlan(state) { copyLocally(context, it) } }
+            Action(PlanStrings.copy) { recheckPlan(state) { copyLocally(context, it) } }
             copyResult?.messageFor(CopyTarget.FOLLOW_UP)?.let { Copy(it, Ink, 16, true) }
         } else {
             Heading(result, 20)
@@ -93,6 +94,7 @@ private fun FieldModel.Message(row: Record) {
         } else if (row.str("status") == "ended") Copy(LeadStrings.ended)
         else if (row.str("status") == "answered" && row.str("reply").isNotBlank()) {
             val time = leadTime(row.str("answered_at"), zone, sent)
+            HorizontalDivider(color = Border)
             Kicker(LeadStrings.replyFrom(row.str("recipient_name"), time))
             SelectionContainer { Copy(row.str("reply"), Ink, 17, true) }
         } else if (route.page == Page.HELP && openQuestion(row)) {
