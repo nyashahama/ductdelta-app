@@ -113,3 +113,19 @@ struct ReportScroll {
         return measured
     }
 }
+
+// The confirmation is a preview. Keep the safety and delivery message first.
+// Never include notes, old evidence or the answer from an inactive choice.
+func repairReview(_ fields: [String: String], _ message: String) -> String {
+    var lines = [message]
+    func append(_ label: String, _ key: String) {
+        let value = visitSymptomPreview(fields[key] ?? "")
+        if !value.isEmpty { lines.append(label + "\n" + value) }
+    }
+    append(ReportStrings.cause, "root_cause")
+    append(ReportStrings.work, "action")
+    if let (key, label) = serviceResults.first(where: { $0.0 == fields["result"] }) {
+        if (fields[key] ?? "").trimmed.isEmpty { lines.append(label) } else { append(label, key) }
+    }
+    return lines.joined(separator: "\n\n")
+}

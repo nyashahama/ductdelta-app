@@ -2,7 +2,7 @@ enum ReportStrings {
     static let example = "R-410A"
     static let job = "Job report"
     static let diagnosis = "Diagnosis report"
-    static let waiting = "Saved on this phone. The server hasn’t confirmed this repair yet."
+    static let waiting = "Saved on this phone. Waiting for server confirmation."
     static let copyOffice = "Copy office notes"
     static let changed = "The report changed. Review Sync before copying."
     static let copied = "Office notes copied"
@@ -12,7 +12,9 @@ enum ReportStrings {
     static let original = "Original report"
     static let copy = "Copy report"
     static let saveOffline = "Save report offline"
-    static let saveAndClose = "Close & save report"
+    static let saveAndClose = "Save and close job"
+    static let repairWork = "Fault and repair"
+    static let details = "Parts and notes"
     static let service = "Service at visit"
     static let chooseAgain =
         "Choose the result again. Enter a new test or reason, even if the report includes a reading."
@@ -114,7 +116,7 @@ enum ReportStrings {
         "This report will send when you reconnect. The job stays open until the server confirms the repair."
     static let closingDiscards = "Closing this job will discard that draft."
     static let reviewInfo =
-        "Check the equipment, work and service result before sending this report and closing the job."
+        "This sends the report and closes the job."
     static let draftSaved = "Draft saved on this phone. Nothing sent."
     static let offlineDraft = "Offline. Drafts stay on this phone until you save the report."
     static let code = "Code on display"
@@ -145,7 +147,7 @@ enum ReportStrings {
     static let work = "Work performed"
     static let workHint = "What did you do?"
     static let workWarning =
-        "This can appear in the customer update. Put technical details in private service notes."
+        "Customers may see this. Keep internal details in private notes."
     static let missingCheck =
         "The follow-up reading has no matching check. Remove it or review the original unit."
     static let previous = "Previous check for reference"
@@ -153,10 +155,10 @@ enum ReportStrings {
     static let followUpEnds =
         "Closing this job ends any active follow-up. Keep it open if another visit is needed."
     static let privateNotes = "Private service notes"
-    static let privateHint = "Visible to your team. Excluded from the customer update."
+    static let privateHint = "For your team only."
     static let keepJobOpen = "Keep job open"
     static let saveEdits = "Save edits"
-    static let checkBeforeSending = "Check the equipment, work and service result before submitting."
+    static let checkBeforeSending = "Check your changes before sending."
     static let save = "Save"
     static let followUp = "Plan a follow-up"
     static let changedTitle = "Report changed"

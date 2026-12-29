@@ -189,6 +189,12 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 
 ### Field interactions
 
+- Keep the report in one scrollable form with three sections for the
+  repair, service check and additional details. Review the cause, work
+  and selected check in the existing confirmation. Keep safety and sync
+  warnings first. Limit each preview to 96 Unicode scalars and exclude
+  team notes and answers from the other service option. Submit full values.
+
 - Use the same target and tolerance scale on the check and keypad.
   Draw a continuous band between the range limits, even if no tick falls
   inside. Use blue for a reference, mint for a reading within tolerance,

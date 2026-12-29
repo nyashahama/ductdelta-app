@@ -4,7 +4,7 @@ object ReportStrings {
     const val example = "R-410A"
     const val job = "Job report"
     const val diagnosis = "Diagnosis report"
-    const val waiting = "Saved on this phone. The server hasn’t confirmed this repair yet."
+    const val waiting = "Saved on this phone. Waiting for server confirmation."
     const val copyOffice = "Copy office notes"
     const val changed = "The report changed. Review Sync before copying."
     const val copied = "Office notes copied"
@@ -14,7 +14,9 @@ object ReportStrings {
     const val original = "Original report"
     const val copy = "Copy report"
     const val saveOffline = "Save report offline"
-    const val saveAndClose = "Close & save report"
+    const val saveAndClose = "Save and close job"
+    const val repairWork = "Fault and repair"
+    const val details = "Parts and notes"
     const val service = "Service at visit"
     const val chooseAgain =
         "Choose the result again. Enter a new test or reason, even if the report includes a reading."
@@ -125,7 +127,7 @@ object ReportStrings {
         "This report will send when you reconnect. The job stays open until the server confirms the repair."
     const val closingDiscards = "Closing this job will discard that draft."
     const val reviewInfo =
-        "Check the equipment, work and service result before sending this report and closing the job."
+        "This sends the report and closes the job."
     const val draftSaved = "Draft saved on this phone. Nothing sent."
     const val offlineDraft = "Offline. Drafts stay on this phone until you save the report."
     const val localDraft = "Saved on phone"
@@ -161,7 +163,7 @@ object ReportStrings {
     const val work = "Work performed"
     const val workHint = "What did you do?"
     const val workWarning =
-        "This can appear in the customer update. Put technical details in private service notes."
+        "Customers may see this. Keep internal details in private notes."
     const val missingCheck =
         "The follow-up reading has no matching check. Remove it or review the original unit."
     const val previous = "Previous check for reference"
@@ -169,10 +171,10 @@ object ReportStrings {
     const val followUpEnds =
         "Closing this job ends any active follow-up. Keep it open if another visit is needed."
     const val privateNotes = "Private service notes"
-    const val privateHint = "Visible to your team. Excluded from the customer update."
+    const val privateHint = "For your team only."
     const val keepJobOpen = "Keep job open"
     const val saveEdits = "Save edits"
-    const val checkBeforeSending = "Check the equipment, work and service result before submitting."
+    const val checkBeforeSending = "Check your changes before sending."
     const val save = "Save"
     const val followUp = "Plan a follow-up"
     const val changedTitle = "Report changed"

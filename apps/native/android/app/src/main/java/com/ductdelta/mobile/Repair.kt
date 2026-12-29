@@ -6,6 +6,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
@@ -120,6 +123,18 @@ private fun FieldModel.EarlierDraftReview(review: EarlierRepair) {
     Action(ReportStrings.viewJob, false) { go(Page.JOB, review.source.id) }
     if (review.source == review.target)
         Link(ReportStrings.manageDrafts, Icons.AutoMirrored.Filled.List) { go(Page.DRAFTS) }
+}
+
+@Composable
+private fun ReportSection(number: String, title: String) {
+    Row(
+        Modifier.padding(top = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(number, Modifier.clearAndSetSemantics {}, fontFamily = Mono, color = OnSecondary, fontSize = 14.sp)
+        Heading(title, 20)
+    }
 }
 
 @Composable
@@ -260,9 +275,11 @@ fun FieldModel.Repair() {
             }
         }
     }
+    ReportSection("01", ReportStrings.repairWork)
     Input("root_cause", ReportStrings.cause, ReportStrings.causeHint, 2)
     Input("action", ReportStrings.work, ReportStrings.workHint, 3)
     Copy(ReportStrings.workWarning, size = 15)
+    ReportSection("02", ReportStrings.service)
     val source = evidence
     if (source != null) ReadingCheck(source)
     else if (field("after").isNotEmpty())
@@ -270,7 +287,6 @@ fun FieldModel.Repair() {
             Alert(ReportStrings.missingCheck, true)
             Action(ReadingStrings.remove, false) { set("after", "") }
         }
-    Heading(ReportStrings.service, 21)
     if (field("_previousVerification").isNotBlank()) {
         Copy(ReportStrings.previous, Ink, 16, true)
         Copy(field("_previousVerification"))
@@ -289,6 +305,7 @@ fun FieldModel.Repair() {
             RepairPlan()
         }
     }
+    ReportSection("03", ReportStrings.details)
     RepairDisclosure(RepairSection.CODES) { FaultCodes() }
     Supplies()
     Input("notes", ReportStrings.privateNotes, lines = 3)
@@ -334,9 +351,10 @@ fun FieldModel.ReportFooter(typing: Boolean, brief: Boolean, tight: Boolean) {
                     Action(label, enabled = false, shortLabel = short) {}
                 else ->
                     key(label, confirmation) {
+                        val reviewedFields = fields
                         Confirm(
                             label,
-                            confirmation,
+                            repairReview(reviewedFields, confirmation),
                             shortLabel = short,
                             validate = {
                                 route == shown &&
@@ -344,7 +362,7 @@ fun FieldModel.ReportFooter(typing: Boolean, brief: Boolean, tight: Boolean) {
                             },
                         ) {
                             if (
-                                route == shown &&
+                                route == shown && fields == reviewedFields &&
                                     (action != ReportAction.CLOSE ||
                                         (label == repairPrompt.label &&
                                             confirmation == repairPrompt.confirmation))

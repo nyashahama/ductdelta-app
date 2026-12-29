@@ -50,6 +50,14 @@ extension FieldScreen {
         }
     }
 
+    private func reportSection(_ number: String, _ title: String) -> some View {
+        HStack(spacing: 10) {
+            Text(number).font(.custom("GeistMono-Medium", size: 14, relativeTo: .body))
+                .foregroundStyle(Color.onSecondary).accessibilityHidden(true)
+            heading(title, 20)
+        }.padding(.top, 10)
+    }
+
     @ViewBuilder var repair: some View {
         let edit = route.page == .edit
         if route.page == .repair && !m.repairReady {
@@ -104,11 +112,13 @@ extension FieldScreen {
                     }
                 }
             }
+            reportSection("01", ReportStrings.repairWork)
             input("root_cause", ReportStrings.cause, ReportStrings.causeHint, lines: 2)
             input("action", ReportStrings.work, ReportStrings.workHint, lines: 3)
             copy(
                 ReportStrings.workWarning, .muted,
                 15)
+            reportSection("02", ReportStrings.service)
             if let evidence = m.evidence {
                 readingCheck(evidence)
             } else if !field("after").isEmpty {
@@ -119,7 +129,6 @@ extension FieldScreen {
                     action(ReadingStrings.remove, primary: false) { set("after", "") }
                 }.id("after")
             }
-            heading(ReportStrings.service, 21)
             if !field("_previousVerification").isEmpty {
                 copy(ReportStrings.previous, .ink, 16, true)
                 copy(field("_previousVerification")).textSelection(.enabled)
@@ -141,6 +150,7 @@ extension FieldScreen {
                     repairPlan
                 }
             }
+            reportSection("03", ReportStrings.details)
             repairSection(.codes) { faultCodes }
             supplies
             input("notes", ReportStrings.privateNotes, lines: 3)
@@ -172,8 +182,9 @@ extension FieldScreen {
                 } else if choice == .done {
                     action(label, enabled: false) {}
                 } else {
+                    let reviewedFields = m.fields
                     Confirm(
-                        label, confirmation,
+                        label, repairReview(reviewedFields, confirmation),
                         shortLabel: brief
                             ? (choice == .close ? m.repairPrompt.shortLabel : ReportStrings.save) : nil,
                         validate: {
@@ -181,7 +192,7 @@ extension FieldScreen {
                             return m.validatedReport(edit: shown.page == .edit).warnings.isEmpty
                         }
                     ) {
-                        guard m.route == shown,
+                        guard m.route == shown, m.fields == reviewedFields,
                             choice != .close
                                 || (label == m.repairPrompt.label && confirmation == m.repairPrompt.confirmation)
                         else { return }

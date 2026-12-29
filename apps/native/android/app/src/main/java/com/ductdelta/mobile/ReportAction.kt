@@ -93,3 +93,18 @@ class RepairPrompt(
 // The full action stays in the confirmation dialog.
 fun compactReport(typing: Boolean, availableWidth: Int, height: Int, size: Int) =
     typing && (availableWidth < 10 * size || height < 18 * size)
+
+// Never include notes, old evidence or the answer from an inactive choice.
+fun repairReview(fields: Map<String, String>, message: String): String {
+    val lines = mutableListOf(message)
+    fun preview(label: String, key: String) {
+        val value = visitSymptomPreview(fields[key].orEmpty())
+        if (value.isNotEmpty()) lines.add("$label\n$value")
+    }
+    preview(ReportStrings.cause, "root_cause")
+    preview(ReportStrings.work, "action")
+    serviceResults.firstOrNull { it.first == fields["result"] }?.let { (key, label) ->
+        if (fields[key].isNullOrBlank()) lines.add(label) else preview(label, key)
+    }
+    return lines.joinToString("\n\n")
+}

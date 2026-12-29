@@ -4,6 +4,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReportActionTests {
+    @Test
+    fun finalReviewKeepsWarningsFirstAndPrivateDetailsOut() {
+        val fields = mapOf(
+            "root_cause" to "Loose\nconnector", "action" to "🔧".repeat(120),
+            "notes" to "internal", "result" to "unverified", "restored" to "stale", "unverified" to "No access",
+        )
+        val summary = repairReview(fields, "Safety warning")
+        assertTrue(summary.startsWith("Safety warning\n\n"))
+        assertTrue(summary.contains("Loose connector"))
+        assertTrue(summary.contains("…"))
+        assertTrue(summary.contains(ReportStrings.unverified))
+        assertTrue(summary.contains("No access"))
+        assertFalse(summary.contains("internal"))
+        assertFalse(summary.contains("stale"))
+        assertEquals("Check", repairReview(emptyMap(), "Check"))
+        assertTrue(repairReview(mapOf("result" to "restored"), "Check").contains(ReportStrings.restored))
+    }
+
     val data = obj("id" to "job", "asset_id" to "unit", "version" to 6)
     val edit = Route(Page.EDIT, "job", "unit", 6)
     val repair = Route(Page.REPAIR, "job", "unit", 6)
