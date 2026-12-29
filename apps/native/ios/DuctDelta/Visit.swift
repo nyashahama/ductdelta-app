@@ -360,6 +360,25 @@ extension FieldScreen {
         }
     }
 
+    @ViewBuilder private func quickAnswers(_ choices: [String], _ entry: StepEntry) -> some View {
+        if !choices.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                copy(VisitStrings.quickAnswer, .ink, 15, true)
+                let buttons = ForEach(choices, id: \.self) { choice in
+                    action(choice, primary: false) { m.submitStep(entry, .choice(choice)) }
+                }
+                if choices.count == 2 && textSize < .xxLarge {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) { buttons }
+                        VStack(spacing: 10) { buttons }
+                    }
+                } else {
+                    buttons
+                }
+            }
+        }
+    }
+
     @ViewBuilder func step(_ card: Record) -> some View {
         let seq = card.int("seq")
         let kind = card.str("kind")
@@ -400,14 +419,18 @@ extension FieldScreen {
         } else {
             if kind == "test" { action(VisitStrings.reading) { m.go(.reading, route.id, route.context, seq) } }
             let entry = StepEntry(route, workspace.epoch, data, seq)
-            ForEach(card.strings("choices"), id: \.self) { choice in
-                action(choice, primary: false) { m.submitStep(entry, .choice(choice)) }
+            let choices = card.strings("choices")
+            quickAnswers(choices, entry)
+            link(VisitStrings.skipOrReport, "exclamationmark.triangle", expanded: stepAction != nil) {
+                dismissKeyboard()
+                stepAction = stepAction == nil ? StepDraft(seq).firstAction(m.fields) : nil
             }
+            if let stepAction { concern(seq, stepAction) }
             if kind != "test" {
                 let name = "answer-\(seq)"
                 let waiting = waitingForSpeech(workspace.displayVisit(data), seq)
                 if waiting { warning(VisitStrings.voiceSaved) }
-                input(name, waiting ? VisitStrings.type : VisitStrings.answer, lines: 2)
+                input(name, waiting || !choices.isEmpty ? VisitStrings.type : VisitStrings.answer, lines: 2)
                 let answer = VisitText(field(name))
                 if !answer.problem.isEmpty { warning(answer.problem, danger: true) }
                 action(VisitStrings.submit, enabled: answer.enabled) {
@@ -423,10 +446,6 @@ extension FieldScreen {
                     Photo(m: m, purpose: .inspect(seq)).id(seq)
                 }
             }
-            link(VisitStrings.skipOrReport, "exclamationmark.triangle", expanded: stepAction != nil) {
-                stepAction = stepAction == nil ? StepDraft(seq).firstAction(m.fields) : nil
-            }
-            if let stepAction { concern(seq, stepAction) }
         }
         ForEach(card.rows("citations").indices, id: \.self) { index in
             let ref = card.rows("citations")[index]

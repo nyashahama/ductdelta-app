@@ -383,6 +383,10 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   In the read-only log, distinguish **At diagnosis** from **Current unit**.
   With no snapshot, show the linked unit only for the assigned, matching active
   visit. An ended visit never inherits today's unit.
+- Explain that tapping a preset answer submits it immediately. Give two
+  short answers equal space on one row and stack longer options or larger
+  type. Keep Skip or report a concern ahead of typing, voice and photo
+  entry. Opening the reasons dismisses the keyboard and preserves the draft.
 - Offer Skip this check and Report a concern together. Mark the selected
   task with a check and border, separately from the reason choices. Give
   both tasks equal space. Stack them when larger type or a narrow screen

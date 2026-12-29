@@ -81,6 +81,7 @@ enum VisitStrings {
     static let voiceSaved = "Voice answer saved. You can type instead while transcription is pending."
     static let type = "Type answer"
     static let answer = "Your answer"
+    static let quickAnswer = "Tap an answer to submit"
     static let submit = "Submit answer"
     static let skipOrReport = "Skip or report a concern"
     static let skipMode = "Skip this check"
