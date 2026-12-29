@@ -86,20 +86,29 @@ func confirmsReadingDraft(_ row: Record, _ body: Record) -> Bool {
 }
 
 extension Workspace {
-    // Discard operates on one visit. A later answer or a newer editable
-    // draft takes precedence over the earlier entry on the same card.
+    // Discard operates on one visit. A saved answer from another phone
+    // is a comparison for this draft, never a receipt for it.
     func restoringReadings(_ removed: [Record], _ proposed: Record) throws -> Record {
         guard let row = removed.first(where: { $0["reading_draft"] != nil }) else { return proposed }
         let visit = try cached("/sessions/" + row.str("resource_id"))
-        var answered = Set(
-            visit.rows("events").filter { ["reading", "skip"].contains($0.str("kind")) }
-                .map { $0.obj("payload").int("for_card_seq") })
+        let events = visit.rows("events")
+        var handled = Set<Int>()
         var edits = proposed
         for change in removed.reversed() {
-            guard let card = meterCard(change), answered.insert(card).inserted,
+            guard let card = meterCard(change), handled.insert(card).inserted,
                 let target = submittedReading(change), edits[target.draft] == nil,
                 !change.obj("reading_draft").str("reading").trimmed.isEmpty
             else { continue }
+            // A refresh can prove the write after a response was lost.
+            let id = change.obj("body").id
+            if let event = events.first(where: { $0.id == id && !$0.flag("pending") }) {
+                let receipt: Record = ["session": visit, "event": event]
+                if validReceipt(change, receipt, user: profile.obj("user").id),
+                    confirmsReadingDraft(change, receipt)
+                {
+                    continue
+                }
+            }
             edits[target.draft] = change["reading_draft"]
         }
         return edits

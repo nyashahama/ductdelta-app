@@ -169,4 +169,47 @@ class ReadingRecoveryTests {
         assertTrue(work.queue.isEmpty())
         assertEquals("20.00", work.drafts.obj(later).str("reading"))
     }
+
+    @Test
+    fun onlyAnExactServerCopyRetiresTheDraftAfterDiscard() = runBlocking {
+        for (row in listOf(reading, skip)) {
+            for (mode in listOf("another phone", "lost reply", "wrong value", "wrong owner")) {
+                val api = ServiceStub()
+                val work = api.restore()
+                work.saveDraft(key, digits)
+                val original = work.drafts.obj(key)
+                work.enqueue(listOf(row), visit.draft)
+                val result = receipt(row).obj("body")
+                val saved = result.obj("event")
+                when (mode) {
+                    "another phone" -> saved.put("id", uuid7())
+                    "wrong owner" -> saved.put("actor_user_id", "other")
+                    "wrong value" -> {
+                        val change =
+                            if (row.id == reading.id) obj("quantity" to obj("value" to 19, "unit" to "degC"))
+                            else obj("reason" to "other")
+                        saved.put("payload", saved.obj("payload").adding(change))
+                    }
+                }
+                if (mode == "lost reply") {
+                    api.request = { _, _ -> throw java.io.IOException("Offline") }
+                    assertTrue(runCatching { work.sync() }.isFailure)
+                } else {
+                    val reply = obj("id" to row.id, "status" to 409)
+                    api.request = { _, _ -> obj("results" to JSONArray().put(reply)) }
+                    work.sync()
+                }
+                work.store(visit.path, result.obj("session").put("events", JSONArray().put(saved)))
+                val again = api.restore()
+                again.discard("v")
+                val final = api.restore()
+                assertTrue(final.queue.isEmpty())
+                if (mode == "lost reply") assertFalse(final.drafts.has(key))
+                else for (field in listOf("reading", "unit", "_saved_at")) {
+                    assertEquals(mode, original.str(field), final.drafts.obj(key).str(field))
+                }
+                assertEquals(saved.id, final.cached(visit.path).rows("events").single().id)
+            }
+        }
+    }
 }
