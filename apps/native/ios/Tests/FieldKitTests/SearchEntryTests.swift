@@ -64,4 +64,23 @@ final class SearchEntryTests: XCTestCase {
         model.set("document", "selected")
         XCTAssertTrue(model.results.isEmpty)
     }
+
+    @MainActor func testLateKeystrokesCannotUndoClearOrWriteToTheNextSearch() async throws {
+        let model = FieldModel(workspace: try ServiceStub().restore(), specs: [:])
+        try await model.open(Route(.library))
+        let typing = model.inputChange("q")
+        typing("E")
+        typing("E7")
+        XCTAssertEqual(model.field("q"), "E7")
+        model.clearManualSearch()
+        typing("E7")
+        XCTAssertEqual(model.field("q"), "")
+        let newSearch = model.inputChange("q")
+        newSearch("E9")
+        typing("E7")
+        XCTAssertEqual(model.field("q"), "E9")
+        try await model.open(Route(.find))
+        newSearch("E9")
+        XCTAssertEqual(model.field("q"), "")
+    }
 }
