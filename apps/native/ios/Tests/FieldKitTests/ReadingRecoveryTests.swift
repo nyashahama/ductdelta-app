@@ -196,4 +196,16 @@ final class ReadingRecoveryTests: XCTestCase {
             }
         }
     }
+
+    @MainActor func testDiscardExplainsWhereToFindTheUnsentReading() async throws {
+        let work = try ServiceStub().restore()
+        try work.saveDraft(key, fields: digits)
+        try work.enqueue([reading], draft: key)
+        let shown = try XCTUnwrap(work.queueReview("v"))
+        XCTAssertTrue(shown.consequences.contains("Saved drafts"))
+        try work.saveDraft(key, fields: nil)
+        let after = try XCTUnwrap(work.queueReview("v"))
+        XCTAssertFalse(after.consequences.contains("Saved drafts"))
+        XCTAssertThrowsError(try work.discard(shown))
+    }
 }

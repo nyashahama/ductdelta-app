@@ -9,6 +9,7 @@ data class QueueReview(
     val heldReport: String,
     val releases: Set<String>,
     val hasSite: Boolean,
+    val hasReading: Boolean,
     val unconfirmed: Boolean,
     val count: Int,
     private val owner: String,
@@ -28,6 +29,7 @@ data class QueueReview(
             return listOf(
                     if (count == 1) "" else SyncStrings.removeAll(count),
                     if (hasSite) SyncStrings.removeSite else "",
+                    if (hasReading) SyncStrings.keepReading else "",
                     warning,
                 )
                 .filter { it.isNotEmpty() }
@@ -83,6 +85,7 @@ fun Workspace.queueReview(resource: String): QueueReview? {
         heldUnitReport(group),
         releases,
         site != null || sitePreview,
+        group.any { it.has("reading_draft") },
         group.any { it.flag("awaiting_confirmation") },
         group.size,
         profileScope(origin, profile),

@@ -212,4 +212,17 @@ class ReadingRecoveryTests {
             }
         }
     }
+
+    @Test
+    fun discardExplainsWhereToFindTheUnsentReading() {
+        val work = ServiceStub().restore()
+        work.saveDraft(key, digits)
+        work.enqueue(listOf(reading), key)
+        val shown = requireNotNull(work.queueReview("v"))
+        assertTrue(shown.consequences.contains("Saved drafts"))
+        work.saveDraft(key, null)
+        val after = requireNotNull(work.queueReview("v"))
+        assertFalse(after.consequences.contains("Saved drafts"))
+        assertThrows(ServiceError::class.java) { work.discard(shown) }
+    }
 }
