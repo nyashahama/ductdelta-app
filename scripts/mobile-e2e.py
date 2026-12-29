@@ -3301,13 +3301,22 @@ def field_day(page, context):
     upload_url = base + "/v1/uploads"
     held = []
     page.route(upload_url, lambda route: held.append(route), times=1)
-    with page.expect_request(upload_url, timeout=WAIT):
+    with page.expect_request(upload_url, timeout=WAIT) as sending:
         page.get_by_test_id("start-session").click()
     expect(page.get_by_text("Sending photo 1 of 2", exact=True)).to_be_visible()
     stop = page.get_by_role("button", name="Stop sending photos", exact=True)
     expect(stop).to_be_in_viewport(ratio=0.99)
     shot(page, "09a-sending")
-    stop.click()
+    assert len(held) == 1 and held[0].request == sending.value
+    try:
+        # Stop must cancel the real browser request before the test releases it.
+        with page.expect_event("requestfailed", predicate=lambda request: request == sending.value,
+                               timeout=WAIT) as stopped:
+            stop.click()
+        assert stopped.value.failure == "net::ERR_ABORTED", stopped.value.failure
+    finally:
+        # A canceled fetch still leaves Playwright waiting for a route decision.
+        held.pop().abort("aborted")
     expect(page.get_by_test_id("symptom")).to_have_value(confirmed_issue)
     expect(page.get_by_role("button", name=re.compile("^Remove photo"))).to_have_count(2)
     expect(page.get_by_test_id("start-session")).to_be_enabled()
