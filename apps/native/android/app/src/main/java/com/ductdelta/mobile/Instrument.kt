@@ -71,7 +71,13 @@ fun ScaleMarks(scale: MeterScale, dial: Boolean) {
             )
         }
         val target = point(scale.position(scale.target), 16.dp.toPx())
-        drawCircle(if (scale.tolerance == null) MeterBlue else Mint, 3.dp.toPx(), target)
+        // At the target's inset, leave two dp between its edge and the needle.
+        val clearOfNeedle = scale.reading?.let { reading ->
+            val marker = point(scale.position(reading), 16.dp.toPx())
+            (marker - target).getDistance() >= (if (dial) 8.dp else 10.dp).toPx()
+        } ?: true
+        if (clearOfNeedle)
+            drawCircle(if (scale.tolerance == null) MeterBlue else Mint, 3.dp.toPx(), target)
         scale.reading?.let { reading ->
             val position = scale.position(reading)
             val color = scale.verdict.tint

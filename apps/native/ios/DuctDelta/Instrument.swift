@@ -54,7 +54,12 @@ struct ScaleMarks: View {
                 line(point(index, 1), point(index, major || inRange ? 12 : 7), color, major || inRange ? 2 : 1)
             }
             let target = point(scale.position(scale.target), 16)
-            dot(target, 3, scale.tolerance == nil ? .meterBlue : .accentMint)
+            // At the target's inset, leave two points between its edge and the needle.
+            let clearOfNeedle = scale.reading.map { reading in
+                let marker = point(scale.position(reading), 16)
+                return hypot(marker.x - target.x, marker.y - target.y) >= (dial ? 8 : 10)
+            } ?? true
+            if clearOfNeedle { dot(target, 3, scale.tolerance == nil ? .meterBlue : .accentMint) }
             if let reading = scale.reading {
                 let index = scale.position(reading)
                 let color = scale.verdict.tint
@@ -120,7 +125,7 @@ struct ReadingInstrument: View {
     }
 
     private func display(_ spec: UnitSpec, _ number: Double?, _ correction: MeterCorrection?) -> some View {
-        VStack(alignment: .leading, spacing: short ? 1 : 5) {
+        VStack(alignment: .leading, spacing: short ? 1 : compact ? 3 : 5) {
             HStack {
                 Text(card.str("title")).font(.custom("Geist-SemiBold", size: short ? 13 : 15))
                     .lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(Color.sky).accessibilityAddTraits(
@@ -133,7 +138,7 @@ struct ReadingInstrument: View {
             Text(raw.fallback("—")).font(.custom("Geist-SemiBold", size: short ? 29 : 34)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.35).foregroundStyle(.white)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: short ? 36 : size > .xLarge ? 58 : 48)
+                .frame(height: short ? 36 : size > .xLarge ? 58 : compact ? 44 : 48)
                 .accessibilityLabel(raw.isEmpty ? ReadingStrings.empty : raw + " " + spec.label)
             if let scale = meterScale(expected, unit, number) {
                 ScaleMarks(scale: scale, dial: !compact)

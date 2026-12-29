@@ -790,6 +790,9 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(limits.waitForExistence(timeout: 10))
         let key = app.buttons["4"].firstMatch
         let keyY = key.frame.midY
+        if app.frame.height >= 667 {
+            XCTAssertLessThanOrEqual(saveReading.frame.maxY, app.frame.maxY - 4)
+        }
         capture("96-meter-correction")
         tap("°C")
         XCTAssertTrue(app.staticTexts["Entry limits are -273.15 to 1370 °C."].waitForExistence(timeout: 10))

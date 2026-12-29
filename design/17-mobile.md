@@ -225,7 +225,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 
 - Use the same target and tolerance scale on the check and keypad.
   Draw a continuous band between the range limits, even if no tick falls
-  inside. Use blue for a reference, mint for a reading within tolerance,
+  inside. Keep the needle clear when it meets the target by hiding just the
+  overlapping target dot. Keep the band, scale ticks and expected value.
+  Use blue for a reference, mint for a reading within tolerance,
   and amber for one outside. Pair the reading with text and use the same
   verdict for the follow-up bar. Never infer a pass from a missing tolerance.
   Use a backspace key labeled “Delete last digit” for a one-digit correction.
