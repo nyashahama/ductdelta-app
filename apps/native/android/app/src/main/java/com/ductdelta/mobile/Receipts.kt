@@ -334,6 +334,17 @@ private fun Workspace.rememberSession(row: Record, body: Record, action: String)
     val known = logs.firstOrNull { it.id == summary.id && it.str("job_id") == job.id }
     val event = body.obj("event")
     val events = old.rows("events").toMutableList()
+    if (event.str("kind") == "correction") {
+        val sent = row.obj("body").obj("payload")
+        val saved = event.obj("payload")
+        val references =
+            listOf("corrects_event_id" to "corrects_seq", "expected_result_id" to "expected_result_seq")
+        for ((key, sequence) in references) {
+            val id = sent.opt(key) as? String ?: continue
+            // The cache can be partial, but neither side of a known pair may change.
+            if (events.any { (it.id == id) != (it.int("seq") == saved.int(sequence)) }) return false
+        }
+    }
     if (event.id.isNotEmpty()) {
         if (events.any { (it.id == event.id) != (it.int("seq") == event.int("seq")) }) return false
         if (events.none { it.id == event.id }) events.add(event)

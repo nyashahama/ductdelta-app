@@ -270,6 +270,19 @@ extension Workspace {
         let known = logs.first { $0.id == summary.id && $0.str("job_id") == job.id }
         let event = body.obj("event")
         var events = old.rows("events")
+        if event.str("kind") == "correction" {
+            let sent = row.obj("body").obj("payload")
+            let saved = event.obj("payload")
+            for (key, sequence) in [
+                ("corrects_event_id", "corrects_seq"), ("expected_result_id", "expected_result_seq"),
+            ] {
+                guard let id = sent[key] as? String else { continue }
+                // The cache can be partial, but neither side of a known pair may change.
+                if events.contains(where: { ($0.id == id) != ($0.int("seq") == saved.int(sequence)) }) {
+                    return false
+                }
+            }
+        }
         if !event.id.isEmpty {
             if events.contains(where: { ($0.id == event.id) != ($0.int("seq") == event.int("seq")) }) {
                 return false

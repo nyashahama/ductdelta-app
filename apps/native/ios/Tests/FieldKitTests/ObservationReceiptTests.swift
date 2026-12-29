@@ -71,4 +71,31 @@ final class ObservationReceiptTests: XCTestCase {
         let wrong = resolved.adding(["replacement": replacement.adding(["text": "Running"])])
         XCTAssertFalse(validReceipt(row, receipt(row, wrong)))
     }
+
+    @MainActor func testResolvedIDsMustAgreeWithTheSavedLog() async throws {
+        let api = ServiceStub()
+        let work = try api.restore()
+        let value: Record = ["v": 1, "for_card_seq": 2, "text": "Slow"]
+        let original: Record = ["id": "original", "seq": 3, "kind": "answer", "payload": value]
+        let row = event(
+            "visit", "correction",
+            [
+                "corrects_event_id": "original", "expected_result_id": "original", "replacement": value,
+            ])
+        try work.store("/sessions/visit", receipt(row, [:]).obj("session").adding(["events": [original]]))
+        try work.enqueue([row])
+        for (target, expected) in [(4, 4), (3, 4), (3, 3)] {
+            let body = receipt(
+                row,
+                [
+                    "v": 1, "corrects_seq": target, "expected_result_seq": expected, "replacement": value,
+                ])
+            api.request = { _, _ in ["results": [["id": row.id, "status": 201, "body": body] as Record]] }
+            let again = try api.restore()
+            try await again.sync()
+            let confirmed = target == 3 && expected == 3
+            XCTAssertEqual(again.queue.isEmpty, confirmed)
+            XCTAssertEqual(try again.cached("/sessions/visit").rows("events").count, confirmed ? 2 : 1)
+        }
+    }
 }

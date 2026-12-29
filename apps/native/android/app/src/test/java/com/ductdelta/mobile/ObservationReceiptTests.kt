@@ -85,4 +85,33 @@ class ObservationReceiptTests {
         val wrong = resolved.adding(obj("replacement" to replacement.adding(obj("text" to "Running"))))
         assertFalse(validReceipt(row, receipt(row, wrong)))
     }
+
+    @Test
+    fun resolvedIDsMustAgreeWithTheSavedLog() = runBlocking {
+        val api = ServiceStub()
+        val work = api.restore()
+        val value = obj("v" to 1, "for_card_seq" to 2, "text" to "Slow")
+        val original = obj("id" to "original", "seq" to 3, "kind" to "answer", "payload" to value)
+        val row = event(
+            "visit", "correction",
+            obj("corrects_event_id" to "original", "expected_result_id" to "original", "replacement" to value),
+        )
+        val session = receipt(row, obj()).obj("session").put("events", JSONArray().put(original))
+        work.store("/sessions/visit", session)
+        work.enqueue(listOf(row))
+        for ((target, expected) in listOf(4 to 4, 3 to 4, 3 to 3)) {
+            val payload = obj(
+                "v" to 1, "corrects_seq" to target, "expected_result_seq" to expected,
+                "replacement" to value,
+            )
+            val body = receipt(row, payload)
+            val reply = obj("id" to row.id, "status" to 201, "body" to body)
+            api.request = { _, _ -> obj("results" to JSONArray().put(reply)) }
+            val again = api.restore()
+            again.sync()
+            val confirmed = target == 3 && expected == 3
+            assertEquals(confirmed, again.queue.isEmpty())
+            assertEquals(if (confirmed) 2 else 1, again.cached("/sessions/visit").rows("events").size)
+        }
+    }
 }
