@@ -2651,8 +2651,11 @@ On the job, check this person's local draft on each return. Offer to
 continue a draft offline. When the office already has a plan, distinguish
 that owner's commitment from any unsent edit, including for screen readers.
 
-Use the company calendar for Today and Tomorrow even if the phone is in
-another time zone. Accept eight digits in year, month, day order or a
+Use the company calendar for Today, Tomorrow and the native date picker even
+if the phone is in another time zone. Start the picker on the draft date
+or the first eligible day, whichever is later. An overdue office commitment
+requires a later date. Cancelling must preserve even a partial draft.
+Accept eight digits in year, month, day order or a
 YYYY-MM-DD date. Keep incomplete input in the local draft and prevent
 submission of impossible dates. Check for a past date in company time on
 the phone and on the server. A date is still valid today. Flag an overdue

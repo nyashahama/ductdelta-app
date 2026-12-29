@@ -561,7 +561,7 @@ struct FieldScreen: View {
                 .keyboardType(
                     name == "email"
                         ? .emailAddress
-                        : name == "code"
+                        : name == "code" || name == "update_by"
                             ? .numberPad
                             : name.hasPrefix("qty") || name.hasPrefix("charged") || name.hasPrefix("recovered")
                                 ? .decimalPad : .default
@@ -578,7 +578,11 @@ struct FieldScreen: View {
                 .padding(14)
                 .accessibilityLabel(label).accessibilityIdentifier(name)
                 .accessibilityHint(problem ?? hint)
-                if route.searchInput(name) && !value.wrappedValue.isEmpty {
+                if name == "update_by" {
+                    PlanCalendarButton(value: value) {
+                        PlanCalendar(value.wrappedValue, data.obj("pending"), m.companyDay())
+                    }
+                } else if route.searchInput(name) && !value.wrappedValue.isEmpty {
                     Button {
                         set(name, "")
                         focus = name

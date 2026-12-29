@@ -1,12 +1,66 @@
 package com.ductdelta.mobile
 
+import android.app.DatePickerDialog
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List as EvidenceList
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.KeyboardType
+import java.time.LocalDate
+import java.time.ZoneId
+
+@Composable
+private fun FieldModel.PlanDateField(plan: Record) {
+    val context = LocalContext.current
+    val focus = LocalFocusManager.current
+    var calendar by remember(route) { mutableStateOf<PlanCalendar?>(null) }
+    Input(
+        "update_by", PlanStrings.date, PlanStrings.dateHint,
+        keyboard = KeyboardType.Number,
+        accessory = {
+            IconButton(
+                onClick = {
+                    focus.clearFocus()
+                    calendar = planCalendar(field("update_by"), plan, companyDay())
+                },
+                enabled = !busy,
+            ) { Icon(Icons.Default.DateRange, PlanStrings.calendar, tint = Blue) }
+        },
+        onDone = {},
+    )
+    calendar?.let { dates ->
+        DisposableEffect(context, dates) {
+            val initial = dates.selection
+            val dialog = DatePickerDialog(
+                context, R.style.FieldCalendar,
+                { _, year, month, day ->
+                    if (!busy) set("update_by", LocalDate.of(year, month + 1, day).toString())
+                },
+                initial.year, initial.monthValue - 1, initial.dayOfMonth,
+            )
+            // Android expects local milliseconds for the bounds, but the chosen
+            // year, month and day are already in company time.
+            val device = ZoneId.systemDefault()
+            val picker = dialog.datePicker
+            val initialMillis = initial.atStartOfDay(device).toInstant().toEpochMilli()
+            if (initialMillis > picker.maxDate) picker.maxDate = initialMillis
+            picker.minDate = dates.minimum.atStartOfDay(device).toInstant().toEpochMilli()
+            picker.updateDate(initial.year, initial.monthValue - 1, initial.dayOfMonth)
+            dialog.setOnDismissListener { calendar = null }
+            dialog.show()
+            onDispose {
+                dialog.setOnDismissListener(null)
+                dialog.dismiss()
+            }
+        }
+    }
+}
 
 private fun peopleChoices(people: Collection<Record>): List<Pair<String, String>> {
     val names = people.groupingBy { it.str("name") to it.str("role") }.eachCount()
@@ -431,13 +485,18 @@ private fun FieldModel.FollowUp() {
         Options(peopleChoices(record.rows("owners")), owner) { if (!busy) set("owner_id", it) }
         if (record.rows("owners").none { it.id == owner }) Alert(PlanStrings.chooseActiveOwner)
     }
-    Input("update_by", PlanStrings.date, PlanStrings.dateHint)
-    planDate(field("update_by"))?.let { dateProblem(it, plan, companyDay()) }?.let { Alert(it) }
+    PlanDateField(plan)
+    val dateValue = planDate(field("update_by"))
+    dateValue?.let { dateProblem(it, plan, companyDay()) }?.let { Alert(it) }
+    val focus = LocalFocusManager.current
     Options(
         listOf(companyDay() to PlanStrings.today, companyDay(1) to PlanStrings.tomorrow),
-        field("update_by"),
+        dateValue.orEmpty(),
     ) {
-        if (!busy) set("update_by", it)
+        if (!busy) {
+            focus.clearFocus()
+            set("update_by", it)
+        }
     }
     Copy(PlanStrings.dateHelp(zone.id))
     if (offline) Action(PlanStrings.saveDraft, enabled = !busy) { if (flush()) back() }

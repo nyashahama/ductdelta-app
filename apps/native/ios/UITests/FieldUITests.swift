@@ -802,6 +802,16 @@ final class FieldUITests: XCTestCase {
         tap("Leave a follow-up")
         XCTAssertTrue(app.staticTexts["Why is this open?"].waitForExistence(timeout: 30))
         capture("08-follow-up")
+        _ = reveal("Choose update date")
+        touchTarget("Choose update date").tap()
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 15))
+        capture("109-update-date")
+        tap("Cancel")
+        XCTAssertTrue(app.buttons["Choose update date"].waitForExistence(timeout: 15))
+        let due = app.textFields["update_by"]
+        XCTAssertTrue(due.waitForExistence(timeout: 5))
+        let savedDate = due.value as? String ?? ""
+        XCTAssertTrue(savedDate.isEmpty || savedDate == due.placeholderValue)
         tap("Back")
         tap("Aero · AR-48 · A1452")
         XCTAssertTrue(app.buttons["View report"].waitForExistence(timeout: 30))

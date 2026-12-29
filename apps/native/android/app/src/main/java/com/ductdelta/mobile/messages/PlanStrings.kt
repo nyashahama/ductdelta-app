@@ -32,14 +32,15 @@ object PlanStrings {
     const val ownerHint = "Who owns the next step?"
     const val chooseActiveOwner = "Choose an active owner before saving."
     const val date = "Update customer by"
-    const val dateHint = "YYYY-MM-DD"
+    const val calendar = "Choose update date"
+    const val dateHint = "YYYYMMDD"
     const val today = "Today"
     const val tomorrow = "Tomorrow"
     const val saveDraft = "Save draft"
     const val save = "Save follow-up"
     const val checkJob = "Review the current work order before saving this follow-up."
     const val selectOwner = "Select a reason and active owner."
-    const val invalidDate = "Enter today or a later date as YYYY-MM-DD."
+    const val invalidDate = "Choose today or later, or enter eight digits, year first."
     const val requiredSummary = "a customer summary"
     const val requiredNextStep = "the next step"
     const val tooLong = "Use up to 1,000 characters for the summary and 500 for the next step."
@@ -56,7 +57,7 @@ object PlanStrings {
     fun updateBy(date: String) = "Update by $date"
 
     fun dateHelp(timeZone: String) =
-        "Use eight digits, year first. Dates follow $timeZone. Saving a follow-up keeps the job open."
+        "Dates follow $timeZone. This job stays open."
 
     fun customerMessage(result: String, summary: String, nextAction: String, date: String) =
         "$result. $summary\nNext step: $nextAction\nWe’ll update you by $date."

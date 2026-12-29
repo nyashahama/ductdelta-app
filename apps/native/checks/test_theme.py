@@ -73,6 +73,12 @@ class NativeThemeTests(unittest.TestCase):
                     target = 3 if foreground == "strongBorder" else 7
                     self.assertGreaterEqual(contrast(palette[foreground], palette[background]), target)
 
+    def test_date_dialog_uses_the_workspace_accent(self):
+        from xml.etree import ElementTree
+        resource = NATIVE / "android/app/src/main/res/values/calendar.xml"
+        style = ElementTree.parse(resource).find("style[@name='FieldCalendar']")
+        self.assertEqual(style.find("item[@name='android:colorAccent']").text, "#193FCD")
+
     def test_default_headings_on_secondary_panels(self):
         # Job, visit and handoff panels all use the default kicker on sky.
         for path, default in ((IOS / "Studio.swift", ".onSecondary"), (ANDROID / "Studio.kt", "OnSecondary")):

@@ -27,14 +27,15 @@ enum PlanStrings {
     static let ownerHint = "Who owns the next step?"
     static let chooseActiveOwner = "Choose an active owner before saving."
     static let date = "Update customer by"
-    static let dateHint = "YYYY-MM-DD"
+    static let calendar = "Choose update date"
+    static let dateHint = "YYYYMMDD"
     static let today = "Today"
     static let tomorrow = "Tomorrow"
     static let saveDraft = "Save draft"
     static let save = "Save follow-up"
     static let checkJob = "Review the current work order before saving this follow-up."
     static let selectOwner = "Select a reason and active owner."
-    static let invalidDate = "Enter today or a later date as YYYY-MM-DD."
+    static let invalidDate = "Choose today or later, or enter eight digits, year first."
     static let requiredSummary = "a customer summary"
     static let requiredNextStep = "the next step"
     static let tooLong = "Use up to 1,000 characters for the summary and 500 for the next step."
@@ -53,7 +54,7 @@ enum PlanStrings {
     }
 
     static func dateHelp(_ timeZone: String) -> String {
-        "Use eight digits, year first. Dates follow \(timeZone). Saving a follow-up keeps the job open."
+        "Dates follow \(timeZone). This job stays open."
     }
 
     static func customerMessage(_ result: String, _ summary: String, _ nextAction: String, _ date: String) -> String

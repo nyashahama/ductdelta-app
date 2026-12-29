@@ -265,6 +265,7 @@ fun FieldModel.Input(
     onSearch: (() -> Unit)? = null,
     inlineWarning: String? = null,
     initialValue: String = "",
+    accessory: (@Composable () -> Unit)? = null,
     onDone: (() -> Unit)? = null,
 ) {
     val focus = LocalFocusManager.current
@@ -403,7 +404,7 @@ fun FieldModel.Input(
                     focusedContainerColor = White,
                 ),
             placeholder = { Copy(hint, Muted, 16) },
-            trailingIcon = if (onSearch != null && value.isNotEmpty()) clear else null,
+            trailingIcon = if (onSearch != null && value.isNotEmpty()) clear else accessory,
             keyboardOptions =
                 KeyboardOptions(
                     keyboardType = type,

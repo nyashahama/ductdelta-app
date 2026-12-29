@@ -1,5 +1,45 @@
 import SwiftUI
 
+struct PlanCalendarButton: View {
+    @Binding var value: String
+    let calendar: () -> PlanCalendar?
+    @State private var showing = false
+    @State private var selection = Date()
+    @State private var minimum = Date()
+
+    var body: some View {
+        Button {
+            guard let dates = calendar() else { return }
+            dismissKeyboard()
+            minimum = dates.minimum
+            selection = dates.selection
+            showing = true
+        } label: {
+            toolbarIcon("calendar")
+        }
+        .accessibilityLabel(PlanStrings.calendar)
+        .sheet(isPresented: $showing) {
+            ScrollView {
+                VStack(spacing: 16) {
+                    heading(PlanStrings.date)
+                    DatePicker(
+                        PlanStrings.date, selection: $selection, in: minimum..., displayedComponents: .date
+                    )
+                    .datePickerStyle(.graphical)
+                    .environment(\.calendar, Calendar(identifier: .gregorian))
+                    .environment(\.timeZone, .gmt)
+                    .tint(Color.cobalt)
+                    action(CommonStrings.done) {
+                        value = PlanCalendar.text(selection)
+                        showing = false
+                    }
+                    action(CommonStrings.cancel, primary: false) { showing = false }
+                }.padding(20)
+            }.presentationDragIndicator(.visible)
+        }
+    }
+}
+
 private func peopleChoices(_ people: [Record]) -> [(String, String)] {
     let names = Dictionary(grouping: people) { [$0.str("name"), $0.str("role")] }
     return people.map { person in
@@ -233,8 +273,11 @@ extension FieldScreen {
         {
             warning(problem)
         }
-        options([(m.companyDay(), PlanStrings.today), (m.companyDay(1), PlanStrings.tomorrow)], field("update_by"))
-        {
+        options(
+            [(m.companyDay(), PlanStrings.today), (m.companyDay(1), PlanStrings.tomorrow)],
+            planDate(field("update_by")) ?? ""
+        ) {
+            dismissKeyboard()
             set("update_by", $0)
         }
         copy(
