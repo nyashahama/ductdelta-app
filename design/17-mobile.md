@@ -189,6 +189,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 
 ### Field interactions
 
+- Present the available customer update in its own panel with an explicit
+  copy action. Place office notes behind a separate disclosure. Recheck
+  the report before copying and keep each result beside its own button.
+  No action here sends a message.
+
 - A new save earns a Report synced receipt and one system confirmation
   haptic only after a matching, current server report loads. Respect system
   motion preferences. Cached reports, edits, earlier visits and queued or

@@ -5,7 +5,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.platform.LocalContext
@@ -90,19 +93,33 @@ fun FieldModel.ReportActions() {
     val context = LocalContext.current
     val messages = ReportHandoff(record, evidence)
     val office = messages.text(false, workspace.offline)
-    Heading(OfficeStrings.notesTitle)
-    if (office != null) {
-        SelectionContainer { Copy(office) }
-        Action(ReportStrings.copyOffice, false) { copyReport(false) { copyLocally(context, it) } }
-        copyResult?.messageFor(CopyTarget.OFFICE)?.let { Copy(it, Blue, 16, true) }
-    } else Copy(OfficeStrings.unavailable)
-    Heading(PlanStrings.customerUpdate)
     val update = messages.text(true, workspace.offline)
     if (update != null) {
-        SelectionContainer { Copy(update) }
-        Action(PlanStrings.copy, false) { copyReport(true) { copyLocally(context, it) } }
-        copyResult?.messageFor(CopyTarget.CUSTOMER)?.let { Copy(it, Blue, 16, true) }
-    } else if (messages.current == false) Copy(OfficeStrings.earlier)
-    else if (workspace.offline) Copy(OfficeStrings.reconnect)
-    else Copy(OfficeStrings.unverifiedVisit)
+        Panel {
+            Heading(PlanStrings.customerUpdate, 21)
+            SelectionContainer { Copy(update, Ink) }
+            Copy(PlanStrings.reviewSharing, Muted, 15)
+            Action(PlanStrings.copy) { copyReport(true) { copyLocally(context, it) } }
+            copyResult?.messageFor(CopyTarget.CUSTOMER)?.let { CopyStatus(it) }
+        }
+    } else {
+        Heading(PlanStrings.customerUpdate, 21)
+        if (messages.current == false) Copy(OfficeStrings.earlier)
+        else if (workspace.offline) Copy(OfficeStrings.reconnect)
+        else Copy(OfficeStrings.unverifiedVisit)
+    }
+    if (office != null) {
+        var expanded by remember(record.id) { mutableStateOf(false) }
+        Link(OfficeStrings.notesTitle, expanded = expanded) { expanded = !expanded }
+        if (expanded) {
+            SelectionContainer { Copy(office, Ink) }
+            Action(ReportStrings.copyOffice, false) { copyReport(false) { copyLocally(context, it) } }
+            copyResult?.messageFor(CopyTarget.OFFICE)?.let { CopyStatus(it) }
+        }
+    } else Copy(OfficeStrings.unavailable)
+}
+
+@Composable
+private fun CopyStatus(message: String) {
+    Copy(message, OnSecondary, 16, true, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
 }

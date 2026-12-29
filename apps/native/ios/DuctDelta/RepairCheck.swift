@@ -76,29 +76,53 @@ extension FieldScreen {
 
     @ViewBuilder var reportActions: some View {
         let messages = ReportHandoff(data, m.evidence)
-        heading(OfficeStrings.notesTitle)
-        if let office = messages.text(customer: false, offline: workspace.offline) {
-            copy(office).textSelection(.enabled)
-            action(ReportStrings.copyOffice, primary: false, symbol: "doc.on.doc") {
-                m.copyReport(customer: false) { copyLocally($0) }
+        if let update = messages.text(customer: true, offline: workspace.offline) {
+            panel(.mist) {
+                heading(PlanStrings.customerUpdate, 21)
+                copy(update, .ink).textSelection(.enabled)
+                copy(PlanStrings.reviewSharing, .muted, 15)
+                action(PlanStrings.copy, symbol: "doc.on.doc") {
+                    m.copyReport(customer: true) { copyLocally($0) }
+                }
+                if let message = m.copyResult?.message(for: .customer) {
+                    copy(message, .onSecondary, 16, true)
+                }
             }
-            if let message = m.copyResult?.message(for: .office) { copy(message, .cobalt, 16, true) }
+        } else {
+            heading(PlanStrings.customerUpdate, 21)
+            if messages.current == false {
+                copy(OfficeStrings.earlier)
+            } else if workspace.offline {
+                copy(OfficeStrings.reconnect)
+            } else {
+                copy(OfficeStrings.unverifiedVisit)
+            }
+        }
+        if let office = messages.text(customer: false, offline: workspace.offline) {
+            OfficeNotes(text: office, feedback: m.copyResult?.message(for: .office)) {
+                m.copyReport(customer: false) { copyLocally($0) }
+            }.id(data.id)
         } else {
             copy(OfficeStrings.unavailable)
         }
-        heading(PlanStrings.customerUpdate)
-        if let update = messages.text(customer: true, offline: workspace.offline) {
-            copy(update).textSelection(.enabled)
-            action(PlanStrings.copy, primary: false, symbol: "doc.on.doc") {
-                m.copyReport(customer: true) { copyLocally($0) }
+    }
+}
+
+// Keep private details out of the customer preview, including at large type.
+private struct OfficeNotes: View {
+    let text: String
+    let feedback: String?
+    let onCopy: () -> Void
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            link(OfficeStrings.notesTitle, "doc.text", expanded: expanded) { expanded.toggle() }
+            if expanded {
+                copy(text, .ink).textSelection(.enabled)
+                action(ReportStrings.copyOffice, primary: false, symbol: "doc.on.doc", onCopy)
+                if let feedback { copy(feedback, .onSecondary, 16, true) }
             }
-            if let message = m.copyResult?.message(for: .customer) { copy(message, .cobalt, 16, true) }
-        } else if messages.current == false {
-            copy(OfficeStrings.earlier)
-        } else if workspace.offline {
-            copy(OfficeStrings.reconnect)
-        } else {
-            copy(OfficeStrings.unverifiedVisit)
         }
     }
 }
