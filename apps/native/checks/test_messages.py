@@ -65,3 +65,9 @@ class NativeMessagesTests(unittest.TestCase):
             self.assertIn("Reconnect", day["emptyOffline"])
             self.assertNotIn("refresh", day["emptyOffline"].lower())
             self.assertIn("Refresh", day["tryAgain"])
+
+    def test_report_names_the_decision_separately_from_service_at_visit(self):
+        for folder, extension in ((IOS_MESSAGES, "swift"), (ANDROID_MESSAGES, "kt")):
+            report = catalogue(folder, extension)["ReportStrings"]
+            self.assertIn("callback", report["outcome"].lower())
+            self.assertNotEqual(report["waitingOutcome"], report["unknownOutcome"])

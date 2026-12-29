@@ -35,14 +35,14 @@ class ReviewDecisionTests {
             )
         for (source in listOf(null, JSONObject.NULL, "labeller", "future", true)) {
             val report = saved.adding(obj("outcome_source" to source))
-            assertEquals("Outcome unknown", ReviewDecision(report).label)
+            assertEquals("No verified decision", ReviewDecision(report).label)
             assertEquals(
                 "Possible callback",
                 ReviewDecision(report.adding(obj("outcome" to "callback"))).label,
             )
         }
         assertEquals(
-            "Lead confirmed fix held",
+            "Lead confirmed the repair held",
             ReviewDecision(saved.adding(obj("outcome_source" to "lead"))).label,
         )
         val callback = ReviewDecision(obj("outcome" to "callback", "outcome_source" to "lead"))
@@ -61,7 +61,7 @@ class ReviewDecisionTests {
                     "team_note" to "  Check filter.\nCall lead.  ",
                 )
             )
-        assertEquals("Callback review pending", review.label)
+        assertEquals("Awaiting a decision", review.label)
         assertEquals(date, review.reviewedAt)
         assertEquals("Check filter.\nCall lead.", review.teamNote)
         for (value in
@@ -82,10 +82,10 @@ class ReviewDecisionTests {
                         "notes" to "Service notes",
                     )
                 )
-            assertEquals("Outcome unknown", old.label)
+            assertEquals("No verified decision", old.label)
             assertNull(old.reviewedAt)
             assertNull(old.teamNote)
         }
-        assertEquals("Outcome unknown", ReviewDecision(obj()).label)
+        assertEquals("No verified decision", ReviewDecision(obj()).label)
     }
 }
