@@ -3777,9 +3777,12 @@ def field_day(page, context):
     step("resume a manual draft without accepting the suggested cause")
     page.get_by_test_id("other-finding").click()
     page.get_by_role("button", name="Write what I found", exact=True).click()
-    cause = page.get_by_test_id("fix-root-cause")
+    # Loading the diagnosis can include a retry after reconnecting. Wait
+    # for this unit's form before checking the initial and restored values.
+    unit = page.get_by_text("S/N AC2291047", exact=True).filter(visible=True)
+    expect(unit).to_be_visible(timeout=WAIT)
+    cause = page.get_by_test_id("fix-root-cause").filter(visible=True)
     expect(cause).to_have_value("")
-    expect(page.get_by_text("S/N AC2291047", exact=True).filter(visible=True)).to_be_visible(timeout=WAIT)
     check_job_identity(page)
     cause.click()
     expect(cause).to_be_focused()
@@ -3788,6 +3791,7 @@ def field_day(page, context):
     page.go_back()
     context.set_offline(True)
     page.get_by_role("button", name="Resume repair draft", exact=True).filter(visible=True).click()
+    expect(unit).to_be_visible(timeout=WAIT)
     expect(cause).to_have_value("Found a loose terminal")
     page.go_back()
     context.set_offline(False)
