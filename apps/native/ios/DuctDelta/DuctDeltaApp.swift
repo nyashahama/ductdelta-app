@@ -522,6 +522,7 @@ struct FieldScreen: View {
             ForEach(tabs.indices, id: \.self) { index in
                 let item = tabs[index]
                 let selected = item.0 == route.page
+                let shape = RoundedRectangle(cornerRadius: 16)
                 Button {
                     m.go(item.0)
                 } label: {
@@ -530,10 +531,11 @@ struct FieldScreen: View {
                         Text(item.0.title).font(.custom("Geist-SemiBold", size: 13))
                             .lineLimit(1).minimumScaleFactor(0.8).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     }.padding(.vertical, 9).frame(maxWidth: .infinity, minHeight: 60)
-                        .foregroundStyle(item.0 == .new ? Color.white : selected ? .onSecondary : .muted)
-                        .background(
-                            item.0 == .new ? Color.cobalt : selected ? .sky : .white,
-                            in: RoundedRectangle(cornerRadius: 16))
+                        .foregroundStyle(item.0 == .new ? Color.cobalt : selected ? .onSecondary : .muted)
+                        .background(selected ? Color.sky : .white, in: shape)
+                        .overlay {
+                            if item.0 == .new { shape.strokeBorder(Color.cobalt, lineWidth: 1.5) }
+                        }
                 }.accessibilityLabel(item.0.title).accessibilityAddTraits(selected ? .isSelected : [])
             }
         }.padding(7).overlay(alignment: .top) { Divider() }

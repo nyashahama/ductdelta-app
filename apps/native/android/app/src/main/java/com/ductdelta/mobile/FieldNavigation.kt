@@ -110,10 +110,11 @@ private fun FieldModel.FieldTabs(
         .forEach { (target, title, icon) ->
             val active = route.page == target
             val newJob = target == Page.NEW
-            val color = if (newJob) White else if (active) OnSecondary else Muted
+            val color = if (newJob) Blue else if (active) OnSecondary else Muted
             Column(
                 modifier
-                    .background(if (newJob) Blue else if (active) Sky else White, rounded)
+                    .background(if (active) Sky else White, rounded)
+                    .then(if (newJob) Modifier.border(1.5.dp, Blue, rounded) else Modifier)
                     .clickable(role = if (newJob) Role.Button else Role.Tab) { go(target) }
                     .semantics { if (!newJob) selected = active }
                     .heightIn(min = if (rail) 48.dp else 60.dp)

@@ -240,6 +240,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   with a time or sequence. Read the full serial to screen readers. Keep assignments
   in team view, pending states and correction actions visible. Show the
   complete issue and address in the work order.
+  Keep New job in the same place with a cobalt outline on white. Reserve
+  the solid fill for the main action, including Continue visit and Review
+  safety stop. Apply the same distinction in the Android navigation rail.
 
 - On an empty Day, offer New job even offline. Only suggest Refresh when
   connected. A saved list with no rows says nothing about live assignments.

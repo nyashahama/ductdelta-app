@@ -81,6 +81,14 @@ class NativeThemeTests(unittest.TestCase):
         for source in (swift, kotlin):
             self.assertIn("ReadingStrings.delete", source)
 
+    def test_new_job_stays_distinct_from_the_filled_visit_action(self):
+        swift = (IOS / "DuctDeltaApp.swift").read_text().split("var tabBar: some View", 1)[1].split("func input(", 1)[0]
+        android = (ANDROID / "FieldNavigation.kt").read_text().split("fun FieldModel.FieldTabs(", 1)[1]
+        self.assertIn("strokeBorder(Color.cobalt", swift)
+        self.assertIn("border(1.5.dp, Blue, rounded)", android)
+        self.assertIn(".background(selected ? Color.sky : .white", swift)
+        self.assertIn(".background(if (active) Sky else White", android)
+
     def test_date_dialog_uses_the_workspace_accent(self):
         from xml.etree import ElementTree
         resource = NATIVE / "android/app/src/main/res/values/calendar.xml"
