@@ -171,7 +171,9 @@ fun FieldModel.ActiveDay(job: Record, label: WorkLabel?) {
                         .clickable(role = Role.Button, onClickLabel = DayStrings.openDiagnosis) {
                             go(Page.VISIT, overview.visit.id, job.id)
                         }
-                        .heightIn(min = 48.dp),
+                        .heightIn(min = 48.dp)
+                        // Keep space inside the target when the step wraps.
+                        .padding(vertical = 6.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     Copy(overview.preview, Mint, 17, true)
