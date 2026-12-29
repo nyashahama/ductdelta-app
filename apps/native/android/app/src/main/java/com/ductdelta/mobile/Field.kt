@@ -90,10 +90,20 @@ private fun Record.validText(key: String, limit: Int, allowEmpty: Boolean = fals
 private fun Record.probability(key: String) =
     (opt(key) as? Number)?.toDouble()?.let { it in 0.0..1.0 } == true
 
-private fun Record.validParts(): Boolean {
+private fun Record.validParts(refs: List<Record>): Boolean {
     val parts = rows("parts")
-    return validList("parts", parts.size) && parts.size <= 10 && parts.all {
-        it.validText("part_number", 60) && it.validText("description", 200, allowEmpty = true)
+    if (!validList("parts", parts.size) || parts.size > 10) return false
+    return parts.all { part ->
+        if (!part.validText("part_number", 60) || !part.validText("description", 200, allowEmpty = true))
+            return false
+        // Match domain.citesPart. A past repair or a different revision
+        // in the same manual cannot support this part number.
+        val number = part.str("part_number")
+        if (number != number.trim()) return false
+        val space = """\s\p{Z}\u0085"""
+        val pattern =
+            Regex("""(?:\A|[$space(\[,;:"'])${Regex.escape(number)}(?:\z|[$space)\],;:"'!?]|\.(?: |\z))""")
+        refs.any { it.str("source") == "page" && pattern.containsMatchIn(it.str("claim")) }
     }
 }
 
@@ -177,7 +187,7 @@ fun reviewedCard(event: Record): Record? {
                     !result.validText("cause", 500) ||
                     !result.validText("action", 2000) ||
                     !result.probability("confidence") ||
-                    !result.validParts()
+                    !result.validParts(refs)
             )
                 return null
         }
@@ -206,7 +216,7 @@ fun currentCard(session: Record): Record? {
         previous = seq
         val p = event.obj("payload")
         when (event.str("kind")) {
-            "step_card" -> current = reviewedCard(event)?.takeIf { p.int("for_seq") == trigger }
+            "step_card" -> current = event.takeIf { p.int("for_seq") == trigger }
             "note" -> Unit
             "audio" -> Unit
             "photo",
@@ -222,7 +232,7 @@ fun currentCard(session: Record): Record? {
             }
         }
     }
-    return current?.takeIf { it.int("step") >= session.int("step_count") }
+    return current?.let(::reviewedCard)?.takeIf { it.int("step") >= session.int("step_count") }
 }
 
 class UnitSpec(data: Record) {

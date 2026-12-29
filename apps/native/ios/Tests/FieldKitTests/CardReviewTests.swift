@@ -4,7 +4,7 @@ import XCTest
 
 final class CardReviewTests: XCTestCase {
     private func visit(_ edits: Record = [:], version: Any = 1) -> Record {
-        let source: Record = ["source": "page", "id": "p", "verified": true, "claim": "Check display"]
+        let source: Record = ["source": "page", "id": "p", "verified": true, "claim": "Use A1, (B2) or FAN-440.1."]
         let card: Record = [
             "kind": "inspect", "title": "Panel", "instruction": "Read display",
             "safety": ["Leave guards in place"], "hypotheses": [], "citations": [source],
@@ -28,6 +28,14 @@ final class CardReviewTests: XCTestCase {
         XCTAssertNotNil(check([:]))
         XCTAssertNotNil(check(["parts": [part, part.adding(["part_number": "B2", "description": ""])]]))
         XCTAssertNil(check(["confidence": "0.8"]))
+        for number in ["FAN", "FAN-440", "440.1", "FAN-440.2", "a1", "A1 "] {
+            XCTAssertNil(check(["parts": [part.adding(["part_number": number])]]), number)
+        }
+        XCTAssertNotNil(check(["parts": [part.adding(["part_number": "FAN-440.1"])]]))
+        let history: Record = ["source": "fix_record", "id": "f", "verified": true, "claim": "Use A1."]
+        XCTAssertNil(currentCard(visit([
+            "kind": "conclude", "conclusion": proposal.adding(["parts": [part]]), "citations": [history],
+        ])))
         for bad: Any in [
             "A1", [part, "missing"], [["part_number": "A1"]], [part.adding(["description": 1])],
             [part.adding(["part_number": " "])], [part.adding(["part_number": String(repeating: "A", count: 61)])],

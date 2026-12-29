@@ -2426,6 +2426,8 @@ and manual close-out even if there is no matching manual.
 Before displaying a stored check, verify its server review and the fields
 used on the phone. Reject unsupported payload versions, malformed parts
 or probabilities, and readings outside the catalog’s physical limits.
+Each suggested part number must occur in full in a verified manual quote.
+A similar revision or past repair cannot establish compatibility.
 Use the service’s Unicode scalar limits. Keep the step unavailable if the
 scale cannot be drawn with finite values. A rejected check never restores
 an older instruction or removes a technician’s safety stop.

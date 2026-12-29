@@ -13,7 +13,7 @@ class CardReviewTests {
             "validation":{"evidence_reviewed":true,"escalation":false,"unverified_claims":false},
             "card":{"kind":"inspect","title":"Panel","instruction":"Read display",
             "safety":["Leave guards in place"],"hypotheses":[],
-            "citations":[{"source":"page","id":"p","claim":"Check display","verified":true}]}}}]}"""
+            "citations":[{"source":"page","id":"p","claim":"Use A1, (B2) or FAN-440.1.","verified":true}]}}}]}"""
         )
         val payload = session.rows("events").last().obj("payload")
         payload.put("v", version).put("card", payload.obj("card").adding(edits))
@@ -30,6 +30,15 @@ class CardReviewTests {
         val second = obj("part_number" to "B2", "description" to "")
         assertNotNull(check(obj("parts" to JSONArray().put(part).put(second))))
         assertNull(check(obj("confidence" to "0.8")))
+        fun numbered(number: String) = obj("parts" to JSONArray().put(part.adding(obj("part_number" to number))))
+        for (number in listOf("FAN", "FAN-440", "440.1", "FAN-440.2", "a1", "A1 "))
+            assertNull(number, check(numbered(number)))
+        assertNotNull(check(numbered("FAN-440.1")))
+        val history = obj("source" to "fix_record", "id" to "f", "verified" to true, "claim" to "Use A1.")
+        val repair = proposal.adding(numbered("A1"))
+        assertNull(currentCard(visit(obj(
+            "kind" to "conclude", "conclusion" to repair, "citations" to JSONArray().put(history),
+        ))))
         for (bad in listOf(
             "A1",
             JSONArray().put(part).put("missing"),

@@ -81,11 +81,21 @@ private extension Dictionary where Key == String, Value == Any {
         (self[key] as? String)?.validCardText(limit, allowEmpty: allowEmpty) == true
     }
 
-    var validParts: Bool {
+    func validParts(_ refs: [Record]) -> Bool {
         guard let raw = self["parts"] else { return true }
         guard let parts = raw as? [Record], parts.count <= 10 else { return false }
-        return parts.allSatisfy {
-            $0.validText("part_number", 60) && $0.validText("description", 200, allowEmpty: true)
+        return parts.allSatisfy { part in
+            guard part.validText("part_number", 60), part.validText("description", 200, allowEmpty: true)
+            else { return false }
+            // Match domain.citesPart. A past repair or a different revision
+            // in the same manual cannot support this part number.
+            let number = part.str("part_number")
+            guard number == number.trimmed else { return false }
+            let literal = NSRegularExpression.escapedPattern(for: number)
+            let pattern = #"(?:\A|[\s(\[,;:"'])"# + literal + #"(?:\z|[\s)\],;:"'!?]|\.(?: |\z))"#
+            return refs.contains {
+                $0.str("source") == "page" && $0.str("claim").range(of: pattern, options: .regularExpression) != nil
+            }
         }
     }
 }
@@ -138,7 +148,7 @@ func reviewedCard(_ event: Record) -> Record? {
     case "conclude":
         let result = card.obj("conclusion")
         guard choices.isEmpty, result.validText("cause", 500), result.validText("action", 2000),
-            (0...1).contains(result.number("confidence")?.doubleValue ?? -1), result.validParts
+            (0...1).contains(result.number("confidence")?.doubleValue ?? -1), result.validParts(refs)
         else { return nil }
     case "ask", "inspect": break
     default: return nil
@@ -161,7 +171,7 @@ func currentCard(_ session: Record) -> Record? {
         previous = seq
         let payload = event.obj("payload")
         switch event.str("kind") {
-        case "step_card": current = payload.int("for_seq") == trigger ? reviewedCard(event) : nil
+        case "step_card": current = payload.int("for_seq") == trigger ? event : nil
         case "note": continue
         case "audio": continue
         case "photo", "transcript", "feedback":
@@ -174,8 +184,9 @@ func currentCard(_ session: Record) -> Record? {
             trigger = triggersCheck(event, events) ? seq : 0
         }
     }
-    guard let current, current.int("step") >= session.int("step_count") else { return nil }
-    return current
+    guard let current, let card = reviewedCard(current), card.int("step") >= session.int("step_count")
+    else { return nil }
+    return card
 }
 
 struct UnitSpec: Decodable {
