@@ -175,8 +175,8 @@ private fun FieldModel.JobTile(job: Record, label: WorkLabel?) {
     val row = workspace.withJobSite(job)
     val unit = visitUnit(row.obj("asset"))
     val context = dayContext(row, label)
-    val owner = assignedToLabel(job, user.id)
-    val assignment = if (field("assigned") != "anyone" && owner == DayStrings.assignedToYou) "" else owner
+    val mine = job.str("assigned_to") == user.id
+    val assignment = if (mine && field("assigned") != "anyone") "" else assignedToLabel(job, user.id)
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button) { go(Page.JOB, job.id) }
             .padding(vertical = 14.dp),
@@ -192,10 +192,12 @@ private fun FieldModel.JobTile(job: Record, label: WorkLabel?) {
                     issue, color = Ink, fontFamily = Face, fontSize = 16.sp, lineHeight = 22.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-            if (context.isNotEmpty())
-                Copy(context, Muted, 15, modifier = Modifier.semantics {
-                    if (label?.expanded != true) contentDescription = unit.spoken
-                })
+            if (context.isNotEmpty()) {
+                val spoken =
+                    if (label?.expanded == true) Modifier
+                    else Modifier.clearAndSetSemantics { contentDescription = unit.spoken }
+                Copy(context, Muted, 15, modifier = spoken)
+            }
             Copy(joined(assignment, format(job.str("closed_at"))), Muted, 15)
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Muted)

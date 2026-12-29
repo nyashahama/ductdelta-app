@@ -56,18 +56,20 @@ extension FieldScreen {
         }
         let selected = m.dayOrder
         if !selected.id.isEmpty { activeDay(selected) }
-        jobGroup(DayStrings.inProgress, orders.filter { $0.str("status") == "in_progress" && $0.id != selected.id })
+        let labels = workLabels(orders.map { workspace.withJobSite($0) }, m.zone)
+        jobGroup(
+            DayStrings.inProgress, orders.filter { $0.str("status") == "in_progress" && $0.id != selected.id },
+            labels)
         jobGroup(
             DayStrings.openJobs,
-            orders.filter { !["closed", "cancelled", "in_progress"].contains($0.str("status")) })
-        jobGroup(DayStrings.recent, orders.filter { ["closed", "cancelled"].contains($0.str("status")) })
+            orders.filter { !["closed", "cancelled", "in_progress"].contains($0.str("status")) }, labels)
+        jobGroup(DayStrings.recent, orders.filter { ["closed", "cancelled"].contains($0.str("status")) }, labels)
         if !data.str("next_cursor").isEmpty {
             action(CommonStrings.showMore, primary: false) { m.more() }
         }
     }
 
-    @ViewBuilder func jobGroup(_ label: String, _ jobs: [Record]) -> some View {
-        let labels = workLabels(jobs.map { workspace.withJobSite($0) }, m.zone)
+    @ViewBuilder private func jobGroup(_ label: String, _ jobs: [Record], _ labels: [String: WorkLabel]) -> some View {
         if !jobs.isEmpty && !label.isEmpty { kicker(DayStrings.group(label, jobs.count), .muted) }
         if !jobs.isEmpty {
             VStack(spacing: 0) {
@@ -77,8 +79,8 @@ extension FieldScreen {
                     let unit = visitUnit(row.obj("asset"))
                     let label = labels[job.id]
                     let context = dayContext(row, label)
-                    let owner = assignedToLabel(job, m.user.id)
-                    let assignment = field("assigned") != "anyone" && owner == DayStrings.assignedToYou ? "" : owner
+                    let mine = job.str("assigned_to") == m.user.id
+                    let assignment = mine && field("assigned") != "anyone" ? "" : assignedToLabel(job, m.user.id)
                     let extra = [assignment, m.format(job.str("closed_at"))].joinedNonEmpty()
                     Button {
                         m.go(.job, job.id)
