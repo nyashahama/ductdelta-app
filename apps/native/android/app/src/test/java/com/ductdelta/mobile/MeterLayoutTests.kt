@@ -5,6 +5,31 @@ import org.junit.Test
 
 class MeterLayoutTests {
     @Test
+    fun landscapeLeavesRoomForTwoUnitButtonsAndThreeFullKeysPerRow() {
+        // 568 dp on a phone with and without a 48 dp navigation bar at the side.
+        for (width in 520..568) {
+            for (height in 269..320) {
+                val layout = MeterLayout(height.toFloat(), 1f, width.toFloat())
+                assertTrue(layout.sideBySide)
+                val body = width - 2 * layout.sideMargin
+                val display = maxOf(layout.minDisplay, (body + 1) / 2)
+                assertTrue(display >= 6 * 48 + 4)
+                val pad = body - display - layout.columnGap
+                assertTrue(pad >= 3 * 64 + 2 * 6)
+                val keys = 4 * layout.keyHeight + 3 * layout.keyGap
+                assertTrue(4 + keys + layout.bottom <= height)
+            }
+        }
+    }
+
+    @Test
+    fun aNarrowWindowOrEnoughHeightKeepsTheStackedKeypad() {
+        assertFalse(MeterLayout(296f, 1f, 519f).sideBySide)
+        assertFalse(MeterLayout(496f, 1f, 720f).sideBySide)
+        assertTrue(MeterLayout(296f, 2f, 520f).sideBySide)
+    }
+
+    @Test
     fun largeTextCanWrapThePromptWithoutShrinkingTheKeys() {
         assertEquals(1, MeterLayout(496f, 1f).titleLines)
         assertTrue(MeterLayout(496f, 1.3f).titleLines > 1)
