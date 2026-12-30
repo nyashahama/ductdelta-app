@@ -13,22 +13,7 @@ final class VisitNoteTests: XCTestCase {
     }
 
     @MainActor func testFullStorageKeepsTheLastNoteAndRetryOnlyWritesTheVisitDraft() async throws {
-        let service = ServiceStub()
-        let first: Record = ["id": "issue", "seq": 1, "kind": "symptom", "payload": ["text": "Noise"]]
-        service.request = { [job, visit] path, _ in
-            if path == "/jobs/job" { return job.adding(["version": 1]) }
-            if path == "/sessions/visit" { return visit.adding(["events": [first]]) }
-            return ["requests": [Record]()]
-        }
-        let prior = try service.restore()
-        try prior.saveDraft(route.draft, fields: ["note": "Vent", "answer-2": "Ice"])
-        let storage = DraftStorageStub(service.storage)
-        storage.full = false
-        let work = Workspace(origin: service.origin, api: service, storage: storage)
-        try work.restore()
-        let model = FieldModel(workspace: work, specs: [:])
-        model.signedIn = true
-        try await model.open(route)
+        let (service, storage, work, model) = try await openNote()
         let target = try XCTUnwrap(model.visitTarget)
         let input = VisitNoteEditor(target)
         storage.full = true
@@ -53,6 +38,49 @@ final class VisitNoteTests: XCTestCase {
         XCTAssertEqual(draft.str("note"), "Vent clear now")
         XCTAssertEqual(draft.str("answer-2"), "Ice")
         XCTAssertTrue(restored.queue.isEmpty)
+    }
+
+    @MainActor func testContinuousTypingSavesLocallyBeforeLeavingTheVisit() async throws {
+        let (service, _, work, model) = try await openNote()
+        var text = "Vent"
+        // Keep restarting the quiet timer. The first checkpoint should
+        // arrive while the keyboard is still supplying changes.
+        let stop = ContinuousClock.now + .seconds(5)
+        while work.drafts.obj(route.draft).str("note") == "Vent", ContinuousClock.now < stop {
+            text.append("x")
+            model.set("note", text)
+            try await Task.sleep(for: .milliseconds(70))
+        }
+        let restored = try service.restore()
+        let draft = restored.drafts.obj(route.draft)
+        XCTAssertEqual(draft.str("note"), text)
+        XCTAssertNotEqual(draft.str("note"), "Vent")
+        XCTAssertEqual(draft.str("answer-2"), "Ice")
+        XCTAssertTrue(restored.queue.isEmpty)
+
+        model.set("note", text + " cleared")
+        model.pause()
+        XCTAssertEqual(try service.restore().drafts.obj(route.draft).str("note"), text + " cleared")
+    }
+
+    @MainActor private func openNote() async throws -> (ServiceStub, DraftStorageStub, Workspace, FieldModel) {
+        let service = ServiceStub()
+        let first: Record = ["id": "issue", "seq": 1, "kind": "symptom", "payload": ["text": "Noise"]]
+        service.request = { [job, visit] path, _ in
+            if path == "/jobs/job" { return job.adding(["version": 1]) }
+            if path == "/sessions/visit" { return visit.adding(["events": [first]]) }
+            return ["requests": [Record]()]
+        }
+        let prior = try service.restore()
+        try prior.saveDraft(route.draft, fields: ["note": "Vent", "answer-2": "Ice"])
+        let storage = DraftStorageStub(service.storage)
+        storage.full = false
+        let work = Workspace(origin: service.origin, api: service, storage: storage)
+        try work.restore()
+        let model = FieldModel(workspace: work, specs: [:])
+        model.signedIn = true
+        try await model.open(route)
+        return (service, storage, work, model)
     }
 
     func testFailedWriteBlocksSaveButCloseCanReturnToTheVisit() {
