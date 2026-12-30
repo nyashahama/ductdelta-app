@@ -2,6 +2,15 @@ import Foundation
 
 private let planMarker = "_repairAtPlan"
 
+// The form accepts compact dates and preserves outer whitespace in drafts.
+private func matchesPlanDraft(_ fields: [String: String], _ body: Record) -> Bool {
+    guard body.count == planFields.count else { return false }
+    return planFields.allSatisfy { key in
+        guard let typed = fields[key]?.trimmed, !typed.isEmpty else { return false }
+        return key == "update_by" ? planDate(typed) == body.str(key) : typed == body.str(key)
+    }
+}
+
 // The follow-up receipt omits the diagnosis and repair history. Bind the
 // local form to the submitted plan before sending, then compare it against
 // the next full job and the saved plan, including after a lost response.
@@ -43,22 +52,23 @@ extension Workspace {
     }
 
     func submitPlan(_ route: Route, _ body: Record, _ key: String) async throws {
-        let submitted = drafts.obj(route.draft)
-        guard route.page == .plan, !key.isEmpty, submitted.str("_key") == key, Set(body.keys) == Set(planFields)
+        guard route.page == .plan, (1..<Int(Int32.max)).contains(route.version), !key.isEmpty,
+            let submitted = drafts[route.draft] as? [String: String], submitted["_key"] == key,
+            matchesPlanDraft(submitted, body)
         else {
             throw ServiceError(PlanStrings.review)
         }
         let source = Route(.repair, route.id, route.context, route.version)
+        let job = try cached(source.path)
+        guard planStillCurrent(route, job) else { throw ServiceError(PlanStrings.checkJob) }
         let form = drafts.obj(source.draft)
-        if !form.isEmpty {
-            let job = try cached(source.path)
-            if job.int("version") == source.version, let stamp = try planStamp(source, job, form, body) {
-                try saveDraft(source.draft, fields: form.adding([planMarker: stamp]))
-            }
+        if !form.isEmpty, job.int("version") == route.version, let stamp = try planStamp(source, job, form, body) {
+            try saveDraft(source.draft, fields: form.adding([planMarker: stamp]))
         }
         let receipt = try await request(route.path, method: "POST", body: body, key: key, version: route.version)
-        guard planReceipt(receipt, route.id, route.context, route.version),
-            drafts[route.draft] as? [String: String] == submitted as? [String: String]
+        // A save and a replay both return the job from the original one-version update.
+        let expected = Route(.plan, route.id, route.context, route.version + 1)
+        guard planRoute(receipt, route.id) == expected, drafts[route.draft] as? [String: String] == submitted
         else {
             throw ServiceError(PlanStrings.unconfirmed)
         }

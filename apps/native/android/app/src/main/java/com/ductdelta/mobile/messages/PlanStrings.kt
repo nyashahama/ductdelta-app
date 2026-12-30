@@ -38,7 +38,7 @@ object PlanStrings {
     const val tomorrow = "Tomorrow"
     const val saveDraft = "Save draft"
     const val save = "Save follow-up"
-    const val checkJob = "Review the current work order before saving this follow-up."
+    const val checkJob = "Check Sync and the work order before saving this follow-up."
     const val selectOwner = "Select a reason and active owner."
     const val invalidDate = "Choose today or later, or enter eight digits, year first."
     const val requiredSummary = "a customer summary"
@@ -52,7 +52,7 @@ object PlanStrings {
     const val changed = "The follow-up changed. Review it before copying."
     const val selectUpdate = "Select the update above to copy it."
     const val review = "Review your follow-up before saving."
-    const val unconfirmed = "Couldn’t verify the follow-up."
+    const val unconfirmed = "Couldn’t confirm this follow-up. Check the work order before trying again."
 
     fun updateBy(date: String) = "Update by $date"
 

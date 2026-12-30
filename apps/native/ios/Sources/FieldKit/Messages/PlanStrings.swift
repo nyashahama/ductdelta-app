@@ -33,7 +33,7 @@ enum PlanStrings {
     static let tomorrow = "Tomorrow"
     static let saveDraft = "Save draft"
     static let save = "Save follow-up"
-    static let checkJob = "Review the current work order before saving this follow-up."
+    static let checkJob = "Check Sync and the work order before saving this follow-up."
     static let selectOwner = "Select a reason and active owner."
     static let invalidDate = "Choose today or later, or enter eight digits, year first."
     static let requiredSummary = "a customer summary"
@@ -47,7 +47,7 @@ enum PlanStrings {
     static let changed = "The follow-up changed. Review it before copying."
     static let selectUpdate = "Select the update above to copy it."
     static let review = "Review your follow-up before saving."
-    static let unconfirmed = "Couldn’t verify the follow-up."
+    static let unconfirmed = "Couldn’t confirm this follow-up. Check the work order before trying again."
 
     static func updateBy(_ date: String) -> String {
         "Update by \(date)"

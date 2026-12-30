@@ -104,6 +104,22 @@ extension Workspace {
         return Route(.plan, id, unit, job.int("version"))
     }
 
+    // Follow-up responses omit the session. Check the full work order again
+    // at save time in case the visit was queued to end while the form was open.
+    func planStillCurrent(_ route: Route, _ saved: Record) -> Bool {
+        guard !saved.isEmpty else { return true }
+        guard saved.id == route.id else { return false }
+        if saved.int("version") >= route.version {
+            return planRoute(saved, route.id) == route
+        }
+        // An older work order cannot override a fresh assignment. It can
+        // still identify the visit that has an unsent close or end.
+        let linked =
+            saved.str("asset_id") == route.context
+            && visitWritable(saved, saved.obj("session"), profile.obj("user").id, [])
+        return !linked || !jobView(saved, queue).flag("pending")
+    }
+
     func followUp(_ jobID: String, local: Record? = nil) async throws -> Record {
         let state: Record
         do { state = try await get("/jobs/" + jobID + "/follow-up", save: false) } catch {
@@ -115,19 +131,12 @@ extension Workspace {
         guard job.id == jobID, pending.isEmpty || pending.str("job_id") == jobID else {
             throw ServiceError(PlanStrings.wrongJob)
         }
-        // The follow-up omits the session. Use the matching visit only to check
-        // the queue, keeping the office job and promise intact for comparison.
         let saved = try local ?? cached("/jobs/" + jobID)
-        let user = profile.obj("user").id
-        let linked =
-            saved.id == jobID && saved.str("asset_id") == job.str("asset_id")
-            && visitWritable(saved, saved.obj("session"), user, [])
-        let blocked =
-            planRoute(job, jobID) == nil || !planAccess(pending)
-            || (saved.id == jobID && saved.int("version") > job.int("version"))
-            || (linked && jobView(saved, queue).flag("pending"))
-        if !blocked, let local { try recoverPlanRepair(local, state) }
-        return blocked ? state.adding(["blocked": true]) : state
+        guard let route = planRoute(job, jobID), planAccess(pending), planStillCurrent(route, saved) else {
+            return state.adding(["blocked": true])
+        }
+        if let local { try recoverPlanRepair(local, state) }
+        return state
     }
 }
 
