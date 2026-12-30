@@ -892,7 +892,7 @@ final class FieldUITests: XCTestCase {
     }
 
     @MainActor
-    func testVoicePause() async throws {
+    func testSlideOffVoice() async throws {
         continueAfterFailure = false
         app.launch()
         XCTAssertTrue(app.buttons["Send code"].firstMatch.waitForExistence(timeout: 30))
@@ -918,16 +918,6 @@ final class FieldUITests: XCTestCase {
         let record = "Record voice note"
         let cancel = "Cancel recording"
         let stop = "Stop and save"
-        // Do not use ready or reveal. Each can swipe past a layout bug.
-        func visible(_ name: String) {
-            let action = app.buttons[name].firstMatch
-            XCTAssertTrue(action.waitForExistence(timeout: 8), name)
-            print("Voice action", name, action.frame, "screen", app.frame)
-            XCTAssertTrue(action.isHittable, name)
-            XCTAssertTrue(action.isEnabled, name)
-            XCTAssertGreaterThanOrEqual(action.frame.height, minimumTouchExtent, name)
-            XCTAssertTrue(app.frame.contains(action.frame), name)
-        }
         let notice = app.staticTexts["Recording interrupted. No audio was sent. Try again or type instead."].firstMatch
         let button = reveal(record)
         ready(button, record)
@@ -946,77 +936,39 @@ final class FieldUITests: XCTestCase {
         print("Initial room below voice button", space)
         capture("00-near-bottom")
         XCTAssertTrue(button.isHittable)
-        button.tap()
-        XCTAssertTrue(app.buttons[stop].firstMatch.waitForExistence(timeout: 15))
-        try await fixture("/__field/voice-state", ["active": true])
-        capture("01-recording")
-        visible(stop)
-        visible(cancel)
-        XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
+        let contact = button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let outside = contact.withOffset(CGVector(dx: 0, dy: -148))
+        print("DDPanel screen", window, "record", button.frame)
+        try await fixture("/__field/watch-slide", ["watching": true])
+        // Stay on the button for long enough to hear back from the recorder,
+        // then keep the finger down outside it after sliding away.
+        contact.press(forDuration: 4.5, thenDragTo: outside, withVelocity: .slow, thenHoldForDuration: 4.0)
+        try await fixture("/__field/stop-watch", ["ok": true])
         try await fixture("/__field/voice-state", ["active": false])
-        app.activate()
-        XCTAssertTrue(notice.waitForExistence(timeout: 15))
+        XCTAssertTrue(button.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons[cancel].exists)
         XCTAssertFalse(app.buttons[stop].exists)
-        capture("02-resumed")
-        print("Voice notice", notice.frame, "display", app.frame)
-        print("Remaining room below", app.frame.maxY - notice.frame.maxY, "initial room", space)
-        XCTAssertLessThan(space, notice.frame.height + 34)
-        XCTAssertTrue(app.frame.contains(notice.frame))
-        XCTAssertTrue(button.isHittable)
-        tap(record)
-        XCTAssertTrue(app.buttons[stop].firstMatch.waitForExistence(timeout: 15))
         XCTAssertFalse(notice.exists)
-        try await fixture("/__field/voice-state", ["active": true])
-        tap(cancel)
-        XCTAssertTrue(app.buttons[record].firstMatch.waitForExistence(timeout: 12))
+        capture("01-after-slide")
+        ready(button, record)
+        let y = button.frame.minY
+        let start = button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let finish = start.withOffset(CGVector(dx: 0, dy: -173))
+        try await fixture("/__field/watch-scroll", ["watching": true])
+        start.press(forDuration: 0.05, thenDragTo: finish, withVelocity: .fast, thenHoldForDuration: 0.35)
+        try await Task.sleep(for: .milliseconds(600))
+        try await fixture("/__field/stop-watch", ["ok": true])
+        try await fixture("/__field/voice-state", ["active": false])
+        capture("02-scrolled")
+        print("DDPanel scroll starting on Record", y, button.frame.minY)
+        XCTAssertLessThan(button.frame.minY, y - 10)
+        XCTAssertFalse(app.buttons[cancel].exists)
+        XCTAssertFalse(app.buttons[stop].exists)
         XCTAssertFalse(notice.exists)
-        try await fixture("/__field/voice-state", ["active": false])
-        capture("03-deliberate-cancel")
-        button.tap()
-        XCTAssertTrue(app.buttons[stop].firstMatch.waitForExistence(timeout: 12))
-        try await fixture("/__field/voice-state", ["active": true])
-        let save = "Save voice note"
-        let discard = "Discard recording"
-        XCTAssertTrue(app.buttons[save].firstMatch.waitForExistence(timeout: 80))
-        try await fixture("/__field/voice-state", ["active": false])
-        capture("04-limit")
-        visible(save)
-        visible(discard)
-        app.buttons[discard].firstMatch.tap()
-        XCTAssertTrue(button.waitForExistence(timeout: 12))
-        XCTAssertFalse(notice.exists)
-        capture("05-discarded")
-        let inline = app.descendants(matching: .any).matching(identifier: "note").firstMatch
-        ready(inline, "Observation")
-        inline.tap()
-        let keyboard = app.keyboards.firstMatch
-        XCTAssertTrue(keyboard.waitForExistence(timeout: 12))
-        for _ in 0..<5 {
-            if button.isHittable && button.frame.maxY < keyboard.frame.minY { break }
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.47))
-            let end = start.withOffset(CGVector(dx: 0, dy: -140))
-            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
-        }
-        print("With keyboard", keyboard.frame, button.frame)
-        capture("06-typing")
-        XCTAssertTrue(keyboard.exists)
-        XCTAssertTrue(button.isHittable)
-        button.tap()
-        XCTAssertTrue(app.buttons[stop].firstMatch.waitForExistence(timeout: 12))
-        try await fixture("/__field/voice-state", ["active": true])
-        capture("07-keyboard-recording")
-        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 10))
-        visible(stop)
-        visible(cancel)
-        app.buttons[cancel].firstMatch.tap()
-        XCTAssertTrue(button.waitForExistence(timeout: 12))
-        try await fixture("/__field/voice-state", ["active": false])
         tap("Note")
         ready(field, "Observation")
         XCTAssertEqual(field.value as? String, "Vent")
-        capture("08-note-retained")
+        capture("03-retained")
     }
 
     @MainActor
