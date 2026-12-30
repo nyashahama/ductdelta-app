@@ -1,0 +1,132 @@
+"""Repeat visit-note edits on a fresh Android 11 x86_64 emulator."""
+from pathlib import Path
+
+# Use exactly the selectors and waits from the native tour.
+actions = Path(__file__).with_name("android.py").read_text()
+setup, marker, _ = actions.partition('\nadb("reverse","tcp:8787","tcp:8787")')
+assert marker
+exec(compile(setup, "android.py", "exec"))
+assert os.getenv("GITHUB_ACTIONS") == "true"
+assert shell("getprop ro.build.version.sdk").strip() == "30"
+assert shell("getprop ro.product.cpu.abi").strip() == "x86_64"
+assert package == "com.ductdelta.mobile.nativepreview"
+print("Device", shell("getprop ro.build.fingerprint").strip(), flush=True)
+adb("reverse", "tcp:8787", "tcp:8787")
+shell("input keyevent KEYCODE_WAKEUP")
+shell("wm dismiss-keyguard")
+shell("wm size 720x1280")
+shell("wm density 320")
+shell("settings put secure show_ime_with_hard_keyboard 1")
+activity = package + "/com.ductdelta.mobile.MainActivity"
+
+def start():
+    shell("am force-stop", package)
+    shell("am start -W -n", activity)
+
+def verify_process(pid):
+    assert pid == shell("pidof", package).strip() and pid
+    crashes=adb("logcat","-b","crash","-d").decode(errors="replace")
+    assert package not in crashes, "Crash recorded during trial"
+
+def open_visit():
+    tap("Step 1 · Check supply air temperature")
+    find("Diagnosis")
+
+def resume():
+    tap("Resume reading", True)
+    find("54.")
+
+def close_note():
+    if keyboard_shown():
+        shell("input keyevent KEYCODE_BACK")
+        wait_keyboard(False)
+    tap("Close note")
+    find("Diagnosis")
+
+def run():
+    start()
+    find("Send code")
+    type_field("alex@example.test")
+    tap("Send code", True)
+    find("Verify & sign in", True)
+    tap("android.widget.EditText", True)
+    shell("input text","123456")
+    find("Your day")
+    tap("Continue visit",True)
+    tap("Enter reading",True)
+    find("Save reading")
+    for d in "54.":
+        tap(d)
+    find("54.")
+    time.sleep(1)
+    text = ""
+    for cycle in range(8):
+        start()
+        find("Resume reading",True)
+        pid=shell("pidof",package).strip()
+        resume()
+        if cycle in (0, 3, 6):
+            shell("settings put system font_scale 2.0")
+            for height in (1184,1368):
+                shell("wm size", f"720x{height}")
+                time.sleep(1)
+                find("54.")
+            shell("settings put system font_scale 1.0")
+            shell("wm size 720x1280")
+            time.sleep(1)
+            find("54.")
+        tap("Back")
+        find("Resume reading",True)
+        open_visit()
+        tap("Note")
+        find("Visit note")
+        if text:
+            assert find(text).get("focused") == "true"
+        shell("input text","Intake" if not text else str(cycle))
+        text += "Intake" if not text else str(cycle)
+        find(text)
+        if keyboard_shown():
+            shell("input keyevent KEYCODE_BACK")
+            wait_keyboard(False)
+        if cycle in (0,4,7):
+            shell("wm set-user-rotation lock 1")
+            time.sleep(1)
+            find(text)
+            shell("wm set-user-rotation lock 0")
+            time.sleep(1)
+            find(text)
+        close_note()
+        tap("More actions")
+        tap("Add note")
+        assert find(text).get("focused") == "true"
+        shell("input text", "%sclear" if not cycle else "x")
+        text += " clear" if not cycle else "x"
+        find(text)
+        if keyboard_shown():
+            shell("input keyevent KEYCODE_BACK")
+            wait_keyboard(False)
+        if cycle in (0,7):
+            shot(f"note-{cycle}")
+        close_note()
+        tap("Back")
+        resume()
+        verify_process(pid)
+        print("Cold cycle",cycle+1,"opened twice and kept",repr(text),"and 54.",flush=True)
+    start()
+    find("Resume reading", True)
+    open_visit()
+    tap("Note")
+    assert find(text).get("focused")=="true"
+    verify_process(shell("pidof",package).strip())
+    print("Recovered both drafts. No application crash recorded.", flush=True)
+
+try:
+    run()
+except Exception:
+    shot("failure")
+    raise
+finally:
+    shell("wm set-user-rotation free")
+    shell("wm size reset")
+    shell("wm density reset")
+    shell("settings put system font_scale 1.0")
