@@ -105,6 +105,11 @@ internal fun FieldModel.VisitNotePage(target: VisitTools, close: () -> Unit) {
         val sideBySide = layout != NoteLayout.STACK
         val singleRow = layout == NoteLayout.ROW
         val compact = typing && (large || sideBySide)
+        val warningInHeader = compact && draftWriteFailed
+        // The prompt disappears on the first keystroke. Keep the audience in
+        // the heading or, if there is no room for a heading, on the button.
+        val teamHeading = typing && !singleRow && !warningInHeader
+        val saveLabel = if (singleRow) VisitStrings.saveForTeam else VisitStrings.saveNote
         val lines =
             if (sideBySide) ((maxHeight - 52.dp) / line).toInt().coerceIn(1, 5)
             else ((maxHeight - 200.dp) / line).toInt().coerceIn(2, 7)
@@ -114,8 +119,8 @@ internal fun FieldModel.VisitNotePage(target: VisitTools, close: () -> Unit) {
         val header: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    if (compact && draftWriteFailed) DraftWarning(compact = sideBySide)
-                    else Heading(VisitStrings.note, 22)
+                    if (warningInHeader) DraftWarning(compact = sideBySide)
+                    else Heading(if (teamHeading) VisitStrings.noteHint else VisitStrings.note, 22)
                 }
                 closeButton()
             }
@@ -134,9 +139,9 @@ internal fun FieldModel.VisitNotePage(target: VisitTools, close: () -> Unit) {
                 }
             } else {
                 Action(
-                    VisitStrings.saveNote,
+                    saveLabel,
                     enabled = entry.enabled && !busy,
-                    shortLabel = if (compact) VisitStrings.saveNote else null,
+                    shortLabel = if (compact) saveLabel else null,
                 ) {
                     if (input.finish(VisitNoteEditor.Exit.SAVE, visitTarget, ::write)) {
                         saveNote(target)
@@ -175,7 +180,7 @@ internal fun FieldModel.VisitNotePage(target: VisitTools, close: () -> Unit) {
                     contentPadding =
                         if (singleRow) PaddingValues(horizontal = 12.dp, vertical = 2.dp)
                         else OutlinedTextFieldDefaults.contentPaddingWithLabel(),
-                    placeholder = { Copy(VisitStrings.noteHint) },
+                    placeholder = if (teamHeading) null else ({ Copy(VisitStrings.noteHint) }),
                     lineLimits =
                         if (typing) TextFieldLineLimits.MultiLine(minOf(3, lines), lines)
                         else TextFieldLineLimits.MultiLine(3, 7),
@@ -188,7 +193,7 @@ internal fun FieldModel.VisitNotePage(target: VisitTools, close: () -> Unit) {
                 if (!sideBySide) actions()
             }
             if (singleRow) {
-                Box(Modifier.width(if (large) 248.dp else 168.dp)) { actions() }
+                Box(Modifier.width(if (large) 264.dp else 168.dp)) { actions() }
                 closeButton()
             } else if (sideBySide) {
                 Column(

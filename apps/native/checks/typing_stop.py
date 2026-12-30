@@ -43,7 +43,7 @@ def typing(interrupt):
 
 
 def entered():
-    nodes = find("Visit note", snapshot=True)
+    nodes = find("Close note", snapshot=True)
     values = [n.get("text") for n in app_nodes(nodes)
               if n.get("class") == "android.widget.EditText" and n.get("focused") == "true"]
     assert len(values)==1, [(n.get("text"), n.get("class"), n.get("focused")) for n in app_nodes(nodes)]
@@ -67,7 +67,7 @@ def check():
     find("54.")
     tap("Back")
     tap("Note")
-    find("Visit note")
+    find("Close note")
     wait_keyboard(True)
     shell("input text Vent")
     find("Vent")
@@ -82,7 +82,7 @@ def check():
     find("Resume reading", True)
     open_visit()
     tap("Note")
-    find("Visit note")
+    find("Close note")
     wait_keyboard(True)
     saved = entered()
     shot("02-after-restart")

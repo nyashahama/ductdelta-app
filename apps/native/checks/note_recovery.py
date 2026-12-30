@@ -132,7 +132,13 @@ def rotate_typing(value, round):
         assert current.get("focused") == "true", current.attrib
         wait_keyboard(True)
         find("Close note", action=True)
-        find("Save note", action=True)
+        labels = {n.get(k) for n in app_nodes(find("Close note", snapshot=True))
+                  for k in ("text", "content-desc")}
+        if "Save for team" in labels:
+            find("Save for team", action=True)
+        else:
+            find("Team note")
+            find("Save note", action=True)
         shell("input text",suffix)
         value+=suffix
         find(value)
@@ -175,7 +181,7 @@ def run():
         find("Resume reading",True)
         open_visit()
         tap("Note")
-        find("Visit note")
+        find("Close note")
         if text:
             assert find(text).get("focused") == "true"
         wait_keyboard(True)

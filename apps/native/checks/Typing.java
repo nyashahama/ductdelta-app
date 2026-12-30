@@ -24,15 +24,23 @@ public final class Typing extends Instrumentation {
     }
 
     private void checkEditor(UiAutomation screen) {
-        AccessibilityNodeInfo root = screen.getRootInActiveWindow();
-        if (root == null || !PREVIEW.contentEquals(root.getPackageName())) {
-            throw new AssertionError("Preview required");
-        }
-        AccessibilityNodeInfo field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-        if (field == null || !field.isEditable() || field.getText() == null
-                || !field.getText().toString().startsWith("Ventx")) {
-            throw new AssertionError("Expected the test note");
-        }
+        // The accessibility tree can be temporarily empty while instrumentation
+        // takes over from the system UI test client. Do not touch the keyboard yet.
+        long until = SystemClock.uptimeMillis() + 8000;
+        String last = "No preview window";
+        do {
+            AccessibilityNodeInfo root = screen.getRootInActiveWindow();
+            if (root != null && PREVIEW.equals(root.getPackageName())) {
+                AccessibilityNodeInfo field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+                if (field != null && field.isEditable() && field.getText() != null
+                        && field.getText().toString().startsWith("Ventx")) return;
+                last = "Expected the focused test note";
+            } else {
+                last = root == null ? "No active root" : "Active window was not the preview";
+            }
+            SystemClock.sleep(100);
+        } while (SystemClock.uptimeMillis() < until);
+        throw new AssertionError(last);
     }
 
     private void key(UiAutomation screen, int code, int action, long start) {
