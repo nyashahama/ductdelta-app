@@ -42,6 +42,9 @@ def visibility(label):
     summary=[line.strip()[:170] for line in state.splitlines() if any(k in line for k in (
         "mShowRequested=", "mCurFocusedWindow=", "mCurId=", "mDecorViewVisible=", "mIsInputViewShown="))]
     print("Visibility",label,summary,flush=True)
+    windows = [line.strip()[:160] for line in shell("dumpsys window windows").splitlines()
+        if any(k.lower() in line.lower() for k in ("imeInputTarget","imeControlTarget","InputMethodTarget","ImeLayeringTarget","mCurrentFocus","mImeTarget"))]
+    print("Windows",label,windows[:6],flush=True)
 
 def dismiss_input(label="after-rotation"):
     # Observe single-Back failures independently of process stability.
@@ -85,6 +88,35 @@ def close_note(label):
         wait_keyboard(False)
         find("Diagnosis")
 
+def soft_key():
+    time.sleep(.65)
+    assert shell("wm size").strip().endswith("720x1280")
+    # E on the first letter row of this synthetic Pixel's Latin keyboard.
+    shell("input tap 180 795")
+    time.sleep(.3)
+
+def search_control():
+    tap("Find a job")
+    for i in range(8):
+        if i:
+            tap("android.widget.EditText")
+        wait_keyboard(True)
+        if not i:
+            visibility("search-open")
+            shot("search-first")
+        if i%2:
+            soft_key()
+        else:
+            shell("input text","q")
+        print("Search input",i,find("android.widget.EditText").get("text"),flush=True)
+        dismiss_input(f"activity-{i}")
+        if keyboard_shown():
+            shell("input keyevent KEYCODE_BACK")
+            wait_keyboard(False)
+    tap("Back")
+    find("Your day")
+    print("Activity control",back_issues,flush=True)
+
 def run():
     start()
     find("Send code")
@@ -94,6 +126,7 @@ def run():
     tap("android.widget.EditText", True)
     shell("input text","123456")
     find("Your day")
+    search_control()
     tap("Continue visit",True)
     tap("Enter reading",True)
     find("Save reading")
@@ -151,8 +184,11 @@ def run():
             tap("Add note")
         assert find(text).get("focused") == "true"
         wait_keyboard(True)
-        shell("input text", "%sclear" if cycle<4 else "x")
-        text += " clear" if cycle<4 else "x"
+        soft_key()
+        next_text=find("android.widget.EditText").get("text")
+        print("Keyboard added",repr(next_text),flush=True)
+        assert next_text.startswith(text) and next_text[len(text):].lower()=="e", (text,next_text)
+        text = next_text
         find(text)
         dismiss_input(f"second-{cycle}")
         if cycle in (0,7):
