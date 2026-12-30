@@ -522,23 +522,52 @@ def compact_meter():
     find("54")
 
 
+def start_visit_note():
+    compact = shell("getprop ro.build.version.sdk").strip() == "35"
+    scale = shell("settings get system font_scale").strip()
+    try:
+        if compact:
+            shell("wm size 640x1136")
+            shell("wm density 320")
+            shell("settings put system font_scale 2.0")
+            time.sleep(2)
+        tap("Note")
+        find("Visit note")
+        wait_keyboard(True)
+        shell("input text","Vent")
+        save = form_action("Save note", "Vent")
+        if compact:
+            # API 35 reports the keyboard frame. The floating dialog can
+            # expose a clickable sliver even when the label is hidden.
+            frame = re.search(r"type=ime frame=\[\d+,(\d+)\][^\n]* visible=true", shell("dumpsys window displays"))
+            assert frame, "Missing the visible keyboard frame"
+            bottom = int(re.findall(r"\d+", save.get("bounds"))[3])
+            assert bottom <= int(frame[1]), (save.attrib, frame[0])
+            shot("127-note-keyboard")
+        # Closing a focused editor must retire its keyboard too. The
+        # underlying diagnosis has another observation field.
+        tap("Close note")
+        wait_keyboard(False)
+        find("Diagnosis")
+        assert keyboard_shown() is False, "Keyboard returned after Close note"
+    finally:
+        if compact:
+            shell("wm size reset")
+            shell("wm density reset")
+            if scale == "null":
+                shell("settings delete system font_scale")
+            else:
+                shell("settings put system font_scale", scale)
+            time.sleep(2)
+
+
 def lost_note_receipt():
     # The host commits this observation but drops the response and goes
     # offline. The app must journal it and recover the original request.
     previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
     try:
         shell("settings put secure show_ime_with_hard_keyboard 1")
-        tap("Note")
-        find("Visit note")
-        wait_keyboard(True)
-        shell("input text","Vent")
-        # Closing a focused editor must retire its keyboard too. The
-        # underlying diagnosis has another observation field.
-        form_action("Save note", "Vent")
-        tap("Close note")
-        wait_keyboard(False)
-        find("Diagnosis")
-        assert keyboard_shown() is False, "Keyboard returned after Close note"
+        start_visit_note()
         tap("More actions")
         tap("Add note")
         wait_keyboard(True)
