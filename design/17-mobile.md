@@ -403,6 +403,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   Keep the model and serial on one line when they fit. Otherwise start
   the S/N label and serial on the next line, without a dangling separator.
   Read the full equipment name and serial number once to screen readers.
+  In a narrow Android window, give each visit control its full 48 dp.
+  Use the outer margins for the title before reducing it to 16 sp.
+  If even Visit would split across lines, put the title below the controls.
   On Android, opening a visit note from either entry point places the
   cursor after the entire draft, including trailing spaces. While editing,
   preserve the technician's selection and the keyboard's composing text.

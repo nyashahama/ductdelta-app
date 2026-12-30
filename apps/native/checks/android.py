@@ -840,6 +840,24 @@ def check_visit_unit():
         return
     scale = shell("settings get system font_scale").strip()
 
+    def toolbar(width):
+        # The short title still announces Diagnosis, including when TalkBack
+        # would read a label that was split into "Vi" and "sit" on screen.
+        def bounds(name, button=True):
+            node = find(name, action=button)
+            return tuple(map(int, re.findall(r"-?\d+", node.get("bounds"))))
+
+        title = bounds("Diagnosis", False)
+        assert 0 < title[3] - title[1] <= 96, title
+        actions = [bounds(name) for name in ("Back", "Visit log", "Note", "More actions")]
+        for left, top, right, bottom in actions:
+            assert 0 <= left < right <= width and 0 <= top < bottom <= 1136
+            assert min(right - left, bottom - top) >= 96
+            assert abs(top + bottom - title[1] - title[3]) <= 2
+        back, log, note, menu = actions
+        assert back[2] <= title[0] < title[2] <= log[0]
+        assert log[2] <= note[0] and note[2] <= menu[0]
+
     def label_height(width):
         site = find("Civic Center")
         label = find(unit)
@@ -856,11 +874,13 @@ def check_visit_unit():
         shell("settings put system font_scale 2.0")
         time.sleep(2)
         single = label_height(560)
+        toolbar(560)
         assert 60 <= single <= 90, single
         shell("wm size 496x1136")
         time.sleep(2)
         stacked = label_height(496)
         shot("125-enlarged-visit")
+        toolbar(496)
         assert 1.8 * single <= stacked <= 2.2 * single, (single, stacked)
     finally:
         shell("wm size reset")
