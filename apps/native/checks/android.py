@@ -524,7 +524,7 @@ def check_meter_targets(nodes):
     assert not required, f"Missing meter controls: {list(required)}"
 
 
-def compact_meter():
+def compact_meter(offline=False):
     # 320 × 568 and 360 × 640 dp including the bars. Check the visible
     # accessibility tree before any swipe can hide the readout.
     def capture(name):
@@ -539,13 +539,13 @@ def compact_meter():
         shell("wm size 640x1136")
         shell("wm density 320")
         time.sleep(2)
-        capture("40-compact-meter")
+        capture("113-offline-meter" if offline else "40-compact-meter")
         key = find("4", action=True).get("bounds")
         tap("°C")
         find("Expected 12.778 ± 1.667 °C")
         assert find("4", action=True).get("bounds") == key
         find("Save reading", action=True)
-        shot("41-compact-celsius")
+        shot("114-offline-celsius" if offline else "41-compact-celsius")
         tap("°F")
         find("Expected 55 ± 3 °F")
         assert find("4", action=True).get("bounds") == key
@@ -553,7 +553,8 @@ def compact_meter():
         # This intermediate size used to restore the toolbar too soon.
         shell("wm size 720x1280")
         time.sleep(2)
-        capture("112-meter-360")
+        capture("115-offline-360" if offline else "112-meter-360")
+        return key, find("4", action=True).get("bounds")
     finally:
         shell("wm size reset")
         shell("wm density reset")
@@ -1110,9 +1111,22 @@ assert find("4", action=True).get("bounds") == key_bounds
 find("Save reading",True)
 shot("05-reading")
 if int(shell("getprop ro.build.version.sdk").strip()) == 35:
-    compact_meter()
-shell("input keyevent 4")
-tap("Enter reading",True)
+    online = compact_meter()
+    check_control("disconnect", connected=False)
+    shell("input keyevent 4")
+    tap("Enter reading", True)
+    status = "Offline · Viewing saved work"
+    find(status, action=True)
+    assert compact_meter(offline=True) == online, "Losing service moved the keys"
+    tap(status)
+    find("Offline · Changes are saved on this phone.")
+    check_control("reconnect", connected=True)
+    tap("Refresh")
+    find("Connected to Brightline Mechanical")
+    tap("Back")
+else:
+    shell("input keyevent 4")
+    tap("Enter reading",True)
 find("54")
 tap("Save reading",True)
 find("Is the fan running?",True)
