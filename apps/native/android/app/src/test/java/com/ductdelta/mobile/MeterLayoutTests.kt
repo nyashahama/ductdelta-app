@@ -5,6 +5,16 @@ import org.junit.Test
 
 class MeterLayoutTests {
     @Test
+    fun enlargedControlsUseTheShortGapsBeforePushingSaveBelowTheScreen() {
+        val short = MeterLayout(568f, 2f, 360f)
+        val taller = MeterLayout(616f, 2f, 360f)
+        assertEquals(short.sectionGap, taller.sectionGap)
+        assertEquals(short.keyGap, taller.keyGap)
+        assertEquals(2, taller.titleLines)
+        assertTrue(taller.keyGap < MeterLayout(616f, 1f, 360f).keyGap)
+    }
+
+    @Test
     fun landscapeLeavesRoomForTwoUnitButtonsAndThreeFullKeysPerRow() {
         // 568 dp on a phone with and without a 48 dp navigation bar at the side.
         for (width in 520..568) {
