@@ -413,7 +413,9 @@ final class FieldUITests: XCTestCase {
         var edge = screen.minX
         for label in ["Reset", "Zoom out", "Zoom in", "Done"] {
             let button = app.buttons[label].firstMatch
-            XCTAssertTrue(button.isHittable, label)
+            let enabled = label == "Zoom in" || label == "Done"
+            XCTAssertEqual(button.isEnabled, enabled, label)
+            if enabled { XCTAssertTrue(button.isHittable, label) }
             let frame = button.frame
             XCTAssertTrue(screen.contains(frame), label)
             XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), minimumTouchExtent, label)
@@ -421,6 +423,13 @@ final class FieldUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(frame.minX, edge - 0.000_001, label)
             edge = frame.maxX
         }
+        for _ in 0..<5 { tap("Zoom in") }
+        XCTAssertFalse(app.buttons["Zoom in"].firstMatch.isEnabled)
+        tap("Zoom out")
+        XCTAssertTrue(app.buttons["Zoom in"].firstMatch.isEnabled)
+        tap("Reset")
+        XCTAssertFalse(app.buttons["Zoom out"].firstMatch.isEnabled)
+        XCTAssertFalse(app.buttons["Reset"].firstMatch.isEnabled)
         tap("Done")
         tap("Back")
     }
