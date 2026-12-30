@@ -6,7 +6,13 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 result=0
 if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') = 35 ]]; then
     adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural
-    test "$(adb shell settings get secure navigation_mode | tr -d '\r')" = 2
+    for attempt in {1..30}; do
+        mode=$(adb shell settings get secure navigation_mode | tr -d '\r')
+        echo "Gesture navigation requested, active mode $mode"
+        if [ "$mode" = 2 ]; then break; fi
+        sleep 1
+    done
+    test "$mode" = 2
 fi
 for trial in ohm temperature pressure; do
     fixture=fixture
