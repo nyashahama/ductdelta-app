@@ -798,11 +798,13 @@ def check_issue_photo(number, count):
 
 
 def turn_issue_photo(number, count):
-    """Turning a phone is a common way to inspect a wide equipment photo."""
+    """An open private image must still work if the connection drops."""
     if shell("getprop ro.build.version.sdk").strip() != "35":
         return
     rotation = shell("wm user-rotation").strip()
     assert re.fullmatch(r"free|lock [0-3]", rotation), rotation
+    scale = shell("settings get system font_scale").strip()
+    check_control("disconnect", connected=False)
     try:
         for turn in (1, 0):
             shell("wm user-rotation lock", turn)
@@ -812,8 +814,22 @@ def turn_issue_photo(number, count):
             check_issue_photo(number, count)
             if turn == 1:
                 shot("123-landscape-photo")
+        # Updating font size can replace the dialog window. Do not lose
+        # the loaded image or need another authenticated read.
+        shell("settings put system font_scale 2.0")
+        time.sleep(2)
+        find("Zoom in", action=True)
+        check_issue_photo(number, count)
     finally:
+        check_control("reconnect", connected=True)
         shell("wm user-rotation", rotation)
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale", scale)
+        time.sleep(2)
+    find("Zoom in", action=True)
+    check_issue_photo(number, count)
 
 
 def enlarge_issue_photo(number, count):
@@ -830,7 +846,7 @@ def enlarge_issue_photo(number, count):
         for label in ("Reset", "Done"):
             text, = [n for n in nodes if n.get("text") == label]
             left, top, right, bottom = map(int, re.findall(r"-?\d+", text.get("bounds")))
-            assert 0 <= left < right <= 640 and 0 < bottom - top <= 88, label
+            assert 0 <= left < right <= 640 and 44 < bottom - top <= 88, (label, text.get("bounds"))
     finally:
         if scale == "null":
             shell("settings delete system font_scale")
