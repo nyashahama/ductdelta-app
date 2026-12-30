@@ -117,7 +117,7 @@ private fun FieldModel.CompareReading(review: EarlierReading) {
 }
 
 @Composable
-fun FieldModel.Visit(inlineSync: String?) {
+fun FieldModel.Visit(inlineSync: MeterStatus?) {
     val readOnly = route.page in listOf(Page.EVIDENCE, Page.LOG)
     val view = workspace.displayVisit(record, readOnly = readOnly)
     val card = currentCard(view)

@@ -22,6 +22,18 @@ class SyncCountsTests {
     }
 
     @Test
+    fun meterKeepsEachCountOnItsOwnLineAndNamesTheFullStatus() {
+        val queue = listOf(obj("error" to "Denied"), obj("id" to "two"))
+        val mixed = SyncCounts(queue, 4)
+        val label = mixed.meterStatus(true)
+        assertEquals("Offline\n1 to review\n1 waiting", label.compact)
+        assertEquals("Offline · 1 needs attention · 1 waiting", label.full)
+        assertEquals("1 to review\n1 waiting", mixed.meterStatus(false).compact)
+        assertEquals("Offline\n1 waiting", SyncCounts(queue.drop(1), 0).meterStatus(true).compact)
+        assertEquals("Offline\nViewing saved work", SyncCounts(emptyList(), 1).meterStatus(true).compact)
+    }
+
+    @Test
     fun waitingAndRefusedAreDisjointAndDraftsAreSeparate() {
         val rows =
             listOf(

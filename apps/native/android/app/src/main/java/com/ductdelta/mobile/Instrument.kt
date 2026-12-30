@@ -165,7 +165,7 @@ private fun MeterUnits(choices: Map<String, UnitSpec>, unit: String, select: (St
 }
 
 @Composable
-internal fun FieldModel.MeterSync(status: String, besideScale: Boolean = false) {
+internal fun FieldModel.MeterSync(status: MeterStatus, besideScale: Boolean = false) {
     val width = if (besideScale) Modifier.width(84.dp) else Modifier.fillMaxWidth()
     Box(
         width
@@ -177,11 +177,11 @@ internal fun FieldModel.MeterSync(status: String, besideScale: Boolean = false) 
         contentAlignment = Alignment.Center,
     ) {
         Copy(
-            if (besideScale) status.replace(" · ", "\n") else status,
+            if (besideScale) status.compact else status.full,
             if (besideScale) OnSecondary else White,
             if (besideScale) 12 else 15,
             true,
-            Modifier.clearAndSetSemantics { contentDescription = status },
+            Modifier.clearAndSetSemantics { contentDescription = status.full },
             textAlign = TextAlign.Center,
             lineHeight = if (besideScale) 15 else 21,
         )
@@ -263,7 +263,7 @@ internal fun meterLayout(): MeterLayout {
 }
 
 @Composable
-fun FieldModel.Reading(card: Record, inlineSync: String?) {
+fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
     val expected = card.obj("expected")
     val source = expected.str("unit")
     val preferred = preferredUnit(source, company.str("unit_system"))

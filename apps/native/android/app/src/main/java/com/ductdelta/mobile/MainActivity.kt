@@ -166,7 +166,7 @@ private fun FieldModel.FieldApp() {
     // An extra banner would move the keypad while the technician is tapping.
     val meterStatus =
         if (meter != null && showSync && !opening && !locked && record.length() != 0)
-            workspace.counts.status(workspace.offline)
+            workspace.counts.meterStatus(workspace.offline)
         else null
     BackHandler(nested || codeSent || busy) { back() }
     if (transferProgress.isNotEmpty() && !photo.hasPreview)
@@ -655,7 +655,7 @@ private fun LoadingDetail(workspace: Workspace, route: Route) {
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
-private fun FieldModel.Content(page: Page, revision: Int, inlineSync: String?) {
+private fun FieldModel.Content(page: Page, revision: Int, inlineSync: MeterStatus?) {
     if (route.path.isNotEmpty() && record.length() == 0) {
         if (busy && page in listOf(Page.JOB, Page.REPORT, Page.VISIT, Page.LOG))
             LoadingDetail(workspace, route)
