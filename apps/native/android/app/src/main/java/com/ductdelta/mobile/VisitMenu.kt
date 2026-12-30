@@ -75,6 +75,12 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
         val window = LocalWindowInfo.current
         val entry = VisitText(editor.text.toString())
         val typing = hostImeVisible || WindowInsets.isImeVisible
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        var showing by remember(input) { mutableStateOf(false) }
+        LaunchedEffect(typing) {
+            if (showing && !typing) focus.clearFocus()
+            showing = typing
+        }
         val scale = LocalDensity.current.fontScale
         LaunchedEffect(editor,scale) {
             snapshotFlow { editor.selection }.collect {

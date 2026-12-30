@@ -98,8 +98,15 @@ def run():
         time.sleep(1)
         def geometry(label):
             wait_keyboard(True)
-            time.sleep(.6)
+            time.sleep(1)
             nodes=app_nodes(list(screen().iter("node")))
+            button=lambda rows:[n.get("bounds") for n in rows if n.get("clickable")=="true"]
+            for _ in range(4):
+                again=app_nodes(list(screen().iter("node")))
+                if button(nodes)==button(again):break
+                print("Action moving",label,button(nodes),button(again),flush=True)
+                nodes=again
+            else:raise AssertionError("Unsettled action")
             print("Controls",label,[(n.get("class").split(".")[-1],n.get("text")[:16],n.get("content-desc")[:16],n.get("bounds")) for n in nodes if n.get("text") or n.get("content-desc") or n.get("clickable")=="true"],flush=True)
             print("IME bounds", [s[:152] for s in shell("dumpsys window displays").splitlines() if "type=ime " in s][:2],flush=True)
             shot(label)
@@ -209,6 +216,11 @@ def run():
     wait_keyboard(False)
     find("Vent clear now and keep a little room for the paxnel")
     shot("20-hidden-rescale")
+    tap("android.widget.EditText")
+    wait_keyboard(True)
+    find("Vent clear now and keep a little room for the paxnel")
+    geometry("22-regular-resume")
+    hide()
     close()
     logs=Path("fixture.log").read_text()
     assert "GET /v1/jobs" in logs and "POST /v1/sync" not in logs
