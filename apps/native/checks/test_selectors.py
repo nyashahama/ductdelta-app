@@ -302,6 +302,54 @@ class FieldSelectorTests(unittest.TestCase):
         self.assertIs(keyboard_target(lambda: next(nodes), "Save edits", "Cause", 1136, 320), second[1])
         self.assertIsNone(next(nodes, None))
 
+    def test_work_email_waits_for_home_before_typing_once(self):
+        from android_controls import prepend_work_email
+        address, prefix = "alex@example.test", "regional.service."
+        editor = {"package": package, "focused": "true", "text": address}
+        selections = iter([(len(address), len(address)), (0, len(address)), (0, 0)])
+        actions = []
+        ready = False
+
+        def shell(command):
+            nonlocal ready
+            if command == "dumpsys input_method":
+                start, end = next(selections)
+                ready = start == end == 0
+                return f"mCursorSelStart={start} mCursorSelEnd={end} mCursorCandStart=-1"
+            actions.append(command)
+            if command.startswith("input text "):
+                editor["text"] = prefix + address if ready else address + prefix
+
+        prepend_work_email(lambda: editor, shell, address, prefix)
+        self.assertEqual(editor["text"], prefix + address)
+        self.assertEqual(actions, ["input keyevent KEYCODE_MOVE_HOME", "input text " + prefix])
+
+    def test_work_email_never_types_into_a_selection_or_unconfirmed_position(self):
+        from android_controls import prepend_work_email
+        address = "alex@example.test"
+        editor = {"package": package, "focused": "true", "text": address}
+        for caret in ("", "mCursorSelStart=17 mCursorSelEnd=17", "mCursorSelStart=0 mCursorSelEnd=17",
+                      "mCursorSelStart=-1 mCursorSelEnd=-1", "initialSelStart=0 initialSelEnd=0"):
+            with self.subTest(caret=caret):
+                actions = []
+
+                def shell(command):
+                    if command == "dumpsys input_method":
+                        return caret
+                    actions.append(command)
+
+                with self.assertRaisesRegex(AssertionError, "Work email.*caret"):
+                    prepend_work_email(lambda: editor, shell, address, "a.")
+                self.assertEqual(actions, ["input keyevent KEYCODE_MOVE_HOME"])
+
+    @staticmethod
+    def email_at_start(events):
+        def shell(command):
+            if command == "dumpsys input_method":
+                return "mCursorSelStart=0 mCursorSelEnd=0"
+            events.append(command)
+        return shell
+
     def test_work_email_waits_for_the_entire_prefix_before_moving_the_caret(self):
         from android_controls import prepend_work_email
         address = "alex@example.test"
@@ -309,9 +357,9 @@ class FieldSelectorTests(unittest.TestCase):
         initial = {"package": package, "focused": "true", "text": address}
         partial = dict(initial, text="regional." + address)
         final = dict(initial, text=prefix + address)
-        frames = iter([initial, initial, partial, final])
+        frames = iter([initial, initial, initial, partial, final])
         events = []
-        prepend_work_email(lambda: next(frames), events.append, address, prefix)
+        prepend_work_email(lambda: next(frames), self.email_at_start(events), address, prefix)
         self.assertEqual(events, ["input keyevent KEYCODE_MOVE_HOME", "input text " + prefix])
         self.assertIsNone(next(frames, None))
 
@@ -320,11 +368,22 @@ class FieldSelectorTests(unittest.TestCase):
                     dict(initial, text="region" + address)):
             with self.subTest(bad=bad):
                 events = []
-                frames = iter([initial, partial, bad, final])
+                frames = iter([initial, initial, partial, bad, final])
                 with self.assertRaisesRegex(AssertionError, "Work email.*length="):
-                    prepend_work_email(lambda: next(frames), events.append, address, prefix)
+                    prepend_work_email(lambda: next(frames), self.email_at_start(events), address, prefix)
                 self.assertEqual(events.count("input text " + prefix), 1)
                 self.assertIs(next(frames), final)
+
+    def test_work_email_does_not_type_after_a_focus_or_value_change_during_home(self):
+        from android_controls import prepend_work_email
+        address = "alex@example.test"
+        editor = {"package": package, "focused": "true", "text": address}
+        for changed in (dict(editor, focused="false"), dict(editor, text="new"), dict(editor, package="launcher")):
+            frames = iter([editor, changed])
+            events = []
+            with self.assertRaisesRegex(AssertionError, "Work email changed"):
+                prepend_work_email(lambda: next(frames), self.email_at_start(events), address, "a.")
+            self.assertEqual(events, ["input keyevent KEYCODE_MOVE_HOME"])
 
     def test_work_email_does_not_retype_or_accept_a_stalled_edit(self):
         from android_controls import prepend_work_email
@@ -334,7 +393,7 @@ class FieldSelectorTests(unittest.TestCase):
                       dict(field, text="wrong"), field):
             events = []
             with self.assertRaisesRegex(AssertionError, "Work email"):
-                prepend_work_email(lambda: start, events.append, address, "a.")
+                prepend_work_email(lambda: start, self.email_at_start(events), address, "a.")
             self.assertEqual(events.count("input text a."), int(start == field))
 
     def test_report_edit_checks_the_caret_and_exact_value_before_saving(self):
