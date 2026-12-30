@@ -289,8 +289,9 @@ private fun FieldModel.PhotoDialog(review: PhotoReview, token: UUID, scope: Phot
                     when (scope.purpose) {
                         PhotoPurpose.Issue -> MediaStrings.reviewIssue
                         PhotoPurpose.Nameplate -> UnitStrings.reviewPhoto
-                        PhotoPurpose.VisitNote -> MediaStrings.visitPhoto
-                        is PhotoPurpose.Inspect -> MediaStrings.stepPhoto
+                        is PhotoPurpose.Visit ->
+                            if (scope.purpose.isVisitNote) MediaStrings.visitPhoto
+                            else MediaStrings.stepPhoto
                     },
                 20,
             )
@@ -312,7 +313,23 @@ private fun FieldModel.PhotoDialog(review: PhotoReview, token: UUID, scope: Phot
                     Copy(transferProgress, Ink, 16, true)
                     Action(CommonStrings.cancelScan, false) { stopTransfer() }
                 }
-                val note = if (scope.purpose == PhotoPurpose.VisitNote) field("note") else ""
+                val source = (scope.purpose as? PhotoPurpose.Visit)?.source
+                val stale =
+                    !busy &&
+                        source != null &&
+                        scope.currentDestination(
+                            currentWork,
+                            workspace.displayVisit(record),
+                            user.id,
+                            workspace.queue,
+                        ) != source
+                if (stale && error.isEmpty()) {
+                    Alert(
+                        if (scope.purpose.isVisitNote) MediaStrings.checkJob else MediaStrings.stepChanged,
+                        true,
+                    )
+                }
+                val note = if (!stale && scope.purpose.isVisitNote) field("note") else ""
                 val offer = validVisitCaption(note)
                 if (offer) {
                     Panel {
@@ -329,7 +346,7 @@ private fun FieldModel.PhotoDialog(review: PhotoReview, token: UUID, scope: Phot
                 }
                 Action(
                     if (offer) MediaStrings.photoOnly else MediaStrings.usePhoto,
-                    enabled = !busy,
+                    enabled = !busy && !stale,
                 ) {
                     if (!busy && currentPhotoScope(scope) && photo.matches(token, scope)) usePhoto()
                 }

@@ -7,13 +7,16 @@ class PhotoReviewTests {
     private val visit = Route(Page.VISIT, "session", "job", 3)
     private val photo = byteArrayOf(1, 2, 3)
 
+    private fun source(seq: Int? = null, id: String = "check") =
+        VisitCapture(VisitTools(visit.id, visit.context, "unit", 1), seq, if (seq == null) null else id)
+
     @Test
     fun keepTheReviewedPhotoUntilTheLocalWriteSucceeds() {
         for (scope in
             listOf(
                 PhotoScope(1, Route(Page.START, "job", "unit", 2), PhotoPurpose.Issue),
                 PhotoScope(1, Route(Page.IDENTIFY, "job", "", 2), PhotoPurpose.Nameplate),
-                PhotoScope(1, visit, PhotoPurpose.VisitNote),
+                PhotoScope(1, visit, PhotoPurpose.Visit(source())),
             )) {
             val picking = PhotoReview().begin(scope)
             val token = checkNotNull(picking.token)
@@ -27,8 +30,9 @@ class PhotoReviewTests {
             assertArrayEquals(photo, review.begin(scope).preview)
             assertArrayEquals(photo, review.complete(token, scope, byteArrayOf(4)).preview)
             review.preview?.fill(0)
-            checkNotNull(review.bytesForUse(token, scope)).fill(0)
-            assertArrayEquals(photo, review.bytesForUse(token, scope))
+            val current = if (scope.purpose.isVisitNote) source() else null
+            checkNotNull(review.bytesForUse(token, scope, current)).fill(0)
+            assertArrayEquals(photo, review.bytesForUse(token, scope, current))
             val saved = review.discard(token, scope)
             assertFalse(saved.pending)
             assertNull(saved.preview)
@@ -38,7 +42,7 @@ class PhotoReviewTests {
 
     @Test
     fun cancelOrEmptyResultAllowsRetryAndLateCallbacksCannotTouchIt() {
-        val scope = PhotoScope(1, visit, PhotoPurpose.VisitNote)
+        val scope = PhotoScope(1, visit, PhotoPurpose.Visit(source()))
         val first = PhotoReview().begin(scope)
         val old = checkNotNull(first.token)
         assertFalse(first.complete(old, scope, null).pending)
@@ -54,11 +58,11 @@ class PhotoReviewTests {
 
     @Test
     fun scopeChecksTheAccountFullRouteAndPurposeAtEveryTransition() {
-        val scope = PhotoScope(1, visit, PhotoPurpose.Inspect(8))
+        val scope = PhotoScope(1, visit, PhotoPurpose.Visit(source(8)))
         val picking = PhotoReview().begin(scope)
         val token = checkNotNull(picking.token)
         val review = picking.complete(token, scope, photo)
-        val card = obj("kind" to "inspect", "seq" to 8)
+        val current = source(8)
         for (other in
             listOf(
                 scope.copy(epoch = 2),
@@ -66,25 +70,25 @@ class PhotoReviewTests {
                 scope.copy(route = visit.copy(id = "other")),
                 scope.copy(route = visit.copy(context = "other")),
                 scope.copy(route = visit.copy(version = 4)),
-                scope.copy(purpose = PhotoPurpose.VisitNote),
-                scope.copy(purpose = PhotoPurpose.Inspect(9)),
+                scope.copy(purpose = PhotoPurpose.Visit(source())),
+                scope.copy(purpose = PhotoPurpose.Visit(source(9))),
             )) {
             assertFalse(picking.matches(token, other))
             assertEquals(scope, picking.begin(other).scope)
             assertNull(picking.complete(token, other, photo).preview)
-            assertNull(review.bytesForUse(token, other, card))
+            assertNull(review.bytesForUse(token, other, current))
             assertArrayEquals(photo, review.discard(token, other).preview)
         }
         assertNull(review.bytesForUse(token, scope))
-        assertNull(review.bytesForUse(token, scope, obj("kind" to "ask", "seq" to 8)))
-        assertNull(review.bytesForUse(token, scope, obj("kind" to "inspect", "seq" to 9)))
-        assertArrayEquals(photo, review.bytesForUse(token, scope, card))
+        assertNull(review.bytesForUse(token, scope, source(8, "replacement")))
+        assertNull(review.bytesForUse(token, scope, source(9)))
+        assertArrayEquals(photo, review.bytesForUse(token, scope, current))
     }
 
     @Test
     fun cannotStartAnInvalidCapture() {
         for (purpose in
-            listOf(PhotoPurpose.Issue, PhotoPurpose.Nameplate, PhotoPurpose.Inspect(0))) {
+            listOf(PhotoPurpose.Issue, PhotoPurpose.Nameplate, PhotoPurpose.Visit(source(0)))) {
             assertFalse(PhotoReview().begin(PhotoScope(1, visit, purpose)).pending)
         }
     }
