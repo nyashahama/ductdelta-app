@@ -3,6 +3,11 @@ import XCTest
 @testable import FieldKit
 
 final class SyncCountsTests: XCTestCase {
+    func testAnEmptyQueueIsNotAReceiptForAnUnfinishedDraft() {
+        XCTAssertEqual(SyncCounts([], 1).status(false), "No changes waiting")
+        XCTAssertEqual(SyncCounts([], 0).status(false), "No changes waiting")
+    }
+
     func testSignOutExplainsWhatWillBeLostAndWhichReviewWillHelp() {
         XCTAssertNil(SyncCounts([], 0).signOutWarning)
         XCTAssertEqual(

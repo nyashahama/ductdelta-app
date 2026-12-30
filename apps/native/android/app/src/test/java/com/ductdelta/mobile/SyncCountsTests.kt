@@ -5,6 +5,12 @@ import org.junit.Test
 
 class SyncCountsTests {
     @Test
+    fun anEmptyQueueIsNotAReceiptForAnUnfinishedDraft() {
+        assertEquals("No changes waiting", SyncCounts(emptyList(), 1).status(false))
+        assertEquals("No changes waiting", SyncCounts(emptyList(), 0).status(false))
+    }
+
+    @Test
     fun signOutExplainsWhatWillBeLostAndWhichReviewWillHelp() {
         assertNull(SyncCounts(emptyList(), 0).signOutWarning)
         assertEquals(
