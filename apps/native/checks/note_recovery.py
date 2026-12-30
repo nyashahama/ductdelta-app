@@ -36,10 +36,16 @@ def resume():
     tap("Resume reading", True)
     find("54.")
 
+def dismiss_input():
+    # Let the IME consume the final keystroke, as in type_field.
+    time.sleep(0.6)
+    wait_keyboard(True)
+    shell("input keyevent KEYCODE_BACK")
+    wait_keyboard(False)
+
 def close_note():
     if keyboard_shown():
-        shell("input keyevent KEYCODE_BACK")
-        wait_keyboard(False)
+        dismiss_input()
     tap("Close note")
     find("Diagnosis")
 
@@ -82,12 +88,11 @@ def run():
         find("Visit note")
         if text:
             assert find(text).get("focused") == "true"
+        wait_keyboard(True)
         shell("input text","Intake" if not text else str(cycle))
         text += "Intake" if not text else str(cycle)
         find(text)
-        if keyboard_shown():
-            shell("input keyevent KEYCODE_BACK")
-            wait_keyboard(False)
+        dismiss_input()
         if cycle in (0,4,7):
             shell("wm set-user-rotation lock 1")
             time.sleep(1)
@@ -99,12 +104,11 @@ def run():
         tap("More actions")
         tap("Add note")
         assert find(text).get("focused") == "true"
+        wait_keyboard(True)
         shell("input text", "%sclear" if not cycle else "x")
         text += " clear" if not cycle else "x"
         find(text)
-        if keyboard_shown():
-            shell("input keyevent KEYCODE_BACK")
-            wait_keyboard(False)
+        dismiss_input()
         if cycle in (0,7):
             shot(f"note-{cycle}")
         close_note()
@@ -124,6 +128,11 @@ try:
     run()
 except Exception:
     shot("failure")
+    for line in shell("dumpsys input_method").splitlines():
+        if any(k in line for k in ("mInputShown=", "mShowRequested=", "mDecorViewVisible=", "mWindowVisible=", "mIsInputViewShown=", "mImeWindowVis=")):
+            print("IME", line.strip()[:260])
+    events = adb("logcat","-d","-t","120","InputMethodManager:I","InputMethodService:I","*:S").decode(errors="replace")
+    print(events[-1100:])
     raise
 finally:
     shell("wm set-user-rotation free")
