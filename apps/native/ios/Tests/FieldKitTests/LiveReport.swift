@@ -59,8 +59,19 @@ extension LiveTests {
         let symptom = "Outdoor fan will not start. No cooling."
         try await create(second, symptom)
         let visit = try await field.beginDiagnosis(diagnosisRequest(second, asset, symptom, [], [:]))
-        try field.attach(visit, bytes: photo, kind: "photo", details: ["caption": "Synthetic display"])
-        let eventID = try XCTUnwrap(field.queue.first?.obj("body").id)
+        let screen = Route(.visit, visit, second)
+        let order = try await field.get("/jobs/" + second)
+        let log = try await field.get(screen.path)
+        let tools = visitTools(screen, order, log, field.profile.obj("user").id, field.queue, field.epoch)
+        let source = try XCTUnwrap(VisitCapture(tools, log))
+        let scope = PhotoScope(epoch: field.epoch, route: screen, purpose: .visit(source))
+        let picking = PhotoReview().begin(scope)
+        let review = picking.complete(try XCTUnwrap(picking.token), scope, photo)
+        let fields = ["note": "Synthetic display"]
+        try field.saveDraft(screen.draft, fields: fields)
+        let saved = try field.commitPhoto(review, screen, fields, caption: fields["note"])
+        let eventID = try XCTUnwrap(saved.row).obj("body").id
+        XCTAssertEqual(field.queue.first?.obj("body").id, eventID)
         try await field.sync()
         XCTAssertTrue(field.queue.isEmpty, field.queue.first?.str("error") ?? "Missing photo response")
         let events = try await field.get("/sessions/" + visit)
