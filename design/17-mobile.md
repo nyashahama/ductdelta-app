@@ -387,8 +387,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   and Save together at standard text size, online and offline. Allow
   scrolling for warnings and enlarged text. Keep Help full width.
   Bring back the full readout and spacing before the separate toolbar.
-  At standard text size, keep the number keys in place when the connection
-  drops or changes start waiting. Use the meter toolbar for the Sync button.
+  Keep the number keys in place when the connection drops or changes
+  start waiting. On Android, keep the visible keys steady while switching
+  between Fahrenheit and Celsius even with 200% system text. Fit the
+  adjacent labels first. Allow long quantities and counts to wrap if
+  necessary to show every digit. Use the meter toolbar for the Sync button.
   Where Android shows Back inside the display, put Sync next to the scale
   so the reading keeps its full width. Show the network state and pending
   count, keep a 48 pt or dp touch target and read the full status aloud.
