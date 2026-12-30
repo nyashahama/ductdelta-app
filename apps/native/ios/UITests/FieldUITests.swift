@@ -892,7 +892,7 @@ final class FieldUITests: XCTestCase {
     }
 
     @MainActor
-    func testContinueLongNote() throws {
+    func testContinueLongNote() async throws {
         continueAfterFailure = false
         app.launch()
         XCTAssertTrue(app.buttons["Send code"].firstMatch.waitForExistence(timeout: 30))
@@ -927,6 +927,7 @@ final class FieldUITests: XCTestCase {
             capture(stage)
             let edge = keyboard.frame.minY
             print("DDPanel", stage, field.frame, "save", save.frame, "keyboard", edge)
+            print("DDPanel", stage, "caret", field.elementType.rawValue, hide.value as? String ?? "n/a")
             for item in [hide, close, save] {
                 if !item.isHittable || item.frame.height < 44 || item.frame.maxY > edge + 0.5 {
                     problems.append(stage + " " + item.label + " clipped")
@@ -965,6 +966,7 @@ final class FieldUITests: XCTestCase {
         tap("Note")
         keyboardUp()
         expectNote(note, "first")
+        try await Task.sleep(for: .milliseconds(450))
         inspect("02-restored")
         // Type into the current responder. Tapping the field would place the caret.
         app.typeText("42")
@@ -976,6 +978,7 @@ final class FieldUITests: XCTestCase {
         tap("Add note")
         keyboardUp()
         expectNote(note + "42", "again")
+        try await Task.sleep(for: .milliseconds(450))
         inspect("04-reopened")
         app.typeText("A")
         expectNote(note + "42A", "appended")
