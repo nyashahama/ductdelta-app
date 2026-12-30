@@ -14,6 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestPermissi
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
@@ -306,7 +308,18 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
         Copy(label, if (audio == null) OnSecondary else White, 17, true)
     }
     if (audio != null) Copy(VoiceStrings.recording(purpose.subject, elapsed, label), Ink, 16, true)
-    else if (interrupted) Alert(VoiceStrings.interrupted)
-    else if (take == null) Copy(purpose.hint, size = 15)
+    else if (interrupted) {
+        val notice = remember { BringIntoViewRequester() }
+        Box(Modifier.bringIntoViewRequester(notice).padding(bottom = 4.dp)) {
+            Alert(VoiceStrings.interrupted)
+        }
+        // A paused window can still report the old viewport. Reveal this notice
+        // once, without moving focus or pulling the user back on later visits.
+        LaunchedEffect(owner) {
+            owner.lifecycle.withResumed {}
+            withFrameNanos {}
+            notice.bringIntoView()
+        }
+    } else if (take == null) Copy(purpose.hint, size = 15)
     if (take != null) Action(VoiceStrings.cancel, false) { end(TakeEnd.CANCEL) }
 }
