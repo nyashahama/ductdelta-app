@@ -404,6 +404,12 @@ final class FieldUITests: XCTestCase {
         // one row for the commands and up to two lines for the position.
         XCTAssertLessThanOrEqual(position.frame.height, 104)
         XCTAssertEqual(position.frame.midX, screen.midX, accuracy: 1)
+        let previous = app.buttons["Previous photo"].firstMatch
+        let next = app.buttons["Next photo"].firstMatch
+        XCTAssertGreaterThanOrEqual(position.frame.minX, previous.frame.maxX)
+        XCTAssertLessThanOrEqual(position.frame.maxX, next.frame.minX)
+        checkPhotoArrow(previous, enabled: true)
+        checkPhotoArrow(next, enabled: false)
         var edge = screen.minX
         for label in ["Reset", "Zoom out", "Zoom in", "Done"] {
             let button = app.buttons[label].firstMatch

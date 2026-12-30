@@ -465,7 +465,7 @@ private struct ImageViewer: View {
                 } label: {
                     Text(MediaStrings.reset).fieldTapTarget(minWidth: 64)
                 }
-                Spacer()
+                Spacer(minLength: 0)
                 Button {
                     changeZoom(zoom / 1.5)
                 } label: {
@@ -478,9 +478,12 @@ private struct ImageViewer: View {
                     Image(systemName: "plus.magnifyingglass").fieldTapTarget()
                 }
                 .accessibilityLabel(MediaStrings.zoomIn)
-                Spacer()
+                Spacer(minLength: 0)
                 Button(action: close) { Text(CommonStrings.done).fieldTapTarget(minWidth: 64) }
-            }.padding(.horizontal, 12).foregroundStyle(.white)
+            }
+            .lineLimit(1).minimumScaleFactor(0.75)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+            .padding(.horizontal, 12).foregroundStyle(.white)
             GeometryReader { proxy in
                 let view = proxy.size
                 Image(uiImage: image).resizable().scaledToFit()
@@ -554,16 +557,24 @@ struct EvidenceViewer: View {
                 let label =
                     source.entries.count > 1
                     ? MediaStrings.title(source.title, index + 1, source.entries.count) : source.title
-                Text(label).font(.headline).frame(maxWidth: .infinity).multilineTextAlignment(.center)
-                    .onChange(of: index) { _, _ in
-                        UIAccessibility.post(notification: .pageScrolled, argument: label)
+                ViewThatFits(in: .horizontal) {
+                    Text(label).fixedSize()
+                    if source.entries.count > 1 {
+                        Text(MediaStrings.title(source.title, index + 1, source.entries.count, stacked: true))
+                            .lineLimit(2).minimumScaleFactor(0.75)
+                            .accessibilityLabel(label)
                     }
+                }
+                .font(.headline).frame(maxWidth: .infinity).multilineTextAlignment(.center)
+                .onChange(of: index) { _, _ in
+                    UIAccessibility.post(notification: .pageScrolled, argument: label)
+                }
                 if source.entries.count > 1 {
                     arrow("chevron.right", label: MediaStrings.next, enabled: index + 1 < source.entries.count) {
                         move(from: index, by: 1)
                     }
                 }
-            }.padding(8)
+            }.dynamicTypeSize(...DynamicTypeSize.accessibility3).padding(8)
         }.modifier(PhotoBackdrop())
     }
 }

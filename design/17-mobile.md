@@ -1283,7 +1283,10 @@ viewer. Open at the selected photo. Hold that order while the viewer is
 open, including during sync. On Android keep the viewer on the same
 photo when the phone turns or the text size changes. Refit the image to
 the available space. Apply this to draft photos too. Keep private previews
-in memory only for the open page. Previous and Next move one photo at a time.
+in memory only for the open page. At the largest iPhone text sizes
+keep the four controls in one row. When the caption needs a second
+line, keep the position together below the photo title. Announce the
+whole caption as one label. Previous and Next move one photo at a time.
 Ignore repeated taps from an earlier page. Stop at the first and last
 photos without wrapping. Keep the position centered between the two
 arrows. Dim the unavailable arrow at either end and expose its disabled
