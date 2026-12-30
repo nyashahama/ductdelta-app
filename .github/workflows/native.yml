@@ -43,10 +43,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: issue26, api: '26', target: default, mode: issue }
-          - { id: issue30, api: '30', target: default, mode: issue }
-          - { id: issue35, api: '35', target: default, mode: issue }
-          - { id: issue36, api: '36', target: default, mode: issue }
+          - { id: latest, api: '37.2', target: default, mode: stock, build: '17302827' }
+          - { id: large37, api: '37.2', target: google_apis_ps16k, mode: large, build: '17302827' }
+          - { id: large36, api: '36', target: google_apis_ps16k, mode: large, build: '17302827' }
+          - { id: gesture35, api: '35', target: default, mode: gesture, build: '' }
     runs-on: ubuntu-24.04
     concurrency:
       group: native-android-${{ matrix.id }}-${{ github.ref }}
@@ -69,6 +69,11 @@ jobs:
           target: ${{ matrix.target }}
           arch: x86_64
           profile: pixel_4
+          disk-size: 6144M
+          ram-size: 5120M
+          emulator-build: ${{ matrix.build }}
+          heap-size: 512M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: bash apps/native/checks/platform.sh ${{ matrix.mode }}
       - if: always()

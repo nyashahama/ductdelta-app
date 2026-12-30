@@ -19,6 +19,19 @@ def catalogue(folder, extension):
 
 
 class NativeMessagesTests(unittest.TestCase):
+    def test_visit_note_distinguishes_local_drafts_from_team_notes(self):
+        # A synced observation is in the office transcript. Calling it private
+        # can suggest only the author will see it.
+        for source, ext in ((IOS_MESSAGES, "swift"), (ANDROID_MESSAGES, "kt")):
+            with self.subTest(platform=ext):
+                labels = catalogue(source, ext)["VisitStrings"]
+                self.assertIn("team", labels["noteHint"].lower())
+                self.assertNotIn("private", labels["noteHint"].lower())
+                info = labels["noteInfo"].lower()
+                self.assertIn("phone", info)
+                self.assertIn("team", info)
+                self.assertIn("visit log", info)
+
     def test_shared_labels_match(self):
         swift = catalogue(IOS_MESSAGES, "swift")
         kotlin = catalogue(ANDROID_MESSAGES, "kt")
