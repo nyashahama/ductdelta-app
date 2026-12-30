@@ -167,8 +167,11 @@ fixture. Run them separately on disposable devices.
   emulators running API 26, 35 and 36 with animations disabled.
   On those three-button emulators the JDK 17 check in
   [AndroidBars.java](checks/AndroidBars.java) reads the original PNGs
-  for a work order, photos, menus and warnings. Each navigation icon
-  must retain a solid area with at least 3:1 contrast against its bar.
+  for a work order, photos, menus, warnings and the date picker. Each
+  navigation icon must retain a solid area with at least 3:1 contrast
+  against its bar. On API 35 and later the day tour also checks that
+  dialogs leave both system bar backgrounds light. This catches the
+  dimmed bar even if Android has already switched to light icons.
   The script clears the preview app, changes display and font settings and
   saves screenshots in `apps/native/android-shots/`. On the disposable
   API 35 emulator the tour also checks all three navigation buttons on the
