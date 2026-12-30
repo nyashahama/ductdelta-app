@@ -97,6 +97,29 @@ final class UnitlessPlanTests: XCTestCase {
         XCTAssertNil(try api.restore().drafts[route.draft])
     }
 
+    @MainActor func testSubmitRechecksTheSavedJob() async throws {
+        for change: Record in [
+            ["version": 3], ["assigned_to": "other"], ["asset_id": uuid7()], ["refused": true],
+            ["tenant_id": "other"], ["status": "closed"],
+        ] {
+            let api = ServiceStub()
+            let work = try api.restore()
+            api.request = { _, _ in
+                XCTFail("Sent against changed work")
+                return [:]
+            }
+            try work.store("/jobs/" + id, job.adding(change))
+            try work.saveDraft(route.draft, fields: body.adding(["_key": key]))
+            do {
+                try await work.submitPlan(route, body, key)
+                XCTFail("Cleared the follow-up")
+            } catch let error as ServiceError {
+                XCTAssertEqual(error.message, PlanStrings.checkJob)
+            }
+            XCTAssertEqual(try api.restore().drafts.obj(route.draft).str("_key"), key)
+        }
+    }
+
     func testMigratesExplicitNullKeepingTheOriginalRetryAndConflicts() throws {
         let plan: Record = ["version": 2, "asset": NSNull(), "key": key, "input": body]
         let items = try [plan, plan, plan.adding(["asset": ""]), plan.filter { $0.key != "asset" }].map { value in

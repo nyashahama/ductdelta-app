@@ -107,6 +107,20 @@ fun Workspace.planRoute(job: Record, id: String): Route? {
     return Route(Page.PLAN, id, planUnit(job) ?: return null, job.int("version"))
 }
 
+// Follow-up responses omit the session. Check the full work order again
+// at save time in case the visit was queued to end while the form was open.
+internal fun Workspace.planStillCurrent(route: Route, saved: Record): Boolean {
+    if (saved.length() == 0) return true
+    if (saved.id != route.id) return false
+    if (saved.int("version") >= route.version) return planRoute(saved, route.id) == route
+    // An older work order cannot override a fresh assignment. It can
+    // still identify the visit that has an unsent close or end.
+    val linked =
+        saved.str("asset_id") == route.context &&
+            visitWritable(saved, saved.obj("session"), profile.obj("user").id, emptyList())
+    return !linked || !jobView(saved, queue).flag("pending")
+}
+
 suspend fun Workspace.followUp(jobID: String, local: Record? = null): Record {
     val state =
         try {
@@ -119,21 +133,12 @@ suspend fun Workspace.followUp(jobID: String, local: Record? = null): Record {
     val pending = state.obj("pending")
     if (job.id != jobID || (pending.length() != 0 && pending.str("job_id") != jobID))
         throw ServiceError(0, PlanStrings.wrongJob)
-    // The follow-up omits the session. Use the matching visit only to check
-    // the queue, keeping the office job and promise intact for comparison.
     val saved = local ?: cached("/jobs/$jobID")
-    val user = profile.obj("user").id
-    val linked =
-        saved.id == jobID &&
-            saved.str("asset_id") == job.str("asset_id") &&
-            visitWritable(saved, saved.obj("session"), user, emptyList())
-    val blocked =
-        planRoute(job, jobID) == null ||
-            !planAccess(pending) ||
-            (saved.id == jobID && saved.int("version") > job.int("version")) ||
-            (linked && jobView(saved, queue).flag("pending"))
-    if (!blocked && local != null) recoverPlanRepair(local, state)
-    return if (blocked) state.adding(obj("blocked" to true)) else state
+    val route = planRoute(job, jobID)
+    if (route == null || !planAccess(pending) || !planStillCurrent(route, saved))
+        return state.adding(obj("blocked" to true))
+    if (local != null) recoverPlanRepair(local, state)
+    return state
 }
 
 fun FieldModel.recheckPlan(state: Record, copy: (String) -> Boolean) {

@@ -119,6 +119,32 @@ class UnitlessPlanTests {
     }
 
     @Test
+    fun submitRechecksTheSavedJob() = runBlocking {
+        for (change in
+            listOf(
+                obj("version" to 3),
+                obj("assigned_to" to "other"),
+                obj("asset_id" to uuid7()),
+                obj("refused" to true),
+                obj("tenant_id" to "other"),
+                obj("status" to "closed"),
+            )) {
+            val api = ServiceStub()
+            val work = api.restore()
+            api.request = { _, _ -> error("Sent against changed work") }
+            work.store("/jobs/$id", job.adding(change))
+            work.saveDraft(route.draft, body.adding(obj("_key" to key)))
+            try {
+                work.submitPlan(route, body, key)
+                fail("Cleared the follow-up")
+            } catch (error: ServiceError) {
+                assertEquals(PlanStrings.checkJob, error.message)
+            }
+            assertEquals(key, api.restore().drafts.obj(route.draft).str("_key"))
+        }
+    }
+
+    @Test
     fun migratesExplicitNullKeepingTheOriginalRetryAndConflicts() {
         val plan = obj("version" to 2, "asset" to JSONObject.NULL, "key" to key, "input" to body)
         val items =

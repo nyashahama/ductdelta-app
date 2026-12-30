@@ -49,12 +49,11 @@ extension Workspace {
             throw ServiceError(PlanStrings.review)
         }
         let source = Route(.repair, route.id, route.context, route.version)
+        let job = try cached(source.path)
+        guard planStillCurrent(route, job) else { throw ServiceError(PlanStrings.checkJob) }
         let form = drafts.obj(source.draft)
-        if !form.isEmpty {
-            let job = try cached(source.path)
-            if job.int("version") == source.version, let stamp = try planStamp(source, job, form, body) {
-                try saveDraft(source.draft, fields: form.adding([planMarker: stamp]))
-            }
+        if !form.isEmpty, job.int("version") == route.version, let stamp = try planStamp(source, job, form, body) {
+            try saveDraft(source.draft, fields: form.adding([planMarker: stamp]))
         }
         let receipt = try await request(route.path, method: "POST", body: body, key: key, version: route.version)
         guard planReceipt(receipt, route.id, route.context, route.version),

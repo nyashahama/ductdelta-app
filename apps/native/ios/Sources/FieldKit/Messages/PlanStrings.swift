@@ -33,7 +33,7 @@ enum PlanStrings {
     static let tomorrow = "Tomorrow"
     static let saveDraft = "Save draft"
     static let save = "Save follow-up"
-    static let checkJob = "Review the current work order before saving this follow-up."
+    static let checkJob = "Check Sync and the work order before saving this follow-up."
     static let selectOwner = "Select a reason and active owner."
     static let invalidDate = "Choose today or later, or enter eight digits, year first."
     static let requiredSummary = "a customer summary"

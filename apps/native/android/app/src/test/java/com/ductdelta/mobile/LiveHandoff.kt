@@ -83,6 +83,27 @@ internal suspend fun handoff(tech: Workspace, asset: String) {
     assertFalse(fields.has("accepted"))
     assertFalse(fields.has("result"))
     assertTrue(tech.queue.isEmpty())
+    // The plan response has no diagnosis. A queued end on its visit must
+    // still prevent a stale form from changing the office commitment.
+    val activePlan = tech.followUp(job, current)
+    val editing = requireNotNull(tech.planRoute(activePlan.obj("job"), job))
+    val edited = plan.adding(obj("summary" to "Call the customer first"))
+    val retry = uuid7()
+    tech.saveDraft(editing.draft, edited.adding(obj("_key" to retry)))
+    tech.enqueue(listOf(change(visit, "/sessions/$visit/abandon", obj("reason" to "wrong_asset"))))
+    val failure = runCatching { tech.submitPlan(editing, edited, retry) }.exceptionOrNull()
+    val unchanged = tech.get(path, false)
+    assertEquals(plan.str("summary"), unchanged.obj("pending").str("summary"))
+    assertEquals(editing.version, unchanged.obj("job").int("version"))
+    assertEquals(retry, tech.drafts.obj(editing.draft).str("_key"))
+    val retained = tech.drafts.obj(report.draft)
+    assertEquals(fields.length(), retained.length())
+    for (name in fields.keys()) assertEquals(fields.get(name), retained.get(name))
+    assertTrue(failure is ServiceError)
+    assertEquals(PlanStrings.checkJob, failure?.message)
+    tech.discard(visit)
+    tech.saveDraft(editing.draft, null)
+
     val help = "/sessions/$visit/help"
     val directory = tech.get(help, false)
     assertTrue(directory.flag("active"))

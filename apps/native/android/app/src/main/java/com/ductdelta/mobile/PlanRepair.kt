@@ -85,13 +85,13 @@ suspend fun Workspace.submitPlan(route: Route, body: Record, key: String) {
     )
         throw ServiceError(0, PlanStrings.review)
     val source = route.copy(page = Page.REPAIR)
+    val job = cached(source.path)
+    if (!planStillCurrent(route, job)) throw ServiceError(0, PlanStrings.checkJob)
     val form = drafts.obj(source.draft)
-    if (form.length() > 0) {
-        val job = cached(source.path)
-        if (job.int("version") == source.version)
-            planStamp(source, job, form, body)?.let { stamp ->
-                saveDraft(source.draft, form.adding(obj(planMarker to stamp)))
-            }
+    if (form.length() > 0 && job.int("version") == route.version) {
+        planStamp(source, job, form, body)?.let { stamp ->
+            saveDraft(source.draft, form.adding(obj(planMarker to stamp)))
+        }
     }
     val receipt = request(route.path, "POST", body, key, route.version)
     if (

@@ -38,7 +38,7 @@ object PlanStrings {
     const val tomorrow = "Tomorrow"
     const val saveDraft = "Save draft"
     const val save = "Save follow-up"
-    const val checkJob = "Review the current work order before saving this follow-up."
+    const val checkJob = "Check Sync and the work order before saving this follow-up."
     const val selectOwner = "Select a reason and active owner."
     const val invalidDate = "Choose today or later, or enter eight digits, year first."
     const val requiredSummary = "a customer summary"
