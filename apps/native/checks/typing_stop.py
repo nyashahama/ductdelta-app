@@ -12,20 +12,16 @@ def send(letter):
     shell("input text", letter)
 
 
-def typing():
+def typing(interrupt):
     stream = "airflowtest" * 6
-    began = time.monotonic()
-    previous = began
-    gaps = []
-    for letter in stream:
-        now = time.monotonic()
-        gaps.append(now - previous)
-        previous = now
-        send(letter)
-        wait = now + 0.082 - time.monotonic()
-        if wait > 0:
-            time.sleep(wait)
-    return stream, previous - began, max(gaps)
+    output = shell("am instrument -w -e interrupt", "yes" if interrupt else "no",
+                   "com.ductdelta.check.typing/.Typing")
+    print(output.strip())
+    result = re.search(r"metrics=(\d+)/(\d+)/(\d+)", output)
+    assert result and "INSTRUMENTATION_CODE: -1" in output, output
+    duration, gap, tail = [int(value) / 1000 for value in result.groups()]
+    print("Final event to stop or return", tail)
+    return stream, duration, max(gap,tail)
 
 
 def entered():
@@ -61,8 +57,7 @@ def check():
     find("Ventx")
     assert entered()=="Ventx"
     shot("01-ready")
-    stream, duration, gap = typing()
-    shell("am force-stop", package)
+    stream, duration, gap = typing(True)
     print("Interrupted", len(stream), "characters after", round(duration, 3), "seconds. Maximum gap", round(gap, 3))
     assert not shell("pidof", package, "|| true").strip()
     shell("am start -W -n", activity)
@@ -76,7 +71,7 @@ def check():
     print("Recovered", len(saved)-5, "characters beyond Ventx.", repr(saved))
     assert saved.startswith("Ventx") and ("Ventx" + stream).startswith(saved)
     # Repeat with a pause as a control. All 66 physical-key events must reach the same editor.
-    control, elapsed, gap2 = typing()
+    control, elapsed, gap2 = typing(False)
     time.sleep(0.65)
     assert saved + control == entered()
     print("Live control", len(control), "characters. Maximum gap", round(gap2,3))
