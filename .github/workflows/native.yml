@@ -43,8 +43,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: direct, api: '37.2', target: default, mode: stock }
-          - { id: direct16, api: '37.2', target: google_apis_ps16k, mode: large }
+          - { id: gestures35, api: '35', target: default, mode: gesture }
+          - { id: gestures36, api: '36', target: default, mode: gesture }
+          - { id: dim36, api: '36', target: google_apis_ps16k, mode: large }
+          - { id: dim37, api: '37.2', target: google_apis_ps16k, mode: large }
     runs-on: ubuntu-24.04
     concurrency:
       group: native-android-${{ matrix.id }}-${{ github.ref }}
