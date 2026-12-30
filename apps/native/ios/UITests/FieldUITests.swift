@@ -918,6 +918,7 @@ final class FieldUITests: XCTestCase {
         try await checkRestoredDay()
         findJob()
         tap("Continue visit")
+        XCTAssertTrue(app.staticTexts["Aero AR-48. Serial number A1452"].firstMatch.waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Enter reading"].waitForExistence(timeout: 30))
         // Return to the same assignment. A single tap in the empty trailing
         // padding must work just as the first tap in the center did.

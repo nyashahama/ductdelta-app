@@ -27,6 +27,22 @@ class UnitIdentityTests {
     }
 
     @Test
+    fun narrowVisitSeparatesTheModelAndSerialWithoutParsingEitherValue() {
+        val shown = visitUnit(unit.adding(obj("model_text" to "AR-48", "serial" to "A1452")))
+        assertEquals("AR-48 · S/N A1452", shown.caption)
+        assertEquals("AR-48\nS/N A1452", shown.stackedCaption)
+        assertEquals("Aurora Comfort AR-48. Serial number A1452", shown.spoken)
+        val marked = visitUnit(unit.adding(obj("model_text" to "A · B", "serial" to "12 · 34")))
+        assertEquals("A · B\nS/N 12 · 34", marked.stackedCaption)
+        val single =
+            listOf(obj(), obj("serial" to "09"), obj("model_text" to "C42"), unit.adding(obj("serial" to " ")))
+        for (asset in single) {
+            val identity = visitUnit(asset)
+            assertEquals(identity.caption, identity.stackedCaption)
+        }
+    }
+
+    @Test
     fun equipmentTitleNeedsOnlyTheSerial() {
         for (site in listOf(" ", " Aurora Comfort AR-48TC ")) {
             val asset = unit.adding(obj("site_name" to site))
@@ -68,6 +84,7 @@ class UnitIdentityTests {
         val long =
             visitUnit(unit.adding(obj("model_text" to model + "Y", "serial" to "0" + serial)))
         assertEquals("ABCDEFGHIJ🔧… · S/N …🔧01234567890", long.caption)
+        assertEquals("ABCDEFGHIJ🔧…\nS/N …🔧01234567890", long.stackedCaption)
         assertEquals("Aurora Comfort ${model}Y. Serial number 0$serial", long.spoken)
         assertEquals("Aurora Comfort ${model}Y", long.equipment)
         assertEquals("0$serial", long.serial)

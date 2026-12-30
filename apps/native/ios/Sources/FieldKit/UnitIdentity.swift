@@ -2,10 +2,13 @@ import Foundation
 
 struct UnitIdentity {
     let title: String
-    let caption: String
+    fileprivate let captionParts: [String]
     let spoken: String
     let equipment: String
     let serial: String
+
+    var caption: String { captionParts.joinedNonEmpty() }
+    var stackedCaption: String { captionParts.joinedNonEmpty("\n") }
 }
 
 /// The title is read separately. Reserve space beside the model for the serial
@@ -27,6 +30,6 @@ func visitUnit(_ asset: Record) -> UnitIdentity {
         label = String(label.unicodeScalars.prefix(limit - 1)) + "…"
     }
     let suffix = serial.unicodeScalars.count > 14 ? "…" + String(serial.unicodeScalars.suffix(12)) : serial
-    let caption = [label, suffix.isEmpty ? "" : UnitStrings.shortSerial(suffix)].joinedNonEmpty()
-    return UnitIdentity(title: title, caption: caption, spoken: spoken, equipment: equipment, serial: serial)
+    let parts = [label, suffix.isEmpty ? "" : UnitStrings.shortSerial(suffix)]
+    return UnitIdentity(title: title, captionParts: parts, spoken: spoken, equipment: equipment, serial: serial)
 }

@@ -815,6 +815,37 @@ def find_job():
             time.sleep(2)
 
 
+def check_visit_unit():
+    unit = "Aero AR-48. Serial number A1452"
+    find(unit)
+    if shell("getprop ro.build.version.sdk").strip() != "35":
+        return
+    scale = shell("settings get system font_scale").strip()
+    try:
+        # A narrow window at double text size cannot fit both identifiers.
+        shell("wm size 560x1136")
+        shell("wm density 320")
+        shell("settings put system font_scale 2.0")
+        time.sleep(2)
+        site = find("Civic Center")
+        label = find(unit)
+        shot("125-enlarged-visit")
+        left, top, right, bottom = map(int, re.findall(r"-?\d+", label.get("bounds")))
+        site_bottom = int(re.findall(r"-?\d+", site.get("bounds"))[3])
+        assert 0 <= left < right <= 560 and site_bottom <= top < bottom <= 1136
+        # At this density a single line is under 90 px and three exceed 200.
+        assert 90 < bottom - top <= 200, label.attrib
+    finally:
+        shell("wm size reset")
+        shell("wm density reset")
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale", scale)
+        time.sleep(2)
+    find(unit)
+
+
 def check_issue_exit(edited):
     if shell("getprop ro.build.version.sdk").strip() != "35":
         return
@@ -1271,6 +1302,7 @@ shot("02-day")
 cold_saved_day()
 find_job()
 tap("Continue visit",True)
+check_visit_unit()
 find("Enter reading",True)
 tap("View issue photo 1 of 2",True)
 find("Zoom in")
