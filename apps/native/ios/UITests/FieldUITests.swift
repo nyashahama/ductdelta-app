@@ -31,6 +31,23 @@ final class FieldUITests: XCTestCase {
         image.lifetime = .keepAlways
         add(image)
         print("DuctDelta captured", name)
+        let audit = """
+        01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 21 23 24 28 32 33 35 36 37 39 40 45 46 47 48 49 50 51 53 57 58 59 60 61 65 67 71 80 84 88 90 91 93 95 96 97 98 99 101 107 108 110 113 116 117 118 120 121 122 123 124 125 126
+        """
+        if let code = name.split(separator: "-").first, audit.split(separator: " ").contains(code) {
+            do {
+                try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .sufficientElementDescription, .textClipped]) { issue in
+                    // Inventory every issue for triage without ending the discovery pass on the first finding.
+                    // The product tests and their accessibility assertions run unchanged.
+                    let item = issue.element?.debugDescription ?? "(none)"
+                    print("DDAudit", name, issue.compactDescription, String(item.prefix(280)).replacingOccurrences(of: "\n", with: " "))
+                    return true
+                }
+                print("DDAudited", name)
+            } catch {
+                XCTFail("Accessibility inventory could not run on \(name) \(error)")
+            }
+        }
         if ["03-job", "23-zoom", "24-evidence"].contains(name) {
             checkPhotoStatusBar(shot, overPhoto: name != "03-job", screen: name)
         }

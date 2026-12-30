@@ -250,6 +250,24 @@ def shot(name):
     assert data.startswith(b"\x89PNG") and len(data)>5000
     (out/(name+".png")).write_bytes(data)
 
+    if name.partition("-")[0] in set("01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 21 23 24 28 32 33 35 36 37 39 40 45 46 47 48 49 50 51 53 57 58 59 60 61 65 67 71 80 84 88 90 91 93 95 96 97 98 99 101 107 108 110 113 116 117 118 120 121 122 123 124 125 126".split()):
+        assert os.getenv("GITHUB_ACTIONS") == "true" and package.endswith(".nativepreview")
+        density=int(re.findall(r"density: (\d+)",shell("wm density"))[-1])/160
+        nodes=app_nodes(screen().iter("node"))
+        info=[]
+        for node in nodes:
+            if node.get("clickable")!="true" and node.get("long-clickable")!="true":continue
+            bounds=tuple(map(int,re.findall(r"-?\d+",node.get("bounds"))))
+            x,y,x2,y2=bounds
+            label=" | ".join(dict.fromkeys(value for row in node.iter("node") for value in (row.get("content-desc"),row.get("text")) if value))
+            info.append(dict(label=label[:100],bounds=bounds,w=round((x2-x)/density,1),h=round((y2-y)/density,1),
+                             kind=node.get("class"),enabled=node.get("enabled")=="true",
+                             focusable=node.get("focusable")=="true"))
+        with (out/"touch-targets.jsonl").open("a") as f:
+            f.write(json.dumps(dict(id=name,targets=info,density=density))+"\n")
+        print("Touch audit", name, len(info), "targets",sum(min(x["w"],x["h"])<47 for x in info),"short",flush=True)
+
+
 
 def type_field(value, *, append=False):
     field = "android.widget.EditText"
