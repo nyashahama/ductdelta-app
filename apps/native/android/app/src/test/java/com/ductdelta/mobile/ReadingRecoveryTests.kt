@@ -41,22 +41,30 @@ class ReadingRecoveryTests {
         )
     }
 
+    // Compare nested fields and their types, independent of JSON key order.
+    private fun Record.fields(): Map<String, Any> =
+        keys().asSequence().associateWith { key ->
+            val value = get(key)
+            if (value is Record) value.fields() else value
+        }
+
     @Test
     fun refusalCountsOnceAcrossRestartAndDiscardRestoresExactEntry() = runBlocking {
         for (row in listOf(reading, skip)) {
+            // A timestamp may contain the exact digits of the local draft.
+            row.obj("body").put("client_created_at", "2026-12-30T00:58:20.004Z")
             val api = ServiceStub()
             val work = api.restore()
             work.saveDraft(key, digits)
-            val original = work.drafts.obj(key).toString()
+            val original = work.drafts.obj(key).fields()
+            val expected = row.fields()
             work.enqueue(listOf(row), if (row.id == reading.id) key else visit.draft)
             val pending = api.restore()
             assertEquals(1, pending.counts.waiting)
             assertEquals(0, pending.counts.drafts)
             api.request = { _, body ->
                 val sent = requireNotNull(body).rows("mutations").single()
-                assertEquals(row.keys().asSequence().toSet(), sent.keys().asSequence().toSet())
-                assertFalse(sent.toString().contains("20.00"))
-                assertFalse(sent.toString().contains("_saved_at"))
+                assertEquals(expected, sent.fields())
                 obj("results" to JSONArray().put(obj("id" to row.id, "status" to 409)))
             }
             pending.sync()
@@ -65,7 +73,7 @@ class ReadingRecoveryTests {
             assertEquals(0, refused.counts.drafts)
             assertTrue(api.restore("other").queue.isEmpty())
             api.restore().discard("v")
-            assertEquals(original, api.restore().drafts.obj(key).toString())
+            assertEquals(original, api.restore().drafts.obj(key).fields())
         }
     }
 
