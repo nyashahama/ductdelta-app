@@ -1,6 +1,10 @@
 package domain
 
-import "math"
+import (
+	"math"
+	"math/big"
+	"strconv"
+)
 
 // Unit is the unit in which a quantity was measured.
 type Unit string
@@ -189,6 +193,16 @@ func WithinExpected(reading Quantity, expected Expected) (*bool, error) {
 	if !finite(tolerance) || tolerance < 0 {
 		return nil, invalidField("expected.tolerance", "Tolerance must be finite and non-negative")
 	}
-	within := math.Abs(converted.Value-expected.Value) <= tolerance+1e-9
+	// Compare the decimals carried by the JSON numbers. Binary subtraction
+	// can put a reading exactly on the limit outside the band, or vice versa.
+	gap := new(big.Rat).Sub(readingDecimal(converted.Value), readingDecimal(expected.Value))
+	limit := new(big.Rat).Add(readingDecimal(tolerance), big.NewRat(1, 1_000_000_000))
+	within := gap.Abs(gap).Cmp(limit) <= 0
 	return &within, nil
+}
+
+// All three inputs to the comparison are already checked for finiteness.
+func readingDecimal(value float64) *big.Rat {
+	decimal, _ := new(big.Rat).SetString(strconv.FormatFloat(value, 'g', -1, 64))
+	return decimal
 }

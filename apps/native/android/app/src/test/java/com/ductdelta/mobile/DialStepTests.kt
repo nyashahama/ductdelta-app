@@ -22,6 +22,22 @@ class DialStepTests {
     }
 
     @Test
+    fun resistanceToleranceIncludesTheEndsWithoutWideningTheBand() {
+        fun verdict(target: Double, tolerance: Double, input: String): MeterVerdict {
+            val expected = obj("value" to target, "unit" to "ohm", "tolerance" to tolerance)
+            val reading = checkNotNull(specs.getValue("ohm").parse(input))
+            return checkNotNull(meterScale(expected, "ohm", reading)).verdict
+        }
+        assertEquals(MeterVerdict.WITHIN, verdict(9_000_000.01, 0.12, "9000000.13"))
+        assertEquals(MeterVerdict.OUTSIDE, verdict(9_000_000.01, 0.12, "9000000.13000001"))
+        assertEquals(MeterVerdict.WITHIN, verdict(9_000_000.05, 0.01, "9000000,04"))
+        assertEquals(MeterVerdict.WITHIN, verdict(1e12, 0.01, "999999999999.99"))
+        assertEquals(MeterVerdict.OUTSIDE, verdict(1e12, 0.119999, "999999999999.88"))
+        assertEquals(MeterVerdict.WITHIN, verdict(0.1, 0.000999999, "0.101"))
+        assertEquals(MeterVerdict.OUTSIDE, verdict(0.1, 0.000999998, "0.101"))
+    }
+
+    @Test
     fun readoutShowsTheCorrectionForTheDigitsOnScreen() {
         val spec = specs.getValue("degF")
         fun issue(raw: String) = spec.meterCorrection(raw, spec.parse(raw))

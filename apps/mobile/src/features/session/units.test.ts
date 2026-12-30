@@ -65,10 +65,29 @@ describe('expected value comparison', () => {
     expect(compareToExpected(26.1, 'VAC', expected)).toBe('above');
   });
 
+  it.each([
+    [9_000_000.01, 0.12, 9_000_000.13, 'within'],
+    [9_000_000.01, 0.12, 9_000_000.13000001, 'above'],
+    [9_000_000.05, 0.01, 9_000_000.04, 'within'],
+    [1e12, 0.01, 999_999_999_999.99, 'within'],
+    [1e12, 0.119999, 999_999_999_999.88, 'below'],
+    [0.1, 0.000999999, 0.101, 'within'],
+    [0.1, 0.000999998, 0.101, 'above'],
+  ] as const)('checks %s ± %s Ω against %s Ω', (value, tolerance, reading, status) => {
+    expect(compareToExpected(reading, 'ohm', { value, unit: 'ohm', tolerance })).toBe(status);
+  });
+
   it('says nothing without a tolerance or for another unit', () => {
     expect(compareToExpected(24, 'VAC', { value: 24, unit: 'VAC' })).toBeNull();
     expect(compareToExpected(24, 'VDC', expected)).toBeNull();
     expect(compareToExpected(24, 'VAC', null)).toBeNull();
+  });
+
+  it('withholds a verdict for an invalid comparison', () => {
+    expect(compareToExpected(NaN, 'VAC', expected)).toBeNull();
+    expect(compareToExpected(24, 'VAC', { ...expected, value: Infinity })).toBeNull();
+    expect(compareToExpected(24, 'VAC', { ...expected, tolerance: Infinity })).toBeNull();
+    expect(compareToExpected(24, 'VAC', { ...expected, tolerance: -1 })).toBeNull();
   });
 });
 
