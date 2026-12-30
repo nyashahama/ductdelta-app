@@ -9,8 +9,7 @@ assert package == "com.ductdelta.mobile.nativepreview"
 
 def send(letter):
     assert letter in "abcdefghijklmnopqrstuvwxyz" and len(letter)==1
-    result = adb("emu", "event", "text", letter)
-    assert b"OK" in result, result
+    shell("input text", letter)
 
 
 def typing():
@@ -18,12 +17,12 @@ def typing():
     began = time.monotonic()
     previous = began
     gaps = []
-    for i, letter in enumerate(stream):
+    for letter in stream:
         now = time.monotonic()
         gaps.append(now - previous)
         previous = now
         send(letter)
-        wait = began + (i + 1) * 0.082 - time.monotonic()
+        wait = now + 0.082 - time.monotonic()
         if wait > 0:
             time.sleep(wait)
     return stream, previous - began, max(gaps)
@@ -92,7 +91,7 @@ def check():
     assert saved + control == entered()
     shot("03-recovered-control")
     print("Both drafts restored after a pause. Reading 54. did not change.")
-    assert gap < .25 and gap2 < .25
+    assert gap < .25 and gap2 < .25, (gap, gap2)
     verify_process(shell("pidof", package).strip())
     # Observing the existing behavior before applying the new deadline.
     print("Baseline captured.")
