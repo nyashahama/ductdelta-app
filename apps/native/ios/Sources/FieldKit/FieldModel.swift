@@ -380,6 +380,7 @@ final class FieldModel {
         let opened = inputGeneration
         return { [self] text in
             guard opened == inputGeneration else { return }
+            if busy && (name == "email" || name == "code") { return }
             if name == "code" { enterCode(text) } else { set(name, text) }
         }
     }
@@ -464,6 +465,14 @@ final class FieldModel {
         reviewDraft = false
     }
 
+    func loginSubmit() -> () -> Void {
+        let opened = inputGeneration
+        return { [self] in
+            guard opened == inputGeneration else { return }
+            login()
+        }
+    }
+
     func login(resend: Bool = false) {
         perform { [self] in
             let email = field("email").lowercased()
@@ -478,6 +487,7 @@ final class FieldModel {
                 let failure = LoginFailure(issue, verifying: !code.isEmpty)
                 if failure.seconds > 0 { cooldown(email, failure.seconds, verifying: !code.isEmpty) }
                 if failure.rejected {
+                    inputGeneration += 1
                     fields["code"] = nil
                     focusRequest = "code"
                 }
@@ -486,6 +496,8 @@ final class FieldModel {
             }
             codeSent = code.isEmpty
             if codeSent {
+                // Sending or resending starts a new code entry, even for the same address.
+                inputGeneration += 1
                 cooldown(email, 30)
                 fields = ["email": email]
             } else {
@@ -889,6 +901,7 @@ final class FieldModel {
             return
         }
         if codeSent {
+            inputGeneration += 1
             codeSent = false
             fields = ["email": field("email")]
             focusRequest = ""
