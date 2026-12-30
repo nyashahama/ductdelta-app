@@ -182,14 +182,7 @@ fun FieldModel.Visit() {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (identity.caption.isNotEmpty())
-                Copy(
-                    identity.caption,
-                    Ink,
-                    15,
-                    true,
-                    Modifier.clearAndSetSemantics { contentDescription = identity.spoken },
-                )
+            VisitUnitCaption(identity)
             if (symptom.isNotBlank()) VisitSymptom(symptom, false)
         }
     } else {

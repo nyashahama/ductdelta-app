@@ -184,8 +184,13 @@ extension FieldScreen {
                     let identity = visitUnit(unit)
                     Text(identity.title).font(.custom("Geist-SemiBold", size: 20)).foregroundStyle(Color.ink)
                         .lineLimit(2).accessibilityAddTraits(.isHeader)
-                    if !identity.caption.isEmpty {
-                        copy(identity.caption, .ink, 15, true).accessibilityLabel(identity.spoken)
+                    let caption = identity.caption
+                    if !caption.isEmpty {
+                        ViewThatFits(in: .horizontal) {
+                            copy(caption, .ink, 15, true).fixedSize(horizontal: true, vertical: true)
+                            copy(identity.stackedCaption, .ink, 15, true)
+                        }
+                        .accessibilityLabel(identity.spoken)
                     }
                     if !symptom.isEmpty { VisitSymptom(text: symptom, inLog: false) }
                 }
