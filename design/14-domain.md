@@ -94,6 +94,9 @@ rounded to 1 decimal place (2 for `inWC`).
 2. Convert `reading.Value` into `expected.Unit` (for temperature tolerances, `ΔdegF = ΔdegC * 9/5`).
 3. If `expected.Tolerance == nil`, comparison is informational only (`WithinExpected = nil`).
 4. Otherwise `WithinExpected = |converted - expected.Value| <= *expected.Tolerance + 1e-9`.
+   Compare the shortest round-trip decimal forms of the three numbers after unit conversion.
+   Keep both ends inclusive without rounding to the display precision. For example,
+   `9000000.13 Ω` is within `9000000.01 ± 0.12 Ω` and `9000000.13000001 Ω` is above it.
 
 ### Physical sanity bounds (`confirmed_out_of_range`)
 

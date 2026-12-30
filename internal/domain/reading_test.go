@@ -88,6 +88,28 @@ func TestReadingWithinExpected(t *testing.T) {
 	}
 }
 
+func TestResistanceToleranceEndpoints(t *testing.T) {
+	for _, tc := range []struct {
+		target, tolerance, reading float64
+		within                     bool
+	}{
+		{9_000_000.01, 0.12, 9_000_000.13, true},
+		{9_000_000.01, 0.12, 9_000_000.13000001, false},
+		{9_000_000.05, 0.01, 9_000_000.04, true},
+		{1e12, 0.01, 999_999_999_999.99, true},
+		{1e12, 0.119999, 999_999_999_999.88, false},
+		{0.1, 0.000999999, 0.101, true},
+		{0.1, 0.000999998, 0.101, false},
+	} {
+		expected := Expected{Value: tc.target, Unit: Ohm, Tolerance: &tc.tolerance}
+		got, err := WithinExpected(Quantity{Value: tc.reading, Unit: Ohm}, expected)
+		if err != nil || got == nil || *got != tc.within {
+			t.Errorf("%g Ω against %g ± %g Ω, want within=%t, err=%v",
+				tc.reading, tc.target, tc.tolerance, tc.within, err)
+		}
+	}
+}
+
 func TestDisplayReading(t *testing.T) {
 	for _, tc := range []struct {
 		input  Quantity
