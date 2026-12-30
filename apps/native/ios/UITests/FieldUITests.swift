@@ -452,6 +452,33 @@ final class FieldUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Reset"].firstMatch.isEnabled)
         tap("Done")
         tap("Back")
+        checkPhotoSources()
+    }
+
+    private func checkPhotoSources() {
+        // The white margin scrolls the visit even beside the text editor.
+        let header = touchTarget("Visit log").frame
+        let camera = app.buttons["Take photo"].firstMatch
+        let album = app.buttons["Choose photo"].firstMatch
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.76))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.39))
+        for _ in 0..<18 {
+            if camera.exists, album.exists, camera.isHittable, album.isHittable,
+                camera.frame.minY >= header.maxY, album.frame.maxY <= app.frame.maxY
+            {
+                break
+            }
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.2)
+        }
+        let first = touchTarget("Take photo").frame
+        let second = touchTarget("Choose photo").frame
+        capture("126-photo-sources")
+        XCTAssertGreaterThanOrEqual(first.minY, header.maxY)
+        XCTAssertGreaterThanOrEqual(second.minY, first.maxY + 7)
+        XCTAssertLessThanOrEqual(second.maxY, app.frame.maxY)
+        XCTAssertEqual(first.minX, second.minX, accuracy: 1)
+        XCTAssertEqual(first.maxX, second.maxX, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(first.width, app.frame.width - 80)
     }
 
     private func findJob() {

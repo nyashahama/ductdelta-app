@@ -218,6 +218,11 @@ fit on a line and the photo number stays with its total. Zoom in five
 times to reach the limit. Zoom out once and reset to fit the whole photo.
 Only controls that can change the zoom should be enabled.
 
+Capture 126 shows Take photo and Choose photo on the visit at the largest
+iPhone text size and on the 320 dp Android issue form at 200%. Both
+buttons should fill their own row, camera first, with whole words. Compare
+with the same actions at standard size in capture 21.
+
 During the offline restart both walkthroughs open the saved Specifications
 and Fault codes rows, follow Next page between the two warnings, and
 check that Back restores the selected row without scrolling. Captures 90

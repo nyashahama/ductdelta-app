@@ -2217,6 +2217,9 @@ A late shot counts if the technician waits. Cancelling restarts the camera
 with the torch off and keeps earlier photos. Remove late files from the
 cancelled shot without applying them to another capture. Until the shot
 finishes or is cancelled, disable the shutter and photo picker.
+Keep Take photo before Choose photo. When the two labels need more room,
+give each button its own full row. Allow the words to wrap at the largest
+text sizes without splitting a word or shrinking the type.
 For a fault photo, explain that the technician can take or choose a picture
 of the problem. Reserve the equipment label explanation for a nameplate.
 Open any fault thumbnail to inspect the full photo before sending it. Use
