@@ -407,17 +407,12 @@ def check_landscape_day(banner):
     scale = shell("settings get system font_scale").strip()
     rotation = shell("wm user-rotation").strip()
     assert re.fullmatch(r"free|lock [0-3]", rotation), rotation
-    try:
-        shell("wm size 640x1136")
-        shell("wm density 320")
-        shell("settings put system font_scale 2.0")
-        shell("wm user-rotation lock 1")
-        time.sleep(2)
+
+    def check_actions(height):
         find(banner, action=True)
         for _ in range(6):
             nodes = find("Continue visit", action=True, snapshot=True)
-            if day_rail(nodes, 320):
-                shot("93-landscape-day")
+            if day_rail(nodes, 320, height=height):
                 return
             time.sleep(0.5)
         shot("failed")
@@ -428,6 +423,20 @@ def check_landscape_day(banner):
                       {key: node.get(key) for key in flags},
                       [n.get("text") for n in node.iter("node") if n.get("text")])
         raise AssertionError("Expected a side rail, room to read Day and a pinned visit")
+
+    try:
+        shell("wm size 640x1136")
+        shell("wm density 320")
+        shell("settings put system font_scale 2.0")
+        shell("wm user-rotation lock 1")
+        time.sleep(2)
+        check_actions(640)
+        shot("93-landscape-day")
+        if shell("settings get secure navigation_mode").strip() == "0":
+            # Three buttons sit at the side. Take 24 dp off the height to
+            # exercise the same vertical budget as the bottom gesture bar.
+            shell("wm size 592x1136")
+            check_actions(592)
     finally:
         shell("wm user-rotation", rotation)
         shell("wm size reset")
@@ -603,6 +612,15 @@ def compact_meter(offline=None):
             find("54.")
             tap("Delete last digit")
             find("54")
+            short = None
+            if shell("settings get secure navigation_mode").strip() in ("0", "null"):
+                # Three buttons sit at the side. Remove 24 dp of height
+                # to give both columns the space left by a gesture bar.
+                shell("wm size 592x1136")
+                time.sleep(2)
+                short = check_meter_targets(find("54", snapshot=True), offline)
+                assert short["Save reading"][2] < short["1"][0]
+                assert max(bottom for _, _, _, bottom in short.values()) <= 592
         finally:
             shell("wm user-rotation", rotation)
 
@@ -616,7 +634,7 @@ def compact_meter(offline=None):
         shell("wm density reset")
         time.sleep(2)
     find("54")
-    return small, wide, medium, enlarged
+    return small, wide, short, medium, enlarged
 
 
 def compact_note_bounds(shot_name, landscape):
@@ -1068,11 +1086,15 @@ def check_microphone_denial():
     else:
         shot("failed")
         raise AssertionError("Missing system microphone permission prompt")
-    find("Microphone access is off. You can type instead.",True)
-    find("Open Settings",True,action=True)
-    find("Continue without voice",True,action=True)
+    # Check both choices in the same viewport before a swipe can expose them.
+    find("Microphone access is off. You can type instead.")
+    actions = ("Open Settings", "Continue without voice")
+    visible = find(actions[1], action=True, snapshot=True)
+    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
+    targets = touch_targets(visible, density, actions)
+    assert len(targets) == 2, targets
     shot("84-voice-denied")
-    tap("Continue without voice")
+    tap(actions[1])
     find("Record symptom")
     assert find("android.widget.EditText").get("text") == "Freezer temperature rising"
 
@@ -1411,9 +1433,18 @@ targets = touch_targets(find(actions[1], action=True, snapshot=True), density, a
 shot("01-login")
 assert set(targets) == set(actions), targets
 reopen_field("alex")
-type_field("@example.test",append=True)
+type_field("@example.tes",append=True)
 tap("Send code",True)
 find("Verify & sign in")
+type_field("12")
+tap("Change email",True)
+address = find("android.widget.EditText",action=True)
+assert address.get("text") == "alex@example.tes"
+type_field("t",append=True)
+tap("Send code",True)
+find("Verify & sign in")
+find("alex@example.test")
+assert find("android.widget.EditText",action=True).get("text") in ("", "6 digits")
 reopen_field("654")
 tap("android.widget.EditText")
 shell("input keyevent KEYCODE_MOVE_END")

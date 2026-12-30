@@ -181,8 +181,14 @@ final class FieldUITests: XCTestCase {
         deny.tap()
         let warning = app.staticTexts["Microphone access is off. You can type instead."].firstMatch
         XCTAssertTrue(warning.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["Open Settings"].firstMatch.exists)
-        ready(app.buttons["Continue without voice"].firstMatch, "Continue without voice")
+        // ready() scrolls. Both choices must be usable without that help.
+        for label in ["Open Settings", "Continue without voice"] {
+            let button = app.buttons[label].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 10), label)
+            XCTAssertTrue(button.isHittable && button.isEnabled, label)
+            XCTAssertTrue(app.frame.contains(button.frame), label)
+            XCTAssertGreaterThanOrEqual(button.frame.height, minimumTouchExtent, label)
+        }
         capture("84-voice-denied")
         tap("Continue without voice")
         XCTAssertTrue(app.buttons["Record symptom"].firstMatch.waitForExistence(timeout: 10))
@@ -603,6 +609,17 @@ final class FieldUITests: XCTestCase {
         tap("Add note")
         let observation = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
         ready(observation, "Observation")
+        // On reopening a draft, check Save before scrolling or hiding
+        // the keyboard. Hardware keyboards leave the whole screen free.
+        let keyboard = app.keyboards.firstMatch
+        let window = app.frame
+        let panel = keyboard.waitForExistence(timeout: 5) ? window.intersection(keyboard.frame) : .null
+        let save = app.buttons["visit-note-save"].firstMatch
+        let frame = save.frame
+        XCTAssertTrue(save.isHittable)
+        XCTAssertGreaterThanOrEqual(frame.height, minimumTouchExtent)
+        XCTAssertLessThanOrEqual(observation.frame.maxY, frame.minY + 0.5)
+        XCTAssertLessThanOrEqual(frame.maxY, (panel.isEmpty ? window.maxY : panel.minY) + 0.5)
         XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 10))
         expectNote("Vent")
         observation.typeText(" checked")
@@ -698,7 +715,8 @@ final class FieldUITests: XCTestCase {
     @MainActor
     private func checkSavedPages() async throws {
         for (id, title, number) in [("page", "Specifications", 3), ("fault", "Fault codes", 4)] {
-            let row = reveal("reference-" + id)
+            let identifier = "reference-" + id
+            let row = reveal(identifier)
             ready(row, title)
             XCTAssertTrue(row.label.contains(title))
             XCTAssertTrue(row.label.contains("Page \(number)"))
@@ -720,16 +738,25 @@ final class FieldUITests: XCTestCase {
             XCTAssertTrue(caution.waitForExistence(timeout: 15))
             tap("Back")
             // No swipe on return. Even after Next page, restore the row originally chosen.
+            // Read both frames from the same instant. Five separate queries can
+            // exhaust the wait on a busy simulator even when the row is visible.
             let list = app.scrollViews.firstMatch
             let returned = XCTNSPredicateExpectation(
                 predicate: NSPredicate { object, _ in
-                    guard let row = object as? XCUIElement, row.exists, row.isHittable, list.exists else {
+                    guard let scroll = object as? XCUIElement, let view = try? scroll.snapshot() else {
                         return false
                     }
-                    let frame = row.frame
-                    let viewport = list.frame
-                    return frame.minY >= viewport.minY - 1 && frame.maxY <= viewport.maxY + 1
-                }, object: app.buttons["reference-" + id].firstMatch)
+                    var pending = view.children
+                    while let item = pending.popLast() {
+                        if item.elementType == .button && item.identifier == identifier {
+                            let frame = item.frame
+                            return !frame.isEmpty && frame.minY >= view.frame.minY - 1
+                                && frame.maxY <= view.frame.maxY + 1 && row.isHittable
+                        }
+                        pending.append(contentsOf: item.children)
+                    }
+                    return false
+                }, object: list)
             await fulfillment(of: [returned], timeout: 15)
             capture(number == 3 ? "90-specifications" : "91-fault-codes")
         }
@@ -886,9 +913,23 @@ final class FieldUITests: XCTestCase {
             XCTAssertLessThanOrEqual(privacy.frame.maxY, app.frame.maxY - 4)
         }
         type("email", "alex@example.test")
+        let workEmail = app.textFields["email"].firstMatch
+        focus(workEmail, "Work email", at: true)
+        workEmail.typeText(XCUIKeyboardKey.delete.rawValue)
+        tap("dismiss-keyboard")
+        tap("Send code")
+        type("code", "12")
+        tap("Change email")
+        focus(workEmail, "Work email", at: true)
+        XCTAssertEqual(workEmail.value as? String, "alex@example.tes")
+        workEmail.typeText("t")
+        tap("dismiss-keyboard")
         tap("Send code")
         let code = app.textFields["code"].firstMatch
         focus(code, "Email code")
+        XCTAssertTrue(app.staticTexts["alex@example.test"].exists)
+        let fresh = code.value as? String ?? ""
+        XCTAssertTrue(fresh.isEmpty || fresh == code.placeholderValue)
         code.typeText("654321")
         let warning = app.staticTexts.matching(
             NSPredicate(

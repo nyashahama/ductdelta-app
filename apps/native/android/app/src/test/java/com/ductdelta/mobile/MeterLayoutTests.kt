@@ -46,12 +46,18 @@ class MeterLayoutTests {
                 assertTrue(pad >= 3 * 64 + 2 * 6)
                 val keys = 4 * layout.keyHeight + 3 * layout.keyGap
                 assertTrue(4 + keys + layout.bottom <= height)
+                // Check the taller of the two columns. At 320 dp, gesture
+                // navigation leaves only 272 dp after both system bars.
+                val panelHeight = 2 * 6 + 22 + 50 + 21 + 2 * layout.rangeLine + 4 * layout.readoutGap
+                val saveBottom = 4 + panelHeight + 48 + 60 + 2 * layout.sectionGap
+                assertTrue("Save ends at $saveBottom dp in $height dp", saveBottom + layout.bottom <= height)
             }
         }
     }
 
     @Test
     fun aNarrowWindowOrEnoughHeightKeepsTheStackedKeypad() {
+        assertEquals(5, MeterLayout(296f, 1f, 520f).readoutGap)
         assertFalse(MeterLayout(296f, 1f, 519f).sideBySide)
         assertFalse(MeterLayout(496f, 1f, 720f).sideBySide)
         assertTrue(MeterLayout(296f, 2f, 520f).sideBySide)

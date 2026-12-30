@@ -3,6 +3,17 @@ package com.ductdelta.mobile
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 
+internal enum class NoteLayout { STACK, COLUMNS, ROW }
+
+// Available dp after system bars and keyboard. Two 48 dp targets,
+// a 4 dp gap and 2 dp at each edge require 104 dp in a column.
+internal fun noteLayout(typing: Boolean, width: Float, height: Float) =
+    when {
+        !typing || width < 480f || height >= 224f -> NoteLayout.STACK
+        height < 104f -> NoteLayout.ROW
+        else -> NoteLayout.COLUMNS
+    }
+
 class VisitText(value: String) {
     val text = value.trim()
     val problem =

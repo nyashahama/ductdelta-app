@@ -22,7 +22,9 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -97,23 +99,25 @@ internal fun FieldModel.VisitNotePage(target: VisitTools, close: () -> Unit) {
         }
         val line = with(LocalDensity.current) { 23.sp.toDp() }
         val large = line > 27.dp
-        // On a short screen the keyboard may leave only 110 dp. Stack Close
-        // above the action beside the field. Keep the field composed in the
-        // same place so rotation retains the keyboard and selection.
-        val sideBySide = typing && maxHeight < 224.dp && maxWidth >= 480.dp
+        // Keep the field in the same place in the composition when rotating.
+        // A gesture keyboard can leave room for just one row of controls.
+        val layout = noteLayout(typing, maxWidth.value, maxHeight.value)
+        val sideBySide = layout != NoteLayout.STACK
+        val singleRow = layout == NoteLayout.ROW
         val compact = typing && (large || sideBySide)
         val lines =
             if (sideBySide) ((maxHeight - 52.dp) / line).toInt().coerceIn(1, 5)
             else ((maxHeight - 200.dp) / line).toInt().coerceIn(2, 7)
+        val closeButton: @Composable () -> Unit = {
+            IconButton(dismiss) { Icon(Icons.Default.Close, VisitStrings.closeNote, tint = Ink) }
+        }
         val header: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                     if (compact && draftWriteFailed) DraftWarning(compact = sideBySide)
                     else Heading(VisitStrings.note, 22)
                 }
-                IconButton(dismiss) {
-                    Icon(Icons.Default.Close, VisitStrings.closeNote, tint = Ink)
-                }
+                closeButton()
             }
         }
         val actions: @Composable () -> Unit = {
@@ -122,6 +126,7 @@ internal fun FieldModel.VisitNotePage(target: VisitTools, close: () -> Unit) {
                 else if (!compact) DraftWarning()
                 Action(
                     CommonStrings.retryDraft,
+                    icon = if (singleRow) Icons.Default.Warning else null,
                     enabled = !busy,
                     shortLabel = if (typing) CommonStrings.retrySaving else null,
                 ) {
@@ -157,21 +162,35 @@ internal fun FieldModel.VisitNotePage(target: VisitTools, close: () -> Unit) {
                 if (!sideBySide) header()
                 OutlinedTextField(
                     state = editor,
-                    modifier = Modifier.fillMaxWidth().focusRequester(requester),
-                    label = { Copy(VisitStrings.observation) },
+                    modifier = Modifier.fillMaxWidth().focusRequester(requester).semantics {
+                        if (singleRow) {
+                            contentDescription = VisitStrings.observation
+                            if (draftWriteFailed) {
+                                error(DraftStrings.noSpace)
+                                liveRegion = LiveRegionMode.Polite
+                            }
+                        }
+                    },
+                    label = if (singleRow) null else ({ Copy(VisitStrings.observation) }),
+                    contentPadding =
+                        if (singleRow) PaddingValues(horizontal = 12.dp, vertical = 2.dp)
+                        else OutlinedTextFieldDefaults.contentPaddingWithLabel(),
                     placeholder = { Copy(VisitStrings.noteHint) },
                     lineLimits =
                         if (typing) TextFieldLineLimits.MultiLine(minOf(3, lines), lines)
                         else TextFieldLineLimits.MultiLine(3, 7),
                     shape = rounded,
-                    isError = entry.problem.isNotEmpty(),
+                    isError = entry.problem.isNotEmpty() || (singleRow && draftWriteFailed),
                     textStyle =
                         TextStyle(color = Ink, fontFamily = Face, fontSize = 17.sp, lineHeight = 23.sp),
                 )
                 if (entry.problem.isNotEmpty()) Alert(entry.problem, true)
                 if (!sideBySide) actions()
             }
-            if (sideBySide) {
+            if (singleRow) {
+                Box(Modifier.width(if (large) 248.dp else 168.dp)) { actions() }
+                closeButton()
+            } else if (sideBySide) {
                 Column(
                     Modifier.width(if (large) 264.dp else 196.dp),
                     verticalArrangement = Arrangement.spacedBy(gap),

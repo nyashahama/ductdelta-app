@@ -21,6 +21,15 @@ import androidx.compose.ui.unit.*
 internal fun useNavigationRail(width: Float, height: Float): Boolean =
     width >= 456f && height < 400f
 
+// Allow for the offline banner before connectivity changes. The date and
+// job picker each need a 48 dp target above the pinned 60 dp action.
+internal fun tightDaySpacing(height: Float, titleLine: Float): Boolean {
+    val header = 56f + 48f + 12f
+    val rows = 48f + maxOf(48f, titleLine)
+    val dock = 60f + 2 * 6f
+    return height < header + rows + dock
+}
+
 // Keep Review safety stop fixed. When the remaining list cannot fit the
 // warning, scroll the header with Day instead. Measure inside system bars.
 // The estimate allows for a transient progress line and rounded row heights.

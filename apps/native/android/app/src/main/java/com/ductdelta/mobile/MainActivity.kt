@@ -145,13 +145,16 @@ private fun FieldModel.FieldApp() {
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val window = LocalWindowInfo.current.containerSize
     val bars = WindowInsets.systemBars
+    val usableHeight =
+        with(LocalDensity.current) {
+            (window.height - bars.getTop(this) - bars.getBottom(this)).toDp().value
+        }
+    val tightDay =
+        tabs && page == Page.DAY &&
+            tightDaySpacing(usableHeight, with(LocalDensity.current) { 35.sp.toDp().value })
     val inList =
-        tabs &&
-            !typing &&
-            with(LocalDensity.current) {
-                val available = window.height - bars.getTop(this) - bars.getBottom(this)
-                scrollDayShortcut(page, available.toDp().value, 17.sp.toDp().value)
-            }
+        tabs && !typing &&
+            scrollDayShortcut(page, usableHeight, with(LocalDensity.current) { 17.sp.toDp().value })
     val signIn =
         with(LocalDensity.current) {
             SignInInsets(
@@ -404,7 +407,12 @@ private fun FieldModel.FieldApp() {
                     .verticalScroll(scroll)
             ) {
                 if (scrollHeader) header()
-                val top = if (typing || page == Page.READING) 4.dp else 12.dp
+                val top =
+                    when {
+                        tightDay -> 2.dp
+                        typing || page == Page.READING -> 4.dp
+                        else -> 12.dp
+                    }
                 val bottom = meter?.bottom?.dp ?: 24.dp
                 val gap =
                     when {
@@ -511,7 +519,7 @@ private fun FieldModel.FieldApp() {
             } else if (report) ReportFooter(typing, brief, tight)
             else if (page == Page.START) StartFooter(brief, tight)
         }
-        if (tabs && !typing && !inList) DayDock()
+        if (tabs && !typing && !inList) DayDock(tight = tightDay)
     }
     if (writing != null) VisitNotePage(writing) { note = null }
 }
@@ -623,7 +631,7 @@ private fun FieldModel.LoginFields(
         }
         Action(
             if (resendSeconds > 0) CommonStrings.retryIn(resendSeconds) else SignInStrings.send,
-            enabled = !busy && resendSeconds == 0 && field("email").isNotBlank(),
+            enabled = !busy && resendSeconds == 0 && signInInput.address.isNotEmpty(),
         ) {
             login()
         }
@@ -641,9 +649,14 @@ private fun FieldModel.LoginFields(
                         tint = Blue,
                     )
                 }
-            Copy(field("email"), Ink, 17, true)
+            Copy(signInInput.address, Ink, 17, true)
         }
-        Input("code", SignInStrings.code, SignInStrings.length) { login() }
+        Input(
+            "code",
+            SignInStrings.code,
+            SignInStrings.length,
+            onDone = inputEdits.onSubmit { login() },
+        )
         if (error.isNotEmpty()) Alert(layout.feedback(error), true)
         else Copy(layout.expiry, Muted, 15)
         if (layout.showVerify)
