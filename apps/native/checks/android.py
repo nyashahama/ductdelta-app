@@ -500,21 +500,40 @@ def check_saved_pages():
             time.sleep(2)
 
 
+def check_meter_targets(nodes):
+    # Both display profiles below use 320 dpi, two pixels per dp. A partially
+    # clipped Save button can still expose its complete label and accept taps.
+    required = {key: 64 for key in "123456789±0."}
+    required["Save reading"] = 60
+    for node in app_nodes(nodes):
+        if node.get("clickable") != "true":
+            continue
+        for child in node.iter("node"):
+            label = child.get("text")
+            if label in required:
+                left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
+                visible = min(right - left, bottom - top)
+                assert visible >= 2 * required[label], f"{label}: only {visible / 2} dp visible"
+                del required[label]
+    assert not required, f"Missing meter controls: {list(required)}"
+
+
 def compact_meter():
-    # 320 × 568 dp including the system bars. Check the actual visible
+    # 320 × 568 and 360 × 640 dp including the bars. Check the visible
     # accessibility tree before any swipe can hide the readout.
+    def capture(name):
+        find("54")
+        nodes = find("Save reading", action=True, snapshot=True)
+        shot(name)
+        check_meter_targets(nodes)
+        assert any(n.get("text") == "54" for n in nodes)
+        assert any(n.get("content-desc") == "Back" for n in nodes)
+
     try:
         shell("wm size 640x1136")
         shell("wm density 320")
         time.sleep(2)
-        find("54")
-        find("Save reading",action=True)
-        nodes = list(screen().iter("node"))
-        shot("40-compact-meter")
-        visible = {n.get("text") for n in nodes}
-        missing = {"54", "Save reading", *"123456789±0."} - visible
-        assert not missing, f"Keypad clipped on compact Android: {missing}"
-        assert any(n.get("content-desc") == "Back" for n in nodes)
+        capture("40-compact-meter")
         key = find("4", action=True).get("bounds")
         tap("°C")
         find("Expected 12.778 ± 1.667 °C")
@@ -524,6 +543,11 @@ def compact_meter():
         tap("°F")
         find("Expected 55 ± 3 °F")
         assert find("4", action=True).get("bounds") == key
+
+        # This intermediate size used to restore the toolbar too soon.
+        shell("wm size 720x1280")
+        time.sleep(2)
+        capture("112-meter-360")
     finally:
         shell("wm size reset")
         shell("wm density reset")
