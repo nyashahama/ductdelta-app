@@ -70,10 +70,15 @@ struct Photo: View {
 
     var body: some View {
         let scope = PhotoScope(epoch: m.workspace.epoch, route: m.route, purpose: purpose)
-        HStack(spacing: 8) {
-            action(MediaStrings.capture, primary: false) { launch(scope, .camera) }
-            action(MediaStrings.choose, primary: false) { launch(scope, .album) }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { sources(scope) }
+            VStack(spacing: 8) { sources(scope) }
         }.disabled(m.photo.pending)
+    }
+
+    @ViewBuilder private func sources(_ scope: PhotoScope) -> some View {
+        action(MediaStrings.capture, primary: false) { launch(scope, .camera) }
+        action(MediaStrings.choose, primary: false) { launch(scope, .album) }
     }
 }
 

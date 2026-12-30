@@ -234,16 +234,24 @@ fun FieldModel.PhotoHost(content: @Composable () -> Unit) {
     key(token) { PhotoDialog(review, token, scope) }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FieldModel.Photo(purpose: PhotoPurpose) {
     val launchers = LocalPhotoLaunchers.current
     val scope = PhotoScope(workspace.epoch, route, purpose)
     val ready = !busy && !photo.pending
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.weight(1f)) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // Reserve the whole label when deciding whether to wrap. Weight
+        // then shares the line evenly, or fills it for a single button.
+        val button = Modifier.weight(1f).width(IntrinsicSize.Max)
+        Box(button) {
             Action(MediaStrings.capture, false, enabled = ready) { launchers.open(scope, true) }
         }
-        Box(Modifier.weight(1f)) {
+        Box(button) {
             Action(MediaStrings.choose, false, enabled = ready) { launchers.open(scope, false) }
         }
     }
