@@ -40,8 +40,9 @@ private struct VisitNoteSheet: View {
                             .accessibilityLabel(DraftStrings.noSpace)
                     } else {
                         ViewThatFits(in: .horizontal) {
-                            heading(VisitStrings.note).fixedSize(horizontal: true, vertical: false)
-                            heading(VisitStrings.noteTitle).accessibilityLabel(VisitStrings.note)
+                            heading(layout.title, layout.showsNoteInfo ? 23 : 20)
+                                .fixedSize(horizontal: true, vertical: false)
+                            heading(VisitStrings.noteTitle).accessibilityLabel(layout.title)
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
                     if focused {
@@ -91,8 +92,10 @@ private struct VisitNoteSheet: View {
                         focused = false
                         m.saveNote(input.target)
                         dismiss()
-                    }.accessibilityIdentifier("visit-note-save")
-                    copy(VisitStrings.noteInfo, .muted, 15)
+                    }
+                    .accessibilityIdentifier("visit-note-save")
+                    .accessibilityHint(layout.showsNoteInfo ? "" : VisitStrings.noteInfo)
+                    if layout.showsNoteInfo { copy(VisitStrings.noteInfo, .muted, 15) }
                 }
             }
             .padding(.horizontal, layout.compact ? 16 : 20)
