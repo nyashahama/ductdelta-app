@@ -269,8 +269,9 @@ two digits and save 54 °F after reopening the keypad. The service
 checks the submitted value.
 
 Both tours start a note from the toolbar, close it and continue typing
-from More actions without moving the cursor. Android checks Save note
-above the keyboard and confirms that Close hides the keyboard. After
+from More actions without moving the cursor. On Android 15 at 200% text,
+check that the input, Close and Save note all fit above the keyboard
+at 320 × 568 dp and 568 × 320 dp. Close must hide the keyboard. After
 reopening the note, one Back must hide the keyboard and keep the editor
 open with the full observation in order.
 

@@ -344,8 +344,10 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   cursor after the entire draft, including trailing spaces. While editing,
   preserve the technician's selection and the keyboard's composing text.
   With the Android keyboard up, keep the active line, Close and the whole
-  Save note or Retry draft button visible on a small portrait phone, even
-  at 200% text. Back hides the keyboard first. Keep the draft open for
+  Save note or Retry draft button visible on a 320 × 568 dp phone at
+  200% text. In landscape, put the controls beside the field when there
+  is too little room below it. Keep the cursor in place as the layout
+  changes. Back hides the keyboard first. Keep the draft open for
   review and let a tap resume typing. The visit stays out of reach while
   editing. Close removes the keyboard and restores the open step and
   scroll position on the same visit.
