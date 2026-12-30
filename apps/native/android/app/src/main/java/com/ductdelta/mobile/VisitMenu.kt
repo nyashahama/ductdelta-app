@@ -19,6 +19,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.flow.first
 
 // A reopened draft starts at the end. While typing, leave both selection and
@@ -35,7 +36,7 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
         close()
     }
     DisposableEffect(input) { onDispose { input.close() } }
-    FieldDialog(onDismissRequest = dismiss) {
+    FieldDialog(onDismissRequest = dismiss, properties = DialogProperties(decorFitsSystemWindows = false)) {
         val requester = remember { FocusRequester() }
         val window = LocalWindowInfo.current
         val text = fields["note"].orEmpty()

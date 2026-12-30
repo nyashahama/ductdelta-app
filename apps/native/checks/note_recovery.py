@@ -128,6 +128,9 @@ def run():
         shell("input text","Intake" if not text else str(cycle))
         text += "Intake" if not text else str(cycle)
         find(text)
+        if cycle == 0:
+            visibility("first-open")
+            shot("with-keyboard")
         dismiss_input(f"first-{cycle}")
         if cycle in (0,4,7):
             shell("wm set-user-rotation lock 1")
@@ -136,7 +139,10 @@ def run():
             shell("wm set-user-rotation lock 0")
             time.sleep(1)
             find(text)
-            print("Keyboard after two turns",cycle,keyboard_shown(),flush=True)
+            reopened = keyboard_shown()
+            print("Keyboard after two turns",cycle,reopened,flush=True)
+            if reopened and f"first-{cycle}" not in back_issues:
+                back_issues.append(f"turned-{cycle}")
         close_note(f"first-{cycle}")
         if cycle % 2:
             tap("Note")
