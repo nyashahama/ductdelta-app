@@ -58,11 +58,18 @@ def decline_microphone(nodes):
                  and n.get("enabled") != "false"), None)
 
 
-def caret_at(shell, index):
-    # Read the live input connection. The initial selection in EditorInfo
-    # can still reflect where we tapped, before the Home or End key.
-    cursors = re.findall(r"\bmCursorSelStart=(-?\d+)\s+mCursorSelEnd=(-?\d+)\b", shell("dumpsys input_method"))
-    return set(cursors) == {(str(index), str(index))}
+def wait_for_end(focused, send, expected):
+    # Android reports UTF-16 offsets. EditorInfo can still show the original
+    # tap position, so require a single unambiguous live selection.
+    end = str(len(expected.encode("utf-16-le")) // 2)
+    for _ in range(4):
+        if not focused():
+            raise AssertionError("Prefilled editor changed while moving the caret")
+        state = send("dumpsys input_method")
+        cursors = re.findall(r"\bmCursorSelStart=(-?\d+)\s+mCursorSelEnd=(-?\d+)\b", state)
+        if set(cursors) == {(end, end)}:
+            return
+    raise AssertionError("The caret did not reach the end of the prefilled text")
 
 
 def move_to_end(read, send, expected):
@@ -72,17 +79,12 @@ def move_to_end(read, send, expected):
         return (editor.get("package") == package and editor.get("focused") == "true"
                 and editor.get("text") == expected)
 
-    if not any(focused() for _ in range(4)):
-        raise AssertionError("Expected the same prefilled editor to have focus")
-    send("input keyevent KEYCODE_MOVE_END")
-    # Android selection offsets count UTF-16 code units.
-    end = len(expected.encode("utf-16-le")) // 2
     for _ in range(4):
-        if not focused():
-            raise AssertionError("Prefilled editor changed while moving the caret")
-        if caret_at(send, end):
+        if focused():
+            send("input keyevent KEYCODE_MOVE_END")
+            wait_for_end(focused, send, expected)
             return
-    raise AssertionError("The caret did not reach the end of the prefilled text")
+    raise AssertionError("Expected the same prefilled editor to have focus")
 
 
 def prepend_work_email(read, shell, address, prefix):
@@ -94,11 +96,15 @@ def prepend_work_email(read, shell, address, prefix):
     if not focused(editor) or editor.get("text") != address:
         raise AssertionError("Work email must still have focus and the original address")
     shell("input keyevent KEYCODE_MOVE_HOME")
+    # Key dispatch can finish while the IME still has a caret at the end.
+    # The address alone cannot distinguish Home from End. Check the live
+    # selection, not the one captured when the keyboard first opened.
     for _ in range(4):
         editor = read()
         if not focused(editor) or editor.get("text") != address:
             raise AssertionError("Work email changed while moving the caret")
-        if caret_at(shell, 0):
+        cursors = re.findall(r"\bmCursorSelStart=(-?\d+)\s+mCursorSelEnd=(-?\d+)\b", shell("dumpsys input_method"))
+        if set(cursors) == {("0", "0")}:
             break
     else:
         raise AssertionError("Work email caret did not reach the start of the address")
