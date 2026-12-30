@@ -13,7 +13,7 @@ df -h .
 if [[ $1 == tour ]]; then
     exec apps/native/checks/android.sh
 fi
-test "$1" == bars
+case "$1" in light|contrast) export DD_NAV_TRIAL="$1";; *) exit 1;; esac
 cd apps/native
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 python3 checks/platform_bars.py

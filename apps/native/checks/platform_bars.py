@@ -15,12 +15,16 @@ original=shell("cmd uimode night").strip().split()[-1]
 font=shell("settings get system font_scale").strip()
 assert original in ("yes","no","auto")
 print("Settings",sdk,original,font,shell('settings get secure default_input_method').strip(),flush=True)
+contrast=os.environ['DD_NAV_TRIAL']=='contrast'
+print("Animations",[shell("settings get global",k).strip() for k in ("animator_duration_scale","window_animation_scale","transition_animation_scale")],contrast,flush=True)
 def capture(name,keyboard):
     wait_keyboard(keyboard)
     shot(name)
     state=shell("dumpsys window displays").splitlines()
     lines=[line.strip()[:160] for line in state if re.search('mCurrentFocus=|mImeInputTarget=|mLastAppearance=|mAppearance=|mNavBarColorManagedByIme|appearance=|mNavigationColorWindow=',line)]
-    print("Bars",name,lines[:10],flush=True)
+    debug=shell("dumpsys activity service com.android.systemui/.SystemUIService LightBarController")
+    nav=[s.strip()[:156] for s in debug.splitlines() if any(x in s for x in ("mNavigationBar","mNavBar","mAppearance=","mQsExpanded","mHasLightNavigation"))]
+    print("Bars",name,lines[:10],nav[:10],flush=True)
     assert keyboard_shown()==keyboard
 
 def check(code,night,small):
@@ -29,7 +33,11 @@ def check(code,night,small):
     shell("wm size", "720x1280" if small else "reset")
     shell("wm density", "320" if small else "reset")
     time.sleep(2)
-    start_after_theme_change(shell)
+    def launch(command,*items):
+        if command=="am start -W -n" and contrast:
+            items+=("--ez","trySystemContrast","true")
+        return shell(command,*items)
+    start_after_theme_change(launch)
     find("Send code")
     find("Welcome back")
     capture(code+"-login",False)

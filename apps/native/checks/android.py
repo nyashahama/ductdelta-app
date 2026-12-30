@@ -245,17 +245,9 @@ def tap_node(node):
 
 
 def shot(name):
-    for attempt in range(4):
-        time.sleep(0.6+attempt)
-        data=adb("exec-out","screencap","-p")
-        if data.startswith(b"\x89PNG") and len(data)>5000:
-            break
-        print("Empty screenshot",name,len(data),data[:32].hex(),flush=True)
-        if data.startswith(b"\x89PNG"):
-            (out/(name+"-blank-"+str(attempt)+".png")).write_bytes(data)
-        print("Foreground", [line.strip()[:200] for line in shell("dumpsys window").splitlines() if "mCurrentFocus" in line or "mFocusedApp" in line][:2],flush=True)
-    else:
-        raise AssertionError("No image for "+name)
+    time.sleep(0.6)
+    data=adb("exec-out","screencap","-p")
+    assert data.startswith(b"\x89PNG") and len(data)>5000
     (out/(name+".png")).write_bytes(data)
 
 
