@@ -118,6 +118,9 @@ struct FieldScreen: View {
         return currentCard(workspace.displayVisit(data))?.int("seq") ?? 0
     }
     var workspace: Workspace { m.workspace }
+    private var showsSync: Bool {
+        route.page != .sync && (workspace.offline || !workspace.queue.isEmpty)
+    }
     var field: (String) -> String { m.field }
     var set: (String, String) -> Void { m.set }
     var nested: Bool { m.canBack || ![Page.day, .library, .profile].contains(route.page) }
@@ -475,6 +478,11 @@ struct FieldScreen: View {
                 }.accessibilityLabel(CommonStrings.back)
                 if route.page == .find {
                     input("q", Page.find.title, Page.find.title, done: m.retryLookup).padding(.vertical, 4)
+                } else if route.page == .reading && showsSync {
+                    // The card names the measurement. Use the title slot for Sync so a
+                    // dropped connection cannot move a different key under a finger.
+                    SyncStrip(status: workspace.counts.status(workspace.offline), saved: "") { m.go(.sync) }
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
                 } else if m.visitTarget != nil {
                     ViewThatFits(in: .horizontal) {
                         copy(Page.visit.title, .ink, 18, true).fixedSize(horizontal: true, vertical: true)
@@ -506,7 +514,7 @@ struct FieldScreen: View {
             }
         }.padding(.horizontal, 8).frame(minHeight: 54)
         let saved = workspace.savedDetail(route, data)
-        if route.page != .sync && (workspace.offline || !workspace.queue.isEmpty) {
+        if route.page != .reading && showsSync {
             let status =
                 workspace.queue.isEmpty && !saved.isEmpty
                 ? CommonStrings.offline : workspace.counts.status(workspace.offline)
