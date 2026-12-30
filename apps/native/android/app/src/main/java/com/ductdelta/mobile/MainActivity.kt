@@ -162,6 +162,12 @@ private fun FieldModel.FieldApp() {
             )
         }
     val meter = if (signedIn && page == Page.READING) meterLayout() else null
+    val showSync = page != Page.SYNC && (workspace.offline || workspace.queue.isNotEmpty())
+    // An extra banner would move the keypad while the technician is tapping.
+    val meterStatus =
+        if (meter != null && showSync && !opening && !locked && record.length() != 0)
+            workspace.counts.status(workspace.offline)
+        else null
     BackHandler(nested || codeSent || busy) { back() }
     if (transferProgress.isNotEmpty() && !photo.hasPreview)
         FieldAlert(
@@ -245,7 +251,8 @@ private fun FieldModel.FieldApp() {
                                     // Four 48 dp controls plus the row padding.
                                     window.width.toDp() - 4 * 48.dp - 20.dp < 18.sp.toDp() * 5.1f
                                 }
-                        if (page == Page.FIND)
+                        if (meterStatus != null) MeterSync(meterStatus)
+                        else if (page == Page.FIND)
                             Box(Modifier.weight(1f).padding(vertical = 4.dp)) {
                                 Input(
                                     "q",
@@ -287,7 +294,7 @@ private fun FieldModel.FieldApp() {
                 }
             }
             val saved = workspace.savedDetail(route, record)
-            if (page != Page.SYNC && (workspace.offline || workspace.queue.isNotEmpty())) {
+            if (showSync && meterStatus == null) {
                 val status =
                     if (workspace.queue.isEmpty() && saved.isNotEmpty()) CommonStrings.offline
                     else workspace.counts.status(workspace.offline)
@@ -457,7 +464,7 @@ private fun FieldModel.FieldApp() {
                                 LocalTypingHeight provides if (typing) viewport else 0,
                             ) {
                                 if (inList) DayDock(inList = true)
-                                Content(page, revision)
+                                Content(page, revision, meterStatus?.takeIf { meter?.inlineBack == true })
                             }
                     }
                 }
@@ -648,7 +655,7 @@ private fun LoadingDetail(workspace: Workspace, route: Route) {
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
-private fun FieldModel.Content(page: Page, revision: Int) {
+private fun FieldModel.Content(page: Page, revision: Int, inlineSync: String?) {
     if (route.path.isNotEmpty() && record.length() == 0) {
         if (busy && page in listOf(Page.JOB, Page.REPORT, Page.VISIT, Page.LOG))
             LoadingDetail(workspace, route)
@@ -684,7 +691,7 @@ private fun FieldModel.Content(page: Page, revision: Int) {
         Page.VISIT,
         Page.READING,
         Page.EVIDENCE,
-        Page.LOG -> Visit()
+        Page.LOG -> Visit(inlineSync)
         Page.REPORT,
         Page.REPAIR,
         Page.EDIT -> Repair()

@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -164,12 +165,37 @@ private fun MeterUnits(choices: Map<String, UnitSpec>, unit: String, select: (St
 }
 
 @Composable
+internal fun FieldModel.MeterSync(status: String, besideScale: Boolean = false) {
+    val width = if (besideScale) Modifier.width(84.dp) else Modifier.fillMaxWidth()
+    Box(
+        width
+            .clip(rounded)
+            .background(if (besideScale) Sky else Navy)
+            .clickable(role = Role.Button, onClickLabel = CommonStrings.reviewChanges) { go(Page.SYNC) }
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Copy(
+            if (besideScale) status.replace(" · ", "\n") else status,
+            if (besideScale) OnSecondary else White,
+            if (besideScale) 12 else 15,
+            true,
+            Modifier.clearAndSetSemantics { contentDescription = status },
+            textAlign = TextAlign.Center,
+            lineHeight = if (besideScale) 15 else 21,
+        )
+    }
+}
+
+@Composable
 private fun MeterRange(
     scale: MeterScale,
     label: String,
     correction: MeterCorrection?,
     layout: MeterLayout,
     help: Boolean,
+    besideSync: Boolean,
 ) {
     val range = ReadingStrings.expected(scale.expected(label))
     val comparison = correction?.hint ?:
@@ -191,13 +217,14 @@ private fun MeterRange(
     val brief = if (above) ReadingStrings.high else ReadingStrings.low
     val size = if (tight) 12.sp else 16.sp
     val style = TextStyle(fontFamily = Face, fontSize = size, fontWeight = FontWeight.SemiBold, color = color)
-    if (tight) {
+    if (tight || (besideSync && density.fontScale <= 1.15f)) {
+        val line = if (tight) layout.rangeLine.dp else with(density) { 21.sp.toDp() }
         BasicText(
             range,
-            Modifier.fillMaxWidth().height(layout.rangeLine.dp),
+            Modifier.fillMaxWidth().height(line),
             style.copy(color = Sky),
             maxLines = 1,
-            autoSize = TextAutoSize.StepBased(9.sp, size),
+            autoSize = TextAutoSize.StepBased(9.sp, if (tight) size else 15.sp),
         )
     } else Copy(range, Sky, 15)
     val measure = rememberTextMeasurer()
@@ -236,7 +263,7 @@ internal fun meterLayout(): MeterLayout {
 }
 
 @Composable
-fun FieldModel.Reading(card: Record) {
+fun FieldModel.Reading(card: Record, inlineSync: String?) {
     val expected = card.obj("expected")
     val source = expected.str("unit")
     val preferred = preferredUnit(source, company.str("unit_system"))
@@ -244,6 +271,7 @@ fun FieldModel.Reading(card: Record) {
     val unit = field("unit").ifBlank { preferred }
     val spec = compatible[unit]
     if (spec == null) {
+        if (inlineSync != null) MeterSync(inlineSync)
         Alert(ReadingStrings.unavailable, true)
         Action(CorrectionStrings.back) { back() }
         return
@@ -342,9 +370,22 @@ fun FieldModel.Reading(card: Record) {
                 }
             }
             if (scale != null) {
-                ScaleMarks(scale, !compact)
-                MeterRange(scale, spec.label, correction, layout, help)
-            }
+                // The linear scale and its two labels already reserve a full touch target.
+                // Leave the full width above them for the prompt and entered digits.
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(if (short) 1.dp else 5.dp),
+                    ) {
+                        ScaleMarks(scale, !compact)
+                        MeterRange(scale, spec.label, correction, layout, help, inlineSync != null)
+                    }
+                    if (inlineSync != null) MeterSync(inlineSync, besideScale = true)
+                }
+            } else if (inlineSync != null) MeterSync(inlineSync, besideScale = true)
         }
         if (help) return@CompositionLocalProvider
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
