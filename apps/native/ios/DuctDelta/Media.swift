@@ -529,6 +529,16 @@ struct EvidenceViewer: View {
         selected = index + offset
     }
 
+    private func arrow(_ symbol: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).frame(width: 52, height: 52)
+        }
+        .accessibilityLabel(label)
+        .disabled(!enabled)
+        // PhotoBackdrop's white foreground also applies to disabled symbols.
+        .opacity(enabled ? 1 : 0.5)
+    }
+
     var body: some View {
         let index = selected ?? source.index
         let entry = source.entries[index]
@@ -537,12 +547,9 @@ struct EvidenceViewer: View {
                 .id(entry.key).frame(maxWidth: .infinity, maxHeight: .infinity)
             HStack {
                 if source.entries.count > 1 {
-                    Button {
+                    arrow("chevron.left", label: MediaStrings.previous, enabled: index > 0) {
                         move(from: index, by: -1)
-                    } label: {
-                        Image(systemName: "chevron.left").frame(width: 52, height: 52)
                     }
-                    .accessibilityLabel(MediaStrings.previous).disabled(index == 0)
                 }
                 let label =
                     source.entries.count > 1
@@ -552,12 +559,9 @@ struct EvidenceViewer: View {
                         UIAccessibility.post(notification: .pageScrolled, argument: label)
                     }
                 if source.entries.count > 1 {
-                    Button {
+                    arrow("chevron.right", label: MediaStrings.next, enabled: index + 1 < source.entries.count) {
                         move(from: index, by: 1)
-                    } label: {
-                        Image(systemName: "chevron.right").frame(width: 52, height: 52)
                     }
-                    .accessibilityLabel(MediaStrings.next).disabled(index + 1 == source.entries.count)
                 }
             }.padding(8)
         }.modifier(PhotoBackdrop())

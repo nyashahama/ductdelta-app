@@ -1,6 +1,40 @@
 import UIKit
 import XCTest
 
+private func grayscale(_ image: CGImage) -> CGContext? {
+    guard
+        let context = CGContext(
+            data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+    else { return nil }
+    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    return context
+}
+
+// An explicit foreground color can keep a disabled SF Symbol bright white.
+// Verify the actual button image as well as the accessibility state.
+func checkPhotoArrow(_ button: XCUIElement, enabled: Bool) {
+    let label = button.label
+    XCTAssertEqual(button.isEnabled, enabled, label)
+    guard let image = button.screenshot().image.cgImage, let context = grayscale(image),
+        let bytes = context.data
+    else { return XCTFail("Cannot inspect " + label) }
+    defer { withExtendedLifetime(context) {} }
+    let pixels = bytes.assumingMemoryBound(to: UInt8.self)
+    var visible = 0
+    var bright = 0
+    for y in 0..<image.height {
+        for x in 0..<image.width {
+            let sample = pixels[y * context.bytesPerRow + x]
+            if sample >= 90 { visible += 1 }
+            if sample >= 220 { bright += 1 }
+        }
+    }
+    // Allow antialiasing along the edges of the chevron at both 2x and 3x.
+    XCTAssertGreaterThan(visible, 8, label + " disappeared into the background")
+    XCTAssertEqual(bright > 8, enabled, label + " brightness does not match its state")
+}
+
 // The full-screen viewer sits above the light workspace. UIKit draws the clock
 // and system indicators, so checking just the app's text colors can miss them.
 func checkPhotoStatusBar(_ shot: XCUIScreenshot, overPhoto: Bool, screen: String) {
@@ -9,13 +43,9 @@ func checkPhotoStatusBar(_ shot: XCUIScreenshot, overPhoto: Bool, screen: String
     // Stay above the first app controls on the SE and on taller phones.
     let rows = width / (image.height < width * 2 ? 21 : 9)
     let rect = CGRect(x: 0, y: 0, width: width, height: rows)
-    guard let bar = image.cropping(to: rect),
-        let context = CGContext(
-            data: nil, width: width, height: rows, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+    guard let bar = image.cropping(to: rect), let context = grayscale(bar)
     else { return XCTFail("Cannot inspect the status bar on " + screen) }
 
-    context.draw(bar, in: rect)
     guard let bytes = context.data else { return XCTFail("No status bar image for " + screen) }
     defer { withExtendedLifetime(context) {} }
     let stride = context.bytesPerRow
