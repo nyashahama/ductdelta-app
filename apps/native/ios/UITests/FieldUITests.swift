@@ -871,6 +871,143 @@ final class FieldUITests: XCTestCase {
     }
 
     @MainActor
+    func testUnwritableVisit() async throws {
+        continueAfterFailure = false
+        app.launch()
+        XCTAssertTrue(app.buttons["Send code"].firstMatch.waitForExistence(timeout: 30))
+        type("email", "alex@example.test")
+        tap("Send code")
+        let code = app.textFields["code"].firstMatch
+        focus(code, "Email code")
+        code.typeText("123456")
+        let retry = "Retry saving draft"
+        let warning = "Couldn't save this draft. Free some space and try again."
+        func openVisit() {
+            XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
+            tap("Continue visit")
+            XCTAssertTrue(app.buttons["Enter reading"].firstMatch.waitForExistence(timeout: 30))
+        }
+        func expectNote(_ text: String, line: UInt = #line) {
+            let match = NSPredicate(format: "identifier == %@ AND value == %@", "visit-note-input", text)
+            let field = app.descendants(matching: .any).matching(match).firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 30), "Expected " + text, line: line)
+        }
+        func edit() -> XCUIElement {
+            tap("Note")
+            let field = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
+            ready(field, "Observation")
+            XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 10))
+            return field
+        }
+        func expectRetry() {
+            XCTAssertTrue(app.buttons[retry].firstMatch.waitForExistence(timeout: 15))
+            ready(app.buttons[retry].firstMatch, retry)
+        }
+        var problems = [String]()
+        func measure(_ name: String, _ button: String) {
+            let field = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
+            let keyboard = app.keyboards.firstMatch
+            let action = app.buttons[button].firstMatch
+            let close = app.buttons["Close note"].firstMatch
+            let hide = app.buttons["Hide keyboard"].firstMatch
+            let seen = keyboard.waitForExistence(timeout: 5)
+            let panel = seen ? keyboard.frame : CGRect.zero
+            let region = app.frame
+            let bottom = seen ? min(region.maxY, panel.minY) : region.maxY
+            capture(name)
+            print("DDPanel", name, "screen", region, "keyboard", panel, "input", field.frame)
+            print("DDPanel", name, "close", close.frame, "hide", hide.frame)
+            if action.exists {
+                print("DDPanel", name, "action", action.frame, "hittable", action.isHittable)
+                if action.frame.height < 44 || action.frame.maxY > bottom + 0.5 || !action.isHittable {
+                    problems.append(name + " action")
+                }
+            } else {
+                problems.append(name + " missing action")
+            }
+            if !seen { problems.append(name + " missing keyboard") }
+            if !close.isHittable || !hide.isHittable || field.frame.maxY > bottom + 0.5 {
+                problems.append(name + " editor")
+            }
+        }
+        openVisit()
+        edit().typeText("Vent")
+        expectNote("Vent")
+        measure("07-note-keyboard", "visit-note-save")
+        tap("Close note")
+        let editor = edit()
+        expectNote("Vent")
+        try await fixture("/__field/hold-write", ["held": true])
+        editor.typeText(" clear")
+        expectNote("Vent clear")
+        XCTAssertTrue(app.staticTexts[warning].firstMatch.waitForExistence(timeout: 15))
+        measure("01-draft-keyboard", retry)
+        tap("Hide keyboard")
+        expectRetry()
+        capture("02-no-space")
+        tap(retry)
+        expectNote("Vent clear")
+        expectRetry()
+        tap("Close note")
+        expectRetry()
+        capture("03-visit-warning")
+        tap("Back")
+        XCTAssertTrue(app.alerts["Draft not saved"].firstMatch.waitForExistence(timeout: 15))
+        capture("04-draft-choice")
+        tap("Keep editing")
+        _ = edit()
+        expectNote("Vent clear")
+        tap("Hide keyboard")
+        expectRetry()
+        try await fixture("/__field/restore-write", ["restored": true])
+        tap(retry)
+        ready(app.buttons["visit-note-save"].firstMatch, "Save note")
+        expectNote("Vent clear")
+        capture("05-local-retry")
+        tap("Close note")
+        app.terminate()
+        app.launch()
+        openVisit()
+        let fresh = edit()
+        expectNote("Vent clear")
+        try await fixture("/__field/hold-write", ["held": true])
+        fresh.typeText(" later")
+        expectNote("Vent clear later")
+        tap("Hide keyboard")
+        expectRetry()
+        tap("Close note")
+        expectRetry()
+        tap("Back")
+        tap("Leave without saving")
+        XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
+        try await fixture("/__field/restore-write", ["restored": true])
+        app.terminate()
+        app.launch()
+        openVisit()
+        _ = edit()
+        expectNote("Vent clear")
+        tap("Hide keyboard")
+        capture("06-earlier-copy")
+        tap("Close note")
+        app.terminate()
+        app.launchArguments = [
+            "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
+        ]
+        app.launch()
+        tap("Continue visit")
+        let large = edit()
+        expectNote("Vent clear")
+        measure("08-large-note", "visit-note-save")
+        large.typeText(" with guards in place and fan checked")
+        expectNote("Vent clear with guards in place and fan checked")
+        measure("09-large-entry", "visit-note-save")
+        tap("Hide keyboard")
+        capture("10-review")
+        print("DDPanel warnings", problems)
+        XCTAssertTrue(problems.isEmpty, problems.joined(separator: ", "))
+    }
+
+    @MainActor
     func testFieldScreens() async throws {
         continueAfterFailure = false
         app.resetAuthorizationStatus(for: .microphone)
