@@ -66,6 +66,7 @@ object VisitStrings {
     const val observation = "Observation"
     const val noteHint = "Team note"
     const val saveNote = "Save note"
+    const val saveForTeam = "Save for team"
     const val earlierAnswer = "Unsent answer · Earlier step"
     const val unsentAnswer = "The step changed. Your text has not been sent."
     const val saveAsNote = "Save as visit note"
