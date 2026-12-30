@@ -571,7 +571,8 @@ final class FieldUITests: XCTestCase {
     @MainActor
     private func checkSavedPages() async throws {
         for (id, title, number) in [("page", "Specifications", 3), ("fault", "Fault codes", 4)] {
-            let row = reveal("reference-" + id)
+            let identifier = "reference-" + id
+            let row = reveal(identifier)
             ready(row, title)
             XCTAssertTrue(row.label.contains(title))
             XCTAssertTrue(row.label.contains("Page \(number)"))
@@ -593,16 +594,25 @@ final class FieldUITests: XCTestCase {
             XCTAssertTrue(caution.waitForExistence(timeout: 15))
             tap("Back")
             // No swipe on return. Even after Next page, restore the row originally chosen.
+            // Read both frames from the same instant. Five separate queries can
+            // exhaust the wait on a busy simulator even when the row is visible.
             let list = app.scrollViews.firstMatch
             let returned = XCTNSPredicateExpectation(
                 predicate: NSPredicate { object, _ in
-                    guard let row = object as? XCUIElement, row.exists, row.isHittable, list.exists else {
+                    guard let scroll = object as? XCUIElement, let view = try? scroll.snapshot() else {
                         return false
                     }
-                    let frame = row.frame
-                    let viewport = list.frame
-                    return frame.minY >= viewport.minY - 1 && frame.maxY <= viewport.maxY + 1
-                }, object: app.buttons["reference-" + id].firstMatch)
+                    var pending = view.children
+                    while let item = pending.popLast() {
+                        if item.elementType == .button && item.identifier == identifier {
+                            let frame = item.frame
+                            return !frame.isEmpty && frame.minY >= view.frame.minY - 1
+                                && frame.maxY <= view.frame.maxY + 1 && row.isHittable
+                        }
+                        pending.append(contentsOf: item.children)
+                    }
+                    return false
+                }, object: list)
             await fulfillment(of: [returned], timeout: 15)
             capture(number == 3 ? "90-specifications" : "91-fault-codes")
         }
