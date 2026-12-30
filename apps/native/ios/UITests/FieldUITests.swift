@@ -457,8 +457,9 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["54 °F"].firstMatch.waitForExistence(timeout: 10))
     }
 
-    @MainActor
-    private func lostNoteReceipt() async throws {
+    private let pendingNoteBanner = "Offline · 1 waiting"
+
+    private func lostNoteReceipt() throws {
         // Simulate a lost acknowledgement and an offline cold start.
         tap("Note")
         XCTAssertTrue(app.buttons["Close note"].waitForExistence(timeout: 15))
@@ -482,13 +483,13 @@ final class FieldUITests: XCTestCase {
         tap("Hide keyboard")
         let dismissed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
-        await fulfillment(of: [dismissed], timeout: 10)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 10), .completed)
         capture("39-visit-note")
         let directSave = app.buttons["visit-note-save"]
         ready(directSave, "Save note")
         XCTAssertEqual(directSave.label, "Save note")
         directSave.tap()
-        let banner = "Offline · 1 waiting"
+        let banner = pendingNoteBanner
         XCTAssertTrue(app.buttons[banner].firstMatch.waitForExistence(timeout: 30))
         app.terminate()
         app.launch()
@@ -529,8 +530,12 @@ final class FieldUITests: XCTestCase {
         capture("34-saved-page")
         tap("Back")
         XCTAssertTrue(app.buttons["Open manual"].firstMatch.waitForExistence(timeout: 30))
+    }
+
+    @MainActor
+    private func replayPendingNote() async throws {
         try await checkSavedPages()
-        tap(banner)
+        tap(pendingNoteBanner)
         XCTAssertTrue(reveal(app.staticTexts["AWAITING CONFIRMATION"].firstMatch).waitForExistence(timeout: 30))
         XCTAssertTrue(reveal(app.staticTexts["Vent checked"].firstMatch).waitForExistence(timeout: 30))
         try await fixture("/__field/await-offline-poll", ["checked": true])
@@ -861,7 +866,8 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Choose a lead"].waitForExistence(timeout: 30))
         capture("07-help")
         tap("Back")
-        try await lostNoteReceipt()
+        try lostNoteReceipt()
+        try await replayPendingNote()
         tap("Leave a follow-up")
         XCTAssertTrue(app.staticTexts["Why is this open?"].waitForExistence(timeout: 30))
         capture("08-follow-up")
