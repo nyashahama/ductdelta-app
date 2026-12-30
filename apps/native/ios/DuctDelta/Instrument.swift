@@ -11,6 +11,30 @@ extension MeterVerdict {
     }
 }
 
+struct ExpectedReading: View {
+    let scale: MeterScale
+    let unitLabel: String
+
+    var body: some View {
+        let label = kicker(VisitStrings.expected, .accentMint)
+        let value = heading(scale.expected(unitLabel), 24, .white)
+        return VStack(alignment: .leading, spacing: 6) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    label
+                    value
+                }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 4) {
+                    label
+                    value
+                }
+            }
+            ScaleMarks(scale: scale, dial: false)
+        }.padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Color.navy, in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
 struct ScaleMarks: View {
     let scale: MeterScale
     let dial: Bool

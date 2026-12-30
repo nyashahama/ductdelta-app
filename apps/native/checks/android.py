@@ -1110,8 +1110,14 @@ tap("Copy address")
 find("Address copied")
 wait_for_clipboard(shell, time.sleep)
 tap("Continue diagnosis")
-find("Enter reading",True)
+# Read the first viewport. Looking up a later row with scroll=True would hide a clipped action.
+reading_actions = ("Enter reading", "Skip or report a concern")
+first_step = find(reading_actions[0], action=True, snapshot=True)
 shot("04-visit")
+density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
+reachable = touch_targets(first_step, density, reading_actions)
+assert len(reachable) == 2, reachable
+assert reachable[reading_actions[0]][3] <= reachable[reading_actions[1]][1], reachable
 tap("Visit log")
 find("DIAGNOSIS ACTIVE · READ ONLY",True)
 find("Current unit · Aero · AR-48 · A1452",True)
