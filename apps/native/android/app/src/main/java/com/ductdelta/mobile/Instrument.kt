@@ -184,7 +184,7 @@ private fun MeterRange(
     val density = LocalDensity.current
     // Reserve both rows in every unit. A longer converted target must never
     // displace the keypad, even with a difference or correction beside it.
-    val tight = layout.inlineBack && density.fontScale <= 1.15f
+    val tight = layout.shortDisplay && density.fontScale <= 1.15f
     val full = comparison.ifEmpty { ReadingStrings.enter }
     val above = (scale.reading ?: scale.target) > scale.target
     val status = if (above) ReadingStrings.above else ReadingStrings.below
@@ -254,7 +254,7 @@ fun FieldModel.Reading(card: Record) {
     val density = LocalDensity.current
     val layout = meterLayout()
     val compact = layout.compact
-    val short = layout.inlineBack
+    val short = layout.shortDisplay
     val unusual = number != null && number !in spec.normal
     val scale = meterScale(expected, unit, number)
     var help by remember(route) { mutableStateOf(false) }
@@ -277,7 +277,7 @@ fun FieldModel.Reading(card: Record) {
             verticalArrangement = Arrangement.spacedBy(if (short) 1.dp else 5.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (short) {
+                if (layout.inlineBack) {
                     IconButton({ if (help) help = false else back() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, CommonStrings.back, tint = White)
                     }

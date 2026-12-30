@@ -432,7 +432,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   Show only the fields intended for the event. Never show internal metadata.
 - For a reading, show the expected range, unit and exact entered digits.
   On a compact screen use the linear scale and keep the sign, decimal,
-  correction and save controls in reach. When the value cannot be saved,
+  correction and save controls in reach. On Android at standard type,
+  keep the full 60 dp Save reading button and all twelve 64 dp keys
+  visible together for an ordinary reading at 320 × 568 and 360 × 640 dp.
+  Bring back the full readout and spacing before the separate toolbar.
+  When the value cannot be saved,
   show the correction beside the reading as well as above Save reading.
   Use light red (#FFACA8) on the navy meter and keep the keys in place.
   Show the first digit beyond the 15-digit limit so it can be deleted.
