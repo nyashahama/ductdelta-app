@@ -32,7 +32,7 @@ internal class MeterLayout(height: Float, fontScale: Float, width: Float = 0f) {
     // The status bar can be 30 dp high on a 568 dp screen. Recover five
     // dp from leading and the two gaps around the keypad before cutting
     // into the label, key sizes or bottom clearance.
-    val shortTitleLine = if (lowClearance) 16 else 17
+    val promptHeight = 50
     val sectionGap = if (spread) 8 else if (lowClearance) 2 else if (narrowGaps) 3 else 7
     val bottom = if (inlineBack) 3 else 24
     val rangeLine = 15

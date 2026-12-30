@@ -543,6 +543,11 @@ def check_meter_targets(nodes, status=None, *, beside=None):
                 left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
                 visible = min(right - left, bottom - top)
                 assert visible >= 2 * required[label], f"{label}: only {visible / 2} dp visible"
+                if beside and label == "Save reading":
+                    # A tall label can leave a 60 dp target even after part
+                    # of the 12 dp button padding has been cut off.
+                    _, start, _, end = map(int, re.findall(r"-?\d+", child.get("bounds")))
+                    assert min(start - top, bottom - end) >= 24, (label, start - top, bottom - end)
                 if label != status:
                     bounds[label] = left, top, right, bottom
                 del required[label]
