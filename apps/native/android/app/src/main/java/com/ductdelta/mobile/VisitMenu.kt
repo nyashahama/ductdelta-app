@@ -28,6 +28,7 @@ internal fun noteEditorValue(text: String, current: TextFieldValue?): TextFieldV
     current?.takeIf { it.text == text } ?: TextFieldValue(text, TextRange(text.length))
 
 /** Focus is local to this window. Closing it cancels any delayed keyboard request. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
     val input = remember(target) { VisitNoteEditor(target) }
@@ -41,6 +42,8 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
         val window = LocalWindowInfo.current
         val text = fields["note"].orEmpty()
         val entry = VisitText(text)
+        val typing = WindowInsets.isImeVisible
+        val warning = typing && (draftWriteFailed || entry.problem.isNotEmpty())
         var editor by remember(target) { mutableStateOf<TextFieldValue?>(null) }
         LaunchedEffect(target) {
             snapshotFlow { window.isWindowFocused }.first { it }
@@ -56,8 +59,8 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                 .imePadding()
                 .background(White, rounded)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 16.dp, vertical = if (typing) 8.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (typing) 6.dp else 12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { Heading(VisitStrings.note, 22) }
@@ -76,8 +79,8 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                 Modifier.fillMaxWidth().focusRequester(requester),
                 label = { Copy(VisitStrings.observation) },
                 placeholder = { Copy(VisitStrings.observationHint) },
-                minLines = 3,
-                maxLines = 7,
+                minLines = if (warning) 1 else 3,
+                maxLines = if (warning) 2 else if (typing) 3 else 7,
                 shape = rounded,
                 isError = entry.problem.isNotEmpty(),
                 textStyle =
@@ -86,7 +89,7 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
             if (entry.problem.isNotEmpty()) Alert(entry.problem, true)
             if (draftWriteFailed) {
                 Alert(DraftStrings.noSpace, true)
-                Action(CommonStrings.retryDraft, enabled = !busy) {
+                Action(CommonStrings.retryDraft, enabled = !busy, shortLabel = if (typing) CommonStrings.retrySaving else null) {
                     if (input.accepts(visitTarget)) flush()
                 }
             } else {
