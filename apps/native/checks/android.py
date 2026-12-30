@@ -9,9 +9,9 @@ from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
 from android_controls import (
-    app_nodes, append_report_cause, button_bounds, day_rail, decline_microphone, issue_choices, keyboard_target,
-    launch_timings, library_swipe, move_to_end, package, restored_manual_row, saved_heading, saved_sync_button,
-    start_after_theme_change, wait_for_clipboard,
+    app_nodes, append_report_cause, day_rail, decline_microphone, issue_choices, keyboard_target, launch_timings,
+    library_swipe, move_to_end, package, restored_manual_row, saved_heading, saved_sync_button,
+    start_after_theme_change, touch_targets, wait_for_clipboard,
 )
 
 out = pathlib.Path("android-shots")
@@ -882,7 +882,7 @@ def enlarged_photo_actions():
             except (ET.ParseError, subprocess.CalledProcessError):
                 time.sleep(0.5)
                 continue
-            boxes = button_bounds(nodes, names, 320)
+            boxes = touch_targets(nodes, 320, names)
             # A clipped two-line button can still be taller than 48 dp.
             # Leave room below both controls for three-button navigation.
             if len(boxes) == len(names) and boxes[names[1]][3] <= 1136 - 96:

@@ -138,8 +138,8 @@ def saved_sync_button(nodes, status, saved, density):
     raise AssertionError("The status and saved time must share a Sync action")
 
 
-def button_bounds(nodes, names, density):
-    """Map visible labels to their enabled, full-size touch targets."""
+def touch_targets(nodes, density, names):
+    """Return visible, enabled actions with at least a 48 dp touch target."""
     minimum = round(48 * density / 160)
     buttons = {}
     for node in app_nodes(nodes):
@@ -158,7 +158,7 @@ def button_bounds(nodes, names, density):
 def issue_choices(nodes, density):
     """All three choices must fit at the bottom of the enlarged issue dialog."""
     names = ("Save for later", "Keep editing", "Discard changes")
-    buttons = button_bounds(nodes, names, density)
+    buttons = touch_targets(nodes, density, names)
     return len(buttons) == len(names) and all(
         buttons[a][3] <= buttons[b][1] for a, b in zip(names, names[1:])
     )
