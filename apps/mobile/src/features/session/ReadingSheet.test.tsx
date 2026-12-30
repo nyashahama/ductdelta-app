@@ -136,6 +136,20 @@ it.each([[320, 568], [390, 844]])('separates the meter value from the distance o
   expect(screen.getByText('Within range')).toBeVisible();
 });
 
+it('distinguishes a small tolerance from a single point on the instrument', async () => {
+  const expected = { unit: 'VAC' as const, value: 12, tolerance: 0.0002 };
+  await render(<ReadingInstrument card={{ ...card, expected }} reading={{ unit: 'VAC', value: 12.0001 }} saved />);
+  expect(screen.getByText('Expected 12 ± 0.0002 V AC')).toBeVisible();
+  expect(screen.getByText('Within range')).toBeVisible();
+});
+
+it('keeps a nonzero reference that is smaller than one display increment', async () => {
+  const expected = { unit: 'A' as const, value: 0.00001 };
+  await render(<ReadingInstrument card={{ ...card, expected }} reading={{ unit: 'A', value: 0.00001 }} saved />);
+  expect(screen.getByText('Expected 0.00001 A')).toBeVisible();
+  expect(screen.queryByText('Within range')).toBeNull();
+});
+
 it('reads the full difference when there is only space for the direction beside a short keypad', async () => {
   jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 2, fontScale: 1 });
   await render(<ReadingSheet visible card={card} initialUnit="degC" initialText="14" onClose={jest.fn()} onSubmit={jest.fn()} />);

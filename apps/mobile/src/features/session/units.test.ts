@@ -1,4 +1,4 @@
-import { adjustReading, checkReading, compareToExpected, compatibleUnits, expectedIn, formatNumber, gaugeMark, preferredUnit, parseReading, pressKey, readingGauge } from './units';
+import { adjustReading, checkReading, compareToExpected, compatibleUnits, expectedIn, expectedRange, formatNumber, gaugeMark, preferredUnit, parseReading, pressKey, readingGauge } from './units';
 
 describe('reading checks mirror internal/domain/reading.go', () => {
   it.each([
@@ -217,6 +217,30 @@ describe('the company display units', () => {
     expect(expectedIn(expected, 'VAC')).toBeNull();
     expect(expected).toEqual({ value: 68, unit: 'degF', tolerance: 9 });
     expect(expectedIn({ value: 1, tolerance: 0.1, unit: 'inWC' }, 'Pa')?.tolerance).toBeCloseTo(24.908891);
+  });
+
+  it('retains narrow tolerances without adding them to the target before conversion', () => {
+    const fahrenheit = { unit: 'degF' as const, value: 68, tolerance: 9e-16 };
+    expect(expectedIn(fahrenheit, 'degC')?.tolerance).toBe(9e-16 * 5 / 9);
+    const celsius = { unit: 'degC' as const, value: -40, tolerance: 1e-16 };
+    expect(expectedIn(celsius, 'degF')?.tolerance).toBe(1e-16 * 9 / 5);
+    const pressure = { unit: 'kPa' as const, value: 10_000, tolerance: 1e-13 };
+    expect(expectedIn(pressure, 'psig')?.tolerance).toBe(1e-13 / 6.894757293168);
+  });
+
+  it('distinguishes zero tolerance, no tolerance and a band narrower than the display increment', () => {
+    const reference = { value: 1e12, unit: 'ohm' as const };
+    expect(expectedRange(reference)).toBe('1000000000000');
+    expect(expectedRange({ ...reference, tolerance: 0 })).toBe('1000000000000 ± 0');
+    expect(expectedRange({ ...reference, tolerance: 0.00001 })).toBe('1000000000000 ± 0.00001');
+    const temperature = expectedIn({ value: 68, unit: 'degF', tolerance: 0.00018 }, 'degC');
+    expect(temperature && expectedRange(temperature)).toBe('20 ± 0.0001');
+  });
+
+  it('rounds decimal labels away from zero on either side of the scale', () => {
+    expect(formatNumber(-1.2345)).toBe('-1.235');
+    expect(formatNumber(0.5005)).toBe('0.501');
+    expect(formatNumber(-0.0005)).toBe('-0.001');
   });
 
   it('puts the dial and delta in meter units but applies the original server boundary', () => {
