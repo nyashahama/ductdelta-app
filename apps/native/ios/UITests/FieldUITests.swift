@@ -9,6 +9,20 @@ final class FieldUITests: XCTestCase {
     private let previousVisitButton = "match-0199d809-a273-7d9d-84f7-110e64672004"
     private let bakeryMatchButton = "match-0199d809-a273-7d9d-84f7-110e64672010"
 
+    // Some controls wait for the next scheduled poll. Keep XCTest responsive
+    // while the app talks to the server and read a fresh response every time.
+    private func fixture(
+        _ path: String, _ expected: [String: Bool], file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        let url = URL(string: "http://127.0.0.1:8787" + path)!
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode
+        XCTAssertEqual(status, 200, path, file: file, line: line)
+        let actual = try JSONDecoder().decode([String: Bool].self, from: data)
+        XCTAssertEqual(actual, expected, path, file: file, line: line)
+    }
+
     private func capture(_ name: String) {
         let shot = XCUIScreen.main.screenshot()
         let image = XCTAttachment(data: shot.pngRepresentation, uniformTypeIdentifier: "public.png")
@@ -354,27 +368,23 @@ final class FieldUITests: XCTestCase {
         }
     }
 
-    private func checkRestoredDay() throws {
+    @MainActor
+    private func checkRestoredDay() async throws {
         app.terminate()
-        let host = URL(string: "http://127.0.0.1:8787/__field/")!
-        _ = try Data(contentsOf: host.appendingPathComponent("hold-day"))
+        try await fixture("/__field/hold-day", ["ready": false, "opened": false])
         app.launch()
         XCTAssertTrue(app.staticTexts["CHECKING SAVED JOBS"].firstMatch.waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons[currentJobButton].firstMatch.waitForExistence(timeout: 10))
         capture("86-checking-jobs")
-        _ = try Data(contentsOf: host.appendingPathComponent("hold-job"))
+        try await fixture("/__field/hold-job", ["ready": false, "requested": false])
         tap(currentJobButton)
         XCTAssertTrue(app.staticTexts["Checking for updates…"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["No cooling in the west lobby"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Civic Center"].firstMatch.exists)
         XCTAssertFalse(app.buttons["Continue diagnosis"].firstMatch.exists)
         capture("89-saved-preview")
-        let receipt = try Data(contentsOf: host.appendingPathComponent("resume-day"))
-        let result = try JSONDecoder().decode([String: Bool].self, from: receipt)
-        XCTAssertEqual(result["opened"], true)
-        let requested = try Data(contentsOf: host.appendingPathComponent("resume-job"))
-        let details = try JSONDecoder().decode([String: Bool].self, from: requested)
-        XCTAssertEqual(details["requested"], true)
+        try await fixture("/__field/resume-day", ["ready": true, "opened": true])
+        try await fixture("/__field/resume-job", ["ready": true, "requested": true])
         XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 15))
         XCTAssertFalse(app.staticTexts["Checking for updates…"].firstMatch.exists)
         XCTAssertTrue(app.buttons["Open in Maps"].firstMatch.waitForExistence(timeout: 10))
@@ -410,10 +420,9 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
     }
 
-    private func offlineMeter(keyY: CGFloat) throws {
-        let host = URL(string: "http://127.0.0.1:8787/__field/")!
-        let down = try Data(contentsOf: host.appendingPathComponent("disconnect"))
-        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: down), ["connected": false])
+    @MainActor
+    private func offlineMeter(keyY: CGFloat) async throws {
+        try await fixture("/__field/disconnect", ["connected": false])
         tap("Back")
         tap("Enter reading")
         let banner = app.buttons["Offline · Viewing saved work"].firstMatch
@@ -439,8 +448,7 @@ final class FieldUITests: XCTestCase {
         }
         XCTAssertTrue(offline.waitForExistence(timeout: 15))
         checkLocalDraft("116-local-reading")
-        let up = try Data(contentsOf: host.appendingPathComponent("reconnect"))
-        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: up), ["connected": true])
+        try await fixture("/__field/reconnect", ["connected": true])
         tap("Refresh")
         let connected = app.staticTexts["Connected to Brightline Mechanical"].firstMatch
         XCTAssertTrue(connected.waitForExistence(timeout: 15))
@@ -449,7 +457,8 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["54 °F"].firstMatch.waitForExistence(timeout: 10))
     }
 
-    private func lostNoteReceipt() throws {
+    @MainActor
+    private func lostNoteReceipt() async throws {
         // Simulate a lost acknowledgement and an offline cold start.
         tap("Note")
         XCTAssertTrue(app.buttons["Close note"].waitForExistence(timeout: 15))
@@ -473,7 +482,7 @@ final class FieldUITests: XCTestCase {
         tap("Hide keyboard")
         let dismissed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
-        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 10), .completed)
+        await fulfillment(of: [dismissed], timeout: 10)
         capture("39-visit-note")
         let directSave = app.buttons["visit-note-save"]
         ready(directSave, "Save note")
@@ -520,23 +529,18 @@ final class FieldUITests: XCTestCase {
         capture("34-saved-page")
         tap("Back")
         XCTAssertTrue(app.buttons["Open manual"].firstMatch.waitForExistence(timeout: 30))
-        try checkSavedPages()
+        try await checkSavedPages()
         tap(banner)
         XCTAssertTrue(reveal(app.staticTexts["AWAITING CONFIRMATION"].firstMatch).waitForExistence(timeout: 30))
         XCTAssertTrue(reveal(app.staticTexts["Vent checked"].firstMatch).waitForExistence(timeout: 30))
-        let host = URL(string: "http://127.0.0.1:8787/__field/")!
-        let poll = try Data(contentsOf: host.appendingPathComponent("await-offline-poll"))
-        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: poll)["checked"], true)
+        try await fixture("/__field/await-offline-poll", ["checked": true])
         let sync = touchTarget("Sync now")
         XCTAssertTrue(app.staticTexts["Vent checked"].firstMatch.exists)
         capture("35-pending-note")
-        let ready = try Data(contentsOf: host.appendingPathComponent("sync-on-refresh"))
-        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: ready)["ready"], true)
+        try await fixture("/__field/sync-on-refresh", ["ready": true])
         sync.tap()
         XCTAssertTrue(app.staticTexts["All changes sent"].firstMatch.waitForExistence(timeout: 30))
-        let data = try Data(contentsOf: host.appendingPathComponent("result"))
-        let result = try JSONDecoder().decode([String: Bool].self, from: data)
-        XCTAssertEqual(result["replayed"], true)
+        try await fixture("/__field/result", ["replayed": true])
         XCTAssertFalse(app.buttons["Saved drafts"].firstMatch.exists, "Sent note returned as a draft")
         capture("36-replayed")
         tap("Back")
@@ -545,7 +549,8 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 30))
     }
 
-    private func checkLiveProgress() throws {
+    @MainActor
+    private func checkLiveProgress() async throws {
         // The server withholds the first check until the progress event reaches the screen.
         let stage = app.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS %@", "Searching the manual")
@@ -553,19 +558,13 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(stage.waitForExistence(timeout: 25))
         XCTAssertFalse(app.staticTexts["Is the freezer display lit?"].firstMatch.exists)
         capture("92-live-progress")
-        let receipt = try Data(contentsOf: URL(string: "http://127.0.0.1:8787/__field/release-check")!)
-        let result = try JSONDecoder().decode([String: Bool].self, from: receipt)
-        XCTAssertEqual(result["streaming"], true)
+        try await fixture("/__field/release-check", ["streaming": true])
         XCTAssertTrue(app.staticTexts["Is the freezer display lit?"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.staticTexts["Outdated notification"].firstMatch.exists)
     }
 
-    private func checkSavedPages() throws {
-        func poll(_ control: String) throws {
-            let host = URL(string: "http://127.0.0.1:8787/__field/")!
-            let data = try Data(contentsOf: host.appendingPathComponent(control))
-            XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: data)["held"], true)
-        }
+    @MainActor
+    private func checkSavedPages() async throws {
         for (id, title, number) in [("page", "Specifications", 3), ("fault", "Fault codes", 4)] {
             let row = reveal("reference-" + id)
             ready(row, title)
@@ -574,10 +573,10 @@ final class FieldUITests: XCTestCase {
             XCTAssertTrue(row.label.contains("AR-48 Service Manual"))
             XCTAssertTrue(row.label.contains("Text saved"))
             // The phone must accept one tap while the account check waits.
-            if number == 4 { try poll("hold-offline-poll") }
+            if number == 4 { try await fixture("/__field/hold-offline-poll", ["held": true]) }
             row.tap()
             XCTAssertTrue(app.staticTexts["Manual page"].firstMatch.waitForExistence(timeout: 15))
-            if number == 4 { try poll("resume-offline-poll") }
+            if number == 4 { try await fixture("/__field/resume-offline-poll", ["held": true]) }
             if number == 3 {
                 let warning = app.staticTexts["Follow the manufacturer’s safety procedures."].firstMatch
                 XCTAssertTrue(warning.waitForExistence(timeout: 15))
@@ -599,7 +598,7 @@ final class FieldUITests: XCTestCase {
                     let viewport = list.frame
                     return frame.minY >= viewport.minY - 1 && frame.maxY <= viewport.maxY + 1
                 }, object: app.buttons["reference-" + id].firstMatch)
-            XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 15), .completed, title)
+            await fulfillment(of: [returned], timeout: 15)
             capture(number == 3 ? "90-specifications" : "91-fault-codes")
         }
     }
@@ -634,12 +633,8 @@ final class FieldUITests: XCTestCase {
         alert.buttons["Save edits"].tap()
     }
 
-    private func checkLeadReply() throws {
-        let host = URL(string: "http://127.0.0.1:8787/__field/")!
-        func control(_ step: String, _ expected: [String: Bool]) throws {
-            let data = try Data(contentsOf: host.appendingPathComponent(step))
-            XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: data), expected)
-        }
+    @MainActor
+    private func checkLeadReply() async throws {
         func openHelp() {
             let lead = reveal("Ask a lead")
             ready(lead, "Ask a lead")
@@ -654,8 +649,8 @@ final class FieldUITests: XCTestCase {
         let sent = app.staticTexts["Waiting for acknowledgement."].firstMatch
         XCTAssertTrue(sent.waitForExistence(timeout: 30))
         _ = touchTarget("Cancel request")
-        try control("hold-job", ["ready": false, "requested": false])
-        try control("await-reply", ["checking": true])
+        try await fixture("/__field/hold-job", ["ready": false, "requested": false])
+        try await fixture("/__field/await-reply", ["checking": true])
         XCTAssertTrue(app.staticTexts["Review panel access"].firstMatch.exists)
         let requestedAt = app.staticTexts["SENT · 1 JUL 2026 · 07:20 CDT"].firstMatch
         let repliedAt = app.staticTexts["REPLY FROM JO FIELD · 07:22 CDT"].firstMatch
@@ -666,11 +661,11 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(prompt.waitForExistence(timeout: 10))
         prompt.buttons["Go back"].tap()
         XCTAssertTrue(sent.waitForExistence(timeout: 10))
-        try control("acknowledge", ["acknowledged": true])
+        try await fixture("/__field/acknowledge", ["acknowledged": true])
         XCTAssertTrue(app.staticTexts["Waiting for a reply."].firstMatch.waitForExistence(timeout: 30))
         XCTAssertTrue(app.staticTexts["Acknowledged · 07:21 CDT"].firstMatch.exists)
         capture("104-acknowledged")
-        try control("answer", ["answered": true])
+        try await fixture("/__field/answer", ["answered": true])
         let answer = app.staticTexts["Call me to review the panel."].firstMatch
         // Wait across the real 20-second interval. Do not refresh manually.
         XCTAssertTrue(answer.waitForExistence(timeout: 40))
@@ -679,7 +674,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Cancel request"].exists)
         capture("105-lead-reply")
         app.terminate()
-        try control("disconnect", ["connected": false])
+        try await fixture("/__field/disconnect", ["connected": false])
         app.launch()
         tap("Review safety stop")
         openHelp()
@@ -691,15 +686,11 @@ final class FieldUITests: XCTestCase {
             XCTAssertFalse(app.buttons[action].exists)
         }
         capture("106-saved-reply")
-        try control("reconnect", ["connected": true])
+        try await fixture("/__field/reconnect", ["connected": true])
     }
 
-    private func checkSafetyStop() throws {
-        func control(_ step: String, _ field: String, _ value: Bool) throws {
-            let host = URL(string: "http://127.0.0.1:8787/__field/")!
-            let data = try Data(contentsOf: host.appendingPathComponent(step))
-            XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: data), [field: value])
-        }
+    @MainActor
+    private func checkSafetyStop() async throws {
         func start() {
             app.launch()
             XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
@@ -729,25 +720,26 @@ final class FieldUITests: XCTestCase {
         unsafe.tap()
         let action = reveal("Stop and skip unsafe check")
         ready(action, "Stop unsafe check")
-        try control("disconnect", "connected", false)
+        try await fixture("/__field/disconnect", ["connected": false])
         action.tap()
         let banner = app.buttons["Offline · 1 waiting"].firstMatch
         XCTAssertTrue(banner.waitForExistence(timeout: 30))
         app.terminate()
-        try control("safety-result", "recorded", false)
+        try await fixture("/__field/safety-result", ["recorded": false])
         start()
         XCTAssertTrue(banner.waitForExistence(timeout: 30))
         _ = touchTarget("Review safety stop")
         capture("100-offline-stop")
         review("Safety report awaiting confirmation.", "101-unconfirmed-stop")
         app.terminate()
-        try control("reconnect", "connected", true)
+        try await fixture("/__field/reconnect", ["connected": true])
         start()
         review("Safety report recorded on this visit.", "102-recorded-stop")
-        try control("safety-result", "recorded", true)
+        try await fixture("/__field/safety-result", ["recorded": true])
     }
 
-    func testFieldScreens() throws {
+    @MainActor
+    func testFieldScreens() async throws {
         continueAfterFailure = false
         app.resetAuthorizationStatus(for: .microphone)
         app.launch()
@@ -780,7 +772,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Open profile"].firstMatch.waitForExistence(timeout: 10))
         _ = touchTarget("History")
         capture("02-day")
-        try checkRestoredDay()
+        try await checkRestoredDay()
         findJob()
         tap("Continue visit")
         XCTAssertTrue(app.buttons["Enter reading"].waitForExistence(timeout: 30))
@@ -861,7 +853,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertFalse(limits.exists)
         XCTAssertEqual(key.frame.midY, keyY, accuracy: 1)
         capture("05-reading")
-        try offlineMeter(keyY: keyY)
+        try await offlineMeter(keyY: keyY)
         tap("Save reading")
         XCTAssertTrue(app.staticTexts["Is the fan running?"].waitForExistence(timeout: 30))
         capture("06-next-step")
@@ -869,7 +861,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Choose a lead"].waitForExistence(timeout: 30))
         capture("07-help")
         tap("Back")
-        try lostNoteReceipt()
+        try await lostNoteReceipt()
         tap("Leave a follow-up")
         XCTAssertTrue(app.staticTexts["Why is this open?"].waitForExistence(timeout: 30))
         capture("08-follow-up")
@@ -1074,7 +1066,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Start diagnosis"].firstMatch.isHittable)
         capture("49-issue-keyboard")
         tap("Start diagnosis")
-        try checkLiveProgress()
+        try await checkLiveProgress()
         capture("22-started")
         checkStepOptions()
         tap("More actions")
@@ -1161,8 +1153,7 @@ final class FieldUITests: XCTestCase {
             // Ask the harness to deliver it via the simulator's Launch Services.
             XCUIDevice.shared.press(.home)
             let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-            let endpoint = URL(string: "http://127.0.0.1:8787/__simulator/open-about")!
-            XCTAssertNoThrow(try Data(contentsOf: endpoint))
+            try await fixture("/__simulator/open-about", ["opened": true])
             let prompt = system.alerts.firstMatch
             if prompt.waitForExistence(timeout: 4) {
                 let named = prompt.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "DuctDelta"))
@@ -1209,7 +1200,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(earlier.waitForExistence(timeout: 30))
         tap("Back")
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
-        try checkSafetyStop()
-        try checkLeadReply()
+        try await checkSafetyStop()
+        try await checkLeadReply()
     }
 }
