@@ -184,6 +184,37 @@ class UnitlessPlanTests {
     }
 
     @Test
+    fun confirmationSurvivesJournalWritesButKeepsNewEdits() = runBlocking {
+        val api = ServiceStub()
+        val work = api.restore()
+        val receipt = job.adding(obj("version" to 3))
+        val draft = planFields.associateWith { body.str(it) } + mapOf("_key" to key)
+        // FieldModel.flush builds the record from a map. A journal write can
+        // reorder its keys even when the technician changed nothing.
+        work.saveDraft(route.draft, Record(draft))
+        api.request = { _, _ ->
+            work.saveDraft("another", obj("notes" to "Local only"))
+            receipt
+        }
+        work.submitPlan(route, body, key)
+        assertFalse(work.drafts.has(route.draft))
+        assertEquals("Local only", work.drafts.obj("another").str("notes"))
+
+        work.saveDraft(route.draft, Record(draft))
+        api.request = { _, _ ->
+            work.saveDraft(route.draft, Record(draft + ("summary" to "Newer edit")))
+            receipt
+        }
+        try {
+            work.submitPlan(route, body, key)
+            fail("Cleared a newer follow-up")
+        } catch (error: ServiceError) {
+            assertEquals(PlanStrings.unconfirmed, error.message)
+        }
+        assertEquals("Newer edit", api.restore().drafts.obj(route.draft).str("summary"))
+    }
+
+    @Test
     fun migratesExplicitNullKeepingTheOriginalRetryAndConflicts() {
         val plan = obj("version" to 2, "asset" to JSONObject.NULL, "key" to key, "input" to body)
         val items =

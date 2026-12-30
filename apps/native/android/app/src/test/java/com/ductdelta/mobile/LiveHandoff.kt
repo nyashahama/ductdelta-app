@@ -48,7 +48,8 @@ internal suspend fun handoff(tech: Workspace, asset: String) {
             "_fixCount" to "0",
         ),
     )
-    tech.saveDraft(planning.draft, plan.adding(obj("_key" to key)))
+    val planDraft = planFields.associateWith { plan.str(it) } + mapOf("_key" to key)
+    tech.saveDraft(planning.draft, Record(planDraft))
     tech.submitPlan(planning, plan, key)
     val saved = tech.get("/jobs/$job")
     assertEquals(job, saved.id)
