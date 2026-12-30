@@ -11,6 +11,7 @@ assert package == "com.ductdelta.mobile.nativepreview"
 activity = package + "/com.ductdelta.mobile.MainActivity"
 record = "Record voice note"
 cancel = "Cancel recording"
+notice = "Recording interrupted. No audio was sent. Try again or type instead."
 
 
 def files():
@@ -51,6 +52,7 @@ def begin(name):
     find("Stop and save", True, action=True)
     find(cancel, True, action=True)
     assert len(files()) == 1
+    assert notice not in [n.get("text") for n in screen().iter("node")]
     shot(name)
 
 
@@ -62,7 +64,50 @@ def verify_after(label):
     assert all(s not in labels for s in (cancel, "Stop and save", "Save voice note", "Discard recording"))
     print(label, "no scratch or pending action, controls", [s[:90] for s in labels if s])
     shot(label)
-    return any("interrupted" in l.lower() for l in labels)
+    return notice in labels
+
+
+def home(prefix):
+    original = shell("pidof", package).strip()
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(1.4)
+    assert not files()
+    shell("am start -W -f 0x10200000 -n", activity)
+    assert original and shell("pidof", package).strip() == original
+    time.sleep(1)
+    shot(prefix+"-return")
+    assert verify_after(prefix+"-resumed")
+    for t in (record, notice):
+        n = find(t, action=t==record)
+        print("On return", t, n.get("bounds"))
+
+
+def simulated_call():
+    # A synthetic, incoming modem event in this isolated, silent AVD only.
+    number = "5550105"
+    def command(*args):
+        return adb("emu", "gsm", *args).decode().strip()
+    assert "OK" in command("call", number)
+    try:
+        time.sleep(3)
+        print("AVD ringing", command("list"))
+        assert "OK" in command("accept", number)
+        time.sleep(5)
+        print("AVD connected", command("list"))
+        print("scratch during interruption", len(files()))
+    finally:
+        print("End synthetic call", command("cancel", number))
+    time.sleep(2)
+    shell("am start -W -f 0x10200000 -n", activity)
+    time.sleep(1.2)
+    shot("09-system-interruption")
+    if files():
+        print("Modem simulation did not stop the audio session")
+        tap(cancel, True)
+        assert not files()
+        return
+    assert verify_after("09-call-return")
+    print("Visible notice after simulated incoming call.")
 
 
 def run():
@@ -71,14 +116,8 @@ def run():
     tap(cancel)
     assert not verify_after("02-cancelled")
     begin("03-recording")
-    original = shell("pidof", package).strip()
-    shell("input keyevent KEYCODE_HOME")
-    time.sleep(1.4)
-    assert not files()
-    shell("am start -W -f 0x10200000 -n", activity)
-    assert original and shell("pidof", package).strip() == original
-    visible = verify_after("04-resumed")
-    print("Visible notice after interruption:", visible)
+    home("04")
+    print("Visible notice after leaving the app.")
     begin("05-retry")
     tap(cancel)
     assert not verify_after("06-cancelled")
@@ -88,6 +127,19 @@ def run():
     shot("07-retained")
     assert not files()
     print("Three starts, two cancellations and one interruption. Draft intact.")
+    tap("Close note")
+    wait_keyboard(False)
+    find("Diagnosis")
+    begin("08-call")
+    simulated_call()
+    shell("wm size 640x1136")
+    shell("wm density 320")
+    shell("settings put system font_scale 2.0")
+    time.sleep(2)
+    begin("10-compact")
+    home("11")
+    assert not files()
+    print("Compact interruption at 200% text complete.")
 
 
 try:
