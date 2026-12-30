@@ -30,7 +30,7 @@ private fun FieldModel.displayUnit(unit: String) = specs[unit]?.label ?: unit
 
 @Composable
 private fun FieldModel.VisitVoice(seq: Int? = null) {
-    val take = recording(visitTarget, record, seq) ?: return
+    val take = visitCapture(visitTarget, record, seq) ?: return
     key(take) {
         Voice(if (seq == null) VoicePurpose.NOTE else VoicePurpose.ANSWER) { bytes, duration ->
             saveRecording(take, bytes, duration)

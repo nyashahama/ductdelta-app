@@ -273,7 +273,7 @@ extension FieldScreen {
     }
 
     @ViewBuilder func visitVoice(_ seq: Int? = nil) -> some View {
-        if let take = VisitRecording(m.visitTarget, data, seq) {
+        if let take = VisitCapture(m.visitTarget, data, seq) {
             Voice(purpose: seq == nil ? .note : .answer) { bytes, duration in
                 m.saveRecording(take, bytes, duration)
             }.id(take)

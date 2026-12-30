@@ -36,8 +36,8 @@ final class RecordingTests: XCTestCase {
         return work
     }
 
-    func take(_ epoch: Int, _ seq: Int? = 2) throws -> VisitRecording {
-        try XCTUnwrap(VisitRecording(visitTools(route, job, visit(), "tech", [], epoch), visit(), seq))
+    func take(_ epoch: Int, _ seq: Int? = 2) throws -> VisitCapture {
+        try XCTUnwrap(VisitCapture(visitTools(route, job, visit(), "tech", [], epoch), visit(), seq))
     }
 
     func testPendingStepCannotAuthorizeAReplyAfterRefresh() {
@@ -45,7 +45,7 @@ final class RecordingTests: XCTestCase {
         events[1]["pending"] = true
         let shown = visit().adding(["events": events])
         let target = visitTools(route, job, shown, "tech", [], 1)
-        XCTAssertNil(VisitRecording(target, shown, 2))
+        XCTAssertNil(VisitCapture(target, shown, 2))
         XCTAssertNil(StepEntry(route, 1, shown, 2).response(.choice("Yes"), visit(), fields, [:]))
     }
 

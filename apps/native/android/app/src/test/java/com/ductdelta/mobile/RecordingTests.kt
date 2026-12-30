@@ -49,7 +49,7 @@ class RecordingTests {
 
     private fun take(epoch: Long, seq: Int? = 2) =
         requireNotNull(
-            recording(visitTools(route, job, visit(), "tech", emptyList(), epoch), visit(), seq)
+            visitCapture(visitTools(route, job, visit(), "tech", emptyList(), epoch), visit(), seq)
         )
 
     @Test
@@ -57,7 +57,7 @@ class RecordingTests {
         val shown = visit()
         shown.rows("events")[1].put("pending", true)
         val target = visitTools(route, job, shown, "tech", emptyList(), 1)
-        assertNull(recording(target, shown, 2))
+        assertNull(visitCapture(target, shown, 2))
         val entry = StepEntry(route, 1, shown, 2)
         assertNull(entry.response(StepEntry.Choice("Yes"), visit(), fields, emptyMap()))
     }

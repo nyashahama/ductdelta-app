@@ -1,8 +1,8 @@
 import Foundation
 
-// The microphone may stay open across a refresh. A note follows the visit,
+// The camera or microphone may stay open across a refresh. A note follows the visit,
 // but an answer also belongs to the particular instruction on screen.
-struct VisitRecording: Hashable {
+struct VisitCapture: Hashable {
     let visit: VisitTools
     let seq: Int?
     private let step: String?
@@ -22,13 +22,13 @@ struct VisitRecording: Hashable {
 
 extension Workspace {
     func commitRecording(
-        _ take: VisitRecording, _ route: Route, _ job: Record, _ fields: [String: String],
+        _ take: VisitCapture, _ route: Route, _ job: Record, _ fields: [String: String],
         bytes: Data, duration: Int
     ) throws -> Record {
         let changed = ServiceError(VoiceStrings.changed)
         let current = try visitForEntry(take.visit, route, job)
         let visit = current.visit
-        guard (500...60000).contains(duration), VisitRecording(take.visit, visit, take.seq) == take
+        guard (500...60000).contains(duration), VisitCapture(take.visit, visit, take.seq) == take
         else { throw changed }
 
         var details: Record = ["duration_ms": duration]
@@ -45,7 +45,7 @@ extension Workspace {
 }
 
 extension FieldModel {
-    func saveRecording(_ take: VisitRecording, _ bytes: Data, _ duration: Int) {
+    func saveRecording(_ take: VisitCapture, _ bytes: Data, _ duration: Int) {
         guard visitTarget == take.visit else { return }
         perform { [self] in
             guard visitTarget == take.visit else { throw ServiceError(VoiceStrings.changed) }
