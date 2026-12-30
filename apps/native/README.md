@@ -171,9 +171,10 @@ fixture. Run them separately on disposable devices.
   must retain a solid area with at least 3:1 contrast against its bar.
   The script clears the preview app, changes display and font settings and
   saves screenshots in `apps/native/android-shots/`. On the disposable
-  API 35 emulator the tour also captures the sign-in screen with system
-  night mode on and restores the original setting. In CI it starts with
-  an empty media library, adds two sample photos and uses the system picker
+  API 35 emulator the tour also checks all three navigation buttons on the
+  sign-in screen with system night mode on and restores the original setting.
+  In CI it starts with an empty media library, adds two sample photos and
+  uses the system picker
   to test three attachments, zoom and removal at 320 × 568 dp. API 36+
   runs the earlier database check.
 
@@ -283,8 +284,9 @@ two digits and save 54 °F after reopening the keypad. The service
 checks the submitted value.
 
 Both tours start a note from the toolbar, close it and continue typing
-from More actions without moving the cursor. Android checks Save note
-above the keyboard and confirms that Close hides the keyboard. After
+from More actions without moving the cursor. On Android 15 at 200% text,
+check that the input, Close and Save note all fit above the keyboard
+at 320 × 568 dp and 568 × 320 dp. Close must hide the keyboard. After
 reopening the note, one Back must hide the keyboard and keep the editor
 open with the full observation in order.
 
