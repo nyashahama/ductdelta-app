@@ -10,9 +10,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-26
-            device: apple
-            artifact: ios-screens
+          - runner: macos-15-intel
+            device: compact
+            artifact: ios-compact-screens
     runs-on: ${{ matrix.runner }}
     concurrency:
       group: native-ios-${{ matrix.device }}-${{ github.ref }}

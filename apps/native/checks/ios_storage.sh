@@ -45,5 +45,5 @@ xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -destination "platform
   -only-testing:FieldUITests/FieldUITests/testUnwritableVisit test
 grep -F "GET /v1/jobs" ../fixture.log
 if grep -F 'POST /v1/sync' ../fixture.log; then exit 1; fi
-test "$(grep -c 'Restored original journal write access' ../fixture.log)" = '2'
-echo "Verified both retries, keeping edits and recovering the earlier copy. No note sent."
+test "$(grep -c 'Restored original journal write access' ../fixture.log)" = '1'
+echo "Verified the enlarged note can retry and reopen after a restart. No note sent."

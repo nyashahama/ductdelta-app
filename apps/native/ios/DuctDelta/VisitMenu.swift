@@ -43,7 +43,7 @@ private struct VisitNoteSheet: View {
                 }
                 TextField(
                     VisitStrings.observation, text: text,
-                    prompt: Text(VisitStrings.observationHint).foregroundColor(.muted),
+                    prompt: Text(VisitStrings.noteHint).foregroundColor(.muted),
                     axis: .vertical
                 )
                 .lineLimit(3...7)
