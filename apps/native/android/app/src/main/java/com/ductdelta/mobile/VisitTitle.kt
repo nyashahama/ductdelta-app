@@ -1,8 +1,11 @@
 package com.ductdelta.mobile
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -19,10 +22,14 @@ internal class VisitTitle(
 
 /** Give Back, Visit log, Note and More their full hit areas before fitting the title. */
 @Composable
-internal fun visitTitle(full: String, width: Int): VisitTitle {
+internal fun visitTitle(full: String, windowWidth: Int): VisitTitle {
     val measure = rememberTextMeasurer()
     val density = LocalDensity.current
-    val room = width - with(density) { 4 * 48.dp.roundToPx() }
+    // FieldFrame keeps the row inside side navigation bars and display cutouts.
+    val safe = WindowInsets.safeDrawing
+    val direction = LocalLayoutDirection.current
+    val sides = safe.getLeft(density, direction) + safe.getRight(density, direction)
+    val room = windowWidth - sides - with(density) { 4 * 48.dp.roundToPx() }
     val normal =
         LocalTextStyle.current.copy(
             color = Ink,
