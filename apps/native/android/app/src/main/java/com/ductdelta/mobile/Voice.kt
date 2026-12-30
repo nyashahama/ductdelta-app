@@ -14,6 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestPermissi
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
@@ -48,6 +50,7 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
     var elapsed by remember { mutableIntStateOf(0) }
     var pending by remember { mutableStateOf<Pair<ByteArray, Int>?>(null) }
     var denied by remember { mutableStateOf(false) }
+    var interrupted by remember { mutableStateOf(false) }
     fun active() = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
 
     fun release(device: MediaRecorder) {
@@ -62,18 +65,27 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
         val id = take ?: return
         take = null
         granted = null
-        val action = if (active()) reason else TakeEnd.CANCEL
         val device = audio
         audio = null
-        val recording = action != TakeEnd.CANCEL && device?.hasInput() == true
-        val result = gate.finish(id, action, recording)
+        val recording =
+            reason != TakeEnd.CANCEL &&
+                reason != TakeEnd.INTERRUPT &&
+                active() &&
+                device?.hasInput() == true
+        val result = gate.finish(id, reason, recording)
         if (device == null) return
         val duration = (SystemClock.elapsedRealtime() - started).toInt()
         val ok = runCatching { device.stop() }.isSuccess
         release(device)
         try {
-            if (!recording && action != TakeEnd.CANCEL) error = VoiceStrings.interrupted
-            if (result == TakeResult.DISCARD) return
+            when (result) {
+                TakeResult.DISCARD -> return
+                TakeResult.INTERRUPTED -> {
+                    interrupted = true
+                    return
+                }
+                TakeResult.REVIEW, TakeResult.SUBMIT -> Unit
+            }
             if (!ok || duration !in 500..60000 || !file.isFile || file.length() == 0L) {
                 error = VoiceStrings.tooShort
                 return
@@ -90,8 +102,7 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
 
     fun interrupt(id: UUID) {
         if (take != id) return
-        end(TakeEnd.CANCEL)
-        error = VoiceStrings.interrupted
+        end(TakeEnd.INTERRUPT)
     }
 
     fun start(id: UUID) {
@@ -160,6 +171,7 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
 
     fun begin(held: Boolean) {
         if (!active() || take != null || waiting != null || busy) return
+        interrupted = false
         val id = gate.begin(held)
         take = id
         if (allowed()) start(id)
@@ -176,7 +188,10 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
                     if (allowed()) denied = false
                     granted?.let { start(it) }
                 }
-                Lifecycle.Event.ON_PAUSE -> if (audio != null || gate.held) end(TakeEnd.CANCEL)
+                Lifecycle.Event.ON_PAUSE -> {
+                    if (audio != null) end(TakeEnd.INTERRUPT)
+                    else if (gate.held) end(TakeEnd.CANCEL)
+                }
                 Lifecycle.Event.ON_STOP -> end(TakeEnd.CANCEL)
                 else -> Unit
             }
@@ -233,8 +248,10 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
     fun tap() {
         if (audio != null && !busy) end(TakeEnd.SEND) else if (take == null) begin(false)
     }
+    val recordButton = remember { BringIntoViewRequester() }
     Box(
         Modifier.fillMaxWidth()
+            .bringIntoViewRequester(recordButton)
             .clip(rounded)
             .background(if (audio == null) Sky else Blue)
             .semantics(mergeDescendants = true) {
@@ -293,6 +310,19 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
         Copy(label, if (audio == null) OnSecondary else White, 17, true)
     }
     if (audio != null) Copy(VoiceStrings.recording(purpose.subject, elapsed, label), Ink, 16, true)
-    else if (take == null) Copy(purpose.hint, size = 15)
+    else if (interrupted) {
+        val notice = remember { BringIntoViewRequester() }
+        Box(Modifier.bringIntoViewRequester(notice).padding(bottom = 4.dp)) {
+            Alert(VoiceStrings.interrupted)
+        }
+        // Cancel can scroll the record button above the viewport. Reveal both
+        // once the window resumes, giving the notice priority if space is short.
+        LaunchedEffect(owner) {
+            owner.lifecycle.withResumed {}
+            withFrameNanos {}
+            recordButton.bringIntoView()
+            notice.bringIntoView()
+        }
+    } else if (take == null) Copy(purpose.hint, size = 15)
     if (take != null) Action(VoiceStrings.cancel, false) { end(TakeEnd.CANCEL) }
 }
