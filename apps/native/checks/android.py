@@ -246,16 +246,7 @@ def tap_node(node):
 
 def shot(name):
     time.sleep(0.6)
-    # Capture the disposable emulator's display from its host. Android 17's
-    # system screencap aborts in hasReadColorBufferDma, even on the launcher.
-    import tempfile
-    assert os.getenv("GITHUB_ACTIONS")=="true"
-    assert adb("get-serialno").decode().strip().startswith("emulator-")
-    with tempfile.TemporaryDirectory() as target:
-        reply=adb("emu","screenrecord","screenshot",target)
-        paths=list(pathlib.Path(target).glob("*.png"))
-        assert len(paths)==1, (reply,paths)
-        data=paths[0].read_bytes()
+    data=adb("exec-out","screencap","-p")
     assert data.startswith(b"\x89PNG") and len(data)>5000
     (out/(name+".png")).write_bytes(data)
 
@@ -301,8 +292,6 @@ def reopen_field(partial, *, replacement=None):
         shell("settings put secure show_ime_with_hard_keyboard 1")
         tap("android.widget.EditText")
         wait_keyboard(True)
-        state=shell("dumpsys input_method")
-        print("Reopening",len(partial),"symbols",re.findall(r'm(?:DecorViewVisible|InputShown|ShowRequested|IsInputViewShown|WindowVisible)=\w+',state), flush=True)
         shell("input text",partial)
         shell("input keyevent KEYCODE_BACK")
         wait_keyboard(False)

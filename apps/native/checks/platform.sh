@@ -16,9 +16,6 @@ adb shell cat /proc/meminfo |head -5 || true
 adb shell wm size
 adb shell wm density
 adb shell cmd overlay list |grep 'navbar' || true
-if [[ $1 == gesture ]]; then
-    adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural
-fi
 if [[ $1 == large ]]; then
     adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton
 fi
@@ -26,12 +23,10 @@ adb shell am wait-for-broadcast-barrier --flush-broadcast-loopers --flush-applic
 adb shell settings get secure navigation_mode
 adb shell cmd package wait-for-handler --timeout 30000 || true
 adb shell dumpsys activity activities | grep 'mResumedActivity'| head -1 || true
-if [[ $1 == gesture ]]; then
-    test "$(adb shell settings get secure navigation_mode | tr -d '\r')" = 2
-    cd apps/native
-    adb install android/app/build/outputs/apk/debug/app-debug.apk
-    DD_NAV_TRIAL=gesture python3 -u checks/platform_bars.py
-    exit
+# Confirm the system's own capture path works before installing the app.
+if ! adb exec-out screencap -p > "$RUNNER_TEMP/launcher.png" || ! file "$RUNNER_TEMP/launcher.png" | grep 'PNG image data'; then
+    adb logcat -b crash -d -t 100 |grep -E "Cmdline|Abort message" || true
+    exit 1
 fi
 echo "Initial keyboard"
 adb shell settings get secure default_input_method

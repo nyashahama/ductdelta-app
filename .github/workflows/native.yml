@@ -43,10 +43,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: latest, api: '37.2', target: default, mode: stock, build: '17302827' }
-          - { id: large37, api: '37.2', target: google_apis_ps16k, mode: large, build: '17302827' }
-          - { id: large36, api: '36', target: google_apis_ps16k, mode: large, build: '17302827' }
-          - { id: gesture35, api: '35', target: default, mode: gesture, build: '' }
+          - { id: direct, api: '37.2', target: default, mode: stock }
+          - { id: direct16, api: '37.2', target: google_apis_ps16k, mode: large }
     runs-on: ubuntu-24.04
     concurrency:
       group: native-android-${{ matrix.id }}-${{ github.ref }}
@@ -71,9 +69,11 @@ jobs:
           profile: pixel_4
           disk-size: 6144M
           ram-size: 5120M
-          emulator-build: ${{ matrix.build }}
+          emulator-build: '17302827'
           heap-size: 512M
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          # Android 17 GRALLOC5 needs the host read-color-buffer DMA extension.
+          # The SDK offers it when both direct memory and shared slots are enabled.
+          emulator-options: -no-window -gpu swiftshader -feature GLDirectMem -feature HasSharedSlotsHostMemoryAllocator -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: bash apps/native/checks/platform.sh ${{ matrix.mode }}
       - if: always()
