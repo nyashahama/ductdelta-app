@@ -9,7 +9,8 @@ from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
 from android_controls import (
-    app_nodes, append_report_cause, day_rail, decline_microphone, issue_choices, keyboard_target, launch_timings,
+    app_nodes, append_report_cause, prepend_work_email,
+    day_rail, decline_microphone, issue_choices, keyboard_target, launch_timings,
     library_swipe, move_to_end, package, restored_manual_row, saved_heading, saved_sync_button,
     start_after_theme_change, touch_targets, wait_for_clipboard,
 )
@@ -371,13 +372,18 @@ def compact_sign_in():
             find("Send code",action=True)
             shot(name)
         # Moving through a longer address should preserve all of the text.
-        shell("input keyevent KEYCODE_MOVE_HOME")
         prefix = "regional.service."
-        shell("input text",prefix)
-        for key, name in (("HOME","43-long-email"),("END","44-long-email-end")):
-            shell("input keyevent KEYCODE_MOVE_"+key)
-            assert find("android.widget.EditText",action=True).get("text") == prefix+address
-            shot(name)
+        try:
+            prepend_work_email(lambda: find("android.widget.EditText", action=True), shell, address, prefix)
+            for key, name in (("HOME","43-long-email"),("END","44-long-email-end")):
+                shell("input keyevent KEYCODE_MOVE_"+key)
+                editor = find("android.widget.EditText", action=True)
+                assert editor.get("focused") == "true", f"Work email lost focus after {key}"
+                assert editor.get("text") == prefix + address, f"Work email changed after {key}"
+                shot(name)
+        except AssertionError:
+            shot("failed-email")
+            raise
     finally:
         shell("am force-stop",package)
         shell("wm size reset")
