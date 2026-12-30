@@ -36,11 +36,38 @@ def resume():
     tap("Resume reading", True)
     find("54.")
 
-def dismiss_input():
-    # Let the IME consume the final keystroke, as in type_field.
+back_issues=[]
+def visibility(label):
+    state=shell("dumpsys input_method")
+    summary=[line.strip()[:170] for line in state.splitlines() if any(k in line for k in (
+        "mShowRequested=", "mCurFocusedWindow=", "mCurId=", "mDecorViewVisible=", "mIsInputViewShown="))]
+    print("Visibility",label,summary,flush=True)
+
+def dismiss_input(label="after-rotation"):
+    # Observe single-Back failures independently of process stability.
     time.sleep(0.6)
     wait_keyboard(True)
     shell("input keyevent KEYCODE_BACK")
+    samples=[]
+    for i in range(14):
+        samples.append(keyboard_shown())
+        if len(samples)>3 and not any(samples[-4:]):
+            break
+        time.sleep(0.17)
+    print("Back", label, samples, flush=True)
+    if samples[-1]:
+        back_issues.append(label)
+        visibility(label)
+        shot(f"after-back-{label}")
+        shell("input keyevent KEYCODE_BACK")
+        time.sleep(1.5)
+        print("Second Back",label,keyboard_shown(),flush=True)
+        if keyboard_shown():
+            # System UI's three-button keyboard dismiss icon.
+            bars=[n for n in screen().iter("node") if n.get("package")=="com.android.systemui" and n.get("resource-id","").endswith(":id/back")]
+            print("Bar controls",[(n.get("content-desc"),n.get("bounds")) for n in bars],flush=True)
+            if len(bars)==1:
+                tap_node(bars[0])
     wait_keyboard(False)
 
 def close_note():
@@ -92,7 +119,7 @@ def run():
         shell("input text","Intake" if not text else str(cycle))
         text += "Intake" if not text else str(cycle)
         find(text)
-        dismiss_input()
+        dismiss_input(f"first-{cycle}")
         if cycle in (0,4,7):
             shell("wm set-user-rotation lock 1")
             time.sleep(1)
@@ -101,14 +128,17 @@ def run():
             time.sleep(1)
             find(text)
         close_note()
-        tap("More actions")
-        tap("Add note")
+        if cycle % 2:
+            tap("Note")
+        else:
+            tap("More actions")
+            tap("Add note")
         assert find(text).get("focused") == "true"
         wait_keyboard(True)
-        shell("input text", "%sclear" if not cycle else "x")
-        text += " clear" if not cycle else "x"
+        shell("input text", "%sclear" if cycle<4 else "x")
+        text += " clear" if cycle<4 else "x"
         find(text)
-        dismiss_input()
+        dismiss_input(f"second-{cycle}")
         if cycle in (0,7):
             shot(f"note-{cycle}")
         close_note()
@@ -123,6 +153,7 @@ def run():
     assert find(text).get("focused")=="true"
     verify_process(shell("pidof",package).strip())
     print("Recovered both drafts. No application crash recorded.", flush=True)
+    assert not back_issues, ("Repeated Back required", back_issues)
 
 try:
     run()
