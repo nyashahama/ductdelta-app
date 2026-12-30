@@ -2480,6 +2480,9 @@ full resistance range and small decimals. Keep the first excess digit
 visible, including in a reopened draft. Explain the limit and block
 recording until the technician corrects the value. A change by one dial
 increment must retain the reading’s decimal precision.
+Reopen saved quantities as plain decimal digits with a point when needed.
+Avoid grouping, exponent notation and added zeros. A small nonzero reading
+must stay nonzero even when the device formatter limits fractional digits.
 Apply every plus or minus press in order, including several presses before
 the next frame, on both a new reading and a correction. If a technician
 presses Record or Save before the adjusted number appears, keep editing.
