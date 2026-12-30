@@ -1,6 +1,7 @@
 package com.ductdelta.mobile
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -353,6 +354,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 "kind" to field("kind"),
             )
 
+    private val saveWindow = DraftSaveWindow()
     private var pendingSave: Job? = null
     private var dirty by mutableStateOf(false)
     val repairPrompt
@@ -527,16 +529,22 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (name.startsWith("remove")) focusRequest = ""
         if (signedIn && route.draft.isNotEmpty()) {
             dirty = true
+            // Only an outstanding timer can extend an existing burst of edits.
+            if (pendingSave?.isActive != true) saveWindow.reset()
+            val now = SystemClock.uptimeMillis()
+            val due = saveWindow.edit(now) ?: return
             pendingSave?.cancel()
             pendingSave =
                 viewModelScope.launch {
-                    delay(250)
+                    delay(due - now)
+                    pendingSave = null
                     flush()
                 }
         }
     }
 
     fun flush(): Boolean {
+        pendingSave?.cancel()
         if (!dirty || route.draft.isEmpty() || !workspace.signedIn) return true
         return try {
             val clear =
