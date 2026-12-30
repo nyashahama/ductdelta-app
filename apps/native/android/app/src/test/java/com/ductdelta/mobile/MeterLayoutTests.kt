@@ -5,6 +5,24 @@ import org.junit.Test
 
 class MeterLayoutTests {
     @Test
+    fun saveStaysVisibleAsEnlargedPhonesRestoreTheReadoutAndToolbar() {
+        // 360 × 640 dp leaves 568 dp above three-button navigation. At 200%
+        // text, allow 170 dp for the short display and 216 for the full one.
+        for (height in 568..725) {
+            val layout = MeterLayout(height.toFloat(), 2f, 360f)
+            val toolbar = if (layout.inlineBack) 0 else 56
+            val display = if (layout.shortDisplay) 170 else 216
+            val keypad = 4 * layout.keyHeight + 3 * layout.keyGap
+            val saveBottom = toolbar + 4 + display + 48 + keypad + 3 * layout.sectionGap + 64
+            assertTrue("Save ends at $saveBottom dp in $height dp", saveBottom <= height)
+            assertEquals(64, layout.keyHeight)
+            assertEquals(2, layout.titleLines)
+        }
+        assertFalse(MeterLayout(616f, 2f).shortDisplay)
+        assertFalse(MeterLayout(725f, 2f).inlineBack)
+    }
+
+    @Test
     fun enlargedControlsUseTheShortGapsBeforePushingSaveBelowTheScreen() {
         val short = MeterLayout(568f, 2f, 360f)
         val taller = MeterLayout(616f, 2f, 360f)

@@ -450,6 +450,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   correction and save controls in reach. On Android at standard type,
   keep the full 60 dp Save reading button and all twelve 64 dp keys
   visible together for an ordinary reading at 320 × 568 and 360 × 640 dp.
+  At 360 × 640 dp, keep those targets fully visible at 200% text too,
+  including offline and with three-button navigation. Leave room for
+  two lines of step text before restoring the taller readout or toolbar.
   On a short, wide Android screen, put the reading, controls and Save
   beside the keypad. At 568 × 320 dp show the digits, all twelve keys
   and Save together at standard text size, online and offline. Allow
