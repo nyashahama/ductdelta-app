@@ -38,13 +38,14 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
         if (input.finish(VisitNoteEditor.Exit.CLOSE, visitTarget) { flush() }) close()
     }
     DisposableEffect(input) { onDispose { input.close() } }
+    val hostImeVisible = WindowInsets.isImeVisible
     FieldDialog(onDismissRequest = dismiss) {
         val keyboard = LocalSoftwareKeyboardController.current
         val requester = remember { FocusRequester() }
         val window = LocalWindowInfo.current
         val text = fields["note"].orEmpty()
         val entry = VisitText(text)
-        val typing = WindowInsets.isImeVisible
+        val typing = hostImeVisible || WindowInsets.isImeVisible
         val warning = typing && (draftWriteFailed || entry.problem.isNotEmpty())
         var editor by remember(target) { mutableStateOf<TextFieldValue?>(null) }
         LaunchedEffect(target) {
@@ -56,14 +57,10 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                 if (input.accepts(visitTarget)) keyboard?.show()
             }
         }
-        BoxWithConstraints(Modifier.fillMaxWidth().imePadding().background(White, rounded)) {
         val large = with(LocalDensity.current) { 23.sp.toDp() > 27.dp }
-        LaunchedEffect(maxHeight, typing, large) {
-            android.util.Log.i("DuctSize", "Height $maxHeight keyboard=$typing enlarged=$large")
-        }
-        val tight = typing && (large || maxHeight < 292.dp)
+        val tight = warning || typing && large
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            Modifier.fillMaxWidth().imePadding().background(White, rounded).verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = if (typing) 6.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(if (typing) 4.dp else 12.dp),
         ) {
@@ -84,8 +81,8 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                 Modifier.fillMaxWidth().focusRequester(requester),
                 label = { Copy(VisitStrings.observation) },
                 placeholder = { Copy(VisitStrings.observationHint) },
-                minLines = if (warning || tight) 1 else 3,
-                maxLines = if (warning && large) 1 else if (warning || tight) 2 else if (typing) 3 else 7,
+                minLines = if (tight) 1 else 3,
+                maxLines = if (warning && large) 1 else if (tight) 2 else if (typing) 3 else 7,
                 shape = rounded,
                 isError = entry.problem.isNotEmpty(),
                 textStyle =
@@ -93,7 +90,7 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
             )
             if (entry.problem.isNotEmpty()) Alert(entry.problem, true)
             if (draftWriteFailed) {
-                if (tight) Row(
+                if (typing) Row(
                     Modifier.clearAndSetSemantics {
                         contentDescription = DraftStrings.noSpace
                         liveRegion = LiveRegionMode.Polite
@@ -116,7 +113,6 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                 }
                 Copy(VisitStrings.noteInfo, size = 15)
             }
-        }
         }
     }
 }
