@@ -511,11 +511,6 @@ def check_meter_targets(nodes, status=None):
     # clipped Save button can still expose its complete label and accept taps.
     required = {key: 64 for key in "123456789±0."}
     required["Save reading"] = 60
-    return meter_bounds(nodes, required, status)
-
-
-def meter_bounds(nodes, required, status):
-    required = dict(required)
     if status:
         required[status] = 48
     bounds = {}
@@ -537,13 +532,12 @@ def meter_bounds(nodes, required, status):
 
 
 def enlarged_meter(status):
-    # At 200% system text, the last row and Save may need scrolling.
-    # Check every complete row above them before the first swipe.
+    # At 360 × 640 dp even the enlarged Save label must clear the navigation bar.
     def capture(expected, name):
         nodes = find(expected, snapshot=True)
         assert any(n.get("text") == "54" for n in nodes)
         shot(name)
-        return meter_bounds(nodes, {digit: 64 for digit in "123456789"}, status)
+        return check_meter_targets(nodes, status)
 
     scale = shell("settings get system font_scale").strip()
     try:
