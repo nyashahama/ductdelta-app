@@ -368,7 +368,7 @@ fun FieldModel.WorkOrder() {
                 SiteAddressRow(job.str("site_address"))
                 Copy(joined(job.str("refrigerant"), job.str("voltage"), job.str("installed_on")))
                 if (job.str("nameplate_photo_key").isNotEmpty()) {
-                    var gallery by remember(id) { mutableStateOf<PhotoGallery?>(null) }
+                    var gallery by remember(id, workspace.epoch) { mutableStateOf<PhotoGallery?>(null) }
                     Link(JobStrings.nameplate, Icons.Default.Search) {
                         gallery = PhotoGallery.nameplate(id)
                     }

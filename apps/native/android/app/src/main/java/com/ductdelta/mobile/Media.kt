@@ -499,10 +499,13 @@ fun FieldModel.EvidenceViewer(source: PhotoGallery, close: () -> Unit) {
     var current by remember(source) { mutableStateOf(source) }
     val selection = current
     val entry = selection.entries[selection.index]
+    // Density changes can replace the dialog window. The selected page
+    // owns the in-flight request, private bitmap and retry countdown.
+    val page = key(entry.key) { rememberEvidence(entry) }
     FieldDialog(close, properties = viewerProperties) {
         Column(Modifier.fillMaxSize().background(Navy).safeDrawingPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                key(entry.key) { EvidencePage(entry, close) }
+                key(entry.key) { EvidencePage(page, close) }
             }
             Row(
                 Modifier.fillMaxWidth().padding(8.dp),
@@ -545,8 +548,15 @@ fun FieldModel.EvidenceViewer(source: PhotoGallery, close: () -> Unit) {
     }
 }
 
+private class EvidencePreview(
+    val image: ImageBitmap?,
+    val failure: String,
+    val wait: Int,
+    val retry: () -> Unit,
+)
+
 @Composable
-private fun FieldModel.EvidencePage(entry: PhotoEntry, close: () -> Unit) {
+private fun FieldModel.rememberEvidence(entry: PhotoEntry): EvidencePreview {
     var image by remember { mutableStateOf<ImageBitmap?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     var failure by remember { mutableStateOf("") }
@@ -589,7 +599,17 @@ private fun FieldModel.EvidencePage(entry: PhotoEntry, close: () -> Unit) {
             }
         }
     }
-    val picture = image
+    return EvidencePreview(image, failure, wait) {
+        if (wait == 0 && failure.isNotEmpty()) {
+            failure = ""
+            attempt++
+        }
+    }
+}
+
+@Composable
+private fun EvidencePage(page: EvidencePreview, close: () -> Unit) {
+    val picture = page.image
     if (picture != null) PhotoViewer(picture, close)
     else
         Column(
@@ -600,17 +620,15 @@ private fun FieldModel.EvidencePage(entry: PhotoEntry, close: () -> Unit) {
                 Copy(CommonStrings.done, White, 16, true)
             }
             Spacer(Modifier.weight(1f))
-            if (failure.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (page.failure.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
             else {
-                Copy(failure, White)
+                Copy(page.failure, White)
                 Action(
-                    if (wait > 0) CommonStrings.retryIn(wait) else CommonStrings.tryAgain,
+                    if (page.wait > 0) CommonStrings.retryIn(page.wait) else CommonStrings.tryAgain,
                     false,
-                    enabled = wait == 0,
-                ) {
-                    failure = ""
-                    attempt++
-                }
+                    enabled = page.wait == 0,
+                    onClick = page.retry,
+                )
             }
             Spacer(Modifier.weight(1f))
         }
