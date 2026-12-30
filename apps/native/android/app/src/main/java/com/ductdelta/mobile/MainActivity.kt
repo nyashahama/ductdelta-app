@@ -173,6 +173,13 @@ private fun FieldModel.FieldApp() {
             workspace.counts.meterStatus(workspace.offline)
         else null
     BackHandler(nested || codeSent || busy) { back() }
+    val scroll = rememberScrollState()
+    val targetForNote = visitTarget
+    var writingNote by remember(targetForNote) { mutableStateOf(false) }
+    if (targetForNote != null && writingNote) {
+        VisitNotePage(targetForNote) { writingNote = false }
+        return
+    }
     if (transferProgress.isNotEmpty() && !photo.hasPreview)
         FieldAlert(
             onDismissRequest = { stopTransfer() },
@@ -295,7 +302,7 @@ private fun FieldModel.FieldApp() {
                             Icon(Icons.Default.Search, Page.FIND.title, tint = Blue)
                         }
                     }
-                    if (target != null) VisitMenu(target)
+                    if (target != null) VisitMenu(target) { writingNote = true }
                     else if (page != Page.READING && page != Page.FIND)
                         IconButton({ perform { refresh() } }) {
                             Icon(Icons.Default.Refresh, CommonStrings.refresh, tint = Blue)
@@ -351,7 +358,6 @@ private fun FieldModel.FieldApp() {
         if (busy && (!opening || workspace.updateRequired))
             LinearProgressIndicator(Modifier.fillMaxWidth())
         if (checkingPlan) Copy(CommonStrings.checkingPlan, size = 15)
-        val scroll = rememberScrollState()
         var manualViewport by remember(scroll) { mutableStateOf<ManualViewport?>(null) }
         val measureList =
             if (page == Page.LIBRARY)

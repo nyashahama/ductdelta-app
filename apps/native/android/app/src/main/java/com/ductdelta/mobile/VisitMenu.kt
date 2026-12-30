@@ -29,14 +29,21 @@ internal fun noteEditorValue(text: String, current: TextFieldValue?): TextFieldV
 
 /** Focus is local to this window. Closing it cancels any delayed keyboard request. */
 @Composable
-private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
+internal fun FieldModel.VisitNotePage(target: VisitTools, close: () -> Unit) {
     val input = remember(target) { VisitNoteEditor(target) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val dismiss = {
+        keyboard?.hide()
+        focus.clearFocus()
         if (input.finish(VisitNoteEditor.Exit.CLOSE, visitTarget) { flush() }) close()
     }
     DisposableEffect(input) { onDispose { input.close() } }
-    FieldDialog(onDismissRequest = dismiss) {
-        val keyboard = LocalSoftwareKeyboardController.current
+    androidx.activity.compose.BackHandler(onBack = dismiss)
+    Box(
+        Modifier.fillMaxSize().background(White).safeDrawingPadding().imePadding(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
         val requester = remember { FocusRequester() }
         val window = LocalWindowInfo.current
         val text = fields["note"].orEmpty()
@@ -52,8 +59,7 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
             }
         }
         Column(
-            Modifier.fillMaxWidth()
-                .imePadding()
+            Modifier.widthIn(max = 560.dp).fillMaxWidth()
                 .background(White, rounded)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
@@ -103,13 +109,12 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
 }
 
 @Composable
-fun FieldModel.VisitMenu(target: VisitTools) {
+fun FieldModel.VisitMenu(target: VisitTools, note: () -> Unit) {
     var menu by remember(target) { mutableStateOf(false) }
-    var writing by remember(target) { mutableStateOf(false) }
     IconButton({ go(Page.LOG, target.id, target.job) }, enabled = !busy) {
         Icon(Icons.AutoMirrored.Filled.List, Page.LOG.title, tint = Ink)
     }
-    IconButton({ writing = true }, enabled = !busy) {
+    IconButton(note, enabled = !busy) {
         Icon(Icons.Default.Edit, VisitStrings.noteTitle, tint = Blue)
     }
     Box {
@@ -121,7 +126,7 @@ fun FieldModel.VisitMenu(target: VisitTools) {
                 { Copy(VisitStrings.addNote, Ink) },
                 {
                     menu = false
-                    writing = true
+                    note()
                 },
             )
             DropdownMenuItem(
@@ -165,5 +170,4 @@ fun FieldModel.VisitMenu(target: VisitTools) {
             )
         }
     }
-    if (writing) VisitNoteDialog(target) { writing = false }
 }
