@@ -209,6 +209,13 @@ full-screen photos and the subsequent work order, iPhone tests also sample
 both halves of the status bar. They check for light icons on the navy
 viewer and dark icons on the white workspace.
 
+The iPhone tour opens an issue photo from Diagnosis at normal text size.
+At the largest accessibility size it uses the Visit log toolbar button
+to reach the same photos. In capture 124, check that Reset and Done each
+fit on a line and the photo number stays with its total. Zoom in five
+times to reach the limit. Zoom out once and reset to fit the whole photo.
+Only controls that can change the zoom should be enabled.
+
 During the offline restart both walkthroughs open the saved Specifications
 and Fault codes rows, follow Next page between the two warnings, and
 check that Back restores the selected row without scrolling. Captures 90
