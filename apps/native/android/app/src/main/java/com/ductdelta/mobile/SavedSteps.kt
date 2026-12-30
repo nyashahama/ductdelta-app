@@ -21,13 +21,14 @@ fun savedStep(route: Route, draft: Record, session: Record): Record? {
     return card
 }
 
-fun orderedDraftKeys(drafts: Record): List<String> =
-    drafts
-        .keys()
-        .asSequence()
+fun orderedDraftKeys(drafts: Record): List<String> = orderedDraftKeys(drafts.keys().asSequence())
+
+// Compare step sequences and work order versions numerically, including 9 to 10.
+internal fun orderedDraftKeys(keys: Sequence<String>): List<String> =
+    keys
         .map { key ->
             val route = Route.fromDraft(key)
-            if (route?.page == Page.READING && route.draft == key)
+            if (route != null && route.draft == key)
                 Triple(route.copy(version = 0).draft, route.version, key)
             else Triple(key, 0, key)
         }
