@@ -13,7 +13,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -37,7 +36,6 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
     }
     DisposableEffect(input) { onDispose { input.close() } }
     FieldDialog(onDismissRequest = dismiss) {
-        val keyboard = LocalSoftwareKeyboardController.current
         val requester = remember { FocusRequester() }
         val window = LocalWindowInfo.current
         val text = fields["note"].orEmpty()
@@ -48,8 +46,6 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
             withFrameNanos {}
             if (input.accepts(visitTarget)) {
                 requester.requestFocus()
-                withFrameNanos {}
-                if (input.accepts(visitTarget)) keyboard?.show()
             }
         }
         Column(

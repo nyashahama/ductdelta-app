@@ -68,12 +68,22 @@ def dismiss_input(label="after-rotation"):
         if label in ("first-0","second-0"):
             print("IME after attempted dismissal",label,keyboard_shown(),flush=True)
 
-def close_note():
+def close_note(label):
     # The dialog must always offer its own exit. Check that it also
     # dismisses an IME that failed to stay closed after Back.
     tap("Close note")
     find("Diagnosis")
-    wait_keyboard(False)
+    try:
+        wait_keyboard(False)
+    except AssertionError:
+        assert keyboard_shown() is True
+        back_issues.append("closed-"+label)
+        visibility("closed-"+label)
+        shot("closed-"+label)
+        print("Keyboard after Close",label,flush=True)
+        shell("input keyevent KEYCODE_BACK")
+        wait_keyboard(False)
+        find("Diagnosis")
 
 def run():
     start()
@@ -127,7 +137,7 @@ def run():
             time.sleep(1)
             find(text)
             print("Keyboard after two turns",cycle,keyboard_shown(),flush=True)
-        close_note()
+        close_note(f"first-{cycle}")
         if cycle % 2:
             tap("Note")
         else:
@@ -141,7 +151,7 @@ def run():
         dismiss_input(f"second-{cycle}")
         if cycle in (0,7):
             shot(f"note-{cycle}")
-        close_note()
+        close_note(f"second-{cycle}")
         tap("Back")
         resume()
         verify_process(pid)
