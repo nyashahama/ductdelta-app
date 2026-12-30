@@ -112,6 +112,12 @@ def run():
             print("Controls",label,[(n.get("class").split(".")[-1],n.get("text")[:16],n.get("content-desc")[:16],n.get("bounds")) for n in nodes if n.get("text") or n.get("content-desc") or n.get("clickable")=="true"],flush=True)
             print("IME bounds", [s[:152] for s in shell("dumpsys window displays").splitlines() if "type=ime " in s][:2],flush=True)
             shot(label)
+            if label.endswith("-1"):
+                frame=re.search(r"type=ime frame=\[\d+,(\d+)\][^\n]* visible=true", shell("dumpsys window displays"))
+                assert frame
+                actions = [tuple(map(int,re.findall(r"\d+",n.get("bounds")))) for n in nodes if n.get("clickable")=="true"]
+                if len(actions)!=3 or not all(y1-y>=96 and y1<=int(frame[1]) for x,y,x1,y1 in actions):
+                    missing.append((label,actions,frame[1]))
         geometry("01-draft-keyboard")
         target=form_action(retry,"Vent clear")
         tap_node(target)
@@ -161,6 +167,10 @@ def run():
         shell("input text","%snow")
         time.sleep(.7)
         geometry("14-larger-edited")
+        for direction in (1, 0):
+            shell("wm user-rotation lock", str(direction))
+            time.sleep(2)
+            geometry("25-retry-" + str(direction))
         shell("settings put system font_scale 1.0")
         shell("wm size 720x1280")
         time.sleep(1.5)
@@ -190,6 +200,10 @@ def run():
     shell("input text","%snow%sand%skeep%sa%slittle%sroom%sfor%sthe%spanel")
     time.sleep(.9)
     geometry("15-regular-save")
+    for direction in (1, 0):
+        shell("wm user-rotation lock", str(direction))
+        time.sleep(2)
+        geometry("26-save-" + str(direction))
     close()
     tap("Note")
     find("Visit note")
@@ -239,7 +253,7 @@ def run():
     for direction in (1, 0):
         shell("wm user-rotation lock",str(direction))
         time.sleep(2)
-        shot("23-turn-" + str(direction))
+        geometry("23-turn-" + str(direction))
         print("IME after turn", direction, keyboard_shown(),flush=True)
     find(body)
     wait_keyboard(True)
@@ -259,7 +273,9 @@ def run():
     assert "GET /v1/jobs" in logs and "POST /v1/sync" not in logs
     assert package not in adb("logcat","-b","crash","-d").decode(errors="replace")
     print("Recovered latest note and 54., discarded only the later edit. Zero sync calls.",flush=True)
+    assert not missing, missing
     assert not reopened,"Keyboard reopened after Back and immediate text scaling"
+missing = []
 try:
     run()
 except Exception:
