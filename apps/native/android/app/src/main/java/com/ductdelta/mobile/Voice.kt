@@ -21,6 +21,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -334,7 +335,8 @@ private fun VoiceFooter(
     Box(Modifier.bringIntoViewRequester(last).padding(bottom = 4.dp)) { content() }
     if (reveal) {
         val owner = LocalLifecycleOwner.current
-        LaunchedEffect(owner) {
+        // A turn or split-screen resize can move a running recorder offscreen.
+        LaunchedEffect(owner, LocalWindowInfo.current.containerSize) {
             owner.lifecycle.withResumed {}
             withFrameNanos {}
             first.bringIntoView()
