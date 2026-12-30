@@ -1,5 +1,6 @@
 package com.ductdelta.mobile
 
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -9,6 +10,7 @@ class PlanTest {
         obj(
             "owner_id" to "owner",
             "owner_active" to true,
+            "overdue" to false,
             "owner_name" to "Alex",
             "job_id" to "j",
             "result" to "awaiting_part",
@@ -33,6 +35,18 @@ class PlanTest {
         assertEquals(corrected.minimum, corrected.selection)
         val later = planCalendar("", expired, "2032-03-08")
         assertEquals("2032-03-08", later.minimum.toString())
+    }
+
+    @Test
+    fun officeMustConfirmTheUpdateIsStillCurrent() {
+        val state = obj("job" to job, "pending" to plan)
+        for (invalid in listOf(null, JSONObject.NULL, "true", "false", 1, 0)) {
+            val unverified = json(plan.toString()).apply { put("overdue", invalid) }
+            val fresh = state.adding(obj("pending" to unverified))
+            assertEquals(PlanStrings.unverifiedDate, savedDateWarning(unverified, "2032-02-29"))
+            assertNull(customerUpdate(fresh, "j", "a", "2032-02-29"))
+            assertFalse(samePlan(state, fresh))
+        }
     }
 
     @Test

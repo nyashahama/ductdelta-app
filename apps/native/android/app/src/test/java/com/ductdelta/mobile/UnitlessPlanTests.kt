@@ -31,7 +31,9 @@ class UnitlessPlanTests {
         val api = ServiceStub()
         val work = api.restore()
         val pending =
-            body.adding(obj("job_id" to id, "owner_active" to true, "owner_name" to "Alex"))
+            body.adding(
+                obj("job_id" to id, "owner_active" to true, "overdue" to false, "owner_name" to "Alex")
+            )
         var current = job
         api.request = { path, _ ->
             if (path == route.path) obj("job" to current, "pending" to pending) else current

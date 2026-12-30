@@ -19,6 +19,7 @@ class PlanPendingTests {
             "job_id" to "work",
             "owner_id" to "tech",
             "owner_active" to true,
+            "overdue" to false,
             "owner_name" to "Alex",
             "result" to "awaiting_part",
             "summary" to "Part ordered",

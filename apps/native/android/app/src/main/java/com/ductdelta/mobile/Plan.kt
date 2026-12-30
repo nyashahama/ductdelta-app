@@ -57,7 +57,14 @@ fun samePlan(lhs: Record, rhs: Record): Boolean {
         planUnit(a) == planUnit(b) &&
         (planFields + listOf("owner_name", "job_id")).all { left.str(it) == right.str(it) } &&
         left.flag("owner_active") == right.flag("owner_active") &&
-        left.flag("overdue") == right.flag("overdue")
+        left.opt("overdue") == right.opt("overdue")
+}
+
+internal fun savedDateWarning(plan: Record, today: String): String? {
+    val date = plan.str("update_by")
+    if (planDate(date) != date) return PlanStrings.unverifiedDate
+    if (date < today || plan.flag("overdue")) return PlanStrings.overdue
+    return if (plan.opt("overdue") == false) null else PlanStrings.unverifiedDate
 }
 
 fun customerUpdate(state: Record, id: String, asset: String, today: String): String? {
@@ -67,16 +74,19 @@ fun customerUpdate(state: Record, id: String, asset: String, today: String): Str
             state.flag("blocked") ||
             !planReceipt(state.obj("job"), id, asset, 0) ||
             plan.str("job_id") != id ||
-            plan.flag("overdue") ||
+            savedDateWarning(plan, today) != null ||
             !plan.flag("owner_active") ||
             plan.str("owner_name").isBlank() ||
             planFields.any { plan.str(it).isBlank() }
     )
         return null
-    val date = planDate(plan.str("update_by")) ?: return null
-    if (date < today) return null
     val result = outcomes.toMap()[plan.str("result")] ?: return null
-    return PlanStrings.customerMessage(result, plan.str("summary"), plan.str("next_action"), date)
+    return PlanStrings.customerMessage(
+        result,
+        plan.str("summary"),
+        plan.str("next_action"),
+        plan.str("update_by"),
+    )
 }
 
 fun FieldModel.companyDay(offset: Long = 0) = LocalDate.now(zone).plusDays(offset).toString()

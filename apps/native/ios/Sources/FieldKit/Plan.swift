@@ -72,19 +72,26 @@ func samePlan(_ lhs: Record, _ rhs: Record) -> Bool {
     let right = rhs.obj("pending")
     return a.id == b.id && a.int("version") == b.int("version") && planUnit(a) == planUnit(b)
         && (planFields + ["owner_name", "job_id"]).allSatisfy { left.str($0) == right.str($0) }
-        && left.flag("owner_active") == right.flag("owner_active") && left.flag("overdue") == right.flag("overdue")
+        && left.flag("owner_active") == right.flag("owner_active") && left.bool("overdue") == right.bool("overdue")
+}
+
+func savedDateWarning(_ plan: Record, _ today: String) -> String? {
+    let date = plan.str("update_by")
+    guard planDate(date) == date else { return PlanStrings.unverifiedDate }
+    if date < today || plan.flag("overdue") { return PlanStrings.overdue }
+    return plan.bool("overdue") == false ? nil : PlanStrings.unverifiedDate
 }
 
 func customerPlanText(_ state: Record, _ id: String, _ asset: String, _ today: String) -> String? {
     let plan = state.obj("pending")
     guard !state.flag("offline"), !state.flag("blocked"), planReceipt(state.obj("job"), id, asset, 0),
         plan.str("job_id") == id,
-        !plan.flag("overdue"), plan.flag("owner_active"), !plan.str("owner_name").trimmed.isEmpty,
+        plan.flag("owner_active"), !plan.str("owner_name").trimmed.isEmpty,
         planFields.allSatisfy({ !plan.str($0).trimmed.isEmpty }),
-        let date = planDate(plan.str("update_by")), date >= today,
+        savedDateWarning(plan, today) == nil,
         let result = outcomes.first(where: { $0.0 == plan.str("result") })?.1
     else { return nil }
-    return PlanStrings.customerMessage(result, plan.str("summary"), plan.str("next_action"), date)
+    return PlanStrings.customerMessage(result, plan.str("summary"), plan.str("next_action"), plan.str("update_by"))
 }
 
 extension Workspace {

@@ -82,15 +82,16 @@ extension FieldScreen {
     func planSummary(_ state: Record) -> some View {
         let plan = state.obj("pending")
         let date = plan.str("update_by")
+        let today = m.companyDay()
         let asset = route.page == .plan ? route.context : data.str("asset_id")
         let result = outcomes.first { $0.0 == plan.str("result") }?.1 ?? ""
         return panel(.sky) {
             kicker(PlanStrings.saved)
             copy([plan.str("owner_name"), PlanStrings.updateBy(date)].joinedNonEmpty(), .ink, 16, true)
-            if plan.flag("overdue") || date < m.companyDay() { warning(PlanStrings.overdue) }
+            if let problem = savedDateWarning(plan, today) { warning(problem) }
             if !plan.flag("owner_active") { warning(PlanStrings.chooseOwner) }
             if !workspace.offline, !state.flag("blocked"), assignedWork(state.obj("job"), m.user.id),
-                let verified = customerPlanText(state, route.id, asset, m.companyDay())
+                let verified = customerPlanText(state, route.id, asset, today)
             {
                 heading(PlanStrings.customerUpdate, 20)
                 handoffText(verified, .followUp, m.copyResult)
