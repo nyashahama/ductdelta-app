@@ -56,7 +56,7 @@ enum MediaStrings {
         "Open \(title)"
     }
 
-    static func title(_ title: String, _ index: Int, _ total: Int) -> String {
-        "\(title) \(index) of \(total)"
+    static func title(_ title: String, _ index: Int, _ total: Int, stacked: Bool = false) -> String {
+        "\(title)\(stacked ? "\n" : " ")\(index) of \(total)"
     }
 }

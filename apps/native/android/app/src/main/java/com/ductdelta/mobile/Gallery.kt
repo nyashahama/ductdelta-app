@@ -61,8 +61,13 @@ data class PhotoGallery(val title: String, val entries: List<PhotoEntry>, val in
         return if (target in entries.indices) copy(index = target) else this
     }
 
-    val label
+    val caption
         get() = if (entries.size == 1) title else MediaStrings.title(title, index + 1, entries.size)
+
+    // Nonbreaking spaces keep the position on one line in the viewer.
+    // Thumbnails and spoken announcements use ordinary word boundaries.
+    val label
+        get() = caption.replace('\u00a0', ' ')
 
     companion object {
         fun nameplate(asset: String): PhotoGallery? {

@@ -27,6 +27,7 @@ class DraftGalleryTests {
         val file = fields.getValue("_issuePhoto2")
         val gallery = requireNotNull(work.draftGallery(route, file))
         assertEquals("Issue photo 3 of 3", gallery.label)
+        assertEquals("Issue photo 3\u00a0of\u00a03", gallery.caption)
         assertEquals(3, gallery.entries.map { it.key }.toSet().size)
         assertTrue(gallery.entries.all { it.address.isEmpty() })
         gallery.entries.forEachIndexed { index, entry ->
