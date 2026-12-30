@@ -780,8 +780,9 @@ src/app/
     inspection step takes a spoken answer. Before diagnosis, transcribe
     the issue for review. Show the matching release action on the button,
     in the recording indicator and in the screen reader hint. On a tap,
-    bring the timer, stop action and Cancel into view together. Keep
-    the button still during a hold. Never scroll on each timer tick.
+    dismiss the keyboard without clearing the draft and bring the timer,
+    stop action and Cancel into view together. Keep the button still
+    during a hold. Never scroll on each timer tick.
     At the limit, show both the matching action and Discard before
     sending anything. Leaving the step, backgrounding the app or an
     interruption stops recording without sending. When the app loses
