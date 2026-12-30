@@ -19,6 +19,29 @@ class VisitNoteTests {
         )
 
     @Test
+    fun failedWriteBlocksSaveButCloseCanReturnToTheVisit() {
+        val target = VisitTools("visit", "job", "unit", 7)
+        val editor = VisitNoteEditor(target)
+        var writes = 0
+        fun write(): Boolean {
+            writes++
+            return false
+        }
+        assertFalse(editor.finish(VisitNoteEditor.Exit.SAVE, target, ::write))
+        assertTrue(editor.accepts(target))
+        assertTrue(editor.finish(VisitNoteEditor.Exit.CLOSE, target, ::write))
+        assertFalse(editor.accepts(target))
+        assertFalse(editor.finish(VisitNoteEditor.Exit.CLOSE, target, ::write))
+        val stale = VisitNoteEditor(target)
+        assertFalse(stale.finish(VisitNoteEditor.Exit.CLOSE, target.copy(epoch = 8), ::write))
+        assertFalse(stale.finish(VisitNoteEditor.Exit.SAVE, target, ::write))
+        val next = VisitNoteEditor(target)
+        assertTrue(next.finish(VisitNoteEditor.Exit.SAVE, target) { true })
+        assertFalse(next.finish(VisitNoteEditor.Exit.CLOSE, target, ::write))
+        assertEquals(2, writes)
+    }
+
+    @Test
     fun localRetryKeepsTheOtherVisitFieldsAndSendsNothing() {
         val api = ServiceStub()
         val prior = api.restore()

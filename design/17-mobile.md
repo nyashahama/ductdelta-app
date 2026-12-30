@@ -343,8 +343,10 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   On Android, opening a visit note from either entry point places the
   cursor after the entire draft, including trailing spaces. While editing,
   preserve the technician's selection and the keyboard's composing text.
-  On both phones, closing keeps the unsent observation. Saving moves just
-  that observation into the queue. Ignore late keyboard changes from a
+  On both phones, try to save the draft locally as soon as the editor
+  closes. If storage is full, keep the text and offer Retry saving draft
+  in the editor and on the visit. Retrying writes only to the phone.
+  Save note queues one observation. Ignore late keyboard changes from a
   dismissed editor, even if the same technician has reopened the same
   visit. Keep other drafts on the visit intact through a retry or restart.
   Name the dedicated log once in the navigation bar. Pair Read only
@@ -457,7 +459,7 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   while choosing a site. A failed draft write replaces the action with
   Retry saving draft. A successful local retry clears its warning and
   never creates a job.
-- On a new work order, reading or repair, if saving a draft fails, Retry
+- On a new work order, visit, reading or repair, if saving a draft fails, Retry
   must write only the local draft. Back offers Keep editing and Leave
   without saving. Check the form, revision, current account and latest text
   again before leaving. Keep the earlier durable copy.

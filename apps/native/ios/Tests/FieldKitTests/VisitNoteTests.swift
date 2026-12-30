@@ -29,9 +29,14 @@ final class VisitNoteTests: XCTestCase {
         let model = FieldModel(workspace: work, specs: [:])
         model.signedIn = true
         try await model.open(route)
-        XCTAssertNotNil(model.visitTarget)
+        let target = try XCTUnwrap(model.visitTarget)
+        let input = VisitNoteEditor(target)
         storage.full = true
         model.set("note", "Vent clear")
+        XCTAssertFalse(input.finish(.save, current: model.visitTarget, writeDraft: model.flush))
+        XCTAssertTrue(input.accepts(target))
+        XCTAssertTrue(input.finish(.close, current: model.visitTarget, writeDraft: model.flush))
+        XCTAssertTrue(model.draftWriteFailed)
         model.back()
         let stale = try XCTUnwrap(model.draftExit)
         XCTAssertTrue(model.draftWriteFailed)
@@ -43,10 +48,34 @@ final class VisitNoteTests: XCTestCase {
         XCTAssertTrue(model.flush())
         XCTAssertFalse(model.draftWriteFailed)
         XCTAssertTrue(model.error.isEmpty)
-        let draft = work.drafts.obj(route.draft)
+        let restored = try service.restore()
+        let draft = restored.drafts.obj(route.draft)
         XCTAssertEqual(draft.str("note"), "Vent clear now")
         XCTAssertEqual(draft.str("answer-2"), "Ice")
-        XCTAssertTrue(work.queue.isEmpty)
+        XCTAssertTrue(restored.queue.isEmpty)
+    }
+
+    func testFailedWriteBlocksSaveButCloseCanReturnToTheVisit() {
+        let target = VisitTools(id: "visit", job: "job", unit: "unit", epoch: 7)
+        let editor = VisitNoteEditor(target)
+        var writes = 0
+        func write() -> Bool {
+            writes += 1
+            return false
+        }
+        XCTAssertFalse(editor.finish(.save, current: target, writeDraft: write))
+        XCTAssertTrue(editor.accepts(target))
+        XCTAssertTrue(editor.finish(.close, current: target, writeDraft: write))
+        XCTAssertFalse(editor.accepts(target))
+        XCTAssertFalse(editor.finish(.close, current: target, writeDraft: write))
+        let stale = VisitNoteEditor(target)
+        let changed = VisitTools(id: "visit", job: "job", unit: "unit", epoch: 8)
+        XCTAssertFalse(stale.finish(.close, current: changed, writeDraft: write))
+        XCTAssertFalse(stale.finish(.save, current: target, writeDraft: write))
+        let next = VisitNoteEditor(target)
+        XCTAssertTrue(next.finish(.save, current: target) { true })
+        XCTAssertFalse(next.finish(.close, current: target, writeDraft: write))
+        XCTAssertEqual(writes, 2)
     }
 
     func testLateKeyboardUpdateCannotRestoreASavedNoteOrReplaceNewWork() {

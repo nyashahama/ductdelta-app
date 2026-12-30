@@ -19,6 +19,20 @@ internal class VisitNoteEditor(private val target: VisitTools) {
 
     fun accepts(current: VisitTools?) = open && target == current
 
+    enum class Exit { CLOSE, SAVE }
+
+    // Close keeps a failed draft on the visit, where the technician can retry.
+    // Save must leave the editor open until the latest text is safe.
+    fun finish(exit: Exit, current: VisitTools?, writeDraft: () -> Boolean): Boolean {
+        if (!accepts(current)) {
+            close()
+            return false
+        }
+        if (!writeDraft() && exit == Exit.SAVE) return false
+        close()
+        return true
+    }
+
     fun close() {
         open = false
     }
