@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 final class FieldUITests: XCTestCase {
@@ -352,6 +353,36 @@ final class FieldUITests: XCTestCase {
             print("Accessibility issue", title, issue.compactDescription, issue.element?.debugDescription ?? "")
             return false
         }
+    }
+
+    private func checkEnlargedPhoto() {
+        let original = app.launchArguments
+        defer { app.launchArguments = original }
+        app.terminate()
+        app.launchArguments = [
+            "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
+        ]
+        app.launch()
+        tap("Continue visit")
+        tap("View issue photo 1 of 2")
+        XCTAssertTrue(app.buttons["Zoom in"].firstMatch.waitForExistence(timeout: 30))
+        tap("Next photo")
+        XCTAssertTrue(app.staticTexts["Issue photo 2 of 2"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["Zoom in"].firstMatch.waitForExistence(timeout: 30))
+        capture("124-enlarged-photo")
+        let screen = app.frame
+        var edge = screen.minX
+        for label in ["Reset", "Zoom out", "Zoom in", "Done"] {
+            let button = app.buttons[label].firstMatch
+            XCTAssertTrue(button.isHittable, label)
+            let frame = button.frame
+            XCTAssertTrue(screen.contains(frame), label)
+            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), minimumTouchExtent, label)
+            XCTAssertGreaterThanOrEqual(frame.minX, edge - 0.000_001, label)
+            edge = frame.maxX
+        }
+        tap("Done")
+        tap("Back")
     }
 
     private func checkRestoredDay() throws {
@@ -741,6 +772,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Open profile"].firstMatch.waitForExistence(timeout: 10))
         _ = touchTarget("History")
         capture("02-day")
+        checkEnlargedPhoto()
         try checkRestoredDay()
         findJob()
         tap("Continue visit")
