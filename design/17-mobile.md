@@ -349,7 +349,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   review and let a tap resume typing. The visit stays out of reach while
   editing. Close removes the keyboard and restores the open step and
   scroll position on the same visit.
-  On both phones, try to save the draft locally as soon as the editor
+  On both phones use the short Team note prompt in the visit and in the
+  editor. Explain that closing keeps the draft on this phone and that
+  saved notes go in the team's visit log. The office transcript includes
+  these notes. Keep them out of the customer update.
+  Try to save the draft locally as soon as the editor
   closes. If storage is full, keep the text and offer Retry saving draft
   in the editor and on the visit. Retrying writes only to the phone.
   Save note queues one observation. Ignore late keyboard changes from a

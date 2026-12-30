@@ -118,7 +118,7 @@ internal fun FieldModel.VisitNotePage(target: VisitTools, close: () -> Unit) {
                 state = editor,
                 modifier = Modifier.fillMaxWidth().focusRequester(requester),
                 label = { Copy(VisitStrings.observation) },
-                placeholder = { Copy(VisitStrings.observationHint) },
+                placeholder = { Copy(VisitStrings.noteHint) },
                 lineLimits =
                     if (typing) TextFieldLineLimits.MultiLine(minOf(3, lines), lines)
                     else TextFieldLineLimits.MultiLine(3, 7),
