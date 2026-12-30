@@ -58,13 +58,31 @@ def decline_microphone(nodes):
                  and n.get("enabled") != "false"), None)
 
 
-def move_to_end(read, send, expected):
-    """Wait for the tap to set the caret before sending End on an older emulator."""
+def wait_for_end(focused, send, expected):
+    # Android reports UTF-16 offsets. EditorInfo can still show the original
+    # tap position, so require a single unambiguous live selection.
+    end = str(len(expected.encode("utf-16-le")) // 2)
     for _ in range(4):
+        if not focused():
+            raise AssertionError("Prefilled editor changed while moving the caret")
+        state = send("dumpsys input_method")
+        cursors = re.findall(r"\bmCursorSelStart=(-?\d+)\s+mCursorSelEnd=(-?\d+)\b", state)
+        if set(cursors) == {(end, end)}:
+            return
+    raise AssertionError("The caret did not reach the end of the prefilled text")
+
+
+def move_to_end(read, send, expected):
+    """Wait for the original editor both before and after sending End once."""
+    def focused():
         editor = read()
-        if (editor.get("package") == package and editor.get("focused") == "true"
-                and editor.get("text") == expected):
+        return (editor.get("package") == package and editor.get("focused") == "true"
+                and editor.get("text") == expected)
+
+    for _ in range(4):
+        if focused():
             send("input keyevent KEYCODE_MOVE_END")
+            wait_for_end(focused, send, expected)
             return
     raise AssertionError("Expected the same prefilled editor to have focus")
 
