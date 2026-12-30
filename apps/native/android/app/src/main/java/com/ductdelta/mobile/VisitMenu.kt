@@ -61,6 +61,9 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
         val text = fields["note"].orEmpty()
         val entry = VisitText(text)
         val typing = hostImeVisible || WindowInsets.isImeVisible
+        var shown by remember(target) { mutableStateOf(false) }
+        if (typing) SideEffect { shown = true }
+        val limit = typing || !shown
         var editor by remember(target) { mutableStateOf<TextFieldValue?>(null) }
         LaunchedEffect(target) {
             snapshotFlow { window.isWindowFocused }.first { it }
@@ -97,8 +100,8 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                 Modifier.fillMaxWidth().focusRequester(requester),
                 label = { Copy(VisitStrings.observation) },
                 placeholder = { Copy(VisitStrings.observationHint) },
-                minLines = if (typing) 2 else 3,
-                maxLines = if (typing) 2 else 7,
+                minLines = if (limit) 2 else 3,
+                maxLines = if (limit) 2 else 7,
                 shape = rounded,
                 isError = entry.problem.isNotEmpty(),
                 textStyle =
@@ -118,7 +121,7 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                         close()
                     }
                 }
-                Copy(VisitStrings.noteInfo, size = 15)
+                if (!typing) Copy(VisitStrings.noteInfo, size = 15)
             }
         }
     }

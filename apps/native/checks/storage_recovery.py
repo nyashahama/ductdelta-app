@@ -187,6 +187,11 @@ def run():
     wait_keyboard(True)
     geometry("16-regular-reopened")
     hide()
+    shot("17-regular-review")
+    tap("android.widget.EditText")
+    wait_keyboard(True)
+    geometry("18-regular-retap")
+    hide()
     close()
     logs=Path("fixture.log").read_text()
     assert "GET /v1/jobs" in logs and "POST /v1/sync" not in logs
