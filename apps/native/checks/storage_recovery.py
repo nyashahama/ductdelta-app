@@ -211,8 +211,21 @@ def run():
     wait_keyboard(True)
     geometry("18-regular-retap")
     hide()
+    print("First resize immediately after Back",flush=True)
     shell("settings put system font_scale 1.0")
     time.sleep(2)
+    reopened = keyboard_shown()
+    if reopened:
+        shot("immediate")
+        print("Keyboard reopened during immediate resize",flush=True)
+        hide()
+        time.sleep(2)
+        print("Resizing after the IME has settled",flush=True)
+        shell("settings put system font_scale 1.5")
+        time.sleep(2)
+        wait_keyboard(False)
+        shell("settings put system font_scale 1.0")
+        time.sleep(2)
     wait_keyboard(False)
     find("Vent clear now and keep a little room for the paxnel")
     shot("20-hidden-rescale")
@@ -226,13 +239,14 @@ def run():
     assert "GET /v1/jobs" in logs and "POST /v1/sync" not in logs
     assert package not in adb("logcat","-b","crash","-d").decode(errors="replace")
     print("Recovered latest note and 54., discarded only the later edit. Zero sync calls.",flush=True)
+    assert not reopened,"Keyboard reopened after Back and immediate text scaling"
 try:
     run()
 except Exception:
     shot("failure")
     raise
 finally:
-    print(adb("logcat","-d","DuctCaret:I","*:S").decode(errors="replace")[-2400:],flush=True)
+    print(adb("logcat","-d","DuctCaret:I","*:S").decode(errors="replace")[-5600:],flush=True)
     shell("settings put system font_scale 1.0")
     shell("wm size reset")
     shell("wm density reset")

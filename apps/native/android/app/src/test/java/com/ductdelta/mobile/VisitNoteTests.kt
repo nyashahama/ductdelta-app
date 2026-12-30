@@ -1,7 +1,6 @@
 package com.ductdelta.mobile
 
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -71,14 +70,51 @@ class VisitNoteTests {
 
     @Test
     fun continueNoteAtEndAndKeepDeliberateSelections() {
+        val target = VisitTools("visit", "job", "unit", 7)
         val raw = "Vent #7\n22 °C 💧  "
-        val restored = noteEditorValue(raw, null)
-        assertEquals(raw, restored.text)
-        assertEquals(TextRange(raw.length), restored.selection)
-        val editing = TextFieldValue(raw, TextRange(4, 0), TextRange(0, 4))
-        assertEquals(editing, noteEditorValue(raw, editing))
-        assertEquals(TextFieldValue("Fan", TextRange(3)), noteEditorValue("Fan", editing))
-        assertEquals(TextFieldValue(""), noteEditorValue("", editing))
+        val input = VisitNoteEditor(target, raw)
+        val field = input.field
+        assertEquals(raw, field.text.toString())
+        assertEquals(TextRange(raw.length), field.selection)
+        field.edit { selection = TextRange(4, 0) }
+        assertFalse(input.updateDraft(target, raw) { fail() })
+        assertEquals(TextRange(4, 0), field.selection)
+        assertFalse(input.updateDraft(target, "Fan") { fail() })
+        assertEquals("Fan", field.text.toString())
+        assertEquals(TextRange(3), field.selection)
+        assertFalse(input.updateDraft(target, "") { fail() })
+        assertEquals(TextRange(0), field.selection)
+    }
+
+    @Test
+    fun immediateCloseReadsTheLastEditOnlyForThisVisit() {
+        val target = VisitTools("visit", "job", "unit", 7)
+        var draft = "Vent"
+        val input = VisitNoteEditor(target, draft)
+        input.field.edit { append(" clear") }
+        assertFalse(input.updateDraft(target.copy(epoch = 8), draft) { fail() })
+        assertTrue(input.finish(VisitNoteEditor.Exit.CLOSE, target) {
+            input.updateDraft(target, draft) { draft = it }
+        })
+        assertEquals("Vent clear", draft)
+        input.field.edit { append(" late") }
+        assertFalse(input.updateDraft(target, draft) { fail() })
+        assertEquals("Vent clear", draft)
+    }
+
+    @Test
+    fun publishingEachEditLeavesTheKeyboardInChargeOfTheSelection() {
+        val target = VisitTools("visit", "job", "unit", 7)
+        val input = VisitNoteEditor(target, "Supply panel")
+        input.field.edit {
+            replace(0, 6, "Return")
+            selection = TextRange(3)
+        }
+        var draft = "Supply panel"
+        assertTrue(input.updateDraft(target, draft) { draft = it })
+        assertFalse(input.updateDraft(target, draft) { fail() })
+        assertEquals("Return panel", draft)
+        assertEquals(TextRange(3), input.field.selection)
     }
 
     @Test
