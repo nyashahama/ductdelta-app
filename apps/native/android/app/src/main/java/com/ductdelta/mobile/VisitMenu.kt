@@ -15,6 +15,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
@@ -54,13 +56,16 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                 if (input.accepts(visitTarget)) keyboard?.show()
             }
         }
+        BoxWithConstraints(Modifier.fillMaxWidth().imePadding().background(White, rounded)) {
+        val large = with(LocalDensity.current) { 23.sp.toDp() > 27.dp }
+        LaunchedEffect(maxHeight, typing, large) {
+            android.util.Log.i("DuctSize", "Height $maxHeight keyboard=$typing enlarged=$large")
+        }
+        val tight = typing && (large || maxHeight < 292.dp)
         Column(
-            Modifier.fillMaxWidth()
-                .imePadding()
-                .background(White, rounded)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = if (typing) 8.dp else 16.dp),
-            verticalArrangement = Arrangement.spacedBy(if (typing) 6.dp else 12.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = if (typing) 6.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (typing) 4.dp else 12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { Heading(VisitStrings.note, 22) }
@@ -79,8 +84,8 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                 Modifier.fillMaxWidth().focusRequester(requester),
                 label = { Copy(VisitStrings.observation) },
                 placeholder = { Copy(VisitStrings.observationHint) },
-                minLines = if (warning) 1 else 3,
-                maxLines = if (warning) 2 else if (typing) 3 else 7,
+                minLines = if (warning || tight) 1 else 3,
+                maxLines = if (warning && large) 1 else if (warning || tight) 2 else if (typing) 3 else 7,
                 shape = rounded,
                 isError = entry.problem.isNotEmpty(),
                 textStyle =
@@ -88,7 +93,17 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
             )
             if (entry.problem.isNotEmpty()) Alert(entry.problem, true)
             if (draftWriteFailed) {
-                Alert(DraftStrings.noSpace, true)
+                if (tight) Row(
+                    Modifier.clearAndSetSemantics {
+                        contentDescription = DraftStrings.noSpace
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Default.Warning, null, tint = Red, modifier = Modifier.size(20.dp))
+                    Copy(DraftStrings.freeSpace, Red, 16, true)
+                } else Alert(DraftStrings.noSpace, true)
                 Action(CommonStrings.retryDraft, enabled = !busy, shortLabel = if (typing) CommonStrings.retrySaving else null) {
                     if (input.accepts(visitTarget)) flush()
                 }
@@ -101,6 +116,7 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                 }
                 Copy(VisitStrings.noteInfo, size = 15)
             }
+        }
         }
     }
 }
