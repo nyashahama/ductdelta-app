@@ -109,4 +109,33 @@ final class DraftChoiceTests: XCTestCase {
         XCTAssertEqual(choices[form.draft]?.detail, "New location")
         XCTAssertEqual(choices[form.draft]?.route, form)
     }
+
+    @MainActor func testLabelsRequireTheSameCompanyAndAnActiveAssignment() async throws {
+        let route = Route(.repair, uuid7(), uuid7(), 2)
+        let saved = job(route, "B12", "13")
+        let changes: [Record] = [
+            ["tenant_id": "other"],
+            ["pending_creation": uuid7(), "assigned_to": "other"],
+            ["asset": saved.obj("asset").adding(["tenant_id": "other"])],
+            ["session": ["id": uuid7(), "job_id": route.id, "tenant_id": "other"]],
+            ["assignee": ["id": "tech", "active": false] as Record],
+            ["assignee": ["id": "tech", "active": true, "tenant_id": "other"] as Record],
+        ]
+        for change in changes {
+            let work = try ServiceStub().restore()
+            try work.store(route.path, saved.adding(change))
+            try work.saveDraft(route.draft, fields: ["notes": "Private"])
+            XCTAssertEqual(work.draftChoices(zone)[route.draft]?.removalContext, "Repair report\nCheck job")
+        }
+    }
+
+    @MainActor func testPendingJobStillShowsItsSiteAfterRestart() async throws {
+        let service = ServiceStub()
+        let work = try service.restore()
+        let route = Route(.identify, uuid7(), "", 1)
+        try work.queueNewJob(["site": "North", "address": "Private road"], id: route.id)
+        let restored = try service.restore()
+        XCTAssertEqual(restored.draftChoices(zone)[route.draft]?.detail, "North")
+        XCTAssertTrue(try service.restore("other").draftChoices(zone).isEmpty)
+    }
 }

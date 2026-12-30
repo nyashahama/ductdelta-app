@@ -80,8 +80,7 @@ private fun Workspace.draftLabel(route: Route, draft: Record, step: Int): DraftL
                 return null
             }
         if (
-            !validSession(origin, profile) ||
-                !readableReport(report, route.id) ||
+            !readableReport(report, route.id) ||
                 report.str("asset_id") != route.context ||
                 report.int("version") < route.version ||
                 draft.str("_editContext") != reportEditContext(report)
@@ -106,10 +105,24 @@ private fun Workspace.draftLabel(route: Route, draft: Record, step: Int): DraftL
         }
     val job = withJobSite(jobView(if (saved.length() == 0) obj("id" to id) else saved, queue))
     val user = profile.obj("user").id
-    val assigned = job.str("assigned_to") == user && user.isNotEmpty()
-    val creating = job.str("pending_creation").isNotEmpty() && !job.flag("refused")
-    if (job.id != id || !(assigned || creating)) return null
+    // Only the local queue can establish a new job without an assignee.
+    val creating =
+        saved.length() == 0 &&
+            job.str("assigned_to").isEmpty() &&
+            job.str("pending_creation").isNotEmpty() &&
+            !job.flag("refused")
     val asset = job.obj("asset")
+    val assignee = job.obj("assignee")
+    if (
+        job.id != id ||
+            job.str("assigned_to") != user && !creating ||
+            assignee.length() > 0 && (assignee.id != user || !assignee.flag("active")) ||
+            listOf(saved, job, asset, assignee, job.obj("session")).any { !sameCompany(it, profile) } ||
+            saved.flag("refused") ||
+            asset.flag("refused") ||
+            assignee.flag("refused")
+    )
+        return null
     val unit = job.str("asset_id")
     if (visit && job.obj("session").id != route.id) return null
     val expectsUnit = route.page in listOf(Page.START, Page.REPAIR, Page.PLAN)
@@ -143,6 +156,7 @@ private fun Workspace.draftLabel(route: Route, draft: Record, step: Int): DraftL
 }
 
 fun Workspace.draftChoices(zone: ZoneId): Map<String, DraftChoice> {
+    if (!signedIn || updateRequired || !validSession(origin, profile)) return emptyMap()
     val choices = mutableMapOf<String, DraftChoice>()
     val labels = mutableListOf<DraftLabel>()
     val sessions = mutableMapOf<String, Record>()

@@ -145,7 +145,10 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 - Label a saved form from the current assignment or a pending new job.
   Use site and work order, then serial and company-local opening time to
   distinguish similar visits. A changed unit or assignment removes these
-  details. For report edits, check the original visit and the job’s report
+  details. Withhold the site, work order and serial from the row and
+  discard prompt if the saved assignment is inactive or the company
+  differs on the job, assignee, equipment or diagnosis.
+  For report edits, check the original visit and the job’s report
   history first. Distinguish unsent edits from a report changed elsewhere.
   Keep readings, address, fault and notes inside their forms.
   Show a damaged entry without a navigation link and preserve the others.

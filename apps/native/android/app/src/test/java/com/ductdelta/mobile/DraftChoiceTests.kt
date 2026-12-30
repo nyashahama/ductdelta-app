@@ -154,4 +154,39 @@ class DraftChoiceTests {
         assertEquals("New location", choices[form.draft]?.detail)
         assertEquals(form, choices[form.draft]?.route)
     }
+
+    @Test
+    fun labelsRequireTheSameCompanyAndAnActiveAssignment() = runBlocking {
+        val route = Route(Page.REPAIR, uuid7(), uuid7(), 2)
+        val saved = job(route, "B12", "13")
+        val changes =
+            listOf(
+                obj("tenant_id" to "other"),
+                obj("pending_creation" to uuid7(), "assigned_to" to "other"),
+                obj("asset" to saved.obj("asset").adding(obj("tenant_id" to "other"))),
+                obj("session" to obj("id" to uuid7(), "job_id" to route.id, "tenant_id" to "other")),
+                obj("assignee" to obj("id" to "tech", "active" to false)),
+                obj("assignee" to obj("id" to "tech", "active" to true, "tenant_id" to "other")),
+            )
+        for (change in changes) {
+            val work = ServiceStub().restore()
+            work.store(route.path, saved.adding(change))
+            work.saveDraft(route.draft, obj("notes" to "Private"))
+            assertEquals(
+                "Repair report\nCheck job",
+                work.draftChoices(zone)[route.draft]?.removalContext,
+            )
+        }
+    }
+
+    @Test
+    fun pendingJobStillShowsItsSiteAfterRestart() {
+        val service = ServiceStub()
+        val work = service.restore()
+        val route = Route(Page.IDENTIFY, uuid7(), "", 1)
+        work.queueNewJob(mapOf("site" to "North", "address" to "Private road"), route.id)
+        val restored = service.restore()
+        assertEquals("North", restored.draftChoices(zone)[route.draft]?.detail)
+        assertTrue(service.restore("other").draftChoices(zone).isEmpty())
+    }
 }
