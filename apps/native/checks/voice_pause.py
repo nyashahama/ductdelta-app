@@ -19,12 +19,16 @@ def files():
             if n.startswith("dd-voice.") and n.endswith(".m4a")]
 
 
-def setup():
+def setup(access=True):
     adb("reverse", "tcp:8787", "tcp:8787")
     shell("input keyevent KEYCODE_WAKEUP")
     shell("wm dismiss-keyguard")
     shell("pm clear", package)
-    shell("pm grant", package, "android.permission.RECORD_AUDIO")
+    if access:
+        shell("pm grant", package, "android.permission.RECORD_AUDIO")
+    else:
+        shell("pm revoke", package, "android.permission.RECORD_AUDIO")
+        shell("pm set-permission-flags", package, "android.permission.RECORD_AUDIO user-set user-fixed")
     shell("am start -W -n", activity)
     find("Send code")
     type_field("alex@example.test")
@@ -112,16 +116,43 @@ def run():
     time.sleep(2)
     d, target = near_edge("small")
     tap_node(target)
+    started = time.monotonic()
     time.sleep(1)
     assert len(files()) == 1
     if not controls("04-small",d):
         problems.append("timer or Cancel hidden at 200%")
+    time.sleep(max(0, 12.5 - (time.monotonic()-started)))
+    if not controls("04b-two-digits",d):
+        problems.append("timer or Cancel hidden after ten seconds at 200%")
+    time.sleep(max(0, 61.5 - (time.monotonic()-started)))
+    assert not files()
+    if not controls("04c-limit",d,True):
+        problems.append("missing confirmation or Discard at 200%")
+    tap("Discard recording", True)
+    assert not verify_after("04d-discard")
+    tap(record, True)
+    time.sleep(1)
+    assert len(files()) == 1
     tap(cancel,True)
     assert not verify_after("05-cancel")
     tap("Note", True)
     find("Visit note")
     assert find("Vent").get("class") == "android.widget.EditText"
     assert not files()
+
+    shell("wm size reset")
+    shell("wm density reset")
+    shell("settings put system font_scale 1")
+    time.sleep(2)
+    setup(access=False)
+    d, target = near_edge("denied")
+    tap_node(target)
+    find("Microphone access is off. You can type instead.")
+    shot("06-denied")
+    fail_actions = ("Open Settings", "Continue without voice")
+    assert len(touch_targets(list(screen().iter("node")), int(160*d), fail_actions)) == 2
+    tap(fail_actions[1])
+    assert not verify_after("07-without")
     print("Results", problems)
     assert not problems, problems
 
