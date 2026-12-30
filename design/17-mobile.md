@@ -389,7 +389,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 - Offer hands-free and held recording. Explain whether the take will be
   transcribed as a symptom, submitted as an answer or saved as a visit note.
   Slide-away, interruption and a cancelled permission request must discard
-  the attempt. Reaching the time limit offers a separate choice.
+  the attempt. At 59 seconds, let the technician review or discard
+  the recording. Measure elapsed time from the start of the take
+  so a delayed screen update cannot push that choice past the cutoff.
   Name temporary voice clips for their launch and take. When reopening,
   remove only abandoned native clips from previous launches. Never sweep
   saved evidence or the current recording. Protect the file on iPhone

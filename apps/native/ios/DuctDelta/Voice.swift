@@ -206,19 +206,23 @@ struct Voice: View {
             try FileManager.default.setAttributes(
                 [.protectionKey: FileProtectionType.complete], ofItemAtPath: recorder.url.path)
             guard recorder.record(forDuration: 60) else { throw ServiceError(VoiceStrings.unavailable) }
+            let clock = VoiceTimer(start: .now)
             audio = recorder
             elapsed = 0
             timer = Task { @MainActor in
-                while !Task.isCancelled && take == id && elapsed < 59 {
-                    try? await Task.sleep(for: .seconds(1))
-                    guard !Task.isCancelled, take == id else { return }
+                while !Task.isCancelled && take == id {
                     guard recorder.isRecording else {
                         interrupt()
                         return
                     }
-                    elapsed += 1
+                    let tick = clock.tick(at: .now)
+                    elapsed = tick.elapsed
+                    guard let next = tick.next else {
+                        finish(.limit)
+                        return
+                    }
+                    try? await Task.sleep(until: next, tolerance: .milliseconds(20))
                 }
-                if take == id && !Task.isCancelled { finish(.limit) }
             }
         } catch {
             try? AVAudioSession.sharedInstance().setActive(false)
