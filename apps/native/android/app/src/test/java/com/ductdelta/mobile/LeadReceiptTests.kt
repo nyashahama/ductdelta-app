@@ -43,6 +43,11 @@ class LeadReceiptTests {
 
     @Test
     fun incompleteOrContradictoryReceiptCannotRetireTheDraft() {
+        assertTrue(sameQuestion(acknowledged, sent))
+        assertTrue(sameQuestion(answer, sent))
+        assertFalse(sameQuestion(answer.adding(obj("question" to "Wrong question")), sent))
+        assertFalse(sameQuestion(acknowledged.adding(obj("job_id" to "other")), sent))
+        assertFalse(sameQuestion(acknowledged.adding(obj("status" to "sent")), sent))
         val fields =
             listOf("id", "session_id", "job_id", "question", "requested_by", "recipient_id", "requested_at", "status")
         for (field in fields) {

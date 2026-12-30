@@ -33,7 +33,14 @@ final class LeadReceiptTests: XCTestCase {
     }
 
     func testIncompleteOrContradictoryReceiptCannotRetireTheDraft() {
-        for field in ["id", "session_id", "job_id", "question", "requested_by", "recipient_id", "requested_at", "status"] {
+        XCTAssertTrue(sameQuestion(acknowledged, sent))
+        XCTAssertTrue(sameQuestion(answer, sent))
+        XCTAssertFalse(sameQuestion(answer.adding(["question": "Wrong question"]), sent))
+        XCTAssertFalse(sameQuestion(acknowledged.adding(["job_id": "other"]), sent))
+        XCTAssertFalse(sameQuestion(acknowledged.adding(["status": "sent"]), sent))
+        for field in [
+            "id", "session_id", "job_id", "question", "requested_by", "recipient_id", "requested_at", "status",
+        ] {
             XCTAssertFalse(matches(sent.adding([field: ""])), field)
             XCTAssertFalse(sentReply(answer.adding([field: ""]), "request", "lead", "Review the label."), field)
         }
