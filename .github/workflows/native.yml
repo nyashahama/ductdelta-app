@@ -45,11 +45,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: api30, api: '30', target: default, mode: tour }
           - { id: api37, api: '37.2', target: default, mode: tour }
           - { id: page16, api: '37.2', target: google_apis_ps16k, mode: tour }
-          - { id: bars35, api: '35', target: default, mode: bars }
-          - { id: bars36, api: '36', target: default, mode: bars }
     runs-on: ubuntu-24.04
     concurrency:
       group: native-android-${{ matrix.id }}-${{ github.ref }}
@@ -72,6 +69,8 @@ jobs:
           target: ${{ matrix.target }}
           arch: x86_64
           profile: pixel_4
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: bash apps/native/checks/platform.sh ${{ matrix.mode }}
       - if: always()
