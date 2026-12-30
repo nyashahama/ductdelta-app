@@ -531,6 +531,14 @@ def check_meter_targets(nodes, status=None):
     return bounds
 
 
+def check_local_reading(connection, capture):
+    nodes = find(connection, snapshot=True)
+    labels = {node.get("text") for node in nodes}
+    assert {"No changes waiting", "Saved drafts", "1 draft · Only on this phone"} <= labels
+    assert not {"All changes sent", "Sync now"} & labels
+    shot(capture)
+
+
 def compact_meter(offline=None):
     # 320 × 568 and 360 × 640 dp including the bars. Check the visible
     # accessibility tree before any swipe can hide the readout.
@@ -1167,10 +1175,10 @@ if int(shell("getprop ro.build.version.sdk").strip()) == 35:
     find(status, action=True)
     assert compact_meter(offline=status) == online, "Losing service moved the keys"
     tap(status)
-    find("Offline · Changes are saved on this phone.")
+    check_local_reading("Offline · Changes are saved on this phone.", "116-local-reading")
     check_control("reconnect", connected=True)
     tap("Refresh")
-    find("Connected to Brightline Mechanical")
+    check_local_reading("Connected to Brightline Mechanical", "117-connected-draft")
     tap("Back")
 else:
     shell("input keyevent 4")

@@ -459,12 +459,21 @@ final class FieldUITests: XCTestCase {
         capture("113-offline-meter")
         banner.tap()
         let offline = app.staticTexts["Offline · Changes are saved on this phone."].firstMatch
+        func checkLocalDraft(_ captureName: String) {
+            XCTAssertTrue(app.staticTexts["No changes waiting"].exists)
+            XCTAssertEqual(app.buttons["Saved drafts"].firstMatch.value as? String, "1 draft · Only on this phone")
+            XCTAssertFalse(app.staticTexts["All changes sent"].exists)
+            XCTAssertFalse(app.buttons["Sync now"].exists)
+            capture(captureName)
+        }
         XCTAssertTrue(offline.waitForExistence(timeout: 15))
+        checkLocalDraft("116-local-reading")
         let up = try Data(contentsOf: host.appendingPathComponent("reconnect"))
         XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: up), ["connected": true])
         tap("Refresh")
         let connected = app.staticTexts["Connected to Brightline Mechanical"].firstMatch
         XCTAssertTrue(connected.waitForExistence(timeout: 15))
+        checkLocalDraft("117-connected-draft")
         tap("Back")
         XCTAssertTrue(app.staticTexts["54 °F"].firstMatch.waitForExistence(timeout: 10))
     }

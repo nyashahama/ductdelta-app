@@ -7,6 +7,8 @@ object SyncStrings {
     const val drafts = "Drafts"
     const val recordings = "Saved recordings"
     const val sent = "All changes sent"
+    const val noneWaiting = "No changes waiting"
+    const val onlyHere = "Only on this phone"
     const val offline = "Offline · Changes are saved on this phone."
     const val now = "Sync now"
     const val awaiting = "Awaiting confirmation"
