@@ -2,11 +2,17 @@ package com.ductdelta.mobile
 
 data class UnitIdentity(
     val title: String,
-    val caption: String,
+    private val captionParts: List<String>,
     val spoken: String,
     val equipment: String,
     val serial: String,
-)
+) {
+    val caption: String
+        get() = captionParts.joinToString(" · ")
+
+    val stackedCaption: String
+        get() = captionParts.joinToString("\n")
+}
 
 // The title is read separately. Reserve space beside the model for the serial
 // suffix, keeping complete identifiers for screen readers and repair reports.
@@ -36,6 +42,6 @@ fun visitUnit(asset: Record): UnitIdentity {
         if (serial.codePointCount(0, serial.length) > 14)
             "…" + serial.substring(serial.offsetByCodePoints(serial.length, -12))
         else serial
-    val caption = joined(label, if (suffix.isEmpty()) "" else UnitStrings.shortSerial(suffix))
-    return UnitIdentity(title, caption, spoken, equipment, serial)
+    val parts = listOf(label, if (suffix.isEmpty()) "" else UnitStrings.shortSerial(suffix))
+    return UnitIdentity(title, parts.filter { it.isNotBlank() }, spoken, equipment, serial)
 }

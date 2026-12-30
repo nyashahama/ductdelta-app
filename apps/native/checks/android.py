@@ -815,6 +815,46 @@ def find_job():
             time.sleep(2)
 
 
+def check_visit_unit():
+    unit = "Aero AR-48. Serial number A1452"
+    find(unit)
+    if shell("getprop ro.build.version.sdk").strip() != "35":
+        return
+    scale = shell("settings get system font_scale").strip()
+
+    def label_height(width):
+        site = find("Civic Center")
+        label = find(unit)
+        left, top, right, bottom = map(int, re.findall(r"-?\d+", label.get("bounds")))
+        site_bottom = int(re.findall(r"-?\d+", site.get("bounds"))[3])
+        assert 0 <= left < right <= width and site_bottom <= top < bottom <= 1136, label.attrib
+        return bottom - top
+
+    try:
+        # At double text size the fixture still fits in a 280 dp window.
+        # Keep that line intact, then narrow the window without changing the font.
+        shell("wm size 560x1136")
+        shell("wm density 320")
+        shell("settings put system font_scale 2.0")
+        time.sleep(2)
+        single = label_height(560)
+        assert 60 <= single <= 90, single
+        shell("wm size 496x1136")
+        time.sleep(2)
+        stacked = label_height(496)
+        shot("125-enlarged-visit")
+        assert 1.8 * single <= stacked <= 2.2 * single, (single, stacked)
+    finally:
+        shell("wm size reset")
+        shell("wm density reset")
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale", scale)
+        time.sleep(2)
+    find(unit)
+
+
 def check_issue_exit(edited):
     if shell("getprop ro.build.version.sdk").strip() != "35":
         return
@@ -992,6 +1032,44 @@ def enlarge_issue_photo(number, count):
     check_issue_photo(number, count)
 
 
+def enlarged_photo_actions():
+    """Both ways to add a photo should fit above Start diagnosis at 200%."""
+    scale = shell("settings get system font_scale").strip()
+    try:
+        shell("settings put system font_scale 2.0")
+        time.sleep(2)
+        names = ("Take photo", "Choose photo")
+        boxes = {}
+        for attempt in range(10):
+            try:
+                nodes = app_nodes(screen().iter("node"))
+            except (ET.ParseError, subprocess.CalledProcessError):
+                time.sleep(0.5)
+                continue
+            boxes = touch_targets(nodes, 320, names)
+            # A clipped two-line button can still be taller than 48 dp.
+            # Leave room below both controls for three-button navigation.
+            if len(boxes) == len(names) and boxes[names[1]][3] <= 1136 - 96:
+                break
+            if nodes and attempt < 9:
+                # Use the page margin, clear of Record symptom and the editor.
+                shell("input swipe 24 756 24 510 380")
+                time.sleep(0.5)
+        shot("126-photo-sources")
+        assert set(boxes) == set(names), boxes
+        first, second = (boxes[name] for name in names)
+        assert second[1] >= first[3] + 14, boxes
+        assert first[0::2] == second[0::2], boxes
+        assert first[2] - first[0] >= 480, boxes
+        assert second[3] <= 1136 - 96, boxes
+    finally:
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale", scale)
+        time.sleep(2)
+
+
 def compact_issue_photos():
     import picker
     picker.album(adb,shell)
@@ -999,6 +1077,7 @@ def compact_issue_photos():
         shell("wm size 640x1136")
         shell("wm density 320")
         time.sleep(2)
+        enlarged_photo_actions()
         # Verify the preview before any subsequent swipe for Choose photo.
         for number,index in enumerate((0,1,0),start=1):
             tap("Choose photo",True)
@@ -1232,6 +1311,7 @@ shot("02-day")
 cold_saved_day()
 find_job()
 tap("Continue visit",True)
+check_visit_unit()
 find("Enter reading",True)
 tap("View issue photo 1 of 2",True)
 find("Zoom in")

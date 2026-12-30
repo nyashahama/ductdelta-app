@@ -13,13 +13,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.flow.first
 
 // A reopened draft starts at the end. While typing, leave both selection and
@@ -32,11 +32,11 @@ internal fun noteEditorValue(text: String, current: TextFieldValue?): TextFieldV
 private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
     val input = remember(target) { VisitNoteEditor(target) }
     val dismiss = {
-        input.close()
-        close()
+        if (input.finish(VisitNoteEditor.Exit.CLOSE, visitTarget) { flush() }) close()
     }
     DisposableEffect(input) { onDispose { input.close() } }
-    FieldDialog(onDismissRequest = dismiss, properties = DialogProperties(decorFitsSystemWindows = false)) {
+    FieldDialog(onDismissRequest = dismiss) {
+        val keyboard = LocalSoftwareKeyboardController.current
         val requester = remember { FocusRequester() }
         val window = LocalWindowInfo.current
         val text = fields["note"].orEmpty()
@@ -47,6 +47,8 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
             withFrameNanos {}
             if (input.accepts(visitTarget)) {
                 requester.requestFocus()
+                withFrameNanos {}
+                if (input.accepts(visitTarget)) keyboard?.show()
             }
         }
         Column(
@@ -82,13 +84,20 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                     TextStyle(color = Ink, fontFamily = Face, fontSize = 17.sp, lineHeight = 23.sp),
             )
             if (entry.problem.isNotEmpty()) Alert(entry.problem, true)
-            Action(VisitStrings.saveNote, enabled = entry.enabled && !busy) {
-                val accepted = input.accepts(visitTarget)
-                input.close()
-                if (accepted) saveNote(target)
-                close()
+            if (draftWriteFailed) {
+                Alert(DraftStrings.noSpace, true)
+                Action(CommonStrings.retryDraft, enabled = !busy) {
+                    if (input.accepts(visitTarget)) flush()
+                }
+            } else {
+                Action(VisitStrings.saveNote, enabled = entry.enabled && !busy) {
+                    if (input.finish(VisitNoteEditor.Exit.SAVE, visitTarget) { flush() }) {
+                        saveNote(target)
+                        close()
+                    }
+                }
+                Copy(VisitStrings.noteInfo, size = 15)
             }
-            Copy(VisitStrings.noteInfo, size = 15)
         }
     }
 }
