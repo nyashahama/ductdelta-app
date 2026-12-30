@@ -85,6 +85,8 @@ object SyncStrings {
 
     fun issues(count: Int) = if (count == 1) "1 needs attention" else "$count need attention"
 
+    fun toReview(count: Int) = "$count to review"
+
     fun waitingCount(count: Int) = "$count waiting"
 
     fun sentAt(time: String) = "Last sent $time"

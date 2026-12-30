@@ -121,7 +121,7 @@ private fun FieldModel.CompareReading(review: EarlierReading) {
 }
 
 @Composable
-fun FieldModel.Visit() {
+fun FieldModel.Visit(inlineSync: MeterStatus?) {
     val readOnly = route.page in listOf(Page.EVIDENCE, Page.LOG)
     val view = workspace.displayVisit(record, readOnly = readOnly)
     val card = currentCard(view)
@@ -136,21 +136,28 @@ fun FieldModel.Visit() {
     val stopped = events.any(::safetyStop)
     val delivery = VisitDelivery(view, workspace.queue)
     val confirmed = acceptedCause(view)
-    if (view.id != id || view.str("job_id") != route.context) {
+    val matches = view.id == id && view.str("job_id") == route.context
+    if (
+        route.page == Page.READING &&
+            matches &&
+            active &&
+            !stopped &&
+            card != null &&
+            card.str("kind") == "test" &&
+            card.int("seq") == route.version
+    ) {
+        Reading(card, inlineSync)
+        return
+    }
+    // A step can change while the meter is open. Keep Sync available on its replacement.
+    if (inlineSync != null) MeterSync(inlineSync)
+    if (!matches) {
         Alert(VisitStrings.wrongJob, true)
         if (route.page == Page.READING) Action(CorrectionStrings.back) { back() }
         return
     }
     if (route.page == Page.READING) {
-        if (
-            active &&
-                !stopped &&
-                card != null &&
-                card.str("kind") == "test" &&
-                card.int("seq") == route.version
-        ) {
-            Reading(card)
-        } else if (stopped) {
+        if (stopped) {
             Alert(VisitStrings.safetyStop, true)
             Copy(delivery.safety, Ink, 16, true)
             Link(VisitStrings.view, Icons.AutoMirrored.Filled.List) {

@@ -1,5 +1,7 @@
 package com.ductdelta.mobile
 
+data class MeterStatus(val full: String, val compact: String)
+
 class SyncCounts(queue: List<Record>, val drafts: Int) {
     val attention = queue.count { it.has("error") }
     val waiting = queue.size - attention
@@ -19,6 +21,19 @@ class SyncCounts(queue: List<Record>, val drafts: Int) {
                 SyncStrings.attentionLabel(attention),
                 SyncStrings.draftsLabel(drafts),
             )
+
+    // One short line per count fits beside the linear scale. The toolbar
+    // and assistive technology keep the same wording as the full banner.
+    fun meterStatus(offline: Boolean): MeterStatus {
+        val full = status(offline)
+        val lines = buildList {
+            if (offline) add(CommonStrings.offline)
+            if (attention > 0) add(SyncStrings.toReview(attention))
+            if (waiting > 0) add(SyncStrings.waitingCount(waiting))
+            if (offline && attention == 0 && waiting == 0) add(SyncStrings.viewing)
+        }
+        return MeterStatus(full, lines.joinToString("\n").ifEmpty { full })
+    }
 
     fun status(offline: Boolean): String {
         val issue =
