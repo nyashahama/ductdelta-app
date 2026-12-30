@@ -392,6 +392,11 @@ final class FieldUITests: XCTestCase {
         ]
         app.launch()
         tap("Continue visit")
+        // At AX5, swipes in the answer editor can leave the log offscreen.
+        // Use the toolbar shortcut. The standard-size tour opens the same
+        // evidence from the diagnosis itself.
+        touchTarget("Visit log").tap()
+        XCTAssertTrue(app.staticTexts["Visit log"].firstMatch.waitForExistence(timeout: 30))
         tap("View issue photo 1 of 2")
         XCTAssertTrue(app.buttons["Zoom in"].firstMatch.waitForExistence(timeout: 30))
         tap("Next photo")
