@@ -14,6 +14,24 @@ def send(letter):
 
 def typing(interrupt):
     stream = "airflowtest" * 6
+    if system == 34:
+        # Use exactly the driver and pacing that reproduced the old loss on API 34.
+        began = previous = time.monotonic()
+        gaps = []
+        for letter in stream:
+            now = time.monotonic()
+            gaps.append(now - previous)
+            previous = now
+            send(letter)
+            wait = now + 0.082 - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+        if interrupt:
+            shell("am force-stop", package)
+        tail = time.monotonic() - previous
+        print("Final event to stop or return", round(tail,3))
+        return stream, previous - began, max(max(gaps),tail)
+    assert system == 30
     output = shell("am instrument -w -e interrupt", "yes" if interrupt else "no",
                    "com.ductdelta.check.typing/.Typing")
     print(output.strip())
@@ -88,8 +106,8 @@ def check():
     print("Both drafts restored after a pause. Reading 54. did not change.")
     assert gap < .25 and gap2 < .25, (gap, gap2)
     verify_process(shell("pidof", package).strip())
-    assert duration >= 4 and len(saved) == 5, (duration, saved)
-    print("Confirmed the old timer never wrote during uninterrupted typing.")
+    assert duration >= 4 and len(saved) > 5, (duration, saved)
+    print("Recovered a checkpoint during uninterrupted typing.")
 
 
 try:
