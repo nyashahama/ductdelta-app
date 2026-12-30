@@ -14,6 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestPermissi
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
@@ -246,8 +248,10 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
     fun tap() {
         if (audio != null && !busy) end(TakeEnd.SEND) else if (take == null) begin(false)
     }
+    val recordButton = remember { BringIntoViewRequester() }
     Box(
         Modifier.fillMaxWidth()
+            .bringIntoViewRequester(recordButton)
             .clip(rounded)
             .background(if (audio == null) Sky else Blue)
             .semantics(mergeDescendants = true) {
@@ -306,7 +310,19 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
         Copy(label, if (audio == null) OnSecondary else White, 17, true)
     }
     if (audio != null) Copy(VoiceStrings.recording(purpose.subject, elapsed, label), Ink, 16, true)
-    else if (interrupted) Alert(VoiceStrings.interrupted)
-    else if (take == null) Copy(purpose.hint, size = 15)
+    else if (interrupted) {
+        val notice = remember { BringIntoViewRequester() }
+        Box(Modifier.bringIntoViewRequester(notice).padding(bottom = 4.dp)) {
+            Alert(VoiceStrings.interrupted)
+        }
+        // Cancel can scroll the record button above the viewport. Reveal both
+        // once the window resumes, giving the notice priority if space is short.
+        LaunchedEffect(owner) {
+            owner.lifecycle.withResumed {}
+            withFrameNanos {}
+            recordButton.bringIntoView()
+            notice.bringIntoView()
+        }
+    } else if (take == null) Copy(purpose.hint, size = 15)
     if (take != null) Action(VoiceStrings.cancel, false) { end(TakeEnd.CANCEL) }
 }
