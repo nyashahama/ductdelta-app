@@ -478,8 +478,10 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   two lines of step text before restoring the taller readout or toolbar.
   On a short, wide Android screen, put the reading, controls and Save
   beside the keypad. At 568 × 320 dp show the digits, all twelve keys
-  and Save together at standard text size, online and offline. Allow
-  scrolling for warnings and enlarged text. Keep Help full width.
+  and the full Save button at standard text size, online and offline.
+  With gesture navigation the bottom bar takes space below both columns.
+  Tighten the gaps inside the readout before cutting into a target.
+  Allow scrolling for warnings and enlarged text. Keep Help full width.
   Bring back the full readout and spacing before the separate toolbar.
   Keep the number keys in place when the connection drops or changes
   start waiting. On Android, keep the visible keys steady while switching
