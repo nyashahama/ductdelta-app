@@ -211,7 +211,9 @@ viewer and dark icons on the white workspace.
 
 The iPhone tour opens an issue photo from Diagnosis at normal text size.
 At the largest accessibility size it uses the Visit log toolbar button
-to reach the same photos. In capture 124, check that Reset and Done each
+to reach the same photos. Capture 125 shows the visit toolbar. Check that
+Visit log, Note and More actions have space between the symbols and keep
+their 48 pt touch targets. In capture 124, check that Reset and Done each
 fit on a line and the photo number stays with its total. Zoom in five
 times to reach the limit. Zoom out once and reset to fit the whole photo.
 Only controls that can change the zoom should be enabled.
