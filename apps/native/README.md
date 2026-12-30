@@ -271,9 +271,11 @@ checks the submitted value.
 Both tours start a note from the toolbar, close it and continue typing
 from More actions without moving the cursor. On Android 15 at 200% text,
 check that the input, Close and Save note all fit above the keyboard
-at 320 × 568 dp and 568 × 320 dp. Close must hide the keyboard. After
-reopening the note, one Back must hide the keyboard and keep the editor
-open with the full observation in order.
+at 320 × 568 dp and 568 × 320 dp. Check landscape with three buttons
+and with gestures. When only one row fits, Close moves to the right of
+Save note or Retry draft. Each target needs at least 48 dp. Close must
+hide the keyboard. After reopening the note, one Back must hide the
+keyboard and keep the editor open with the full observation in order.
 
 After Save note and a lost reply, the phone restarts offline. Check the
 saved times on the job and visit. Sync must show one queued note and no

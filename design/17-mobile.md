@@ -346,9 +346,13 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   With the Android keyboard up, keep the active line, Close and the whole
   Save note or Retry draft button visible on a 320 × 568 dp phone at
   200% text. In landscape, put the controls beside the field when there
-  is too little room below it. Keep the cursor in place as the layout
-  changes. Back hides the keyboard first. Keep the draft open for
-  review and let a tap resume typing. The visit stays out of reach while
+  is too little room below it. If gesture navigation leaves less than
+  104 dp above the keyboard, put the field, action and Close on one row.
+  Keep the field label for TalkBack. Mark a failed write on the field
+  and Retry draft, announce the storage warning and show the full message
+  when the keyboard closes. Keep the cursor in place as the layout changes.
+  Back hides the keyboard first. Keep the draft open for review and
+  let a tap resume typing. The visit stays out of reach while
   editing. Close removes the keyboard and restores the open step and
   scroll position on the same visit.
   On iPhone, fit the active line and the whole action above the keyboard,
