@@ -898,6 +898,9 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Send code"].firstMatch.waitForExistence(timeout: 30))
         app.terminate()
         try await fixture("/__field/allow-preview-microphone", ["granted": true])
+        app.launchArguments = [
+            "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.extraExtraExtraLarge.rawValue,
+        ]
         app.launch()
         type("email", "alex@example.test")
         tap("Send code")
@@ -916,8 +919,24 @@ final class FieldUITests: XCTestCase {
         let cancel = "Cancel recording"
         let stop = "Stop and save"
         let notice = app.staticTexts["Recording interrupted. No audio was sent. Try again or type instead."].firstMatch
-        _ = reveal(record)
-        tap(record)
+        let button = reveal(record)
+        ready(button, record)
+        let window = app.frame
+        // Leave the button visible but too little room to read the warning below it.
+        for _ in 0..<3 {
+            let gap = window.maxY - button.frame.maxY
+            if gap >= 44 && gap <= 92 { break }
+            let line = window.height * 0.44
+            let dy = max(-line, min(line, gap - 67))
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: dy > 0 ? 0.32 : 0.7))
+            let end = start.withOffset(CGVector(dx: 0, dy: dy))
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
+        }
+        let space = window.maxY - button.frame.maxY
+        print("Initial room below voice button", space)
+        capture("00-near-bottom")
+        XCTAssertTrue(button.isHittable)
+        button.tap()
         XCTAssertTrue(app.buttons[stop].firstMatch.waitForExistence(timeout: 15))
         try await fixture("/__field/voice-state", ["active": true])
         capture("01-recording")
@@ -930,7 +949,10 @@ final class FieldUITests: XCTestCase {
         XCTAssertFalse(app.buttons[stop].exists)
         capture("02-resumed")
         print("Voice notice", notice.frame, "display", app.frame)
+        print("Remaining room below", app.frame.maxY - notice.frame.maxY, "initial room", space)
+        XCTAssertLessThan(space, notice.frame.height + 34)
         XCTAssertTrue(app.frame.contains(notice.frame))
+        XCTAssertTrue(button.isHittable)
         tap(record)
         XCTAssertTrue(app.buttons[stop].firstMatch.waitForExistence(timeout: 15))
         XCTAssertFalse(notice.exists)
