@@ -32,6 +32,16 @@ class AndroidBars {
         }
         System.out.printf("%s  Back %d  Home %d  Recents %d%n",
                 name, visible[0], visible[1], visible[2]);
+        // A late switch to white icons can hide a dimmed system bar in a
+        // still image. The day tour should keep both bar backgrounds light
+        // throughout the dialog, even before Android updates the buttons.
+        if (Integer.getInteger("android.api", 0) >= 35) {
+            double status = luminance(image.getRGB(4, barHeight / 4));
+            if (status < .9 || background - .05 < .9) {
+                System.err.printf("%s  Dimmed system bar on the white workspace%n", name);
+                return false;
+            }
+        }
         for (int count : visible) {
             if (count < width / 10) return false;
         }
@@ -45,6 +55,6 @@ class AndroidBars {
             File file = new File(name);
             ok &= readable(ImageIO.read(file), file.getName());
         }
-        if (!ok) throw new AssertionError("Expected three navigation buttons at 3:1 contrast");
+        if (!ok) throw new AssertionError("Check system backgrounds and each navigation button's 3:1 contrast");
     }
 }

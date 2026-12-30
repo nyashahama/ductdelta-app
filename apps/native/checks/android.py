@@ -619,21 +619,82 @@ def compact_meter(offline=None):
     return small, wide, medium, enlarged
 
 
+def compact_note_bounds(shot_name, landscape):
+    # Hit testing alone can accept the edge of a clipped button. On these
+    # 320 dpi phones the complete 48 dp target needs at least 96 pixels.
+    save = form_action("Save note", "Vent")
+    close = form_action("Close note", "Vent")
+    field = find("Vent")
+    frame = re.search(
+        r"type=ime frame=\[\d+,(\d+)\]\[(\d+),(\d+)\][^\n]* visible=true",
+        shell("dumpsys window displays"),
+    )
+    assert frame, "Missing the visible keyboard frame"
+    top, width, height = map(int, frame.groups())
+    assert (width > height) == landscape, frame[0]
+    shot(shot_name)
+    for control in (field, close, save):
+        x, y, right, bottom = map(int, re.findall(r"-?\d+", control.get("bounds")))
+        assert 0 <= x < right <= width and 0 <= y < bottom <= top, (control.attrib, frame[0])
+        assert min(right - x, bottom - y) >= 96, control.attrib
+
+
+def start_visit_note():
+    compact = shell("getprop ro.build.version.sdk").strip() == "35"
+    scale = shell("settings get system font_scale").strip()
+    try:
+        if compact:
+            shell("wm size 640x1136")
+            shell("wm density 320")
+            shell("settings put system font_scale 2.0")
+            time.sleep(2)
+        tap("Note")
+        find("Visit note")
+        wait_keyboard(True)
+        shell("input text","Vent")
+        if compact:
+            compact_note_bounds("127-note-keyboard", landscape=False)
+        else:
+            form_action("Save note", "Vent")
+        editor = find("Close note", snapshot=True)
+        # The covered visit must be absent from the accessibility tree.
+        labels = {n.get(key) for n in editor for key in ("text", "content-desc")}
+        assert not {"Diagnosis", "More actions"} & labels, labels
+        # A focused editor must leave the visit without a keyboard.
+        tap("Close note")
+        wait_keyboard(False)
+        find("Diagnosis")
+        assert keyboard_shown() is False, "Keyboard returned after Close note"
+        if compact:
+            rotation = shell("wm user-rotation").strip()
+            try:
+                shell("wm user-rotation lock 1")
+                time.sleep(2)
+                tap("Note")
+                wait_keyboard(True)
+                compact_note_bounds("128-note-landscape", landscape=True)
+                tap("Close note")
+                wait_keyboard(False)
+            finally:
+                shell("wm user-rotation", rotation)
+    finally:
+        if compact:
+            shell("wm size reset")
+            shell("wm density reset")
+            if scale == "null":
+                shell("settings delete system font_scale")
+            else:
+                shell("settings put system font_scale", scale)
+            time.sleep(2)
+
+
 def lost_note_receipt():
     # The host commits this observation but drops the response and goes
     # offline. The app must journal it and recover the original request.
     previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
     try:
         shell("settings put secure show_ime_with_hard_keyboard 1")
-        tap("Note")
-        find("Visit note")
-        wait_keyboard(True)
-        shell("input text","Vent")
-        shell("input keyevent KEYCODE_BACK")
-        wait_keyboard(False)
-        tap("Close note")
-        find("Diagnosis")
-        wait_keyboard(False)
+        start_visit_note()
         tap("More actions")
         tap("Add note")
         wait_keyboard(True)
@@ -642,9 +703,12 @@ def lost_note_receipt():
         editor = find("Vent")
         assert editor.get("focused") == "true"
         shell("input text","%schecked")
+        form_action("Save note", "Vent checked")
         shell("input keyevent KEYCODE_BACK")
         wait_keyboard(False)
         find("Vent checked")
+        # A single sample during dismissal can miss the IME reopening.
+        assert keyboard_shown() is False, "Keyboard returned after one Back"
         shot("39-visit-note")
         tap("Save note",True)
     finally:
@@ -815,12 +879,71 @@ def find_job():
             time.sleep(2)
 
 
+def check_last_reading():
+    find("Last reading · 54 °F", action=True)
+    if shell("getprop ro.build.version.sdk").strip() != "35":
+        return
+    scale = shell("settings get system font_scale").strip()
+    try:
+        shell("wm size 640x1600")
+        shell("wm density 320")
+        shell("settings put system font_scale 2.0")
+        # Expect the label and the complete quantity on two lines. A
+        # trailing separator or a third line for the unit fails this check.
+        reading = find("Last reading\n54 °F", action=True)
+        left, top, right, bottom = map(int, re.findall(r"-?\d+", reading.get("bounds")))
+        assert 0 <= left < right <= 640 and 0 <= top < bottom <= 1600, reading.attrib
+        assert 135 <= bottom - top <= 178, reading.attrib
+    finally:
+        shell("wm size reset")
+        shell("wm density reset")
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale", scale)
+    find("Last reading · 54 °F", action=True)
+
+
 def check_visit_unit():
     unit = "Aero AR-48. Serial number A1452"
     find(unit)
     if shell("getprop ro.build.version.sdk").strip() != "35":
         return
     scale = shell("settings get system font_scale").strip()
+
+    def toolbar(width, *, separate=False):
+        # The short title still announces Diagnosis when it wraps in the
+        # middle of a word. Measure it beside the four clickable buttons,
+        # each of which can contain a smaller labelled icon.
+        nodes = find("Diagnosis", snapshot=True)
+
+        def bounds(node):
+            return tuple(map(int, re.findall(r"-?\d+", node.get("bounds"))))
+
+        label = "text" if separate else "content-desc"
+        title, = [bounds(n) for n in nodes if n.get(label) == "Diagnosis"]
+        assert 0 < title[3] - title[1] <= 96, title
+        actions = {}
+        for node in nodes:
+            if node.get("clickable") != "true" or node.get("enabled") != "true":
+                continue
+            for child in node.iter("node"):
+                name = child.get("content-desc")
+                if name in ("Back", "Visit log", "Note", "More actions"):
+                    assert name not in actions, name
+                    actions[name] = bounds(node)
+        for left, top, right, bottom in actions.values():
+            assert 0 <= left < right <= width and 0 <= top < bottom <= 1136, actions
+            assert min(right - left, bottom - top) >= 96, actions
+            if separate:
+                assert bottom <= title[1] and 0 <= title[0] < title[2] <= width, (actions, title)
+            else:
+                assert abs(top + bottom - title[1] - title[3]) <= 2, (actions, title)
+        assert actions["Back"][2] <= actions["Visit log"][0]
+        if not separate:
+            assert actions["Back"][2] <= title[0] < title[2] <= actions["Visit log"][0], (actions, title)
+        assert actions["Visit log"][2] <= actions["Note"][0]
+        assert actions["Note"][2] <= actions["More actions"][0]
 
     def label_height(width):
         site = find("Civic Center")
@@ -838,12 +961,19 @@ def check_visit_unit():
         shell("settings put system font_scale 2.0")
         time.sleep(2)
         single = label_height(560)
+        toolbar(560)
         assert 60 <= single <= 90, single
         shell("wm size 496x1136")
         time.sleep(2)
         stacked = label_height(496)
         shot("125-enlarged-visit")
+        toolbar(496)
         assert 1.8 * single <= stacked <= 2.2 * single, (single, stacked)
+        # A split window can be too narrow even for the short name. The
+        # complete title then gets its own row below the full-size buttons.
+        shell("wm size 460x1136")
+        time.sleep(2)
+        toolbar(460, separate=True)
     finally:
         shell("wm size reset")
         shell("wm density reset")
@@ -1408,6 +1538,7 @@ yes, no, report = (targets[label] for label in ("Yes", "No", concern))
 assert abs((yes[2] - yes[0]) - (no[2] - no[0])) <= 1 and yes[2] < no[0], targets
 assert yes[1] == no[1] and yes[3] == no[3] < report[1], targets
 shot("06-next-step")
+check_last_reading()
 tap("Ask a lead",True)
 find("Choose a lead")
 shot("07-help")

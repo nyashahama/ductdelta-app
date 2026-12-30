@@ -27,6 +27,20 @@ final class VisitNoteEditor {
 
     func accepts(_ current: VisitTools?) -> Bool { open && current == target }
 
+    enum Exit { case close, save }
+
+    // Close keeps a failed draft on the visit, where the technician can retry.
+    // Save must leave the editor open until the latest text is safe.
+    func finish(_ exit: Exit, current: VisitTools?, writeDraft: () -> Bool) -> Bool {
+        guard accepts(current) else {
+            close()
+            return false
+        }
+        if !writeDraft() && exit == .save { return false }
+        close()
+        return true
+    }
+
     func close() { open = false }
 }
 

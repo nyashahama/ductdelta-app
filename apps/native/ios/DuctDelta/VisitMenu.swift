@@ -14,6 +14,9 @@ private struct VisitNoteSheet: View {
 
     var body: some View {
         let input = editor
+        let keepDraft = {
+            _ = input.finish(.close, current: m.visitTarget, writeDraft: m.flush)
+        }
         let entry = VisitText(m.field("note"))
         let text = Binding(
             get: { m.fields["note"] ?? "" },
@@ -32,7 +35,7 @@ private struct VisitNoteSheet: View {
                         }.accessibilityLabel(CommonStrings.hideKeyboard)
                     }
                     Button {
-                        input.close()
+                        keepDraft()
                         dismiss()
                     } label: {
                         toolbarIcon("xmark")
@@ -40,7 +43,7 @@ private struct VisitNoteSheet: View {
                 }
                 TextField(
                     VisitStrings.observation, text: text,
-                    prompt: Text(VisitStrings.observationHint).foregroundColor(.muted),
+                    prompt: Text(VisitStrings.noteHint).foregroundColor(.muted),
                     axis: .vertical
                 )
                 .lineLimit(3...7)
@@ -53,21 +56,27 @@ private struct VisitNoteSheet: View {
                 )
                 .accessibilityIdentifier("visit-note-input")
                 if !entry.problem.isEmpty { warning(entry.problem, danger: true) }
-                action(VisitStrings.saveNote, enabled: entry.enabled && !m.busy) {
-                    let accepted = input.accepts(m.visitTarget)
-                    input.close()
-                    focused = false
-                    if accepted { m.saveNote(input.target) }
-                    dismiss()
-                }.accessibilityIdentifier("visit-note-save")
-                copy(VisitStrings.noteInfo, .muted, 15)
+                if m.draftWriteFailed {
+                    warning(DraftStrings.noSpace, danger: true)
+                    action(CommonStrings.retryDraft, enabled: !m.busy) {
+                        if input.accepts(m.visitTarget) { m.flush() }
+                    }
+                } else {
+                    action(VisitStrings.saveNote, enabled: entry.enabled && !m.busy) {
+                        guard input.finish(.save, current: m.visitTarget, writeDraft: m.flush) else { return }
+                        focused = false
+                        m.saveNote(input.target)
+                        dismiss()
+                    }.accessibilityIdentifier("visit-note-save")
+                    copy(VisitStrings.noteInfo, .muted, 15)
+                }
             }.padding(20)
         }.scrollDismissesKeyboard(.interactively)
             .task {
                 await Task.yield()
                 if !Task.isCancelled, input.accepts(m.visitTarget) { focused = true }
             }
-            .onDisappear { input.close() }
+            .onDisappear(perform: keepDraft)
     }
 }
 

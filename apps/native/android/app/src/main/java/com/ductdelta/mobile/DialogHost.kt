@@ -23,11 +23,11 @@ import androidx.compose.ui.window.DialogWindowProvider
 
 private val LocalDialogDimming = staticCompositionLocalOf<MutableMap<Window, Float>?> { null }
 
-// Android 15 can leave dark navigation buttons over a dimmed light activity.
+// Edge-to-edge dialogs can leave dark navigation buttons over a dimmed activity.
 // Shade just the workspace so both system bars keep their usual contrast.
 @Composable
 internal fun DialogHost(content: @Composable () -> Unit) {
-    if (Build.VERSION.SDK_INT != 35) {
+    if (Build.VERSION.SDK_INT < 35) {
         content()
         return
     }

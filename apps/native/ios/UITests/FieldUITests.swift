@@ -452,6 +452,33 @@ final class FieldUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Reset"].firstMatch.isEnabled)
         tap("Done")
         tap("Back")
+        checkPhotoSources()
+    }
+
+    private func checkPhotoSources() {
+        // The white margin scrolls the visit even beside the text editor.
+        let header = touchTarget("Visit log").frame
+        let camera = app.buttons["Take photo"].firstMatch
+        let album = app.buttons["Choose photo"].firstMatch
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.76))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.39))
+        for _ in 0..<18 {
+            if camera.exists, album.exists, camera.isHittable, album.isHittable,
+                camera.frame.minY >= header.maxY, album.frame.maxY <= app.frame.maxY
+            {
+                break
+            }
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.2)
+        }
+        let first = touchTarget("Take photo").frame
+        let second = touchTarget("Choose photo").frame
+        capture("126-photo-sources")
+        XCTAssertGreaterThanOrEqual(first.minY, header.maxY)
+        XCTAssertGreaterThanOrEqual(second.minY, first.maxY + 7)
+        XCTAssertLessThanOrEqual(second.maxY, app.frame.maxY)
+        XCTAssertEqual(first.minX, second.minX, accuracy: 1)
+        XCTAssertEqual(first.maxX, second.maxX, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(first.width, app.frame.width - 80)
     }
 
     private func findJob() {
@@ -891,6 +918,7 @@ final class FieldUITests: XCTestCase {
         try await checkRestoredDay()
         findJob()
         tap("Continue visit")
+        XCTAssertTrue(app.staticTexts["Aero AR-48. Serial number A1452"].firstMatch.waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Enter reading"].waitForExistence(timeout: 30))
         // Return to the same assignment. A single tap in the empty trailing
         // padding must work just as the first tap in the center did.
@@ -1015,6 +1043,8 @@ final class FieldUITests: XCTestCase {
         XCTAssertLessThan(yes.frame.maxX, no.frame.minX)
         XCTAssertLessThan(yes.frame.maxY, concern.frame.minY)
         capture("06-next-step")
+        let previousReading = touchTarget("Correct last result")
+        XCTAssertEqual(previousReading.value as? String, "Last reading · 54 °F")
         tap("Ask a lead")
         XCTAssertTrue(app.staticTexts["Choose a lead"].waitForExistence(timeout: 30))
         capture("07-help")

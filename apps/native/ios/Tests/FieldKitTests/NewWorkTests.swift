@@ -105,18 +105,6 @@ final class NewWorkTests: XCTestCase {
     }
 }
 
-private final class NewWorkStorage: Storage {
-    let base: TestStorage
-    var full = true
-    init(_ storage: TestStorage) { base = storage }
-    func read(_ key: String) -> Data? { base.read(key) }
-    func clear(_ scope: String) { base.clear(scope) }
-    func write(_ key: String, _ data: Data?) throws {
-        if full && key.hasSuffix("\nwork") { throw ServiceError("Storage full") }
-        base.write(key, data)
-    }
-}
-
 extension NewWorkTests {
     func testKeepDraftRetryAndSiteSearchSeparateFromJobCreation() {
         XCTAssertEqual(newWorkAction(offline: true, choosing: true, saveFailed: true), .retry)
@@ -130,7 +118,7 @@ extension NewWorkTests {
         let api = ServiceStub()
         let initial = try api.restore()
         try initial.saveDraft(form, fields: ["fault": "Leaking"])
-        let storage = NewWorkStorage(api.storage)
+        let storage = DraftStorageStub(api.storage)
         let work = Workspace(origin: api.origin, api: api, storage: storage)
         try work.restore()
         let model = FieldModel(workspace: work, specs: [:])
@@ -153,7 +141,7 @@ extension NewWorkTests {
         let api = ServiceStub()
         let initial = try api.restore()
         try initial.saveDraft(form, fields: ["fault": "Original description"])
-        let storage = NewWorkStorage(api.storage)
+        let storage = DraftStorageStub(api.storage)
         let work = Workspace(origin: api.origin, api: api, storage: storage)
         try work.restore()
         let model = FieldModel(workspace: work, specs: [:])
@@ -178,7 +166,7 @@ extension NewWorkTests {
         let api = ServiceStub()
         let initial = try api.restore()
         try initial.saveDraft(form, fields: fields)
-        let storage = NewWorkStorage(api.storage)
+        let storage = DraftStorageStub(api.storage)
         let work = Workspace(origin: api.origin, api: api, storage: storage)
         try work.restore()
         let key = work.newWorkID

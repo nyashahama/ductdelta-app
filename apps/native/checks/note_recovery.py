@@ -1,4 +1,4 @@
-"""Repeat visit-note edits on a fresh Android 11 x86_64 emulator."""
+"""Repeat visit-note edits on a fresh Android 11 or 14 x86_64 emulator."""
 from pathlib import Path
 
 # Use exactly the selectors and waits from the native tour.
@@ -7,7 +7,9 @@ setup, marker, _ = actions.partition('\nadb("reverse","tcp:8787","tcp:8787")')
 assert marker
 exec(compile(setup, "android.py", "exec"))
 assert os.getenv("GITHUB_ACTIONS") == "true"
-assert shell("getprop ro.build.version.sdk").strip() == "30"
+system=int(shell("getprop ro.build.version.sdk").strip())
+assert system in (30,34)
+rotate="wm set-user-rotation" if system==30 else "wm user-rotation"
 assert shell("getprop ro.product.cpu.abi").strip() == "x86_64"
 assert package == "com.ductdelta.mobile.nativepreview"
 print("Device", shell("getprop ro.build.fingerprint").strip(), flush=True)
@@ -117,6 +119,25 @@ def search_control():
     find("Your day")
     print("Activity control",back_issues,flush=True)
 
+def rotate_typing(value, round):
+    # Leave the IME up while changing orientation. Type again without
+    # re-focusing the note, and verify the insertion point and the two exits.
+    for direction, suffix in [(1,"x"),(0,"y")]:
+        shell(rotate + " lock", direction)
+        time.sleep(1.8)
+        label=f"live-{round}-{direction}"
+        current=find(value)
+        shot(label)
+        print("Turn",label,"focus",current.get("focused"),"IME",keyboard_shown(),flush=True)
+        assert current.get("focused") == "true", current.attrib
+        wait_keyboard(True)
+        find("Close note", action=True)
+        find("Save note", action=True)
+        shell("input text",suffix)
+        value+=suffix
+        find(value)
+    return value
+
 def run():
     start()
     find("Send code")
@@ -164,12 +185,14 @@ def run():
         if cycle == 0:
             visibility("first-open")
             shot("with-keyboard")
+        if cycle in (1,6):
+            text=rotate_typing(text,cycle)
         dismiss_input(f"first-{cycle}")
         if cycle in (0,4,7) and f"first-{cycle}" not in back_issues:
-            shell("wm set-user-rotation lock 1")
+            shell(rotate+" lock 1")
             time.sleep(1)
             find(text)
-            shell("wm set-user-rotation lock 0")
+            shell(rotate+" lock 0")
             time.sleep(1)
             find(text)
             reopened = keyboard_shown()
@@ -245,7 +268,7 @@ except Exception:
     raise
 finally:
     print(adb("logcat","-d","DuctIme:I","*:S").decode(errors="replace")[-11000:])
-    shell("wm set-user-rotation free")
+    shell(rotate+" free")
     shell("wm size reset")
     shell("wm density reset")
     shell("settings put system font_scale 1.0")
