@@ -540,7 +540,7 @@ def check_local_reading(connection, capture):
 
 
 def compact_meter(offline=None):
-    # 320 × 568 and 360 × 640 dp including the bars. Check the visible
+    # 320 × 568, 568 × 320 and 360 × 640 dp including the bars. Check the visible
     # accessibility tree before any swipe can hide the readout.
     def capture(name):
         find("54")
@@ -563,6 +563,20 @@ def compact_meter(offline=None):
         find("Expected 55 ± 3 °F")
         assert check_meter_targets(find("54", snapshot=True), offline) == small
 
+        rotation = shell("wm user-rotation").strip()
+        assert re.fullmatch(r"free|lock [0-3]", rotation), rotation
+        try:
+            shell("wm user-rotation lock 1")
+            time.sleep(2)
+            wide = capture("119-landscape-offline" if offline else "118-landscape-meter")
+            assert wide["Save reading"][2] < wide["1"][0], "Expected the keypad beside the reading"
+            tap(".")
+            find("54.")
+            tap("Delete last digit")
+            find("54")
+        finally:
+            shell("wm user-rotation", rotation)
+
         # This intermediate size used to restore the toolbar too soon.
         shell("wm size 720x1280")
         time.sleep(2)
@@ -572,7 +586,7 @@ def compact_meter(offline=None):
         shell("wm density reset")
         time.sleep(2)
     find("54")
-    return small, medium
+    return small, wide, medium
 
 
 def lost_note_receipt():
