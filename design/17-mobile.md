@@ -66,6 +66,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   Keep the original request ID until a matching receipt arrives. Retry
   after reconnect and on return to the foreground. Keep unconfirmed work
   visible in Sync, with explicit recovery for conflicts.
+- Save a local draft after 250 ms without edits. During continuous input,
+  schedule a write no later than two seconds after the first unsaved edit.
+  Save the latest fields together. Leaving the editor or backgrounding
+  the app still requests an immediate write. Only a successful write
+  counts as saved. Drafts stay private to this phone.
 - During a mandatory update verify the saved queue and drafts against the
   active account before displaying counts. Show the latest recorded change
   or reading save in the company time zone. Leave job names, draft text
