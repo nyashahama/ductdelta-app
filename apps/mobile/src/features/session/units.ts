@@ -104,6 +104,24 @@ export function companyEquivalent(q: Quantity, system: Tenant['unit_system']): Q
   return { unit, value: Math.sign(value) * Math.round(Math.abs(value) * factor) / factor };
 }
 
+// Subtracting large, close binary numbers can flip the verdict at either end.
+// Align the shortest decimal representations, including the server's allowance.
+function withinTolerance(reading: number, target: number, tolerance: number): boolean {
+  function decimal(value: number) {
+    const [mantissa = '', power] = value.toExponential().split('e');
+    const [whole = '', fraction = ''] = mantissa.split('.');
+    return { digits: whole + fraction, places: fraction.length - Number(power) };
+  }
+  const measured = decimal(reading);
+  const expected = decimal(target);
+  const limit = decimal(tolerance);
+  const allowance = decimal(1e-9);
+  const places = Math.max(measured.places, expected.places, limit.places, allowance.places);
+  const scaled = (v: ReturnType<typeof decimal>) => BigInt(v.digits + '0'.repeat(places - v.places));
+  const gap = scaled(measured) - scaled(expected);
+  return (gap < 0n ? -gap : gap) <= scaled(limit) + scaled(allowance);
+}
+
 /** Where a reading sits against the card's expected value, for display only. */
 export function compareToExpected(
   value: number,
@@ -112,11 +130,10 @@ export function compareToExpected(
 ): 'below' | 'within' | 'above' | null {
   if (!expected || expected.tolerance === undefined) return null;
   const converted = readingIn({ value, unit }, expected.unit);
-  if (converted === null) return null;
-  // Match the server's rounding allowance at the ends of the interval.
-  const difference = converted - expected.value;
-  if (Math.abs(difference) <= expected.tolerance + 1e-9) return 'within';
-  return difference < 0 ? 'below' : 'above';
+  if (converted === null || !Number.isFinite(converted) || !Number.isFinite(expected.value)
+    || !Number.isFinite(expected.tolerance) || expected.tolerance < 0) return null;
+  if (withinTolerance(converted, expected.value, expected.tolerance)) return 'within';
+  return converted < expected.value ? 'below' : 'above';
 }
 
 /** Applies one reading-pad key press to the typed text. */
