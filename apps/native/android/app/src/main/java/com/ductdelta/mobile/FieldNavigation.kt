@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -40,9 +41,15 @@ internal fun compactTabLabels(width: Float): Boolean = width < 388f
 @Composable
 internal fun FieldModel.FieldFrame(
     showTabs: Boolean,
+    covered: Boolean,
     content: @Composable ColumnScope.(scrollHeader: Boolean, available: Dp) -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxSize().background(White).safeDrawingPadding().imePadding()) {
+    // Keep the visit's scroll position and open step intact under the editor.
+    // An unplaced visit cannot receive touches or accessibility focus.
+    val frame =
+        if (covered) Modifier.layout { _, bounds -> layout(bounds.minWidth, bounds.minHeight) {} }
+        else Modifier
+    BoxWithConstraints(frame.fillMaxSize().background(White).safeDrawingPadding().imePadding()) {
         val usableHeight = maxHeight
         val rail = showTabs && useNavigationRail(maxWidth.value, maxHeight.value)
         val shortRail = maxHeight < 240.dp
