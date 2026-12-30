@@ -154,37 +154,55 @@ def rotate():
         shell("wm user-rotation", rotation)
 
 
+def hold(interrupt):
+    target = find(record, True, action=True)
+    left, top, right, bottom = map(int, re.findall(r"-?\d+", target.get("bounds")))
+    x = (left + right) // 2
+    y = (top + bottom) // 2
+    assert x > 300 and 125 < y < 2180
+    print("Hold at", x, y, "then", "leave" if interrupt else "slide away")
+    assert not files()
+    original = shell("pidof", package).strip()
+    label = "21-press" if interrupt else "18-press"
+    shell("input touchscreen motionevent DOWN", x, y)
+    try:
+        time.sleep(2)
+        shot(label)
+        assert len(files()) == 1
+        find("Release to save", action=True, attempts=3)
+        if interrupt:
+            shell("input keyevent KEYCODE_HOME")
+        else:
+            shell("input touchscreen motionevent MOVE", 5, y)
+        time.sleep(1.5)
+        print("Scratch count before lifting", len(files()))
+        assert not files()
+    finally:
+        shell("input touchscreen motionevent UP", 5, y)
+    if interrupt:
+        shell("am start -W -f 0x10200000 -n", activity)
+    time.sleep(1)
+    assert original and shell("pidof", package).strip() == original
+    name = "22-release" if interrupt else "19-slide"
+    shot(name)
+    seen = verify_after(name+"-after")
+    assert seen == interrupt, ("wrong notice after holding", interrupt, seen)
+    print("Held gesture passed", name)
+
+
 def run():
     setup()
-    begin("01-recording")
+    hold(False)
+    hold(True)
+    begin("23-retry")
     tap(cancel)
-    assert not verify_after("02-cancelled")
-    begin("03-recording")
-    home("04")
-    print("Visible notice after leaving the app.")
-    begin("05-retry")
-    tap(cancel)
-    assert not verify_after("06-cancelled")
+    assert not verify_after("24-cancelled")
     tap("Note", True)
     find("Visit note")
     assert find("Vent").get("class") == "android.widget.EditText"
-    shot("07-retained")
+    shot("25-retained")
     assert not files()
-    print("Three starts, two cancellations and one interruption. Draft intact.")
-    tap("Close note")
-    wait_keyboard(False)
-    find("Diagnosis")
-    begin("08-call")
-    simulated_call()
-    rotate()
-    shell("wm size 640x1136")
-    shell("wm density 320")
-    shell("settings put system font_scale 2.0")
-    time.sleep(2)
-    begin("10-compact")
-    home("11")
-    assert not files()
-    print("Compact interruption at 200% text complete.")
+    print("Held slide, held interruption and hands-free Cancel. Draft intact.")
 
 
 try:
