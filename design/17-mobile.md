@@ -372,6 +372,8 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 - Day highlights one active visit and gives the technician a job picker.
   Distinguish similar calls with equipment, serial, site and precise opening
   time. Keep the continuation action available from the top-level screens.
+  On iPhone the whole action, including its side padding, responds to
+  one tap. The pressed outline is decorative.
   On Day, another job can scroll directly above the pinned action. Put
   the active work order beside the action when the complete reference
   fits on one line. Never shorten the action or the work order to make it

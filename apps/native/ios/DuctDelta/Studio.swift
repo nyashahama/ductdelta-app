@@ -73,11 +73,13 @@ private struct ActionButtonStyle: ButtonStyle {
         let fill: Color = danger ? .danger : primary ? .cobalt : .sky
         return configuration.label
             .frame(maxWidth: .infinity, minHeight: compact ? 48 : primary || danger ? 60 : 50)
+            .contentShape(Rectangle())
             .foregroundStyle(enabled ? foreground : .muted)
             .background(enabled ? fill : .sunken, in: RoundedRectangle(cornerRadius: 16))
             .overlay {
                 if enabled && configuration.isPressed {
                     RoundedRectangle(cornerRadius: 13).strokeBorder(foreground, lineWidth: 2).padding(3)
+                        .allowsHitTesting(false)
                 }
             }
     }
