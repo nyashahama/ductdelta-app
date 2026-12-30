@@ -206,7 +206,10 @@ struct FieldScreen: View {
         formScroll(size, inList: inList, proxy: proxy)
             .onPreferenceChange(VoiceReveal.self) { (target: VoiceReveal?) in
                 guard let target else { return }
-                Task { @MainActor in proxy.scrollTo(target.control) }
+                Task { @MainActor in
+                    focus = nil
+                    proxy.scrollTo(target.control)
+                }
             }
             .onChange(of: m.devices.review) { _, _ in proxy.scrollTo("start", anchor: .top) }
             .onChange(of: m.error) { _, value in
