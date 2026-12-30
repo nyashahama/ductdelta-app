@@ -744,6 +744,7 @@ final class FieldUITests: XCTestCase {
         try checkRestoredDay()
         findJob()
         tap("Continue visit")
+        XCTAssertTrue(app.staticTexts["Aero AR-48. Serial number A1452"].firstMatch.waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Enter reading"].waitForExistence(timeout: 30))
         tap("View issue photo 1 of 2")
         XCTAssertTrue(app.buttons["Zoom in"].firstMatch.waitForExistence(timeout: 30))
