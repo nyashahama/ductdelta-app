@@ -75,13 +75,24 @@ private fun Workspace.planStamp(source: Route, job: Record, form: Record, plan: 
     return localStamp(input.toString().toByteArray())
 }
 
+// The form accepts compact dates and preserves outer whitespace in drafts.
+private fun matchesPlanDraft(fields: Record, body: Record): Boolean {
+    if (body.length() != planFields.size) return false
+    return planFields.all { key ->
+        val typed = fields.str(key).trim()
+        val value = if (key == "update_by") planDate(typed) else typed
+        typed.isNotEmpty() && value == body.str(key)
+    }
+}
+
 suspend fun Workspace.submitPlan(route: Route, body: Record, key: String) {
     val submitted = drafts.obj(route.draft)
     if (
         route.page != Page.PLAN ||
+            route.version !in 1 until Int.MAX_VALUE ||
             key.isEmpty() ||
             submitted.str("_key") != key ||
-            body.keys().asSequence().toSet() != planFields.toSet()
+            !matchesPlanDraft(submitted, body)
     )
         throw ServiceError(0, PlanStrings.review)
     val source = route.copy(page = Page.REPAIR)
@@ -93,11 +104,11 @@ suspend fun Workspace.submitPlan(route: Route, body: Record, key: String) {
             saveDraft(source.draft, form.adding(obj(planMarker to stamp)))
         }
     }
+    val snapshot = submitted.toString()
     val receipt = request(route.path, "POST", body, key, route.version)
-    if (
-        !planReceipt(receipt, route.id, route.context, route.version) ||
-            drafts.obj(route.draft).toString() != submitted.toString()
-    )
+    // A save and a replay both return the job from the original one-version update.
+    val expected = route.copy(version = route.version + 1)
+    if (planRoute(receipt, route.id) != expected || drafts.obj(route.draft).toString() != snapshot)
         throw ServiceError(0, PlanStrings.unconfirmed)
     saveDraft(route.draft, null)
 }

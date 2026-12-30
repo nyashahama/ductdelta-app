@@ -47,7 +47,7 @@ enum PlanStrings {
     static let changed = "The follow-up changed. Review it before copying."
     static let selectUpdate = "Select the update above to copy it."
     static let review = "Review your follow-up before saving."
-    static let unconfirmed = "Couldn’t verify the follow-up."
+    static let unconfirmed = "Couldn’t confirm this follow-up. Check the work order before trying again."
 
     static func updateBy(_ date: String) -> String {
         "Update by \(date)"

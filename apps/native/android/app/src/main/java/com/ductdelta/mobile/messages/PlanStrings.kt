@@ -52,7 +52,7 @@ object PlanStrings {
     const val changed = "The follow-up changed. Review it before copying."
     const val selectUpdate = "Select the update above to copy it."
     const val review = "Review your follow-up before saving."
-    const val unconfirmed = "Couldn’t verify the follow-up."
+    const val unconfirmed = "Couldn’t confirm this follow-up. Check the work order before trying again."
 
     fun updateBy(date: String) = "Update by $date"
 

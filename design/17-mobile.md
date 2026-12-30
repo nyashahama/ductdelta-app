@@ -509,6 +509,10 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   assignment, equipment or revision requires review. A queued close or
   end of the linked diagnosis blocks a new customer commitment even if
   the form was opened earlier. Keep both the follow-up and repair drafts.
+  Match all five submitted fields to the draft, including the company
+  date. Retire the unchanged draft and retry key only when the server
+  returns the same assigned job and equipment at the next revision.
+  A retry can return that original receipt.
 
 - Keep customer commitments separate from internal service notes. Recheck
   the current job and plan before copying. An authorized technician can
