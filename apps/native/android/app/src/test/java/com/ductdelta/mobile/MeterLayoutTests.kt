@@ -6,16 +6,17 @@ import org.junit.Test
 class MeterLayoutTests {
     @Test
     fun enlargedMeterKeepsAllTargetsAboveBothAndroidNavigationModesOnSmallPhones() {
-        // A 320 × 568 dp phone leaves 496 to 544 dp with system bars.
+        // With a 30 dp status bar and three buttons, only 490 dp remain.
         // The enlarged two-line prompt, exact target and result took
         // 177.5 dp offline on Android 11, including a 21 dp scale and its gap.
-        for (height in 496..568) {
+        for (height in 490..568) {
             val layout = MeterLayout(height.toFloat(), 2f, 320f)
-            val display = if (layout.showMarks) 178 else 156
+            // Two lines at the meter's 1.5× font scale.
+            val display = (if (layout.showMarks) 178 else 156) - (17 - layout.shortTitleLine) * 3
             val tools = if (layout.toolsBesideKeys) 0 else 48 + layout.sectionGap
             val grid = 4 * layout.keyHeight + 3 * layout.keyGap
             val saveBottom = 4 + display + tools + grid + 2 * layout.sectionGap + 64
-            assertTrue("Save ends at $saveBottom dp in $height dp", saveBottom <= height)
+            assertTrue("Save ends at $saveBottom dp in $height dp", saveBottom + layout.bottom <= height)
             assertEquals(64, layout.keyHeight)
             assertEquals(2, layout.titleLines)
             if (layout.toolsBesideKeys) {
