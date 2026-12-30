@@ -6,6 +6,7 @@ private struct VisitNoteSheet: View {
     @State private var editor: VisitNoteEditor
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
+    @ScaledMetric(relativeTo: .body) private var line: CGFloat = 23
 
     init(m: FieldModel, target: VisitTools) {
         self.m = m
@@ -13,6 +14,14 @@ private struct VisitNoteSheet: View {
     }
 
     var body: some View {
+        GeometryReader { viewport in
+            content(
+                VisitNoteLayout(
+                    typing: focused, height: viewport.size.height, line: line, retry: m.draftWriteFailed))
+        }
+    }
+
+    private func content(_ layout: VisitNoteLayout) -> some View {
         let input = editor
         let keepDraft = {
             _ = input.finish(.close, current: m.visitTarget, writeDraft: m.flush)
@@ -23,10 +32,18 @@ private struct VisitNoteSheet: View {
             set: { value in
                 if input.accepts(m.visitTarget) { m.set("note", value) }
             })
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+        return ScrollView {
+            VStack(alignment: .leading, spacing: layout.compact ? 8 : 16) {
                 HStack {
-                    heading(VisitStrings.note)
+                    if focused && m.draftWriteFailed {
+                        copy(DraftStrings.freeSpace, .danger, 16, true)
+                            .accessibilityLabel(DraftStrings.noSpace)
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            heading(VisitStrings.note).fixedSize(horizontal: true, vertical: false)
+                            heading(VisitStrings.noteTitle).accessibilityLabel(VisitStrings.note)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     if focused {
                         Button {
                             focused = false
@@ -46,23 +63,30 @@ private struct VisitNoteSheet: View {
                     prompt: Text(VisitStrings.noteHint).foregroundColor(.muted),
                     axis: .vertical
                 )
-                .lineLimit(3...7)
+                .lineLimit(layout.lines)
                 .focused($focused)
                 .font(.custom("Geist-Regular", size: 17))
                 .foregroundStyle(Color.ink)
-                .padding(14)
+                .padding(layout.compact ? 10 : 14)
+                .frame(minHeight: 48)
                 .overlay(
                     RoundedRectangle(cornerRadius: 14).stroke(focused ? Color.cobalt : .strongBorder, lineWidth: 2)
                 )
                 .accessibilityIdentifier("visit-note-input")
                 if !entry.problem.isEmpty { warning(entry.problem, danger: true) }
                 if m.draftWriteFailed {
-                    warning(DraftStrings.noSpace, danger: true)
-                    action(CommonStrings.retryDraft, enabled: !m.busy) {
+                    if !focused { warning(DraftStrings.noSpace, danger: true) }
+                    action(
+                        CommonStrings.retryDraft, enabled: !m.busy,
+                        shortLabel: layout.compact ? CommonStrings.retrySaving : nil
+                    ) {
                         if input.accepts(m.visitTarget) { m.flush() }
-                    }
+                    }.accessibilityIdentifier("visit-note-retry")
                 } else {
-                    action(VisitStrings.saveNote, enabled: entry.enabled && !m.busy) {
+                    action(
+                        VisitStrings.saveNote, enabled: entry.enabled && !m.busy,
+                        shortLabel: layout.compact ? VisitStrings.saveNote : nil
+                    ) {
                         guard input.finish(.save, current: m.visitTarget, writeDraft: m.flush) else { return }
                         focused = false
                         m.saveNote(input.target)
@@ -70,7 +94,9 @@ private struct VisitNoteSheet: View {
                     }.accessibilityIdentifier("visit-note-save")
                     copy(VisitStrings.noteInfo, .muted, 15)
                 }
-            }.padding(20)
+            }
+            .padding(.horizontal, layout.compact ? 16 : 20)
+            .padding(.vertical, layout.compact ? 12 : 20)
         }.scrollDismissesKeyboard(.interactively)
             .task {
                 await Task.yield()

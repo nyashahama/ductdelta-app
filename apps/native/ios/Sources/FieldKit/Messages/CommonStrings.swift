@@ -20,6 +20,7 @@ enum CommonStrings {
     static let saved = "Saved"
     static let retry = "Retry"
     static let retryDraft = "Retry saving draft"
+    static let retrySaving = "Retry draft"
     static let checkingPlan = "Checking the office plan…"
     static let loading = "Loading"
     static let cancelScan = "Cancel scan"

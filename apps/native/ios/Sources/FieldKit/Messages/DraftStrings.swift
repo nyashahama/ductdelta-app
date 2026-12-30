@@ -50,6 +50,7 @@ enum DraftStrings {
         "Review the current diagnosis before using this report. Your draft is still on this phone."
     static let reviewBoth = "The visit or draft changed. Check both drafts again."
     static let noSpace = "Couldn't save this draft. Free some space and try again."
+    static let freeSpace = "Free up storage."
     static let removeEdits = "Remove your unsent edits from this phone?"
     static let unsentDraft = "Unsent draft"
     static let unavailable = "You can’t send this draft now."
