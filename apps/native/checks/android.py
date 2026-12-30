@@ -699,22 +699,32 @@ def check_visit_unit():
     scale = shell("settings get system font_scale").strip()
 
     def toolbar(width):
-        # The short title still announces Diagnosis, including when TalkBack
-        # would read a label that was split into "Vi" and "sit" on screen.
-        def bounds(name, button=True):
-            node = find(name, action=button)
+        # The short title still announces Diagnosis when it wraps in the
+        # middle of a word. Measure it beside the four clickable buttons,
+        # each of which can contain a smaller labelled icon.
+        nodes = find("Diagnosis", snapshot=True)
+
+        def bounds(node):
             return tuple(map(int, re.findall(r"-?\d+", node.get("bounds"))))
 
-        title = bounds("Diagnosis", False)
+        title, = [bounds(n) for n in nodes if n.get("content-desc") == "Diagnosis"]
         assert 0 < title[3] - title[1] <= 96, title
-        actions = [bounds(name) for name in ("Back", "Visit log", "Note", "More actions")]
-        for left, top, right, bottom in actions:
-            assert 0 <= left < right <= width and 0 <= top < bottom <= 1136
-            assert min(right - left, bottom - top) >= 96
-            assert abs(top + bottom - title[1] - title[3]) <= 2
-        back, log, note, menu = actions
-        assert back[2] <= title[0] < title[2] <= log[0]
-        assert log[2] <= note[0] and note[2] <= menu[0]
+        actions = {}
+        for node in nodes:
+            if node.get("clickable") != "true" or node.get("enabled") != "true":
+                continue
+            for child in node.iter("node"):
+                name = child.get("content-desc")
+                if name in ("Back", "Visit log", "Note", "More actions"):
+                    assert name not in actions, name
+                    actions[name] = bounds(node)
+        for left, top, right, bottom in actions.values():
+            assert 0 <= left < right <= width and 0 <= top < bottom <= 1136, actions
+            assert min(right - left, bottom - top) >= 96, actions
+            assert abs(top + bottom - title[1] - title[3]) <= 2, (actions, title)
+        assert actions["Back"][2] <= title[0] < title[2] <= actions["Visit log"][0], (actions, title)
+        assert actions["Visit log"][2] <= actions["Note"][0]
+        assert actions["Note"][2] <= actions["More actions"][0]
 
     def label_height(width):
         site = find("Civic Center")
