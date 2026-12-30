@@ -353,6 +353,8 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   Read it as “Serial number” and omit the line when there is no serial.
   With the keyboard open, the first short site and serial must fit on a
   320 dp phone with 150% text. Keep the make and model in the result.
+  A single tap on the result, including its padding, opens the job and
+  dismisses the keyboard. Keep an unsent correction as a separate action.
 - History opens in the selected Day scope. Show saved visits during a slow
   check, including jobs from other saved pages. Sort offline by completion
   time, falling back to the opening time. Keep the first page if connectivity
