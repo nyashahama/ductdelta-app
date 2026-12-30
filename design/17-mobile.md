@@ -279,7 +279,12 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   before a loss of connectivity so a new status cannot change how
   the list scrolls. On windows under 400 dp high abbreviate the weekday
   and month and trim padding around History and Choose job. Keep both
-  touch targets at least 48 dp tall. If the first card can fall below the
+  touch targets at least 48 dp tall. If the system bars leave too little
+  height, trim the space above the date and around the pinned action.
+  Keep the action at least 60 dp tall. On a 568 by
+  320 dp phone at 200% text, keep Your day, Choose job and Open profile
+  entirely above Continue visit with gestures or three buttons, including
+  when offline. If the first card can fall below the
   fold at that height, show the active site beside the app mark on Day.
   Use the same verified visit as Continue visit. Restore the wordmark when
   there is no active shortcut.

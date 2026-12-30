@@ -46,7 +46,7 @@ fun FieldModel.ObserveDay() {
 internal fun showDayArrow(remainingWidth: Float) = remainingWidth >= 34f
 
 @Composable
-fun FieldModel.DayDock(inList: Boolean = false) {
+fun FieldModel.DayDock(inList: Boolean = false, tight: Boolean = false) {
     val margin = if (inList) 0.dp else 16.dp
     val resume = dayAction
     if (resume == null) {
@@ -68,7 +68,9 @@ fun FieldModel.DayDock(inList: Boolean = false) {
     val context = joined(resume.preview, draft)
     val forward = Icons.AutoMirrored.Filled.ArrowForward
     Box(
-        Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = margin, vertical = 6.dp)
+        Modifier.widthIn(max = 680.dp)
+            .fillMaxWidth()
+            .padding(horizontal = margin, vertical = if (tight) 3.dp else 6.dp)
     ) {
         if (route.page == Page.DAY) {
             Button(
