@@ -24,7 +24,7 @@ enum LeadStrings {
     static let earlier = "Earlier requests"
     static let draftQuestion = "Draft a question"
     static let reconnectToSend =
-        "Reconnect to check requests, choose a lead and send. Reconnecting won’t send your draft."
+        "Reconnect to see pending questions and choose a lead. Your draft won’t send automatically."
     static let chooseLead = "Choose a lead"
     static let noLead = "No available lead. Contact your office."
     static let sharedData = "Your lead can see synced readings, notes and photos from this visit."
@@ -34,7 +34,8 @@ enum LeadStrings {
     static let questionLength = "Use up to 1,000 characters for your question."
     static let sendQuestion = "Send question"
     static let reviewQuestion = "Review the question and recipient before sending."
-    static let unconfirmedQuestion = "Couldn’t verify the request."
+    static let unconfirmedQuestion =
+        "Couldn’t confirm your question was sent. Refresh to check before trying again."
     static let missingRequest = "This request is unavailable."
     static let reconnectToReply = "Reconnect to check this question before replying."
     static let reviewEvidence = "Review synced readings, notes and photos."
@@ -45,7 +46,8 @@ enum LeadStrings {
     static let replyLength = "Use up to 2,000 characters for your reply."
     static let sendReply = "Send reply"
     static let requiredReply = "a reply"
-    static let unconfirmedReply = "Couldn’t verify this reply."
+    static let unconfirmedReply =
+        "Couldn’t confirm your reply was sent. Refresh to check before trying again."
     static let delivered = "Delivery confirmed"
     static let checkVisit = "Check the assignment, unit and visit before asking a lead."
 
