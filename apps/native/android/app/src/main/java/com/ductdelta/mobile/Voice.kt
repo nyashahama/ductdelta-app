@@ -214,20 +214,23 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
         }
     }
 
+    val first = remember { BringIntoViewRequester() }
     val ready = pending
     if (ready != null) {
-        Copy(VoiceStrings.choose(purpose.subject), Ink)
+        Box(Modifier.bringIntoViewRequester(first)) {
+            Copy(VoiceStrings.choose(purpose.subject), Ink)
+        }
         Action(purpose.commit, enabled = !busy) {
             if (active()) {
                 send(ready.first, ready.second)
                 pending = null
             }
         }
-        Action(VoiceStrings.discard, false) { pending = null }
+        VoiceFooter(first) { Action(VoiceStrings.discard, false) { pending = null } }
         return
     }
     if (denied) {
-        Alert(VoiceStrings.denied)
+        Box(Modifier.bringIntoViewRequester(first)) { Alert(VoiceStrings.denied) }
         Action(VoiceStrings.settings, false) {
             context.startActivity(
                 Intent(
@@ -236,7 +239,7 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
                 )
             )
         }
-        Action(VoiceStrings.continueWithout, false) { denied = false }
+        VoiceFooter(first) { Action(VoiceStrings.continueWithout, false) { denied = false } }
         return
     }
     val label =
@@ -248,10 +251,9 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
     fun tap() {
         if (audio != null && !busy) end(TakeEnd.SEND) else if (take == null) begin(false)
     }
-    val recordButton = remember { BringIntoViewRequester() }
     Box(
         Modifier.fillMaxWidth()
-            .bringIntoViewRequester(recordButton)
+            .bringIntoViewRequester(first)
             .clip(rounded)
             .background(if (audio == null) Sky else Blue)
             .semantics(mergeDescendants = true) {
@@ -311,18 +313,32 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
     }
     if (audio != null) Copy(VoiceStrings.recording(purpose.subject, elapsed, label), Ink, 16, true)
     else if (interrupted) {
-        val notice = remember { BringIntoViewRequester() }
-        Box(Modifier.bringIntoViewRequester(notice).padding(bottom = 4.dp)) {
-            Alert(VoiceStrings.interrupted)
+        VoiceFooter(first) { Alert(VoiceStrings.interrupted) }
+    } else if (take == null) Copy(purpose.hint, size = 15)
+    if (take != null) {
+        VoiceFooter(first, reveal = audio != null && !gate.held) {
+            Action(VoiceStrings.cancel, false) { end(TakeEnd.CANCEL) }
         }
-        // Cancel can scroll the record button above the viewport. Reveal both
-        // once the window resumes, giving the notice priority if space is short.
+    }
+}
+
+// Reveal both ends once per change of controls. Never chase the timer or
+// move Record out from under a finger that's still holding it.
+@Composable
+private fun VoiceFooter(
+    first: BringIntoViewRequester,
+    reveal: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val last = remember { BringIntoViewRequester() }
+    Box(Modifier.bringIntoViewRequester(last).padding(bottom = 4.dp)) { content() }
+    if (reveal) {
+        val owner = LocalLifecycleOwner.current
         LaunchedEffect(owner) {
             owner.lifecycle.withResumed {}
             withFrameNanos {}
-            recordButton.bringIntoView()
-            notice.bringIntoView()
+            first.bringIntoView()
+            last.bringIntoView()
         }
-    } else if (take == null) Copy(purpose.hint, size = 15)
-    if (take != null) Action(VoiceStrings.cancel, false) { end(TakeEnd.CANCEL) }
+    }
 }
