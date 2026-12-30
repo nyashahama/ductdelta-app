@@ -132,7 +132,7 @@ def run():
             visibility("first-open")
             shot("with-keyboard")
         dismiss_input(f"first-{cycle}")
-        if cycle in (0,4,7):
+        if cycle in (0,4,7) and f"first-{cycle}" not in back_issues:
             shell("wm set-user-rotation lock 1")
             time.sleep(1)
             find(text)
@@ -180,6 +180,9 @@ def run():
 try:
     run()
 except Exception:
+    print("Preview PID at exception",shell("pidof",package).strip(),flush=True)
+    crashes=adb("logcat","-b","crash","-d").decode(errors="replace")
+    print("Crash during keyboard trial",package in crashes,flush=True)
     shot("failure")
     for line in shell("dumpsys input_method").splitlines():
         if any(k in line for k in ("mInputShown=", "mShowRequested=", "mDecorViewVisible=", "mWindowVisible=", "mIsInputViewShown=", "mImeWindowVis=")):
@@ -188,7 +191,7 @@ except Exception:
     print(events[-1100:])
     raise
 finally:
-    print(adb("logcat","-d","DuctIme:I","*:S").decode(errors="replace")[-7600:])
+    print(adb("logcat","-d","DuctIme:I","*:S").decode(errors="replace")[-11000:])
     shell("wm set-user-rotation free")
     shell("wm size reset")
     shell("wm density reset")

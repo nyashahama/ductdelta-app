@@ -56,10 +56,14 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
             val dh=seesIme(view)
             val ah=seesIme(host)
             val active=im.isActive(view)
-            val hidden=im.hideSoftInputFromWindow(view.windowToken, 0)
-            keyboard?.hide()
-            focus.clearFocus()
-            android.util.Log.i("DuctIme", "End $kind dialog=$imeVisible host=$hostShowsIme platform=$dh owner=$ah active=$active request=$hidden")
+            android.util.Log.i("DuctIme", "End $kind dialog=$imeVisible host=$hostShowsIme platform=$dh owner=$ah active=$active")
+            if (android.os.Build.VERSION.SDK_INT == 30 && dh == true) {
+                val owner = if (kind=="Close") host else view
+                owner.postOnAnimation {
+                    android.util.Log.i("DuctIme", "Signal $kind focused=${owner.hasWindowFocus()} current=${seesIme(owner)}")
+                    owner.windowInsetsController?.hide(android.view.WindowInsets.Type.ime())
+                }
+            }
         }
         val requester = remember { FocusRequester() }
         val window = LocalWindowInfo.current
@@ -99,7 +103,7 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                 },
                 Modifier.fillMaxWidth().focusRequester(requester)
                     .onPreInterceptKeyBeforeSoftKeyboard { event ->
-                        if (event.key != Key.Back) return@onPreInterceptKeyBeforeSoftKeyboard false
+                        if (event.key != Key.Back || seesIme(view) != true) return@onPreInterceptKeyBeforeSoftKeyboard false
                         if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled) endTyping("Back")
                         true
                     },
