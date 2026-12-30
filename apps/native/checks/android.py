@@ -698,7 +698,7 @@ def check_visit_unit():
         return
     scale = shell("settings get system font_scale").strip()
 
-    def toolbar(width):
+    def toolbar(width, *, separate=False):
         # The short title still announces Diagnosis when it wraps in the
         # middle of a word. Measure it beside the four clickable buttons,
         # each of which can contain a smaller labelled icon.
@@ -707,7 +707,8 @@ def check_visit_unit():
         def bounds(node):
             return tuple(map(int, re.findall(r"-?\d+", node.get("bounds"))))
 
-        title, = [bounds(n) for n in nodes if n.get("content-desc") == "Diagnosis"]
+        label = "text" if separate else "content-desc"
+        title, = [bounds(n) for n in nodes if n.get(label) == "Diagnosis"]
         assert 0 < title[3] - title[1] <= 96, title
         actions = {}
         for node in nodes:
@@ -721,8 +722,13 @@ def check_visit_unit():
         for left, top, right, bottom in actions.values():
             assert 0 <= left < right <= width and 0 <= top < bottom <= 1136, actions
             assert min(right - left, bottom - top) >= 96, actions
-            assert abs(top + bottom - title[1] - title[3]) <= 2, (actions, title)
-        assert actions["Back"][2] <= title[0] < title[2] <= actions["Visit log"][0], (actions, title)
+            if separate:
+                assert bottom <= title[1] and 0 <= title[0] < title[2] <= width, (actions, title)
+            else:
+                assert abs(top + bottom - title[1] - title[3]) <= 2, (actions, title)
+        assert actions["Back"][2] <= actions["Visit log"][0]
+        if not separate:
+            assert actions["Back"][2] <= title[0] < title[2] <= actions["Visit log"][0], (actions, title)
         assert actions["Visit log"][2] <= actions["Note"][0]
         assert actions["Note"][2] <= actions["More actions"][0]
 
@@ -750,6 +756,11 @@ def check_visit_unit():
         shot("125-enlarged-visit")
         toolbar(496)
         assert 1.8 * single <= stacked <= 2.2 * single, (single, stacked)
+        # A split window can be too narrow even for the short name. The
+        # complete title then gets its own row below the full-size buttons.
+        shell("wm size 460x1136")
+        time.sleep(2)
+        toolbar(460, separate=True)
     finally:
         shell("wm size reset")
         shell("wm density reset")
