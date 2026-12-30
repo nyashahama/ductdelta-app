@@ -665,7 +665,7 @@ struct FieldScreen: View {
                 }
                 copy(field("email"), .ink, 17, true)
             }
-            input("code", SignInStrings.code, SignInStrings.length, done: { m.login() })
+            input("code", SignInStrings.code, SignInStrings.length, done: m.loginSubmit())
             if !m.error.isEmpty {
                 warning(layout.feedback(m.error), danger: true)
             } else {
@@ -699,7 +699,7 @@ struct FieldScreen: View {
             }
             input(
                 "email", SignInStrings.email, narrow ? SignInStrings.compactExample : SignInStrings.example,
-                done: { m.login() })
+                done: m.loginSubmit())
             if !m.error.isEmpty { warning(layout.feedback(m.error), danger: true) }
             action(
                 m.resendSeconds > 0 ? CommonStrings.retryIn(m.resendSeconds) : SignInStrings.send,
