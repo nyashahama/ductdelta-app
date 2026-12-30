@@ -27,6 +27,24 @@ def app_nodes(nodes):
     return [node for node in nodes if node.get("package") == package]
 
 
+def reveal_copy_action(find, shell, label, height_dp):
+    """A report action can expose its label while still clipped by the scroll edge."""
+    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
+    minimum = int(height_dp * density / 160 + 0.5)
+
+    def visible(nodes):
+        bounds = touch_targets(nodes, density, (label,)).get(label)
+        return bounds is not None and bounds[3] - bounds[1] >= minimum
+
+    nodes = find(label, True, action=True, snapshot=True)
+    if not visible(nodes):
+        width, height = map(int, re.findall(r"(\d+)x(\d+)", shell("wm size"))[-1])
+        shell("input swipe", width // 2, height * 3 // 4, width // 2, height // 2, 650)
+        nodes = find(label, action=True, snapshot=True)
+        assert visible(nodes), f"{label} must show its full {height_dp} dp target"
+    return nodes
+
+
 def wait_for_clipboard(shell, pause):
     """Wait for the Android 13+ clipboard preview to leave the next tap target."""
     if int(shell("getprop ro.build.version.sdk").strip()) < 33:
@@ -180,36 +198,21 @@ def saved_sync_button(nodes, status, saved, density):
     raise AssertionError("The status and saved time must share a Sync action")
 
 
-def touch_targets(nodes, density, names, *, min_height_dp=48):
-    """Return enabled 48 dp targets, optionally requiring a taller action."""
+def touch_targets(nodes, density, names):
+    """Return visible, enabled actions with at least a 48 dp touch target."""
     minimum = round(48 * density / 160)
-    height = max(minimum, int(min_height_dp * density / 160 + 0.5))
     buttons = {}
     for node in app_nodes(nodes):
         if node.get("clickable") != "true" or node.get("enabled") != "true":
             continue
         bounds = list(map(int, re.findall(r"-?\d+", node.get("bounds", ""))))
-        if len(bounds) != 4 or bounds[2] - bounds[0] < minimum or bounds[3] - bounds[1] < height:
+        if len(bounds) != 4 or min(bounds[2] - bounds[0], bounds[3] - bounds[1]) < minimum:
             continue
         for child in node.iter("node"):
             label = child.get("text")
             if label in names:
                 buttons[label] = bounds
     return buttons
-
-
-def reveal_copy_action(find, shell, label, height_dp):
-    """Compose exposes copy buttons as soon as the label reaches the scroll edge."""
-    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
-    nodes = find(label, True, action=True, snapshot=True)
-    if label not in touch_targets(nodes, density, (label,), min_height_dp=height_dp):
-        width, height = map(int, re.findall(r"(\d+)x(\d+)", shell("wm size"))[-1])
-        shell("input swipe", width // 2, height * 3 // 4, width // 2, height // 2, 650)
-        nodes = find(label, action=True, snapshot=True)
-        assert label in touch_targets(nodes, density, (label,), min_height_dp=height_dp), (
-            f"{label} must show its full {height_dp} dp target"
-        )
-    return nodes
 
 
 def issue_choices(nodes, density):
