@@ -532,11 +532,13 @@ def lost_note_receipt():
         find("Visit note")
         wait_keyboard(True)
         shell("input text","Vent")
-        shell("input keyevent KEYCODE_BACK")
-        wait_keyboard(False)
+        # Closing a focused editor must retire its keyboard too. The
+        # underlying diagnosis has another observation field.
+        form_action("Save note", "Vent")
         tap("Close note")
-        find("Diagnosis")
         wait_keyboard(False)
+        find("Diagnosis")
+        assert keyboard_shown() is False, "Keyboard returned after Close note"
         tap("More actions")
         tap("Add note")
         wait_keyboard(True)
@@ -545,9 +547,12 @@ def lost_note_receipt():
         editor = find("Vent")
         assert editor.get("focused") == "true"
         shell("input text","%schecked")
+        form_action("Save note", "Vent checked")
         shell("input keyevent KEYCODE_BACK")
         wait_keyboard(False)
         find("Vent checked")
+        # A single sample during dismissal can miss the IME reopening.
+        assert keyboard_shown() is False, "Keyboard returned after one Back"
         shot("39-visit-note")
         tap("Save note",True)
     finally:
