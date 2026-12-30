@@ -781,8 +781,14 @@ src/app/
     the issue for review. Show the matching release action on the button,
     in the recording indicator and in the screen reader hint. Hands-free recording and clips at the time limit
     offer the matching action and a choice to discard. Leaving the step, backgrounding the app or
-    an interruption stops recording without sending. Denied access offers
-    Settings and an exit. A technician can always continue without voice.
+    an interruption stops recording without sending. When the app loses
+    focus during a recording or the microphone stops, tell the technician
+    beside the record button that no audio was sent. Offer another take
+    or typing. Keep their typed work, clear the notice on the next take
+    and stay quiet after a deliberate cancellation. A late interruption
+    for an earlier take must not cancel or label the current one. Denied
+    access offers Settings and an exit. A technician can always continue
+    without voice.
     Reuse an existing grant. After a new grant, start hands-free only
     if the app is active and the technician is still on the same step.
     Before starting a diagnosis, let the technician review and correct

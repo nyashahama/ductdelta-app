@@ -1,7 +1,7 @@
 import Foundation
 
-enum TakeEnd { case release, send, limit, cancel }
-enum TakeResult { case review, submit, discard }
+enum TakeEnd { case release, send, limit, cancel, interrupt }
+enum TakeResult { case review, submit, discard, interrupted }
 
 /// A permission dialog can outlive the touch, screen or microphone request.
 final class VoiceGate {
@@ -21,10 +21,11 @@ final class VoiceGate {
     func finish(_ id: UUID, reason: TakeEnd, recording: Bool = true) -> TakeResult {
         guard current == id else { return .discard }
         defer { cancel() }
-        // Release or the time limit can beat the system's interruption callback.
-        guard recording else { return .discard }
         switch reason {
         case .cancel: return .discard
+        case .interrupt: return .interrupted
+        // Release, Send or the limit can beat the recorder's interruption callback.
+        case _ where !recording: return .interrupted
         case .limit: return .review
         case .release: return held ? .submit : .discard
         case .send: return .submit
