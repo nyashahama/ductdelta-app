@@ -15,11 +15,16 @@ object CorrectionStrings {
     const val dismiss = "Dismiss unsent correction"
     const val saveFailed = "Couldn’t save this correction. Review the visit and your unsent edit."
 
-    fun lastReading(value: String, unit: String) = "Last reading · $value $unit"
+    class Caption(private val title: String, private val value: String) {
+        val inline get() = "$title · $value"
+        val stacked get() = "$title\n$value"
+    }
+
+    fun lastReading(value: String, unit: String) = Caption("Last reading", "$value $unit")
 
     fun reading(unit: String) = "Correct reading ($unit)"
 
     fun confirm(value: String, unit: String) = "Save $value $unit outside the usual range?"
 
-    fun lastAnswer(answer: String) = "Last answer · $answer"
+    fun lastAnswer(answer: String) = Caption("Last answer", answer)
 }

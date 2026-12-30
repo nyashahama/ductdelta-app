@@ -522,15 +522,18 @@ private fun FieldModel.LastResult(latest: VisitCorrection) {
     ) {
         Icon(Icons.Default.Edit, null, tint = OnSecondary)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                result,
-                color = Ink,
-                fontFamily = Face,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = 22.sp,
+            VisitCaption(
+                result.inline,
+                result.stacked,
+                style =
+                    LocalTextStyle.current.copy(
+                        color = Ink,
+                        fontFamily = Face,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 22.sp,
+                    ),
                 maxLines = if (latest.unit.isEmpty()) 3 else Int.MAX_VALUE,
-                overflow = TextOverflow.Ellipsis,
             )
             Copy(CorrectionStrings.correct, OnSecondary, 15, true)
         }

@@ -2533,7 +2533,12 @@ equivalent alongside it when the units differ. Keep a recheck in the first
 reading’s unit.
 
 A technician can correct the last reading or typed answer even after a
-conclusion. Require a change to the current number, unit or answer before
+conclusion. In the correction button, keep a short result beside its
+label. When they do not fit on one line, drop the separator and start the
+whole reading or answer on a new line. Keep every digit and the unit
+visible even at the largest text size.
+
+Require a change to the current number, unit or answer before
 submitting. Formatting the same number or adding spaces does not count.
 Repeated corrections target the original event. Send the ID of the result
 being edited, including when it is a correction awaiting sync. If another

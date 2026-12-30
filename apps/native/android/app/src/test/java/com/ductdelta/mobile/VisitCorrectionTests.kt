@@ -5,6 +5,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VisitCorrectionTests {
+    @Test
+    fun lastReadingMovesTheWholeQuantityBelowItsLabel() {
+        for ((value, unit) in listOf("54.125" to "°F", "-0.00001" to "in. w.c.", "0" to "Ω")) {
+            val caption = CorrectionStrings.lastReading(value, unit)
+            assertEquals("Last reading · $value $unit", caption.inline)
+            assertEquals("Last reading\n$value $unit", caption.stacked)
+        }
+    }
+
+    @Test
+    fun lastAnswerKeepsSeparatorsInTheTechniciansWords() {
+        val caption = CorrectionStrings.lastAnswer("Low · stage 2")
+        assertEquals("Last answer · Low · stage 2", caption.inline)
+        assertEquals("Last answer\nLow · stage 2", caption.stacked)
+    }
+
     private val first =
         obj(
             "kind" to "answer",
