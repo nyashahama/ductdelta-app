@@ -45,10 +45,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: issue26, api: '26', target: default, mode: issue }
-          - { id: issue30, api: '30', target: default, mode: issue }
-          - { id: issue35, api: '35', target: default, mode: issue }
-          - { id: issue36, api: '36', target: default, mode: issue }
+          - { id: night-static,  api: '35', target: default, mode: light, still: true }
+          - { id: night-moving,  api: '35', target: default, mode: light, still: false }
+          - { id: night-new, api: '36', target: default, mode: light, still: true }
     runs-on: ubuntu-24.04
     concurrency:
       group: native-android-${{ matrix.id }}-${{ github.ref }}
@@ -71,7 +70,7 @@ jobs:
           target: ${{ matrix.target }}
           arch: x86_64
           profile: pixel_4
-          disable-animations: true
+          disable-animations: ${{ matrix.still }}
           script: bash apps/native/checks/platform.sh ${{ matrix.mode }}
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

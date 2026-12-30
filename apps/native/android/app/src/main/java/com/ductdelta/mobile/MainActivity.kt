@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -55,7 +56,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // The field workspace stays white even when Android uses night mode.
         val lightBars = SystemBarStyle.light(SystemColor.TRANSPARENT, SystemColor.BLACK)
-        enableEdgeToEdge(statusBarStyle = lightBars, navigationBarStyle = lightBars)
+        // Android 15 can keep pale three-button icons at night even when
+        // it reports dark icons. Give those buttons their own backing.
+        val navigation =
+            if (android.os.Build.VERSION.SDK_INT == 35 && resources.configuration.isNightModeActive)
+                SystemBarStyle.dark(Navy.toArgb())
+            else lightBars
+        enableEdgeToEdge(statusBarStyle = lightBars, navigationBarStyle = navigation)
         if (savedInstanceState == null) receiveLink(intent)
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             cleanCaptureCache(applicationContext)
