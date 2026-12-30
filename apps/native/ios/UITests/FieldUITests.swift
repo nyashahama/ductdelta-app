@@ -756,6 +756,14 @@ final class FieldUITests: XCTestCase {
         findJob()
         tap("Continue visit")
         XCTAssertTrue(app.buttons["Enter reading"].waitForExistence(timeout: 30))
+        // Return to the same assignment. A single tap in the empty trailing
+        // padding must work just as the first tap in the center did.
+        tap("Back")
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
+        let resume = touchTarget("Continue visit")
+        XCTAssertTrue((resume.value as? String)?.contains("WO-1042 · Civic Center") == true)
+        resume.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.8)).tap()
+        XCTAssertTrue(app.buttons["Enter reading"].waitForExistence(timeout: 30))
         tap("View issue photo 1 of 2")
         XCTAssertTrue(app.buttons["Zoom in"].firstMatch.waitForExistence(timeout: 30))
         tap("Next photo")
