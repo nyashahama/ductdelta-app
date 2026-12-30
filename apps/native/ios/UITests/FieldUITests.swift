@@ -799,6 +799,8 @@ final class FieldUITests: XCTestCase {
         tap("Save reading")
         XCTAssertTrue(app.staticTexts["Is the fan running?"].waitForExistence(timeout: 30))
         capture("06-next-step")
+        let previousReading = touchTarget("Correct last result")
+        XCTAssertEqual(previousReading.value as? String, "Last reading · 54 °F")
         tap("Ask a lead")
         XCTAssertTrue(app.staticTexts["Choose a lead"].waitForExistence(timeout: 30))
         capture("07-help")
