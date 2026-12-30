@@ -50,7 +50,15 @@ def run():
                 if any(x in (n.get(key) or '') for key in ('text','content-desc')
                     for x in ('Last reading','54.125','Correct last result'))]
         print('Last result',name,seen,flush=True)
-        assert '54.125' in str(seen) and '°F' in str(seen)
+        caption = "Last reading · 54.125 °F" if index == 0 else "Last reading\n54.125 °F"
+        readings = [bounds for text, desc, bounds in seen if text == caption]
+        assert len(readings) == 1, (caption, seen)
+        left, top, right, bottom = map(int,re.findall(r"-?\d+",readings[0]))
+        assert 0 <= left < right <= 2*width and 0 <= top < bottom <= 2200
+        if width == 360 and scale == 2:
+            assert 150 <= bottom-top <= 160, (left, top, right, bottom)
+        if width == 248:
+            assert 225 <= bottom-top <= 240, (left, top, right, bottom)
     tap('Correct last result',True)
     find('SAVED RESULT', True)
     find('54.125 °F', True)
