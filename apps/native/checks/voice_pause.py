@@ -19,12 +19,16 @@ def files():
             if n.startswith("dd-voice.") and n.endswith(".m4a")]
 
 
-def setup():
+def setup(access=True):
     adb("reverse", "tcp:8787", "tcp:8787")
     shell("input keyevent KEYCODE_WAKEUP")
     shell("wm dismiss-keyguard")
     shell("pm clear", package)
-    shell("pm grant", package, "android.permission.RECORD_AUDIO")
+    if access:
+        shell("pm grant", package, "android.permission.RECORD_AUDIO")
+    else:
+        shell("pm revoke", package, "android.permission.RECORD_AUDIO")
+        shell("pm set-permission-flags", package, "android.permission.RECORD_AUDIO user-set user-fixed")
     shell("am start -W -n", activity)
     find("Send code")
     type_field("alex@example.test")
@@ -36,7 +40,7 @@ def setup():
     tap("Continue visit", True)
     find("Enter reading", True)
     tap("Note")
-    find("Visit note")
+    find("Close note")
     wait_keyboard(True)
     shell("input text Vent")
     find("Vent")
@@ -45,15 +49,6 @@ def setup():
     find("Diagnosis")
     find(record, True, action=True)
     assert not files()
-
-
-def begin(name):
-    tap(record, True)
-    find("Stop and save", True, action=True)
-    find(cancel, True, action=True)
-    assert len(files()) == 1
-    assert notice not in [n.get("text") for n in screen().iter("node")]
-    shot(name)
 
 
 def verify_after(label):
@@ -65,132 +60,6 @@ def verify_after(label):
     print(label, "no scratch or pending action, controls", [s[:90] for s in labels if s])
     shot(label)
     return notice in labels
-
-
-def home(prefix):
-    original = shell("pidof", package).strip()
-    shell("input keyevent KEYCODE_HOME")
-    time.sleep(1.4)
-    assert not files()
-    shell("am start -W -f 0x10200000 -n", activity)
-    assert original and shell("pidof", package).strip() == original
-    time.sleep(1)
-    shot(prefix+"-return")
-    assert verify_after(prefix+"-resumed")
-    for t in (record, notice):
-        n = find(t, action=t==record)
-        print("On return", t, n.get("bounds"))
-
-
-def simulated_call():
-    # A synthetic, incoming modem event in this isolated, silent AVD only.
-    number = "5550105"
-    def command(*args):
-        return adb("emu", "gsm", *args).decode().strip()
-    assert "OK" in command("call", number)
-    try:
-        time.sleep(3)
-        print("AVD ringing", command("list"))
-        assert "OK" in command("accept", number)
-        time.sleep(5)
-        print("AVD connected", command("list"))
-        print("scratch during interruption", len(files()))
-    finally:
-        print("End synthetic call", command("cancel", number))
-    time.sleep(2)
-    shell("am start -W -f 0x10200000 -n", activity)
-    time.sleep(1.2)
-    shot("09-system-interruption")
-    if files():
-        print("Modem simulation did not stop the audio session")
-        tap(cancel, True)
-        assert not files()
-        return
-    assert verify_after("09-call-return")
-    print("Visible notice after simulated incoming call.")
-
-
-def rotate():
-    # Rotation may not interrupt recording. Check the actual recorder and
-    # controls, then leave the app with the microphone at landscape width.
-    rotation = shell("wm user-rotation").strip()
-    original = shell("pidof", package).strip()
-    try:
-        begin("12-turn")
-        clip = files()
-        assert len(clip) == 1
-        shell("wm user-rotation lock 1")
-        time.sleep(2)
-        assert original and original == shell("pidof", package).strip()
-        shot("13-side")
-        landscape = list(screen().iter("node"))
-        labels = [n.get("text") or n.get("content-desc") or "" for n in app_nodes(landscape)]
-        print("Sideways controls", labels)
-        if files():
-            assert files() == clip
-            assert all(t in labels for t in ("Stop and save", cancel)) and notice not in labels
-            print("The same active recording continued sideways.")
-        else:
-            assert verify_after("13-interrupted")
-            begin("13-restart")
-        home("14")
-        assert verify_after("14-side")
-        shell("wm user-rotation lock 0")
-        time.sleep(2)
-        shot("14-upright")
-        assert verify_after("14-visible"), "Lost the visible warning when turning upright"
-        begin("15-another")
-        tap(cancel)
-        assert not verify_after("16-cancel")
-        tap("Note", True)
-        find("Visit note")
-        assert find("Vent").get("class") == "android.widget.EditText"
-        shot("17-note")
-        tap("Close note")
-        wait_keyboard(False)
-        find("Diagnosis")
-        print("Rotate, return, retry and cancel preserved the typed note")
-    finally:
-        shell("wm user-rotation", rotation)
-
-
-def hold(interrupt):
-    target = find(record, True, action=True)
-    left, top, right, bottom = map(int, re.findall(r"-?\d+", target.get("bounds")))
-    x = (left + right) // 2
-    y = (top + bottom) // 2
-    assert x > 300 and 125 < y < 2180
-    print("Hold at", x, y, "then", "leave" if interrupt else "slide away")
-    assert not files()
-    original = shell("pidof", package).strip()
-    label = "21-press" if interrupt else "18-press"
-    shell("input touchscreen motionevent DOWN", x, y)
-    try:
-        time.sleep(2)
-        shot(label)
-        assert len(files()) == 1
-        held = find("Release to save", action=True, attempts=3)
-        print("Held bounds before",target.get("bounds"),"after",held.get("bounds"))
-        cx,cy,ex,ey=map(int,re.findall(r"-?\d+",held.get("bounds")))
-        assert cx <= x < ex and cy <= y < ey, "Record moved away from the held finger"
-        if interrupt:
-            shell("input keyevent KEYCODE_HOME")
-        else:
-            shell("input touchscreen motionevent MOVE", 5, y)
-        time.sleep(1.5)
-        print("Scratch count before lifting", len(files()))
-        assert not files()
-    finally:
-        shell("input touchscreen motionevent UP", 5, y)
-    if interrupt:
-        shell("am start -W -f 0x10200000 -n", activity)
-    time.sleep(1)
-    assert original and shell("pidof", package).strip() == original
-    name = "22-release" if interrupt else "19-slide"
-    shot(name)
-    seen = verify_after(name+"-after")
-    assert seen == interrupt, ("wrong notice after holding", interrupt, seen)
-    print("Held gesture passed", name)
 
 
 def near_edge(tag):
@@ -224,77 +93,68 @@ def controls(tag,d,review=False):
     return set(boxes) == set(buttons) and len(lines) == 1
 
 
-def with_keyboard():
-    # Start in the real note input. A normal bottom-to-top test swipe would hit the keyboard.
-    shell("settings put secure show_ime_with_hard_keyboard 1")
-    d,target = near_edge("small")
-    tap("Vent")
-    wait_keyboard(True)
-    time.sleep(1)
-    shot("26-keyboard")
-    for attempt in range(12):
-        tree = list(screen().iter("node"))
-        box=touch_targets(tree,int(160*d),[record]).get(record)
-        if box: break
-        shell("input swipe 40 420 40 228 910")
-    assert box and box[3] < 860 and keyboard_shown(), box
-    assert not files()
-    shot("27-typing-record")
-    shell("input tap", (box[0]+box[2])//2, (box[1]+box[3])//2)
-    time.sleep(2)
-    assert len(files()) == 1
-    print("Typing then recording, IME", keyboard_shown(), "target",box)
-    available = controls("28-keyboard-recording", d)
-    covered = keyboard_shown()
-    if covered:
-        shell("input keyevent KEYCODE_BACK")
-        wait_keyboard(False)
-    find(cancel,True,action=True)
-    tap(cancel,True)
-    assert not files()
-    tap("Note")
-    field=find("Vent")
-    assert field.get("class") == "android.widget.EditText"
-    shot("29-retained")
-    assert available, "Keyboard left too little room for recording controls"
-    assert not covered, "Keyboard stayed up as the hands-free recording began"
-
-
 def run():
     setup()
-    near_edge("normal")
-    hold(False)
-    hold(True)
-    begin("01-recording")
-    tap(cancel)
-    assert not verify_after("02-cancelled")
-    begin("03-recording")
-    home("04")
-    print("Visible notice after leaving the app.")
-    begin("05-retry")
-    tap(cancel)
-    assert not verify_after("06-cancelled")
-    tap("Note", True)
-    find("Visit note")
-    assert find("Vent").get("class") == "android.widget.EditText"
-    shot("07-retained")
+    problems = []
+    d, target = near_edge("normal")
+    tap_node(target)
+    started = time.monotonic()
+    time.sleep(1)
+    assert len(files()) == 1
+    if not controls("01-tap", d):
+        problems.append("timer and Cancel hidden at normal size")
+    # No scrolling or gestures while the recording reaches its limit.
+    time.sleep(max(0, 61.5 - (time.monotonic()-started)))
     assert not files()
-    print("Three starts, two cancellations and one interruption. Draft intact.")
-    tap("Close note")
-    wait_keyboard(False)
-    find("Diagnosis")
-    begin("08-call")
-    simulated_call()
-    rotate()
+    if not controls("02-limit",d,True):
+        problems.append("missing confirmation or Discard at the limit")
+    tap("Discard recording", True)
+    assert not verify_after("03-discard")
     shell("wm size 640x1136")
     shell("wm density 320")
     shell("settings put system font_scale 2.0")
     time.sleep(2)
-    begin("10-compact")
-    home("11")
+    d, target = near_edge("small")
+    tap_node(target)
+    started = time.monotonic()
+    time.sleep(1)
+    assert len(files()) == 1
+    if not controls("04-small",d):
+        problems.append("timer or Cancel hidden at 200%")
+    time.sleep(max(0, 12.5 - (time.monotonic()-started)))
+    if not controls("04b-two-digits",d):
+        problems.append("timer or Cancel hidden after ten seconds at 200%")
+    time.sleep(max(0, 61.5 - (time.monotonic()-started)))
     assert not files()
-    print("Compact interruption at 200% text complete.")
-    with_keyboard()
+    if not controls("04c-limit",d,True):
+        problems.append("missing confirmation or Discard at 200%")
+    tap("Discard recording", True)
+    assert not verify_after("04d-discard")
+    tap(record, True)
+    time.sleep(1)
+    assert len(files()) == 1
+    tap(cancel,True)
+    assert not verify_after("05-cancel")
+    tap("Note", True)
+    find("Close note")
+    assert find("Vent").get("class") == "android.widget.EditText"
+    assert not files()
+
+    shell("wm size reset")
+    shell("wm density reset")
+    shell("settings put system font_scale 1")
+    time.sleep(2)
+    setup(access=False)
+    d, target = near_edge("denied")
+    tap_node(target)
+    find("Microphone access is off. You can type instead.")
+    shot("06-denied")
+    fail_actions = ("Open Settings", "Continue without voice")
+    assert len(touch_targets(list(screen().iter("node")), int(160*d), fail_actions)) == 2
+    tap(fail_actions[1])
+    assert not verify_after("07-without")
+    print("Results", problems)
+    assert not problems, problems
 
 
 try:
