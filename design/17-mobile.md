@@ -341,6 +341,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 - Day highlights one active visit and gives the technician a job picker.
   Distinguish similar calls with equipment, serial, site and precise opening
   time. Keep the continuation action available from the top-level screens.
+  On Day, another job can scroll directly above the pinned action. Put
+  the active work order beside the action when the complete reference
+  fits on one line. Never shorten the action or the work order to make it
+  fit. Keep the site and work order in the accessible description. Leave
+  the general Sync action without a work order.
   Maps and Copy address act on the displayed site only after a tap.
   On iPhone give History, both address actions and the photo controls
   at least 48 points of touch height. Include the space above and below

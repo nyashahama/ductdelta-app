@@ -17,6 +17,7 @@ data class DayResume(
     val action: DayShortcut,
     val title: String,
     val siteTitle: String,
+    val orderReference: String?,
     val preview: String,
     val warnings: List<String>,
     val stopped: Boolean,
@@ -32,10 +33,19 @@ fun Workspace.dayResume(order: Record, snapshot: Record, stage: String): DayResu
     val visit = displayVisit(keepingSteps(snapshot, job.obj("session")))
     val action = dayShortcut(job, visit, user, drafts, queue) ?: return null
     val siteTitle = visitUnit(job.obj("asset")).title
-    val title = joined(job.str("external_ref"), siteTitle)
+    val reference = job.str("external_ref")
+    val title = joined(reference, siteTitle)
+    val orderReference =
+        reference.takeIf {
+            action.route.page != Page.SYNC &&
+                it.isNotBlank() &&
+                it.none { ch -> ch in "\r\n\u000B\u000C\u0085\u2028\u2029" }
+        }
     val stopped = visit.rows("events").any(::safetyStop)
     val warnings =
         if (stopped || missingStep(visit)) emptyList()
         else currentCard(visit)?.strings("safety").orEmpty()
-    return DayResume(action, title, siteTitle, visitPreview(visit, stage), warnings, stopped, visit)
+    return DayResume(
+        action, title, siteTitle, orderReference, visitPreview(visit, stage), warnings, stopped, visit
+    )
 }

@@ -9,6 +9,7 @@ func scrollDayShortcut(_ page: Page, _ height: CGFloat, _ body: CGFloat) -> Bool
 struct DayResume {
     let action: DayShortcut
     let title, preview: String
+    let orderReference: String?
     let warnings: [String]
     let stopped: Bool
     let visit: Record
@@ -24,11 +25,17 @@ extension Workspace {
         else { return nil }
         let visit = displayVisit(keepingSteps(snapshot, job.obj("session")))
         guard let action = dayShortcut(job, visit, user, drafts, queue) else { return nil }
-        let title = [job.str("external_ref"), visitUnit(job.obj("asset")).title].joinedNonEmpty()
+        let reference = job.str("external_ref")
+        let title = [reference, visitUnit(job.obj("asset")).title].joinedNonEmpty()
+        let singleLine =
+            !reference.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !reference.contains(where: \.isNewline)
         let stopped = visit.rows("events").contains(where: safetyStop)
         let warnings = stopped || missingStep(visit) ? [] : currentCard(visit)?.strings("safety") ?? []
         return DayResume(
-            action: action, title: title, preview: visitPreview(visit, stage), warnings: warnings, stopped: stopped,
+            action: action, title: title, preview: visitPreview(visit, stage),
+            orderReference: singleLine && action.route.page != .sync ? reference : nil,
+            warnings: warnings, stopped: stopped,
             visit: visit)
     }
 }
