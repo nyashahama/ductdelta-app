@@ -368,7 +368,7 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
                     horizontal = 13.dp,
                     vertical = if (short) 2.dp else if (compact) 6.dp else 12.dp,
                 ),
-            verticalArrangement = Arrangement.spacedBy(if (short) 1.dp else 5.dp),
+            verticalArrangement = Arrangement.spacedBy(layout.readoutGap.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (layout.inlineBack) {
@@ -378,7 +378,7 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
                 }
                 Column(
                     Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(if (short) 1.dp else 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(layout.readoutGap.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -444,7 +444,7 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
                 ) {
                     Column(
                         Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(if (short) 1.dp else 5.dp),
+                        verticalArrangement = Arrangement.spacedBy(layout.readoutGap.dp),
                     ) {
                         ScaleMarks(scale, !compact)
                         MeterRange(scale, spec.label, correction, layout, help, inlineSync != null)

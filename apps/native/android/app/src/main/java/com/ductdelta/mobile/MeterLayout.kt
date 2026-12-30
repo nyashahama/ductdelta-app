@@ -30,5 +30,14 @@ internal class MeterLayout(height: Float, fontScale: Float, width: Float = 0f) {
     val sectionGap = if (spread) 8 else if (narrowGaps) 3 else 7
     val bottom = if (inlineBack) 3 else 24
     val rangeLine = 15
+    // The full landscape column needs 286 dp at normal type. The panel
+    // takes 155, units 48, Save 60, the two gaps 16 and the outer insets 7.
+    // Tighten its four internal gaps without shrinking the digits or buttons.
+    val readoutGap =
+        when {
+            sideBySide && height < 286f -> 2
+            !sideBySide && shortDisplay -> 1
+            else -> 5
+        }
     val keyGap = if (spread) keySpacing else if (narrowGaps) 2 else 5
 }
