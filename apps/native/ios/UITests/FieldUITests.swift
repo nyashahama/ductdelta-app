@@ -181,8 +181,14 @@ final class FieldUITests: XCTestCase {
         deny.tap()
         let warning = app.staticTexts["Microphone access is off. You can type instead."].firstMatch
         XCTAssertTrue(warning.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["Open Settings"].firstMatch.exists)
-        ready(app.buttons["Continue without voice"].firstMatch, "Continue without voice")
+        // ready() scrolls. Both choices must be usable without that help.
+        for label in ["Open Settings", "Continue without voice"] {
+            let button = app.buttons[label].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 10), label)
+            XCTAssertTrue(button.isHittable && button.isEnabled, label)
+            XCTAssertTrue(app.frame.contains(button.frame), label)
+            XCTAssertGreaterThanOrEqual(button.frame.height, minimumTouchExtent, label)
+        }
         capture("84-voice-denied")
         tap("Continue without voice")
         XCTAssertTrue(app.buttons["Record symptom"].firstMatch.waitForExistence(timeout: 10))
