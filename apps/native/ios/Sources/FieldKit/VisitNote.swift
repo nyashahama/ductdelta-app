@@ -1,5 +1,29 @@
 import Foundation
 
+struct VisitNoteLayout {
+    let compact: Bool
+    let lines: ClosedRange<Int>
+
+    init(typing: Bool, height: Double, line: Double, retry: Bool) {
+        // The full editor needs seven rows, a heading, an action, 20 pt
+        // above, two 16 pt gaps and 14 pt inside both edges of the field.
+        let full = 7 * line + max(48, line) + max(60, line + 20) + 80
+        compact = typing && (retry || height < full)
+        guard compact else {
+            lines = 3...7
+            return
+        }
+
+        // While typing, the storage warning replaces the title and may
+        // take two lines. Keep 12 pt above and below, two 8 pt gaps and
+        // 10 pt inside both edges of the field.
+        let header = max(48, line * (retry ? 2 : 1))
+        let available = height - header - max(48, line + 12) - 60
+        let rows = min(7, max(1, Int(available / max(1, line))))
+        lines = min(3, rows)...rows
+    }
+}
+
 struct VisitText {
     let text: String
     let problem: String
