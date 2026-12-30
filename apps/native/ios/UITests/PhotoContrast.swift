@@ -11,6 +11,30 @@ private func grayscale(_ image: CGImage) -> CGContext? {
     return context
 }
 
+// A 48 pt hit target can still draw a larger symbol. At AX5, check for
+// visible ink inside the button and a clear edge on all four sides.
+func checkVisitSymbol(_ button: XCUIElement) {
+    let label = button.label
+    guard let image = button.screenshot().image.cgImage, let context = grayscale(image),
+        let bytes = context.data
+    else { return XCTFail("Cannot inspect " + label) }
+    defer { withExtendedLifetime(context) {} }
+    let pixels = bytes.assumingMemoryBound(to: UInt8.self)
+    let margin = min(image.width, image.height) / 24 // 2 pt in a 48 pt button
+    var visible = 0
+    var edge = 0
+    for y in 0..<image.height {
+        for x in 0..<image.width where pixels[y * context.bytesPerRow + x] < 160 {
+            visible += 1
+            if x < margin || y < margin || x >= image.width - margin || y >= image.height - margin {
+                edge += 1
+            }
+        }
+    }
+    XCTAssertGreaterThan(visible, 8, label + " is missing")
+    XCTAssertEqual(edge, 0, label + " reaches the edge of its touch target")
+}
+
 // An explicit foreground color can keep a disabled SF Symbol bright white.
 // Verify the actual button image as well as the accessibility state.
 func checkPhotoArrow(_ button: XCUIElement, enabled: Bool) {
