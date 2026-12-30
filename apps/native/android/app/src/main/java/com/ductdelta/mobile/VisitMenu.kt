@@ -65,7 +65,9 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
         if (typing) SideEffect { shown = true }
         val limit = typing || !shown
         var editor by remember(target) { mutableStateOf<TextFieldValue?>(null) }
-        LaunchedEffect(target) {
+        val scale = LocalDensity.current.fontScale
+        LaunchedEffect(target, scale) {
+            if (shown && !typing) return@LaunchedEffect
             snapshotFlow { window.isWindowFocused }.first { it }
             withFrameNanos {}
             if (input.accepts(visitTarget)) {
@@ -89,24 +91,26 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                     Icon(Icons.Default.Close, VisitStrings.closeNote, tint = Ink)
                 }
             }
-            OutlinedTextField(
-                noteEditorValue(text, editor),
-                { next ->
-                    if (input.accepts(visitTarget)) {
-                        editor = next
-                        if (next.text != fields["note"].orEmpty()) set("note", next.text)
-                    }
-                },
-                Modifier.fillMaxWidth().focusRequester(requester),
-                label = { Copy(VisitStrings.observation) },
-                placeholder = { Copy(VisitStrings.observationHint) },
-                minLines = if (limit) 2 else 3,
-                maxLines = if (limit) 2 else 7,
-                shape = rounded,
-                isError = entry.problem.isNotEmpty(),
-                textStyle =
-                    TextStyle(color = Ink, fontFamily = Face, fontSize = 17.sp, lineHeight = 23.sp),
-            )
+            key(scale) {
+                OutlinedTextField(
+                    noteEditorValue(text, editor),
+                    { next ->
+                        if (input.accepts(visitTarget)) {
+                            editor = next
+                            if (next.text != fields["note"].orEmpty()) set("note", next.text)
+                        }
+                    },
+                    Modifier.fillMaxWidth().focusRequester(requester),
+                    label = { Copy(VisitStrings.observation) },
+                    placeholder = { Copy(VisitStrings.observationHint) },
+                    minLines = if (limit) 2 else 3,
+                    maxLines = if (limit) 2 else 7,
+                    shape = rounded,
+                    isError = entry.problem.isNotEmpty(),
+                    textStyle =
+                        TextStyle(color = Ink, fontFamily = Face, fontSize = 17.sp, lineHeight = 23.sp),
+                )
+            }
             if (entry.problem.isNotEmpty()) Alert(entry.problem, true)
             if (draftWriteFailed) {
                 if (!typing) Alert(DraftStrings.noSpace, true)
