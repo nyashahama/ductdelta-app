@@ -2379,6 +2379,46 @@ def resume_local_reading(page, context):
     context.set_offline(False)
 
 
+def accept_pending(page, held):
+    # The phone can open the local draft after 1.5 seconds. The sync request
+    # may reach Playwright later. Measure both rectangles in one visible frame.
+    accept = page.get_by_test_id("accept-conclusion")
+    sample = accept.evaluate_handle("""button => {
+        const result = {};
+        function measure() {
+            const spinners = button.querySelectorAll('[role="progressbar"]');
+            const spinner = spinners[0];
+            if (spinners.length === 1 && !spinner.closest('[aria-hidden="true"]') &&
+                spinner.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) {
+                const a = button.getBoundingClientRect(), b = spinner.getBoundingClientRect();
+                if (b.width && b.height) {
+                    result.offset = Math.abs((a.left + a.right - b.left - b.right) / 2);
+                    return;
+                }
+            }
+            if (button.isConnected) result.frame = requestAnimationFrame(measure);
+        }
+        button.addEventListener("click", () => {
+            result.frame = requestAnimationFrame(measure);
+        }, {capture: true, once: true});
+        return result;
+    }""")
+    try:
+        with page.expect_request("**/v1/sync", timeout=WAIT) as sending:
+            accept.click()
+        page.wait_for_function("s => s.offset !== undefined", arg=sample, timeout=5000)
+        offset = sample.evaluate("s => s.offset")
+        assert offset < 2, f"Acceptance spinner off center by {offset} px"
+        assert len(held) == 1 and held[0].request == sending.value
+    except Exception:
+        if held:
+            held.pop().abort("aborted")
+        raise
+    finally:
+        sample.evaluate("s => cancelAnimationFrame(s.frame)")
+        sample.dispose()
+
+
 def field_day(page, context):
     """The technician's day, screen by screen."""
     step("sign in with an emailed code")
@@ -3818,13 +3858,7 @@ def field_day(page, context):
     page.on("request", watch_draft)
     held = []
     page.route("**/v1/sync", lambda route: held.append(route), times=1)
-    accept = page.get_by_test_id("accept-conclusion")
-    with page.expect_request("**/v1/sync", timeout=WAIT):
-        accept.click()
-    spinner = accept.get_by_role("progressbar")
-    expect(spinner).to_be_visible()
-    a, b = accept.bounding_box(), spinner.bounding_box()
-    assert abs((a["x"] + a["width"] / 2) - (b["x"] + b["width"] / 2)) < 2
+    accept_pending(page, held)
     expect(page.get_by_text("Your repair draft is saved", exact=True)).to_be_visible(timeout=6000)
     expect(page.get_by_text("Found a loose terminal", exact=True)).to_be_visible()
     shot(page, "14a-manual-draft")
