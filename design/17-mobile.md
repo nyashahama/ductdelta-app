@@ -779,9 +779,12 @@ src/app/
     step saves a voice note without changing the reading. An ask or
     inspection step takes a spoken answer. Before diagnosis, transcribe
     the issue for review. Show the matching release action on the button,
-    in the recording indicator and in the screen reader hint. Hands-free recording and clips at the time limit
-    offer the matching action and a choice to discard. Leaving the step, backgrounding the app or
-    an interruption stops recording without sending. When the app loses
+    in the recording indicator and in the screen reader hint. On a tap,
+    bring the timer, stop action and Cancel into view together. Keep
+    the button still during a hold. Never scroll on each timer tick.
+    At the limit, show both the matching action and Discard before
+    sending anything. Leaving the step, backgrounding the app or an
+    interruption stops recording without sending. When the app loses
     focus during a recording or the microphone stops, tell the technician
     beside the record button that no audio was sent. Offer another take
     or typing. Keep their typed work, clear the notice on the next take
