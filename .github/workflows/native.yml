@@ -45,10 +45,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: light-static,  api: '35', target: default, mode: light, still: true }
-          - { id: light-moving,  api: '35', target: default, mode: light, still: false }
-          - { id: system-static, api: '35', target: default, mode: contrast, still: true }
-          - { id: system-moving, api: '35', target: default, mode: contrast, still: false }
+          - { id: api37, api: '37.2', target: default, mode: tour }
+          - { id: page16, api: '37.2', target: google_apis_ps16k, mode: tour }
+          - { id: api36-16k, api: '36', target: google_apis_ps16k, mode: tour }
     runs-on: ubuntu-24.04
     concurrency:
       group: native-android-${{ matrix.id }}-${{ github.ref }}
@@ -71,7 +70,9 @@ jobs:
           target: ${{ matrix.target }}
           arch: x86_64
           profile: pixel_4
-          disable-animations: ${{ matrix.still }}
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader -feature -GLDMA -feature -GLDMA2 -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
           script: bash apps/native/checks/platform.sh ${{ matrix.mode }}
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
