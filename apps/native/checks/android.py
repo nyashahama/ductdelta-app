@@ -506,11 +506,14 @@ def check_saved_pages():
             time.sleep(2)
 
 
-def check_meter_targets(nodes, status=None):
+def check_meter_targets(nodes, status=None, *, beside=None):
     # The display profiles below use 320 dpi, two pixels per dp. A partially
     # clipped Save button can still expose its complete label and accept taps.
     required = {key: 64 for key in "123456789±0."}
     required["Save reading"] = 60
+    if beside:
+        tools = (beside, "Increase reading", "Decrease reading", "Step help", "Delete last digit")
+        required.update(dict.fromkeys(tools, 48))
     if status:
         required[status] = 48
     bounds = {}
@@ -528,6 +531,13 @@ def check_meter_targets(nodes, status=None):
                     bounds[label] = left, top, right, bottom
                 del required[label]
     assert not required, f"Missing meter controls: {list(required)}"
+    if beside:
+        bottom = bounds["3"][1]
+        for tool in tools:
+            left, top, _, end = bounds[tool]
+            assert left >= bounds["3"][2] and top >= bottom and end <= bounds["."][3], tool
+            bottom = end
+        del bounds[beside]  # The selected unit can change width.
     return bounds
 
 
@@ -551,7 +561,20 @@ def enlarged_meter(status):
             assert converted == keys, f"Switching units moved the enlarged keypad: {keys} to {converted}"
             tap("°F")
             find(fahrenheit)
-        return keys
+        # Check the smaller phone before scrolling. The same Save label used
+        # to pass even when the bottom of its target was under the system bar.
+        shell("wm size 640x1136")
+        time.sleep(2)
+        small = check_meter_targets(find(fahrenheit, snapshot=True), status, beside="°F")
+        if status:
+            tap("°F")
+            tap("°C")
+            nodes = find("Expected 12.778 ± 1.667 °C", snapshot=True)
+            assert check_meter_targets(nodes, status, beside="°C") == small
+            tap("°C")
+            tap("°F")
+            find(fahrenheit)
+        return keys, small
     finally:
         if scale == "null":
             shell("settings delete system font_scale")
