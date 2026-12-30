@@ -672,11 +672,24 @@ def review_report(page, context, job_id, token):
     expect(serial).to_be_visible(timeout=WAIT)
     expect(page.get_by_test_id("repair-evidence")).to_contain_text("Within range", timeout=WAIT)
 
-    # Opening a slow report should keep it readable. Wait for the live
-    # version and the technician's current access before offering edits.
+    # The outgoing page can refresh as the app resumes. Start the saved
+    # copy check with the new page's first read, and delay its retries too.
     pending = []
-    page.route(base + path, lambda route: pending.append(route), times=1)
-    with page.expect_request(base + path, timeout=WAIT):
+    checking_copy = False
+
+    def opening_report(frame):
+        nonlocal checking_copy
+        checking_copy = frame == page.main_frame and frame.url == report
+
+    def delay_report(route):
+        if checking_copy:
+            pending.append(route)
+        else:
+            route.continue_()
+
+    page.route(base + path, delay_report)
+    page.once("framenavigated", opening_report)
+    with page.expect_request(lambda req: checking_copy and req.url == base + path, timeout=WAIT):
         page.reload()
     copy = page.get_by_text(re.compile("^Showing the copy saved"))
     expect(copy).to_be_in_viewport(ratio=0.98, timeout=3500)
@@ -684,7 +697,12 @@ def review_report(page, context, job_id, token):
     edit = page.get_by_role("button", name="Edit report")
     expect(edit).to_have_count(0)
     shot(page, "16c-checking-report")
-    pending[0].continue_()
+    # Removing the handler first can release a paused request in Chromium.
+    checking_copy = False
+    with page.expect_response(lambda res: res.url == base + path and res.ok, timeout=WAIT):
+        for route in pending:
+            route.continue_()
+    page.unroute(base + path, delay_report)
     expect(copy).to_have_count(0, timeout=WAIT)
     edit.click()
     save = page.get_by_test_id("save-report")
