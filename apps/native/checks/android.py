@@ -506,60 +506,65 @@ def check_saved_pages():
             time.sleep(2)
 
 
-def check_meter_targets(nodes):
+def check_meter_targets(nodes, status=None):
     # Both display profiles below use 320 dpi, two pixels per dp. A partially
     # clipped Save button can still expose its complete label and accept taps.
     required = {key: 64 for key in "123456789±0."}
     required["Save reading"] = 60
+    if status:
+        required[status] = 48
+    bounds = {}
     for node in app_nodes(nodes):
         if node.get("clickable") != "true":
             continue
         for child in node.iter("node"):
-            label = child.get("text")
+            label = child.get("text") or child.get("content-desc")
             if label in required:
+                assert node.get("enabled") == "true", label
                 left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
                 visible = min(right - left, bottom - top)
                 assert visible >= 2 * required[label], f"{label}: only {visible / 2} dp visible"
+                if label != status:
+                    bounds[label] = left, top, right, bottom
                 del required[label]
     assert not required, f"Missing meter controls: {list(required)}"
+    return bounds
 
 
-def compact_meter(offline=False):
+def compact_meter(offline=None):
     # 320 × 568 and 360 × 640 dp including the bars. Check the visible
     # accessibility tree before any swipe can hide the readout.
     def capture(name):
         find("54")
         nodes = find("Save reading", action=True, snapshot=True)
         shot(name)
-        check_meter_targets(nodes)
         assert any(n.get("text") == "54" for n in nodes)
         assert any(n.get("content-desc") == "Back" for n in nodes)
+        return check_meter_targets(nodes, offline)
 
     try:
         shell("wm size 640x1136")
         shell("wm density 320")
         time.sleep(2)
-        capture("113-offline-meter" if offline else "40-compact-meter")
-        key = find("4", action=True).get("bounds")
+        small = capture("113-offline-meter" if offline else "40-compact-meter")
         tap("°C")
         find("Expected 12.778 ± 1.667 °C")
-        assert find("4", action=True).get("bounds") == key
-        find("Save reading", action=True)
-        shot("114-offline-celsius" if offline else "41-compact-celsius")
+        converted = capture("114-offline-celsius" if offline else "41-compact-celsius")
+        assert converted == small, "Changing units moved the keypad"
         tap("°F")
         find("Expected 55 ± 3 °F")
-        assert find("4", action=True).get("bounds") == key
+        assert check_meter_targets(find("54", snapshot=True), offline) == small
 
         # This intermediate size used to restore the toolbar too soon.
         shell("wm size 720x1280")
         time.sleep(2)
-        capture("115-offline-360" if offline else "112-meter-360")
-        return key, find("4", action=True).get("bounds")
+        medium = capture("115-offline-360" if offline else "112-meter-360")
     finally:
         shell("wm size reset")
         shell("wm density reset")
         time.sleep(2)
     find("54")
+    return small, medium
 
 
 def lost_note_receipt():
@@ -1117,7 +1122,7 @@ if int(shell("getprop ro.build.version.sdk").strip()) == 35:
     tap("Enter reading", True)
     status = "Offline · Viewing saved work"
     find(status, action=True)
-    assert compact_meter(offline=True) == online, "Losing service moved the keys"
+    assert compact_meter(offline=status) == online, "Losing service moved the keys"
     tap(status)
     find("Offline · Changes are saved on this phone.")
     check_control("reconnect", connected=True)
