@@ -49,6 +49,34 @@ final class HelpAccessTests: XCTestCase {
         return model
     }
 
+    @MainActor func testLostSendKeepsTheSavedDraftUntilAMatchingOnlineRead() async throws {
+        let api = ServiceStub()
+        let model = try await waitingModel(api)
+        let name = model.route.draft
+        let row = answer.adding([
+            "question": "Check the panel?", "recipient_id": "lead",
+            "requested_at": "2026-07-01T12:20:00Z", "acknowledged_at": "2026-07-01T12:21:00Z",
+            "answered_at": "2026-07-01T12:22:00Z",
+        ])
+        model.set("recipient", "lead")
+        model.set("question", row.str("question"))
+        model.set("_key", row.id)
+        XCTAssertTrue(model.flush())
+        for history: Record in [
+            ["saved": true, "requests": [row]],
+            ["requests": [row.adding(["answered_at": ""])]],
+            ["requests": [row.adding(["id": "different"])]],
+        ] {
+            try model.reconcileMessages(history)
+            XCTAssertEqual(model.field("question"), row.str("question"))
+            XCTAssertEqual(try api.restore().drafts.obj(name).str("_key"), row.id)
+        }
+        try model.reconcileMessages(["requests": [row]])
+        XCTAssertEqual(model.notice, LeadStrings.delivered)
+        XCTAssertTrue(model.field("question").isEmpty)
+        XCTAssertNil(try api.restore().drafts[name])
+    }
+
     @MainActor func testWaitingForAReplyKeepsTheQuestionAndNavigationAvailable() async throws {
         let api = ServiceStub()
         let model = try await waitingModel(api)

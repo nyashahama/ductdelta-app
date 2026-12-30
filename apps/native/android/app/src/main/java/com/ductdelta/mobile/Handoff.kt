@@ -90,11 +90,6 @@ private fun dateProblem(date: String, plan: Record, today: String): String? {
 
 private fun openQuestion(row: Record) = row.str("status") in listOf("sent", "acknowledged")
 
-private fun sameQuestion(receipt: Record, row: Record) =
-    listOf("id", "session_id", "job_id", "requested_by", "recipient_id").all {
-        row.str(it).isNotEmpty() && receipt.str(it) == row.str(it)
-    }
-
 // Offer manual selection only after a verified clipboard write failed for this message.
 @Composable
 fun FieldModel.HandoffText(text: String, target: CopyTarget) {
