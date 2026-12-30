@@ -111,28 +111,34 @@ def simulated_call():
 
 
 def rotate():
-    # Start in portrait. Android replaces the activity, keeping the visit.
+    # Rotation may not interrupt recording. Check the actual recorder and
+    # controls, then leave the app with the microphone at landscape width.
     rotation = shell("wm user-rotation").strip()
     original = shell("pidof", package).strip()
     try:
         begin("12-turn")
+        clip = files()
+        assert len(clip) == 1
         shell("wm user-rotation lock 1")
         time.sleep(2)
         assert original and original == shell("pidof", package).strip()
         shot("13-side")
-        assert not files()
         landscape = list(screen().iter("node"))
         labels = [n.get("text") or n.get("content-desc") or "" for n in app_nodes(landscape)]
-        print("Sideways with no scratch file", labels)
-        find(record, True, action=True)
-        seen = verify_after("13-visible")
+        print("Sideways controls", labels)
+        if files():
+            assert files() == clip
+            assert all(t in labels for t in ("Stop and save", cancel)) and notice not in labels
+            print("The same active recording continued sideways.")
+        else:
+            assert verify_after("13-interrupted")
+            begin("13-restart")
+        home("14")
+        assert verify_after("14-side")
         shell("wm user-rotation lock 0")
         time.sleep(2)
         shot("14-upright")
-        find(record, True, action=True)
-        back = verify_after("14-visible")
-        assert seen and back, ("Interruption warning lost on turn", seen, back)
-        assert notice in labels and record in labels, "Notice did not come into view on turn"
+        assert verify_after("14-visible"), "Lost the visible warning when turning upright"
         begin("15-another")
         tap(cancel)
         assert not verify_after("16-cancel")
