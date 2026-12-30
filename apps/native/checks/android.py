@@ -821,20 +821,29 @@ def check_visit_unit():
     if shell("getprop ro.build.version.sdk").strip() != "35":
         return
     scale = shell("settings get system font_scale").strip()
+
+    def label_height(width):
+        site = find("Civic Center")
+        label = find(unit)
+        left, top, right, bottom = map(int, re.findall(r"-?\d+", label.get("bounds")))
+        site_bottom = int(re.findall(r"-?\d+", site.get("bounds"))[3])
+        assert 0 <= left < right <= width and site_bottom <= top < bottom <= 1136, label.attrib
+        return bottom - top
+
     try:
-        # A narrow window at double text size cannot fit both identifiers.
+        # At double text size the fixture still fits in a 280 dp window.
+        # Keep that line intact, then narrow the window without changing the font.
         shell("wm size 560x1136")
         shell("wm density 320")
         shell("settings put system font_scale 2.0")
         time.sleep(2)
-        site = find("Civic Center")
-        label = find(unit)
+        single = label_height(560)
+        assert 60 <= single <= 90, single
+        shell("wm size 496x1136")
+        time.sleep(2)
+        stacked = label_height(496)
         shot("125-enlarged-visit")
-        left, top, right, bottom = map(int, re.findall(r"-?\d+", label.get("bounds")))
-        site_bottom = int(re.findall(r"-?\d+", site.get("bounds"))[3])
-        assert 0 <= left < right <= 560 and site_bottom <= top < bottom <= 1136
-        # At this density a single line is under 90 px and three exceed 200.
-        assert 90 < bottom - top <= 200, label.attrib
+        assert 1.8 * single <= stacked <= 2.2 * single, (single, stacked)
     finally:
         shell("wm size reset")
         shell("wm density reset")
