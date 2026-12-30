@@ -104,14 +104,15 @@ export function companyEquivalent(q: Quantity, system: Tenant['unit_system']): Q
   return { unit, value: Math.sign(value) * Math.round(Math.abs(value) * factor) / factor };
 }
 
+function decimal(value: number) {
+  const [mantissa = '', power] = value.toExponential().split('e');
+  const [whole = '', fraction = ''] = mantissa.split('.');
+  return { digits: whole + fraction, places: fraction.length - Number(power) };
+}
+
 // Subtracting large, close binary numbers can flip the verdict at either end.
 // Align the shortest decimal representations, including the server's allowance.
 function withinTolerance(reading: number, target: number, tolerance: number): boolean {
-  function decimal(value: number) {
-    const [mantissa = '', power] = value.toExponential().split('e');
-    const [whole = '', fraction = ''] = mantissa.split('.');
-    return { digits: whole + fraction, places: fraction.length - Number(power) };
-  }
   const measured = decimal(reading);
   const expected = decimal(target);
   const limit = decimal(tolerance);
@@ -168,11 +169,30 @@ export function pressKey(text: string, key: string): string {
   }
 }
 
+const halfDisplayIncrement = 0.0005;
+
 export function formatNumber(value: number): string {
-  if (Number.isInteger(value)) {
-    return String(value);
+  if (!Number.isFinite(value)) return '—';
+  if (Number.isInteger(value)) return String(value);
+  if (Math.abs(value) < halfDisplayIncrement) return readingInputText(value);
+  // Use decimal digits for ties. Multiplying 0.5005 by 1000 first loses the tie,
+  // and Math.round would round a negative tie towards zero.
+  const { digits, places } = decimal(Math.abs(value));
+  if (places <= 3) return String(value);
+  const cut = digits.length - (places - 3);
+  const thousandths = Number(digits.slice(0, cut)) + (Number(digits[cut]) >= 5 ? 1 : 0);
+  return String(Math.sign(value) * thousandths / 1000);
+}
+
+/** Use a target and tolerance when rounded endpoints would hide either number. */
+export function expectedRange({ value, tolerance }: Expected) {
+  if (tolerance === undefined) return formatNumber(value);
+  const low = formatNumber(value - tolerance);
+  const high = formatNumber(value + tolerance);
+  if (low === high || tolerance < halfDisplayIncrement || (value !== 0 && Math.abs(value) < halfDisplayIncrement)) {
+    return `${formatNumber(value)} ± ${formatNumber(tolerance)}`;
   }
-  return String(Math.round(value * 1000) / 1000);
+  return `${low}–${high}`;
 }
 
 /** Abbreviate only the marks on the ruler. The measured number and unit
@@ -209,8 +229,10 @@ export function expectedIn(source: Expected, unit: Unit): Expected | null {
   const value = readingIn(source, unit);
   if (value === null) return null;
   if (source.tolerance === undefined) return { unit, value };
-  const high = readingIn({ unit: source.unit, value: source.value + source.tolerance }, unit);
-  return high === null ? null : { unit, value, tolerance: high - value };
+  const tolerance = unit === 'degC' ? source.tolerance * 5 / 9
+    : unit === 'degF' ? source.tolerance * 9 / 5
+    : readingIn({ unit: source.unit, value: source.tolerance }, unit);
+  return tolerance === null ? null : { unit, value, tolerance };
 }
 
 /** Keep the whole dial in one unit, but judge the value on the server's original scale. */
@@ -236,7 +258,8 @@ export function readingGauge(source: StoredStepCard['expected'], reading: Quanti
   let detail = status;
   if (outside && converted !== null) {
     const offset = Math.abs(converted - (result === 'below' ? low : high));
-    const difference = readingText.difference(formatNumber(offset), unitLabel(expected.unit), result);
+    const amount = offset < halfDisplayIncrement ? '0' : formatNumber(offset);
+    const difference = readingText.difference(amount, unitLabel(expected.unit), result);
     status = difference.status;
     detail = difference.detail;
   }
