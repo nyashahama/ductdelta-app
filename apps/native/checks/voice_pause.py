@@ -110,6 +110,44 @@ def simulated_call():
     print("Visible notice after simulated incoming call.")
 
 
+def rotate():
+    # Start in portrait. Android replaces the activity, keeping the visit.
+    rotation = shell("wm user-rotation").strip()
+    original = shell("pidof", package).strip()
+    try:
+        begin("12-turn")
+        shell("wm user-rotation lock 1")
+        time.sleep(2)
+        assert original and original == shell("pidof", package).strip()
+        shot("13-side")
+        assert not files()
+        landscape = list(screen().iter("node"))
+        labels = [n.get("text") or n.get("content-desc") or "" for n in app_nodes(landscape)]
+        print("Sideways with no scratch file", labels)
+        find(record, True, action=True)
+        seen = verify_after("13-visible")
+        shell("wm user-rotation lock 0")
+        time.sleep(2)
+        shot("14-upright")
+        find(record, True, action=True)
+        back = verify_after("14-visible")
+        assert seen and back, ("Interruption warning lost on turn", seen, back)
+        assert notice in labels and record in labels, "Notice did not come into view on turn"
+        begin("15-another")
+        tap(cancel)
+        assert not verify_after("16-cancel")
+        tap("Note", True)
+        find("Visit note")
+        assert find("Vent").get("class") == "android.widget.EditText"
+        shot("17-note")
+        tap("Close note")
+        wait_keyboard(False)
+        find("Diagnosis")
+        print("Rotate, return, retry and cancel preserved the typed note")
+    finally:
+        shell("wm user-rotation", rotation)
+
+
 def run():
     setup()
     begin("01-recording")
@@ -132,6 +170,7 @@ def run():
     find("Diagnosis")
     begin("08-call")
     simulated_call()
+    rotate()
     shell("wm size 640x1136")
     shell("wm density 320")
     shell("settings put system font_scale 2.0")
