@@ -631,7 +631,7 @@ private fun FieldModel.LoginFields(
         }
         Action(
             if (resendSeconds > 0) CommonStrings.retryIn(resendSeconds) else SignInStrings.send,
-            enabled = !busy && resendSeconds == 0 && field("email").isNotBlank(),
+            enabled = !busy && resendSeconds == 0 && signInInput.address.isNotEmpty(),
         ) {
             login()
         }
@@ -649,9 +649,14 @@ private fun FieldModel.LoginFields(
                         tint = Blue,
                     )
                 }
-            Copy(field("email"), Ink, 17, true)
+            Copy(signInInput.address, Ink, 17, true)
         }
-        Input("code", SignInStrings.code, SignInStrings.length) { login() }
+        Input(
+            "code",
+            SignInStrings.code,
+            SignInStrings.length,
+            onDone = inputEdits.onSubmit { login() },
+        )
         if (error.isNotEmpty()) Alert(layout.feedback(error), true)
         else Copy(layout.expiry, Muted, 15)
         if (layout.showVerify)
