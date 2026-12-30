@@ -25,24 +25,20 @@ def focus():
     here=find(field,action=True)
     assert here.get("focused")=="true" and here.get("text")==reported
     return here
-def exercise(label,wait):
+def exercise(label):
     editor=find(field,action=True)
     assert editor.get("text")==reported
     tap_node(editor)
     path=[]
     def trace(*args):
-        if wait:
-            path.append(("tap",selection()))
-        return shell(*args)
+        value=shell(*args)
+        if args[0]=="dumpsys input_method":
+            cursors=sorted(set(re.findall(r"\bmCursorSelStart=(-?\d+)\s+mCursorSelEnd=(-?\d+)\b",value)))
+            path.append(cursors)
+        return value
     move_to_end(lambda:find(field,action=True),trace,reported)
-    if wait:
-        for _ in range(4):
-            where=selection()
-            path.append(("end",where))
-            if where==[(str(len(reported)),)*2]:
-                break
-            focus()
-        print("Selection",label,path,flush=True)
+    print("Selection",label,path,flush=True)
+    assert path and path[-1]==[("26","26")]
     shell("input text","%sfast")
     time.sleep(.6)
     visible=keyboard_shown()
@@ -77,12 +73,12 @@ def run():
     tap("Start diagnosis",True)
     find("Confirm the symptom",True)
     shot("before")
-    for i in range(4):exercise("0"+str(i),False)
-    for i in range(2):exercise("1"+str(i),True)
+    for i in range(4):exercise("0"+str(i))
+    for i in range(2):exercise("1"+str(i))
     shell("settings put secure show_ime_with_hard_keyboard 1")
-    for i in range(4):exercise("2"+str(i),True)
+    for i in range(4):exercise("2"+str(i))
     shell("settings put secure show_ime_with_hard_keyboard 0")
-    for i in range(2):exercise("3"+str(i),True)
+    for i in range(2):exercise("3"+str(i))
     print("KVM test",sdk,outcomes,flush=True)
     assert package not in adb("logcat","-b","crash","-d").decode(errors="replace")
     assert all(ok for label,ok in outcomes)

@@ -6,25 +6,20 @@ sha256sum apps/native/android/app/build/outputs/apk/debug/app-debug.apk
 echo "Android $(adb shell getprop ro.build.version.release) SDK $(adb shell getprop ro.build.version.sdk)"
 echo "System image $(adb shell getprop ro.build.fingerprint)"
 echo "Page size $(adb shell getconf PAGE_SIZE)"
-if [[ $1 == large ]]; then
-    test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 16384
+if [[ $1 == tour ]]; then
+    exec apps/native/checks/android.sh
 fi
-# Check for a healthy system compositor before launching the preview.
-adb logcat -b crash -d -t 80 | grep -E "Abort message|Cmdline" || true
-adb shell df -h /data
-adb shell wm size
-adb shell wm density
-adb shell cmd overlay list |grep 'navbar' || true
-if [[ $1 == large ]]; then
-    adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton
+if [[ $1 == issue ]]; then
+    cd apps/native
+    test -w /dev/kvm
+    python3 checks/device_fixture.py >fixture.log 2>&1 &
+    server=$!
+    trap 'kill "$server" || true' EXIT
+    adb install android/app/build/outputs/apk/debug/app-debug.apk
+    python3 -u checks/platform_issue.py
+    exit
 fi
-adb shell am wait-for-broadcast-barrier --flush-broadcast-loopers --flush-application-threads
-adb shell settings get secure navigation_mode
-adb shell cmd package wait-for-handler --timeout 30000 || true
-adb shell dumpsys activity activities | grep 'mResumedActivity'| head -1 || true
-if ! apps/native/checks/android.sh; then
-    adb shell dumpsys activity exit-info com.ductdelta.mobile.nativepreview |head -30 || true
-    adb shell dumpsys window |grep 'mCurrentFocus'|head -1 || true
-    adb logcat -b crash -d -t 80 | grep -E "Abort message|Cmdline" || true
-    exit 1
-fi
+test "$1" == bars
+cd apps/native
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+python3 checks/platform_bars.py

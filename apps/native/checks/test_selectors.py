@@ -242,6 +242,27 @@ class FieldSelectorTests(unittest.TestCase):
         self.assertEqual(app_nodes(tree[:4]), [])
         self.assertEqual(app_nodes(tree), tree[4:])
 
+    def test_end_waits_for_the_live_caret_before_the_first_suffix_character(self):
+        from android_controls import move_to_end
+        issue = "Freezer temperature rising"
+        editor = {"package": package, "text": issue, "focused": "true"}
+        replies = iter([(20, 20), (20, 26), (26, 26)])
+        sent = []
+        caret = 20
+
+        def shell(command):
+            nonlocal caret
+            if command == "dumpsys input_method":
+                start, caret = next(replies)
+                return f"mCursorSelStart={start} mCursorSelEnd={caret}"
+            sent.append(command)
+
+        move_to_end(lambda: editor, shell, issue)
+        edited = issue[:caret] + " fast" + issue[caret:]
+        self.assertEqual(edited, issue + " fast")
+        self.assertIsNone(next(replies, None))
+        self.assertEqual(sent, ["input keyevent KEYCODE_MOVE_END"])
+
     def test_move_end_waits_for_the_prefilled_editor_to_receive_the_tap(self):
         from android_controls import move_to_end
         tree = fromstring("""<hierarchy>
@@ -249,19 +270,54 @@ class FieldSelectorTests(unittest.TestCase):
             <node package="com.ductdelta.mobile.nativepreview" text="Reported" focused="true"/>
         </hierarchy>""")
         events = []
-        frames = iter(tree)
+        frames = iter([tree[0], tree[1], tree[1]])
 
         def read():
             events.append("read")
             return next(frames)
 
-        move_to_end(read, events.append, "Reported")
-        self.assertEqual(events, ["read", "read", "input keyevent KEYCODE_MOVE_END"])
+        move_to_end(read, self.caret(events, 8), "Reported")
+        self.assertEqual(events, ["read", "read", "input keyevent KEYCODE_MOVE_END", "read"])
         events.clear()
         for node, expected in [(tree[0], "Reported"), (tree[1], "Changed")]:
             with self.assertRaises(AssertionError):
                 move_to_end(lambda: node, events.append, expected)
         self.assertEqual(events, [])
+
+    def test_end_counts_android_selection_offsets(self):
+        from android_controls import move_to_end
+        field = {"package": package, "text": "24 °C 🧊", "focused": "true"}
+        events = []
+        move_to_end(lambda: field, self.caret(events, 8), field["text"])
+        self.assertEqual(events, ["input keyevent KEYCODE_MOVE_END"])
+
+    def test_end_does_not_accept_a_stale_or_ambiguous_selection(self):
+        from android_controls import move_to_end
+        field = {"package": package, "text": "Vent", "focused": "true"}
+        for selection in ("", "initialSelStart=4 initialSelEnd=4",
+                          "mCursorSelStart=3 mCursorSelEnd=4",
+                          "mCursorSelStart=4 mCursorSelEnd=4\nmCursorSelStart=0 mCursorSelEnd=0"):
+            with self.subTest(selection=selection):
+                events = []
+
+                def shell(command):
+                    if command == "dumpsys input_method":
+                        return selection
+                    events.append(command)
+
+                with self.assertRaisesRegex(AssertionError, "caret"):
+                    move_to_end(lambda: field, shell, "Vent")
+                self.assertEqual(events, ["input keyevent KEYCODE_MOVE_END"])
+
+    def test_end_rechecks_the_same_editor_after_the_key(self):
+        from android_controls import move_to_end
+        field = {"package": package, "text": "Vent", "focused": "true"}
+        for changed in (dict(field, text="Cold"), dict(field, focused="false"), dict(field, package="other")):
+            frames = iter([field, changed])
+            events = []
+            with self.assertRaisesRegex(AssertionError, "editor"):
+                move_to_end(lambda: next(frames), events.append, "Vent")
+            self.assertEqual(events, ["input keyevent KEYCODE_MOVE_END"])
 
     def test_job_and_diagnosis_keep_their_action_above_the_keyboard(self):
         from android_controls import keyboard_target
@@ -377,10 +433,10 @@ class FieldSelectorTests(unittest.TestCase):
                 self.assertEqual(actions, ["input keyevent KEYCODE_MOVE_HOME"])
 
     @staticmethod
-    def email_at_start(events):
+    def caret(events, index):
         def shell(command):
             if command == "dumpsys input_method":
-                return "mCursorSelStart=0 mCursorSelEnd=0"
+                return f"mCursorSelStart={index} mCursorSelEnd={index}"
             events.append(command)
         return shell
 
@@ -393,7 +449,7 @@ class FieldSelectorTests(unittest.TestCase):
         final = dict(initial, text=prefix + address)
         frames = iter([initial, initial, initial, partial, final])
         events = []
-        prepend_work_email(lambda: next(frames), self.email_at_start(events), address, prefix)
+        prepend_work_email(lambda: next(frames), self.caret(events, 0), address, prefix)
         self.assertEqual(events, ["input keyevent KEYCODE_MOVE_HOME", "input text " + prefix])
         self.assertIsNone(next(frames, None))
 
@@ -404,7 +460,7 @@ class FieldSelectorTests(unittest.TestCase):
                 events = []
                 frames = iter([initial, initial, partial, bad, final])
                 with self.assertRaisesRegex(AssertionError, "Work email.*length="):
-                    prepend_work_email(lambda: next(frames), self.email_at_start(events), address, prefix)
+                    prepend_work_email(lambda: next(frames), self.caret(events, 0), address, prefix)
                 self.assertEqual(events.count("input text " + prefix), 1)
                 self.assertIs(next(frames), final)
 
@@ -416,7 +472,7 @@ class FieldSelectorTests(unittest.TestCase):
             frames = iter([editor, changed])
             events = []
             with self.assertRaisesRegex(AssertionError, "Work email changed"):
-                prepend_work_email(lambda: next(frames), self.email_at_start(events), address, "a.")
+                prepend_work_email(lambda: next(frames), self.caret(events, 0), address, "a.")
             self.assertEqual(events, ["input keyevent KEYCODE_MOVE_HOME"])
 
     def test_work_email_does_not_retype_or_accept_a_stalled_edit(self):
@@ -427,7 +483,7 @@ class FieldSelectorTests(unittest.TestCase):
                       dict(field, text="wrong"), field):
             events = []
             with self.assertRaisesRegex(AssertionError, "Work email"):
-                prepend_work_email(lambda: start, self.email_at_start(events), address, "a.")
+                prepend_work_email(lambda: start, self.caret(events, 0), address, "a.")
             self.assertEqual(events.count("input text a."), int(start == field))
 
     def test_report_edit_checks_the_caret_and_exact_value_before_saving(self):
@@ -437,24 +493,24 @@ class FieldSelectorTests(unittest.TestCase):
 
         first = "Restricted airflow"
         events = []
-        frames = iter([field(first, "false"), field(first), field(first + " at filter")])
-        append_report_cause(lambda: next(frames), events.append, first, "at filter")
+        frames = iter([field(first, "false"), field(first), field(first), field(first + " at filter")])
+        append_report_cause(lambda: next(frames), self.caret(events, len(first)), first, "at filter")
         self.assertEqual(events, ["input keyevent KEYCODE_MOVE_END", "input text %sat%sfilter"])
 
-        frames = iter([field(first), field("Restricted a at filterirflow")])
+        frames = iter([field(first), field(first), field("Restricted a at filterirflow")])
         with self.assertRaisesRegex(AssertionError, "Confirmed cause"):
-            append_report_cause(lambda: next(frames), events.append, first, "at filter")
+            append_report_cause(lambda: next(frames), self.caret(events, len(first)), first, "at filter")
 
     def test_second_report_edit_can_arrive_in_several_snapshots_after_one_input(self):
         from android_controls import append_report_cause
         prior = "Restricted airflow at filter"
-        values = iter([prior, prior, prior + " Con", prior + " Conflict"])
+        values = iter([prior, prior, prior, prior + " Con", prior + " Conflict"])
         events = []
 
         def read():
             return {"package": package, "focused": "true", "text": next(values)}
 
-        append_report_cause(read, events.append, prior, "Conflict")
+        append_report_cause(read, self.caret(events, len(prior)), prior, "Conflict")
         self.assertEqual(events, ["input keyevent KEYCODE_MOVE_END", "input text %sConflict"])
         self.assertIsNone(next(values, None))
 
@@ -468,9 +524,9 @@ class FieldSelectorTests(unittest.TestCase):
                       dict(done, text=prior + " Conflict "), initial):
             with self.subTest(final=final):
                 events = []
-                frames = iter([initial, final, final, final])
+                frames = iter([initial, initial, final, final, final])
                 with self.assertRaisesRegex(AssertionError, "Confirmed cause.*focused=.*length="):
-                    append_report_cause(lambda: next(frames), events.append, prior, "Conflict")
+                    append_report_cause(lambda: next(frames), self.caret(events, len(prior)), prior, "Conflict")
                 self.assertEqual(events, ["input keyevent KEYCODE_MOVE_END", "input text %sConflict"])
                 if final["text"] not in (prior, prior + " Con"):
                     self.assertIsNotNone(next(frames, None))
