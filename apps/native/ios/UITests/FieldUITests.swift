@@ -892,6 +892,61 @@ final class FieldUITests: XCTestCase {
     }
 
     @MainActor
+    func testVoicePause() async throws {
+        continueAfterFailure = false
+        app.launch()
+        XCTAssertTrue(app.buttons["Send code"].firstMatch.waitForExistence(timeout: 30))
+        app.terminate()
+        try await fixture("/__field/allow-preview-microphone", ["granted": true])
+        app.launch()
+        type("email", "alex@example.test")
+        tap("Send code")
+        let code = app.textFields["code"].firstMatch
+        focus(code, "Email code")
+        code.typeText("123456")
+        XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
+        tap("Continue visit")
+        tap("Note")
+        let field = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
+        ready(field, "Observation")
+        field.typeText("Vent")
+        tap("Close note")
+        XCTAssertTrue(app.buttons["Close note"].waitForNonExistence(timeout: 10))
+        let record = "Record voice note"
+        let cancel = "Cancel recording"
+        let stop = "Stop and save"
+        let notice = app.staticTexts["Recording interrupted. No audio was sent. Try again or type instead."].firstMatch
+        _ = reveal(record)
+        tap(record)
+        XCTAssertTrue(app.buttons[stop].firstMatch.waitForExistence(timeout: 15))
+        try await fixture("/__field/voice-state", ["active": true])
+        capture("01-recording")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
+        try await fixture("/__field/voice-state", ["active": false])
+        app.activate()
+        XCTAssertTrue(notice.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons[cancel].exists)
+        XCTAssertFalse(app.buttons[stop].exists)
+        capture("02-resumed")
+        print("Voice notice", notice.frame, "display", app.frame)
+        XCTAssertTrue(app.frame.contains(notice.frame))
+        tap(record)
+        XCTAssertTrue(app.buttons[stop].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertFalse(notice.exists)
+        try await fixture("/__field/voice-state", ["active": true])
+        tap(cancel)
+        XCTAssertTrue(app.buttons[record].firstMatch.waitForExistence(timeout: 12))
+        XCTAssertFalse(notice.exists)
+        try await fixture("/__field/voice-state", ["active": false])
+        capture("03-deliberate-cancel")
+        tap("Note")
+        ready(field, "Observation")
+        XCTAssertEqual(field.value as? String, "Vent")
+        capture("04-note-retained")
+    }
+
+    @MainActor
     func testUnwritableVisit() async throws {
         continueAfterFailure = false
         app.launch()

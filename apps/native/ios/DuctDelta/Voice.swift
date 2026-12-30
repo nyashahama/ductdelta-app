@@ -79,7 +79,7 @@ struct Voice: View {
                 }
                 if audio != nil {
                     copy(VoiceStrings.recording(purpose.name, elapsed, label), .ink, 16, true)
-                } else if take == nil {
+                } else if take == nil && failure.isEmpty {
                     copy(purpose.hint, .muted, 15)
                 }
                 if take != nil { action(VoiceStrings.cancel, primary: false) { finish(.cancel) } }
@@ -88,7 +88,7 @@ struct Voice: View {
         }
         .onChange(of: phase) { _, value in
             if value == .background || (value != .active && (audio != nil || isHolding)) {
-                finish(.cancel)
+                finish(audio == nil ? .cancel : .interrupt)
                 isHolding = false
             }
             if value == .active && denied && AVAudioApplication.shared.recordPermission == .granted {
@@ -200,27 +200,32 @@ struct Voice: View {
     }
 
     private func interrupt() {
-        guard take != nil else { return }
-        finish(.cancel)
-        failure = VoiceStrings.interrupted
+        finish(.interrupt)
     }
 
     private func finish(_ reason: TakeEnd) {
         guard let id = take else { return }
         take = nil
-        if isHolding && reason == .cancel { suppressTap = Date().addingTimeInterval(0.4) }
+        if isHolding && (reason == .cancel || reason == .interrupt) {
+            suppressTap = Date().addingTimeInterval(0.4)
+        }
         timer?.cancel()
         permission?.cancel()
         let recording = audio?.isRecording == true
-        let result = gate.finish(id, reason: phase == .active ? reason : .cancel, recording: recording)
+        let result = gate.finish(id, reason: reason, recording: recording && phase == .active)
         guard let recorder = audio else { return }
         let seconds = recording ? recorder.currentTime : 0
         recorder.stop()
         audio = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         defer { try? FileManager.default.removeItem(at: recorder.url) }
-        if !recording && reason != .cancel { failure = VoiceStrings.interrupted }
-        guard result != .discard else { return }
+        switch result {
+        case .discard: return
+        case .interrupted:
+            failure = VoiceStrings.interrupted
+            return
+        case .review, .submit: break
+        }
         guard seconds >= 0.5, seconds <= 60, let bytes = try? Data(contentsOf: recorder.url), !bytes.isEmpty else {
             failure = VoiceStrings.tooShort
             return
