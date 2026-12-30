@@ -899,15 +899,34 @@ final class FieldUITests: XCTestCase {
             XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 10))
             return field
         }
-        func expectRetry() {
-            XCTAssertTrue(app.buttons[retry].firstMatch.waitForExistence(timeout: 15))
-            ready(app.buttons[retry].firstMatch, retry)
+        func candidates(_ label: String) -> [XCUIElement] {
+            let query = app.buttons.matching(NSPredicate(format: "label == %@", label))
+            let buttons = query.allElementsBoundByIndex
+            print("DDPanel", label, "count", buttons.count)
+            for button in buttons {
+                print("DDPanel", label, button.frame, button.isHittable, button.isEnabled)
+            }
+            return buttons
+        }
+        @discardableResult func expectRetry() throws -> XCUIElement {
+            guard app.buttons[retry].firstMatch.waitForExistence(timeout: 15) else {
+                throw NSError(domain: "Missing retry", code: 1)
+            }
+            let buttons = candidates(retry)
+            let reachable = buttons.filter { $0.isHittable && $0.isEnabled }
+            guard reachable.count == 1 else {
+                capture("13-ambiguous")
+                print(app.debugDescription)
+                throw NSError(domain: "Ambiguous draft recovery", code: reachable.count)
+            }
+            return reachable[0]
         }
         var problems = [String]()
         func measure(_ name: String, _ button: String) {
             let field = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
             let keyboard = app.keyboards.firstMatch
-            let action = app.buttons[button].firstMatch
+            let items = candidates(button == retry ? retry : "Save note")
+            let action = items.first(where: { $0.isHittable }) ?? app.buttons[button].firstMatch
             let close = app.buttons["Close note"].firstMatch
             let hide = app.buttons["Hide keyboard"].firstMatch
             let seen = keyboard.waitForExistence(timeout: 5)
@@ -935,6 +954,22 @@ final class FieldUITests: XCTestCase {
         expectNote("Vent")
         measure("07-note-keyboard", "visit-note-save")
         tap("Close note")
+        app.terminate()
+        app.launchArguments = [
+            "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
+        ]
+        app.launch()
+        openVisit()
+        _ = edit()
+        expectNote("Vent")
+        measure("11-large-first", "visit-note-save")
+        tap("Hide keyboard")
+        capture("12-first-review")
+        tap("Close note")
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        openVisit()
         let editor = edit()
         expectNote("Vent")
         try await fixture("/__field/hold-write", ["held": true])
@@ -943,13 +978,15 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts[warning].firstMatch.waitForExistence(timeout: 15))
         measure("01-draft-keyboard", retry)
         tap("Hide keyboard")
-        expectRetry()
+        XCTAssertTrue(app.buttons["Hide keyboard"].waitForNonExistence(timeout: 10))
         capture("02-no-space")
-        tap(retry)
+        try expectRetry()
+        try expectRetry().tap()
         expectNote("Vent clear")
-        expectRetry()
+        try expectRetry()
         tap("Close note")
-        expectRetry()
+        XCTAssertTrue(app.buttons["Close note"].waitForNonExistence(timeout: 10))
+        try expectRetry()
         capture("03-visit-warning")
         tap("Back")
         XCTAssertTrue(app.alerts["Draft not saved"].firstMatch.waitForExistence(timeout: 15))
@@ -958,9 +995,9 @@ final class FieldUITests: XCTestCase {
         _ = edit()
         expectNote("Vent clear")
         tap("Hide keyboard")
-        expectRetry()
+        try expectRetry()
         try await fixture("/__field/restore-write", ["restored": true])
-        tap(retry)
+        try expectRetry().tap()
         ready(app.buttons["visit-note-save"].firstMatch, "Save note")
         expectNote("Vent clear")
         capture("05-local-retry")
@@ -974,9 +1011,10 @@ final class FieldUITests: XCTestCase {
         fresh.typeText(" later")
         expectNote("Vent clear later")
         tap("Hide keyboard")
-        expectRetry()
+        try expectRetry()
         tap("Close note")
-        expectRetry()
+        XCTAssertTrue(app.buttons["Close note"].waitForNonExistence(timeout: 10))
+        try expectRetry()
         tap("Back")
         tap("Leave without saving")
         XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
