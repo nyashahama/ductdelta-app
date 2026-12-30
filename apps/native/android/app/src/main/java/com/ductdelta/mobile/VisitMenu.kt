@@ -2,6 +2,8 @@ package com.ductdelta.mobile
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -49,8 +51,21 @@ private fun DraftWarning() {
 @Composable
 private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
     val input = remember(target) { VisitNoteEditor(target) }
+    val editor = remember(target) { TextFieldState(fields["note"].orEmpty()) }
+    fun record() {
+        if (!input.accepts(visitTarget)) return
+        val value = editor.text.toString()
+        if (value != fields["note"].orEmpty()) set("note", value)
+    }
+    fun write(): Boolean {
+        record()
+        return flush()
+    }
+    LaunchedEffect(input) {
+        snapshotFlow { editor.text.toString() }.collect { record() }
+    }
     val dismiss = {
-        if (input.finish(VisitNoteEditor.Exit.CLOSE, visitTarget) { flush() }) close()
+        if (input.finish(VisitNoteEditor.Exit.CLOSE, visitTarget, ::write)) close()
     }
     DisposableEffect(input) { onDispose { input.close() } }
     val hostImeVisible = WindowInsets.isImeVisible
@@ -58,16 +73,15 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
         val keyboard = LocalSoftwareKeyboardController.current
         val requester = remember { FocusRequester() }
         val window = LocalWindowInfo.current
-        val text = fields["note"].orEmpty()
-        val entry = VisitText(text)
+        val entry = VisitText(editor.text.toString())
         val typing = hostImeVisible || WindowInsets.isImeVisible
-        var shown by remember(target) { mutableStateOf(false) }
-        if (typing) SideEffect { shown = true }
-        val limit = typing || !shown
-        var editor by remember(target) { mutableStateOf<TextFieldValue?>(null) }
         val scale = LocalDensity.current.fontScale
-        LaunchedEffect(target, scale) {
-            if (shown && !typing) return@LaunchedEffect
+        LaunchedEffect(editor,scale) {
+            snapshotFlow { editor.selection }.collect {
+                android.util.Log.i("DuctCaret", "scale=$scale selection=$it length=${editor.text.length}")
+            }
+        }
+        LaunchedEffect(target) {
             snapshotFlow { window.isWindowFocused }.first { it }
             withFrameNanos {}
             if (input.accepts(visitTarget)) {
@@ -91,36 +105,27 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                     Icon(Icons.Default.Close, VisitStrings.closeNote, tint = Ink)
                 }
             }
-            key(scale) {
-                OutlinedTextField(
-                    noteEditorValue(text, editor),
-                    { next ->
-                        if (input.accepts(visitTarget)) {
-                            editor = next
-                            if (next.text != fields["note"].orEmpty()) set("note", next.text)
-                        }
-                    },
-                    Modifier.fillMaxWidth().focusRequester(requester),
-                    label = { Copy(VisitStrings.observation) },
-                    placeholder = { Copy(VisitStrings.observationHint) },
-                    minLines = if (limit) 2 else 3,
-                    maxLines = if (limit) 2 else 7,
-                    shape = rounded,
-                    isError = entry.problem.isNotEmpty(),
-                    textStyle =
-                        TextStyle(color = Ink, fontFamily = Face, fontSize = 17.sp, lineHeight = 23.sp),
-                )
-            }
+            OutlinedTextField(
+                state = editor,
+                modifier = Modifier.fillMaxWidth().focusRequester(requester),
+                label = { Copy(VisitStrings.observation) },
+                placeholder = { Copy(VisitStrings.observationHint) },
+                lineLimits = if (typing) TextFieldLineLimits.MultiLine(2, 2) else TextFieldLineLimits.MultiLine(3, 7),
+                shape = rounded,
+                isError = entry.problem.isNotEmpty(),
+                textStyle =
+                    TextStyle(color = Ink, fontFamily = Face, fontSize = 17.sp, lineHeight = 23.sp),
+            )
             if (entry.problem.isNotEmpty()) Alert(entry.problem, true)
             if (draftWriteFailed) {
                 if (!typing) Alert(DraftStrings.noSpace, true)
                 else if (!large) DraftWarning()
                 Action(CommonStrings.retryDraft, enabled = !busy, shortLabel = if (typing) CommonStrings.retrySaving else null) {
-                    if (input.accepts(visitTarget)) flush()
+                    if (input.accepts(visitTarget)) write()
                 }
             } else {
                 Action(VisitStrings.saveNote, enabled = entry.enabled && !busy, shortLabel = if (typing && large) VisitStrings.saveNote else null) {
-                    if (input.finish(VisitNoteEditor.Exit.SAVE, visitTarget) { flush() }) {
+                    if (input.finish(VisitNoteEditor.Exit.SAVE, visitTarget, ::write)) {
                         saveNote(target)
                         close()
                     }

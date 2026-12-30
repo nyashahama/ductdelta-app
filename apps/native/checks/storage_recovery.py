@@ -187,6 +187,7 @@ def run():
     wait_keyboard(True)
     geometry("16-regular-reopened")
     for _ in range(3): shell("input keyevent KEYCODE_DPAD_LEFT")
+    shot("21-mid-word")
     shell("settings put system font_scale 1.5")
     time.sleep(2)
     wait_keyboard(True)
@@ -219,6 +220,7 @@ except Exception:
     shot("failure")
     raise
 finally:
+    print(adb("logcat","-d","DuctCaret:I","*:S").decode(errors="replace")[-2400:],flush=True)
     shell("settings put system font_scale 1.0")
     shell("wm size reset")
     shell("wm density reset")
