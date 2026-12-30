@@ -110,6 +110,25 @@ func TestResistanceToleranceEndpoints(t *testing.T) {
 	}
 }
 
+func TestSignedDecimalTolerance(t *testing.T) {
+	tolerance := 0.000999999
+	expected := Expected{Value: -0.1, Unit: VDC, Tolerance: &tolerance}
+	for _, tc := range []struct {
+		value  float64
+		within bool
+	}{
+		{-0.101, true},
+		{-0.1010000001, false},
+		{-0.099, true},
+		{-0.0989999999, false},
+	} {
+		got, err := WithinExpected(Quantity{Value: tc.value, Unit: VDC}, expected)
+		if err != nil || got == nil || *got != tc.within {
+			t.Errorf("%g VDC against -0.1 ± %g VDC, want within=%t, err=%v", tc.value, tolerance, tc.within, err)
+		}
+	}
+}
+
 func TestDisplayReading(t *testing.T) {
 	for _, tc := range []struct {
 		input  Quantity

@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/big"
 	"strconv"
+	"strings"
 )
 
 // Unit is the unit in which a quantity was measured.
@@ -201,8 +202,11 @@ func WithinExpected(reading Quantity, expected Expected) (*bool, error) {
 	return &within, nil
 }
 
-// All three inputs to the comparison are already checked for finiteness.
+// The caller only passes finite numbers. Fixed notation bounds the fraction
+// to 324 places even for the smallest nonzero float64.
 func readingDecimal(value float64) *big.Rat {
-	decimal, _ := new(big.Rat).SetString(strconv.FormatFloat(value, 'g', -1, 64))
-	return decimal
+	whole, fraction, _ := strings.Cut(strconv.FormatFloat(value, 'f', -1, 64), ".")
+	digits, _ := new(big.Int).SetString(whole+fraction, 10)
+	scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(len(fraction))), nil)
+	return new(big.Rat).SetFrac(digits, scale)
 }

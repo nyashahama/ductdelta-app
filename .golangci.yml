@@ -32,6 +32,7 @@ linters-settings:
           - github.com/google/uuid$
           - maps$
           - math$
+          - math/big$ # Exact decimal comparisons at meter endpoints.
           - regexp$
           - slices$
           - sort$
