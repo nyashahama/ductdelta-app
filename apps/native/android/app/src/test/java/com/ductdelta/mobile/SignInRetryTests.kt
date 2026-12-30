@@ -1,9 +1,57 @@
 package com.ductdelta.mobile
 
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import org.junit.Assert.*
 import org.junit.Test
 
 class SignInRetryTests {
+    @Test
+    fun oldEmailEditorCannotRedirectVerificationOrReplaceTheRestoredAddress() {
+        val edits = InputEdits()
+        val input = SignInInput(edits)
+        val old = input.editor
+        old.setTextAndPlaceCursorAtEnd(" Tech@example.test ")
+        assertEquals("Tech@example.test", input.address)
+        input.sent("tech@example.test")
+        old.setTextAndPlaceCursorAtEnd("late@example.test")
+        assertTrue(input.codeSent)
+        assertEquals("tech@example.test", input.address)
+        input.changeEmail()
+        assertFalse(input.codeSent)
+        assertEquals("tech@example.test", input.address)
+        val restored = input.editor
+        assertEquals(restored.text.length, restored.selection.start)
+        input.clear()
+        restored.setTextAndPlaceCursorAtEnd("other@example.test")
+        assertEquals("", input.address)
+    }
+
+    @Test
+    fun delayedCodeAndDoneCannotFollowChangeEmailOrResend() {
+        val edits = InputEdits()
+        val input = SignInInput(edits)
+        val events = mutableListOf<String>()
+        val emailDone = edits.onSubmit { events += "send" }
+        input.sent("first@example.test")
+        emailDone()
+        val firstCode = edits.onChange { events += it }
+        val firstDone = edits.onSubmit { events += "verify" }
+        input.changeEmail()
+        firstCode("123")
+        input.sent("second@example.test")
+        firstCode("123456")
+        firstDone()
+        val beforeResend = edits.onChange { events += it }
+        input.sent("second@example.test")
+        beforeResend("234567")
+        assertTrue(events.isEmpty())
+        val current = edits.onChange { events += it }
+        current("9")
+        current("987654")
+        edits.onSubmit { events += "verify" }()
+        assertEquals(listOf("9", "987654", "verify"), events)
+    }
+
     @Test
     fun onlyRejectedVerificationClearsAndRefocusesCode() {
         val rejection = ServiceError(401, "Invalid code")
