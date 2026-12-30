@@ -117,7 +117,7 @@ def run():
                 frame=re.search(r"type=ime frame=\[\d+,(\d+)\][^\n]* visible=true", shell("dumpsys window displays"))
                 assert frame
                 actions = [tuple(map(int,re.findall(r"\d+",n.get("bounds")))) for n in nodes if n.get("clickable")=="true"]
-                if len(actions)!=3 or not all(y1-y>=96 and y1<=int(frame[1]) for x,y,x1,y1 in actions):
+                if len(actions)!=3 or not all(x1-x>=96 and y1-y>=96 and y>=48 and y1<=int(frame[1]) for x,y,x1,y1 in actions):
                     missing.append((label,actions,frame[1]))
         geometry("01-draft-keyboard")
         target=form_action(retry,"Vent clear")
@@ -172,6 +172,9 @@ def run():
             shell("wm user-rotation lock", str(direction))
             time.sleep(2)
             geometry("25-retry-" + str(direction))
+            if direction == 1:
+                find(retry,action=True)
+                find("Close note",action=True)
         shell("settings put system font_scale 1.0")
         shell("wm size 720x1280")
         time.sleep(1.5)

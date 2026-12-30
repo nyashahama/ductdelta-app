@@ -48,9 +48,10 @@ jobs:
       fail-fast: false
       matrix:
         api: [35]
+        nav: [gestural, threebutton]
     runs-on: ubuntu-24.04
     concurrency:
-      group: native-android-${{ matrix.api }}-${{ github.ref }}
+      group: native-android-${{ matrix.api }}-${{ matrix.nav }}-${{ github.ref }}
       cancel-in-progress: false
     timeout-minutes: 60
     steps:
@@ -70,11 +71,11 @@ jobs:
           arch: x86_64
           profile: pixel_4
           disable-animations: true
-          script: bash apps/native/checks/storage_recovery.sh
+          script: bash apps/native/checks/storage_recovery.sh ${{ matrix.nav }}
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-screens-${{ matrix.api }}
+          name: storage-${{ matrix.nav }}
           path: apps/native/android-shots
           retention-days: 7
 

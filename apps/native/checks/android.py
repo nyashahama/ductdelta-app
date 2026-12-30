@@ -603,6 +603,15 @@ def compact_meter(offline=None):
             find("54.")
             tap("Delete last digit")
             find("54")
+            short = None
+            if shell("settings get secure navigation_mode").strip() in ("0", "null"):
+                # Three buttons sit at the side. Remove 24 dp of height
+                # to give both columns the space left by a gesture bar.
+                shell("wm size 592x1136")
+                time.sleep(2)
+                short = check_meter_targets(find("54", snapshot=True), offline)
+                assert short["Save reading"][2] < short["1"][0]
+                assert max(bottom for _, _, _, bottom in short.values()) <= 592
         finally:
             shell("wm user-rotation", rotation)
 
@@ -616,7 +625,7 @@ def compact_meter(offline=None):
         shell("wm density reset")
         time.sleep(2)
     find("54")
-    return small, wide, medium, enlarged
+    return small, wide, short, medium, enlarged
 
 
 def compact_note_bounds(shot_name, landscape):
@@ -877,6 +886,31 @@ def find_job():
             shell("wm density reset")
             shell("settings put system font_scale 1.0")
             time.sleep(2)
+
+
+def check_last_reading():
+    find("Last reading · 54 °F", action=True)
+    if shell("getprop ro.build.version.sdk").strip() != "35":
+        return
+    scale = shell("settings get system font_scale").strip()
+    try:
+        shell("wm size 640x1600")
+        shell("wm density 320")
+        shell("settings put system font_scale 2.0")
+        # Expect the label and the complete quantity on two lines. A
+        # trailing separator or a third line for the unit fails this check.
+        reading = find("Last reading\n54 °F", action=True)
+        left, top, right, bottom = map(int, re.findall(r"-?\d+", reading.get("bounds")))
+        assert 0 <= left < right <= 640 and 0 <= top < bottom <= 1600, reading.attrib
+        assert 135 <= bottom - top <= 178, reading.attrib
+    finally:
+        shell("wm size reset")
+        shell("wm density reset")
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale", scale)
+    find("Last reading · 54 °F", action=True)
 
 
 def check_visit_unit():
@@ -1513,6 +1547,7 @@ yes, no, report = (targets[label] for label in ("Yes", "No", concern))
 assert abs((yes[2] - yes[0]) - (no[2] - no[0])) <= 1 and yes[2] < no[0], targets
 assert yes[1] == no[1] and yes[3] == no[3] < report[1], targets
 shot("06-next-step")
+check_last_reading()
 tap("Ask a lead",True)
 find("Choose a lead")
 shot("07-help")

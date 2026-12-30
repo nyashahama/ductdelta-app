@@ -603,6 +603,17 @@ final class FieldUITests: XCTestCase {
         tap("Add note")
         let observation = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
         ready(observation, "Observation")
+        // On reopening a draft, check Save before scrolling or hiding
+        // the keyboard. Hardware keyboards leave the whole screen free.
+        let keyboard = app.keyboards.firstMatch
+        let window = app.frame
+        let panel = keyboard.waitForExistence(timeout: 5) ? window.intersection(keyboard.frame) : .null
+        let save = app.buttons["visit-note-save"].firstMatch
+        let frame = save.frame
+        XCTAssertTrue(save.isHittable)
+        XCTAssertGreaterThanOrEqual(frame.height, minimumTouchExtent)
+        XCTAssertLessThanOrEqual(observation.frame.maxY, frame.minY + 0.5)
+        XCTAssertLessThanOrEqual(frame.maxY, (panel.isEmpty ? window.maxY : panel.minY) + 0.5)
         XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 10))
         expectNote("Vent")
         observation.typeText(" checked")
@@ -698,7 +709,8 @@ final class FieldUITests: XCTestCase {
     @MainActor
     private func checkSavedPages() async throws {
         for (id, title, number) in [("page", "Specifications", 3), ("fault", "Fault codes", 4)] {
-            let row = reveal("reference-" + id)
+            let identifier = "reference-" + id
+            let row = reveal(identifier)
             ready(row, title)
             XCTAssertTrue(row.label.contains(title))
             XCTAssertTrue(row.label.contains("Page \(number)"))
@@ -720,16 +732,25 @@ final class FieldUITests: XCTestCase {
             XCTAssertTrue(caution.waitForExistence(timeout: 15))
             tap("Back")
             // No swipe on return. Even after Next page, restore the row originally chosen.
+            // Read both frames from the same instant. Five separate queries can
+            // exhaust the wait on a busy simulator even when the row is visible.
             let list = app.scrollViews.firstMatch
             let returned = XCTNSPredicateExpectation(
                 predicate: NSPredicate { object, _ in
-                    guard let row = object as? XCUIElement, row.exists, row.isHittable, list.exists else {
+                    guard let scroll = object as? XCUIElement, let view = try? scroll.snapshot() else {
                         return false
                     }
-                    let frame = row.frame
-                    let viewport = list.frame
-                    return frame.minY >= viewport.minY - 1 && frame.maxY <= viewport.maxY + 1
-                }, object: app.buttons["reference-" + id].firstMatch)
+                    var pending = view.children
+                    while let item = pending.popLast() {
+                        if item.elementType == .button && item.identifier == identifier {
+                            let frame = item.frame
+                            return !frame.isEmpty && frame.minY >= view.frame.minY - 1
+                                && frame.maxY <= view.frame.maxY + 1 && row.isHittable
+                        }
+                        pending.append(contentsOf: item.children)
+                    }
+                    return false
+                }, object: list)
             await fulfillment(of: [returned], timeout: 15)
             capture(number == 3 ? "90-specifications" : "91-fault-codes")
         }
@@ -868,98 +889,6 @@ final class FieldUITests: XCTestCase {
         start()
         review("Safety report recorded on this visit.", "102-recorded-stop")
         try await fixture("/__field/safety-result", ["recorded": true])
-    }
-
-    @MainActor
-    func testUnwritableVisit() async throws {
-        continueAfterFailure = false
-        app.launch()
-        XCTAssertTrue(app.buttons["Send code"].firstMatch.waitForExistence(timeout: 30))
-        type("email", "alex@example.test")
-        tap("Send code")
-        let code = app.textFields["code"].firstMatch
-        focus(code, "Email code")
-        code.typeText("123456")
-        let retry = "Retry saving draft"
-        let warning = "Couldn't save this draft. Free some space and try again."
-        func openVisit() {
-            XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
-            tap("Continue visit")
-            XCTAssertTrue(app.buttons["Enter reading"].firstMatch.waitForExistence(timeout: 30))
-        }
-        func expectNote(_ text: String, line: UInt = #line) {
-            let match = NSPredicate(format: "identifier == %@ AND value == %@", "visit-note-input", text)
-            let field = app.descendants(matching: .any).matching(match).firstMatch
-            XCTAssertTrue(field.waitForExistence(timeout: 30), "Expected " + text, line: line)
-        }
-        func edit() -> XCUIElement {
-            tap("Note")
-            let field = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
-            ready(field, "Observation")
-            XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 10))
-            return field
-        }
-        func expectRetry() {
-            XCTAssertTrue(app.buttons[retry].firstMatch.waitForExistence(timeout: 15))
-            ready(app.buttons[retry].firstMatch, retry)
-        }
-        openVisit()
-        edit().typeText("Vent")
-        expectNote("Vent")
-        tap("Close note")
-        let editor = edit()
-        expectNote("Vent")
-        try await fixture("/__field/hold-write", ["held": true])
-        editor.typeText(" clear")
-        expectNote("Vent clear")
-        XCTAssertTrue(app.staticTexts[warning].firstMatch.waitForExistence(timeout: 15))
-        capture("01-draft-keyboard")
-        tap("Hide keyboard")
-        expectRetry()
-        capture("02-no-space")
-        tap(retry)
-        expectNote("Vent clear")
-        expectRetry()
-        tap("Close note")
-        expectRetry()
-        capture("03-visit-warning")
-        tap("Back")
-        XCTAssertTrue(app.alerts["Draft not saved"].firstMatch.waitForExistence(timeout: 15))
-        capture("04-draft-choice")
-        tap("Keep editing")
-        _ = edit()
-        expectNote("Vent clear")
-        tap("Hide keyboard")
-        expectRetry()
-        try await fixture("/__field/restore-write", ["restored": true])
-        tap(retry)
-        ready(app.buttons["visit-note-save"].firstMatch, "Save note")
-        expectNote("Vent clear")
-        capture("05-local-retry")
-        tap("Close note")
-        app.terminate()
-        app.launch()
-        openVisit()
-        let fresh = edit()
-        expectNote("Vent clear")
-        try await fixture("/__field/hold-write", ["held": true])
-        fresh.typeText(" later")
-        expectNote("Vent clear later")
-        tap("Hide keyboard")
-        expectRetry()
-        tap("Close note")
-        expectRetry()
-        tap("Back")
-        tap("Leave without saving")
-        XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
-        try await fixture("/__field/restore-write", ["restored": true])
-        app.terminate()
-        app.launch()
-        openVisit()
-        _ = edit()
-        expectNote("Vent clear")
-        tap("Hide keyboard")
-        capture("06-earlier-copy")
     }
 
     @MainActor
@@ -1135,6 +1064,8 @@ final class FieldUITests: XCTestCase {
         XCTAssertLessThan(yes.frame.maxX, no.frame.minX)
         XCTAssertLessThan(yes.frame.maxY, concern.frame.minY)
         capture("06-next-step")
+        let previousReading = touchTarget("Correct last result")
+        XCTAssertEqual(previousReading.value as? String, "Last reading · 54 °F")
         tap("Ask a lead")
         XCTAssertTrue(app.staticTexts["Choose a lead"].waitForExistence(timeout: 30))
         capture("07-help")
