@@ -442,7 +442,7 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
                                     color = Sky,
                                     fontFamily = Face,
                                     fontWeight = FontWeight.SemiBold,
-                                    lineHeight = if (short) 17.sp else 20.sp,
+                                    lineHeight = if (short) layout.shortTitleLine.sp else 20.sp,
                                     letterSpacing = (-0.2).sp,
                                 ),
                             maxLines = layout.titleLines,

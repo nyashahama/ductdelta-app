@@ -27,7 +27,13 @@ internal class MeterLayout(height: Float, fontScale: Float, width: Float = 0f) {
     private val narrowGaps = height < 600f || (inlineBack && enlarged)
     val compact = height < 725f || enlarged
     val titleLines = if (narrowGaps && !enlarged) 1 else 2
-    val sectionGap = if (spread) 8 else if (narrowGaps) 3 else 7
+    val toolsBesideKeys = enlarged && width >= 320 && width < height && height < 568
+    private val lowClearance = toolsBesideKeys && height < 496
+    // The status bar can be 30 dp high on a 568 dp screen. Recover five
+    // dp from leading and the two gaps around the keypad before cutting
+    // into the label, key sizes or bottom clearance.
+    val shortTitleLine = if (lowClearance) 16 else 17
+    val sectionGap = if (spread) 8 else if (lowClearance) 2 else if (narrowGaps) 3 else 7
     val bottom = if (inlineBack) 3 else 24
     val rangeLine = 15
     // The full landscape column needs 286 dp at normal type. The panel
@@ -46,7 +52,6 @@ internal class MeterLayout(height: Float, fontScale: Float, width: Float = 0f) {
     // their gaps and the gutter need 212. Put the five 48 dp controls in
     // the remaining width to free a whole row above Save.
     val toolWidth = 76
-    val toolsBesideKeys = enlarged && width >= 320 && width < height && height < 568
 
     // A 178 dp readout, 262 dp grid, 64 dp action and 13 dp of spacing
     // need 517 dp. Keep the exact values and move the 21 dp scale to Help.
