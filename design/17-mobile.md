@@ -359,7 +359,10 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   including at the largest Dynamic Type setting. Keep Hide keyboard and
   Close in reach. Show storage guidance beside those controls when a
   draft write fails. Keep the full explanation and action name for
-  VoiceOver. Hiding the keyboard restores the larger editor for review.
+  VoiceOver. When the keyboard leaves too little room for the draft
+  explanation, use Team note as the heading and keep the explanation
+  on Save for VoiceOver. Hiding the keyboard restores the larger
+  editor and full explanation for review.
   On both phones use the short Team note prompt in the visit and in the
   editor. Explain that closing keeps the draft on this phone and that
   saved notes go in the team's visit log. The office transcript includes

@@ -3,11 +3,16 @@ import Foundation
 struct VisitNoteLayout {
     let compact: Bool
     let lines: ClosedRange<Int>
+    let showsNoteInfo: Bool
+    var title: String { showsNoteInfo ? VisitStrings.note : VisitStrings.noteHint }
 
     init(typing: Bool, height: Double, line: Double, retry: Bool) {
         // The full editor needs seven rows, a heading, an action, 20 pt
         // above, two 16 pt gaps and 14 pt inside both edges of the field.
         let full = 7 * line + max(48, line) + max(60, line + 20) + 80
+        // Reserve three lines and a gap for the draft explanation. Use
+        // the full field height so its audience stays clear as text grows.
+        showsNoteInfo = !typing || height >= full + 16 + 3 * line
         compact = typing && (retry || height < full)
         guard compact else {
             lines = 3...7
