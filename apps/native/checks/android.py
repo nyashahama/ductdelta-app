@@ -522,6 +522,26 @@ def compact_meter():
     find("54")
 
 
+def compact_note_bounds(shot_name, landscape):
+    # Hit testing alone can accept the edge of a clipped button. On these
+    # 320 dpi phones the complete 48 dp target needs at least 96 pixels.
+    save = form_action("Save note", "Vent")
+    close = form_action("Close note", "Vent")
+    field = find("Vent")
+    frame = re.search(
+        r"type=ime frame=\[\d+,(\d+)\]\[(\d+),(\d+)\][^\n]* visible=true",
+        shell("dumpsys window displays"),
+    )
+    assert frame, "Missing the visible keyboard frame"
+    top, width, height = map(int, frame.groups())
+    assert (width > height) == landscape, frame[0]
+    shot(shot_name)
+    for control in (field, close, save):
+        x, y, right, bottom = map(int, re.findall(r"-?\d+", control.get("bounds")))
+        assert 0 <= x < right <= width and 0 <= y < bottom <= top, (control.attrib, frame[0])
+        assert min(right - x, bottom - y) >= 96, control.attrib
+
+
 def start_visit_note():
     compact = shell("getprop ro.build.version.sdk").strip() == "35"
     scale = shell("settings get system font_scale").strip()
@@ -535,23 +555,31 @@ def start_visit_note():
         find("Visit note")
         wait_keyboard(True)
         shell("input text","Vent")
-        save = form_action("Save note", "Vent")
+        if compact:
+            compact_note_bounds("127-note-keyboard", landscape=False)
+        else:
+            form_action("Save note", "Vent")
         editor = find("Close note", snapshot=True)
         # The covered visit must be absent from the accessibility tree.
         labels = {n.get(key) for n in editor for key in ("text", "content-desc")}
         assert not {"Diagnosis", "More actions"} & labels, labels
-        if compact:
-            # Hit testing alone can accept the edge of a clipped action.
-            frame = re.search(r"type=ime frame=\[\d+,(\d+)\][^\n]* visible=true", shell("dumpsys window displays"))
-            assert frame, "Missing the visible keyboard frame"
-            bottom = int(re.findall(r"\d+", save.get("bounds"))[3])
-            assert bottom <= int(frame[1]), (save.attrib, frame[0])
-            shot("127-note-keyboard")
         # A focused editor must leave the visit without a keyboard.
         tap("Close note")
         wait_keyboard(False)
         find("Diagnosis")
         assert keyboard_shown() is False, "Keyboard returned after Close note"
+        if compact:
+            rotation = shell("wm user-rotation").strip()
+            try:
+                shell("wm user-rotation lock 1")
+                time.sleep(2)
+                tap("Note")
+                wait_keyboard(True)
+                compact_note_bounds("128-note-landscape", landscape=True)
+                tap("Close note")
+                wait_keyboard(False)
+            finally:
+                shell("wm user-rotation", rotation)
     finally:
         if compact:
             shell("wm size reset")
