@@ -302,6 +302,41 @@ class FieldSelectorTests(unittest.TestCase):
         self.assertIs(keyboard_target(lambda: next(nodes), "Save edits", "Cause", 1136, 320), second[1])
         self.assertIsNone(next(nodes, None))
 
+    def test_work_email_waits_for_the_entire_prefix_before_moving_the_caret(self):
+        from android_controls import prepend_work_email
+        address = "alex@example.test"
+        prefix = "regional.service."
+        initial = {"package": package, "focused": "true", "text": address}
+        partial = dict(initial, text="regional." + address)
+        final = dict(initial, text=prefix + address)
+        frames = iter([initial, initial, partial, final])
+        events = []
+        prepend_work_email(lambda: next(frames), events.append, address, prefix)
+        self.assertEqual(events, ["input keyevent KEYCODE_MOVE_HOME", "input text " + prefix])
+        self.assertIsNone(next(frames, None))
+
+        for bad in (dict(final, focused="false"), dict(final, package="launcher"),
+                    dict(initial, text=address + prefix), dict(initial, text=prefix + address[1:]),
+                    dict(initial, text="region" + address)):
+            with self.subTest(bad=bad):
+                events = []
+                frames = iter([initial, partial, bad, final])
+                with self.assertRaisesRegex(AssertionError, "Work email.*length="):
+                    prepend_work_email(lambda: next(frames), events.append, address, prefix)
+                self.assertEqual(events.count("input text " + prefix), 1)
+                self.assertIs(next(frames), final)
+
+    def test_work_email_does_not_retype_or_accept_a_stalled_edit(self):
+        from android_controls import prepend_work_email
+        address = "alex@example.test"
+        field = {"package": package, "focused": "true", "text": address}
+        for start in (dict(field, focused="false"), dict(field, package="keyboard"),
+                      dict(field, text="wrong"), field):
+            events = []
+            with self.assertRaisesRegex(AssertionError, "Work email"):
+                prepend_work_email(lambda: start, events.append, address, "a.")
+            self.assertEqual(events.count("input text a."), int(start == field))
+
     def test_report_edit_checks_the_caret_and_exact_value_before_saving(self):
         from android_controls import append_report_cause
         def field(text, focused="true"):
