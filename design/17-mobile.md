@@ -187,7 +187,12 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   job assignment, unit and slot each time the viewer loads a photo.
 - Keep a photo review in memory until the user discards it or local storage
   succeeds. The review belongs to the account, route, purpose and inspection
-  step that opened the camera or picker. A cancelled picker or older callback
+  step that opened the camera or picker. Recheck the assignment and the
+  original unit before saving, including visits without a unit snapshot.
+  A photo answer requires that same delivered inspection on an active
+  diagnosis. A visit photo remains independent of the current check.
+  If the destination changes during review, disable saving and explain why.
+  Keep the preview and typed draft. A cancelled picker or older callback
   cannot replace another preview. Only committed captures survive process exit.
   Offer a draft observation as an optional photo caption only if it fits
   the 500-character limit. Saving just the photo leaves the draft intact.

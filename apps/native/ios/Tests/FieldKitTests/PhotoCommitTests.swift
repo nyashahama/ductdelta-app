@@ -93,7 +93,9 @@ final class PhotoCommitTests: XCTestCase {
             try work.store("/jobs/job", job.adding(["status": "in_progress", "session": visit]))
             try work.store("/sessions/v", visit)
             let route = Route(.visit, "v", "job")
-            let scope = PhotoScope(epoch: work.epoch, route: route, purpose: .visitNote)
+            let tools = VisitTools(id: route.id, job: route.context, unit: "unit", epoch: work.epoch)
+            let source = try XCTUnwrap(VisitCapture(tools, visit))
+            let scope = PhotoScope(epoch: work.epoch, route: route, purpose: .visit(source))
             let picking = PhotoReview().begin(scope)
             let review = picking.complete(try XCTUnwrap(picking.token), scope, bytes)
             let fields = ["note": text, "answer-1": "Unsent answer"]
@@ -120,7 +122,9 @@ final class PhotoCommitTests: XCTestCase {
         let route = Route(.visit, "v", "job")
         let fields = ["note": "Fan stopped", "reason": "My reason"]
         try work.saveDraft(route.draft, fields: fields)
-        let scope = PhotoScope(epoch: work.epoch, route: route, purpose: .visitNote)
+        let tools = VisitTools(id: route.id, job: route.context, unit: "unit", epoch: work.epoch)
+        let source = try XCTUnwrap(VisitCapture(tools, visit))
+        let scope = PhotoScope(epoch: work.epoch, route: route, purpose: .visit(source))
         let picking = PhotoReview().begin(scope)
         let token = try XCTUnwrap(picking.token)
         let review = picking.complete(token, scope, bytes)

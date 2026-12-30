@@ -290,8 +290,8 @@ extension FieldScreen {
             let note = VisitText(field("note"))
             if !note.problem.isEmpty { warning(note.problem, danger: true) }
             action(VisitStrings.saveNote, primary: false, enabled: note.enabled) { m.saveNote(target) }
+            if let source = VisitCapture(target, data) { Photo(m: m, purpose: .visit(source)) }
         }
-        Photo(m: m, purpose: .visitNote)
         let card = currentCard(workspace.displayVisit(data))
         if !["ask", "inspect"].contains(card?.str("kind") ?? "") { visitVoice() }
     }
@@ -433,9 +433,9 @@ extension FieldScreen {
                     m.submitStep(entry, .text(answer.text))
                 }
                 if !waiting { visitVoice(seq) }
-                if kind == "inspect" {
+                if kind == "inspect", let source = VisitCapture(m.visitTarget, data, seq) {
                     copy(MediaStrings.answer, .ink, 16, true)
-                    Photo(m: m, purpose: .inspect(seq)).id(seq)
+                    Photo(m: m, purpose: .visit(source)).id(source)
                 }
             }
         }

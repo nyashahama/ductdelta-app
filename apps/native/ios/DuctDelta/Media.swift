@@ -261,20 +261,21 @@ private struct PhotoPreview: View {
         switch request.scope.purpose {
         case .issue: return MediaStrings.issue
         case .nameplate: return MediaStrings.nameplatePhoto
-        case .visitNote: return MediaStrings.visit
-        case .inspect: return MediaStrings.answer
+        case .visit(let source): return source.seq == nil ? MediaStrings.visit : MediaStrings.answer
         }
     }
 
-    private var changedStep: Bool {
-        guard case .inspect = request.scope.purpose else { return false }
+    private var staleMessage: String? {
+        let scope = request.scope
+        guard case .visit(let source) = scope.purpose, !m.busy else { return nil }
         let visit = m.workspace.displayVisit(m.record)
-        let card = missingStep(visit) ? nil : currentCard(visit)
-        return m.photo.bytesForUse(request.id, request.scope, card) == nil
+        let current = scope.currentDestination(m.currentWork, visit, m.user.id, m.workspace.queue)
+        if current == source { return nil }
+        return source.seq == nil ? MediaStrings.checkJob : MediaStrings.stepChanged
     }
 
     var body: some View {
-        let stale = !m.busy && changedStep
+        let message = staleMessage
         ScrollView {
             VStack(spacing: 16) {
                 heading(title)
@@ -292,10 +293,10 @@ private struct PhotoPreview: View {
                     action(CommonStrings.cancelScan, primary: false) { m.stopTransfer() }
                 } else if m.busy {
                     ProgressView(MediaStrings.wait)
-                } else if stale {
-                    warning(MediaStrings.changed)
+                } else if let message, m.error.isEmpty {
+                    warning(message)
                 }
-                let note = request.scope.purpose == .visitNote ? m.field("note") : ""
+                let note = message == nil && request.scope.purpose.isVisitNote ? m.field("note") : ""
                 let offer = validVisitCaption(note)
                 if offer {
                     panel {
@@ -311,7 +312,7 @@ private struct PhotoPreview: View {
                 }
                 action(
                     offer ? MediaStrings.photoOnly : MediaStrings.usePhoto,
-                    enabled: image != nil && !m.busy && !stale
+                    enabled: image != nil && !m.busy && message == nil
                 ) {
                     if request.current(m) { m.usePhoto() }
                 }

@@ -25,7 +25,6 @@ enum MediaStrings {
     static let review = "Review photo"
     static let invalidPhoto = "Couldn’t open photo. Discard it and choose another."
     static let wait = "Please wait"
-    static let changed = "The check changed. This photo cannot answer a different check."
     static let note = "Draft note"
     static let captionClearsDraft = "Using this as the caption will clear the separate draft."
     static let useCaption = "Use photo with caption"
