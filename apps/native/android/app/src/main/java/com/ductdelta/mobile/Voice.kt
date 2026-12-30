@@ -248,8 +248,10 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
     fun tap() {
         if (audio != null && !busy) end(TakeEnd.SEND) else if (take == null) begin(false)
     }
+    val recordButton = remember { BringIntoViewRequester() }
     Box(
         Modifier.fillMaxWidth()
+            .bringIntoViewRequester(recordButton)
             .clip(rounded)
             .background(if (audio == null) Sky else Blue)
             .semantics(mergeDescendants = true) {
@@ -313,11 +315,12 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
         Box(Modifier.bringIntoViewRequester(notice).padding(bottom = 4.dp)) {
             Alert(VoiceStrings.interrupted)
         }
-        // A paused window can still report the old viewport. Reveal this notice
-        // once, without moving focus or pulling the user back on later visits.
+        // Cancel can scroll the record button above the viewport. Reveal both
+        // once the window resumes, giving the notice priority if space is short.
         LaunchedEffect(owner) {
             owner.lifecycle.withResumed {}
             withFrameNanos {}
+            recordButton.bringIntoView()
             notice.bringIntoView()
         }
     } else if (take == null) Copy(purpose.hint, size = 15)

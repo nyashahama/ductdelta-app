@@ -57,7 +57,7 @@ def begin(name):
 
 
 def verify_after(label):
-    find(record, True, action=True)
+    find(record, action=True)
     hierarchy = list(screen().iter("node"))
     labels = [n.get("text") or n.get("content-desc") or "" for n in app_nodes(hierarchy)]
     assert not files()

@@ -5,9 +5,12 @@ import javax.imageio.ImageIO;
 /** Check both rounded edges. A node's text may be exposed below the viewport. */
 final class VoiceWarning {
     static int span(BufferedImage image, int y) {
+        return span(image, y, 0xfff3cd);
+    }
+    static int span(BufferedImage image, int y, int color) {
         int left = image.getWidth(), right = -1;
         for (int x = 0; x < image.getWidth(); x++) {
-            if ((image.getRGB(x, y) & 0xffffff) == 0xfff3cd) {
+            if ((image.getRGB(x, y) & 0xffffff) == color) {
                 left = Math.min(left, x);
                 right = Math.max(right, x);
             }
@@ -32,6 +35,19 @@ final class VoiceWarning {
                 + " height " + (bottom - top + 1) + " widths " + first + " " + max + " " + last);
             if (Math.min(max - first, max - last) < 32 || Math.abs(first - last) > 20)
                 throw new AssertionError("Warning cut off " + path);
+            int lastY = top - 1;
+            while (lastY >= 0 && span(image, lastY, 0xe7eeff) < max / 2) lastY--;
+            if (lastY < 0 || top - lastY > 75)
+                throw new AssertionError("Record button missing " + path);
+            int firstY = lastY;
+            while (firstY > 0 && span(image, firstY - 1, 0xe7eeff) > max / 2) firstY--;
+            int start = span(image, firstY, 0xe7eeff), end = span(image, lastY, 0xe7eeff);
+            int height = lastY - firstY + 1;
+            System.out.println("Record button " + path + " rows " + firstY + ".." + lastY
+                + " height " + height + " caps " + start + " " + end);
+            if (Math.min(max - start, max - end) < 32 || Math.abs(start - end) > 20
+                    || height < (image.getWidth() == 640 ? 108 : 148))
+                throw new AssertionError("Record button cut off " + path);
         }
     }
 }
