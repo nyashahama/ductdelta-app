@@ -21,6 +21,8 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -170,8 +172,15 @@ fun FieldModel.Voice(purpose: VoicePurpose, onRecord: (ByteArray, Int) -> Unit) 
             }
         }
 
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     fun begin(held: Boolean) {
         if (!active() || take != null || waiting != null || busy) return
+        // Make room for both actions without shifting a pressed target.
+        if (!held) {
+            keyboard?.hide()
+            focus.clearFocus()
+        }
         interrupted = false
         val id = gate.begin(held)
         take = id
