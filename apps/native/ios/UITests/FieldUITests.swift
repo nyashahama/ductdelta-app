@@ -395,10 +395,15 @@ final class FieldUITests: XCTestCase {
         tap("View issue photo 1 of 2")
         XCTAssertTrue(app.buttons["Zoom in"].firstMatch.waitForExistence(timeout: 30))
         tap("Next photo")
-        XCTAssertTrue(app.staticTexts["Issue photo 2 of 2"].waitForExistence(timeout: 30))
+        let position = app.staticTexts["Issue photo 2 of 2"].firstMatch
+        XCTAssertTrue(position.waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Zoom in"].firstMatch.waitForExistence(timeout: 30))
         capture("124-enlarged-photo")
         let screen = app.frame
+        // At AX5 a split "Done" still has a large, hittable frame. Reserve
+        // one row for the commands and up to two lines for the position.
+        XCTAssertLessThanOrEqual(position.frame.height, 104)
+        XCTAssertEqual(position.frame.midX, screen.midX, accuracy: 1)
         var edge = screen.minX
         for label in ["Reset", "Zoom out", "Zoom in", "Done"] {
             let button = app.buttons[label].firstMatch
@@ -406,6 +411,7 @@ final class FieldUITests: XCTestCase {
             let frame = button.frame
             XCTAssertTrue(screen.contains(frame), label)
             XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), minimumTouchExtent, label)
+            XCTAssertLessThanOrEqual(frame.height, 64, label)
             XCTAssertGreaterThanOrEqual(frame.minX, edge - 0.000_001, label)
             edge = frame.maxX
         }
