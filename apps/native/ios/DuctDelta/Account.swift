@@ -276,13 +276,15 @@ extension FieldScreen {
             HStack(spacing: 12) {
                 let problem = counts.attention > 0
                 let waiting = counts.waiting > 0 || workspace.offline
-                Image(systemName: problem ? "exclamationmark.triangle.fill" : waiting ? "clock" : "checkmark.circle.fill")
+                let idle = counts.allSent ? "checkmark.circle.fill" : "arrow.triangle.2.circlepath"
+                let symbol = counts.drafts > 0 ? "pencil" : idle
+                Image(systemName: problem ? "exclamationmark.triangle.fill" : waiting ? "clock" : symbol)
                     .font(.title2).foregroundStyle(problem ? Color.danger : .onSecondary)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     kicker(Page.sync.title, problem ? .danger : .onSecondary)
                     copy(counts.status(workspace.offline), problem ? .danger : .ink, 16, true)
-                    if counts.drafts > 0 { copy([SyncStrings.draftsCount(counts.drafts), NewJobStrings.draftsLocal].joinedNonEmpty(), .muted, 15) }
+                    if counts.drafts > 0 { copy(counts.draftDetail, .muted, 15) }
                 }
                 Image(systemName: "chevron.right").foregroundStyle(Color.ink).accessibilityHidden(true)
             }
@@ -290,7 +292,8 @@ extension FieldScreen {
             .background(Color.mist, in: RoundedRectangle(cornerRadius: 16))
             .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(workspace.offline ? SyncStrings.offlineStatus : SyncStrings.status)
-            .accessibilityValue(counts.summary)
+            .accessibilityValue(
+                [counts.summary, counts.drafts > 0 ? NewJobStrings.draftsLocal : ""].joinedNonEmpty())
     }
 
     @ViewBuilder var previousWork: some View {
@@ -338,25 +341,19 @@ extension FieldScreen {
         let pending = workspace.queue.map { $0.str("resource_id") }.filter { visited.insert($0).inserted }
         let keys = pending.filter { $0 == selected } + pending.filter { $0 != selected }
         previousWork
-        let failed = workspace.queue.filter { $0["error"] != nil }.count
-        if workspace.earlierClear || !workspace.queue.isEmpty {
-            heading(
-                failed > 0
-                    ? SyncStrings.issues(failed)
-                    : workspace.waitingOnSpeech
-                        ? SyncStrings.recordings
-                        : workspace.queue.isEmpty
-                            ? SyncStrings.sent : SyncStrings.waitingCount(workspace.queue.count))
+        let counts = workspace.counts
+        if let title = counts.heading(offline: workspace.offline, waitingOnSpeech: workspace.waitingOnSpeech) {
+            heading(title)
         }
-        if !workspace.drafts.isEmpty {
-            link(Page.drafts.title, "pencil", String(workspace.drafts.count)) { m.go(.drafts) }
+        if counts.drafts > 0 {
+            link(Page.drafts.title, "pencil", counts.draftDetail) { m.go(.drafts) }
         }
         copy(
             workspace.offline
                 ? SyncStrings.offline : SyncStrings.connected(m.company.str("name")))
         if !workspace.lastSync.isEmpty { copy(SyncStrings.sentAt(m.format(workspace.lastSync)), .muted, 15) }
         if m.retrySeconds > 0 { warning(SyncStrings.retryAfter(m.retrySeconds)) }
-        if workspace.counts.waiting > 0 {
+        if counts.waiting > 0 {
             action(SyncStrings.now, symbol: "arrow.clockwise", enabled: m.retrySeconds == 0) {
                 m.perform {
                     try workspace.retrySpeech()

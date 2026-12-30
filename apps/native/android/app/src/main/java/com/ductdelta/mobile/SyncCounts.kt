@@ -2,9 +2,27 @@ package com.ductdelta.mobile
 
 data class MeterStatus(val full: String, val compact: String)
 
-class SyncCounts(queue: List<Record>, val drafts: Int) {
+class SyncCounts(
+    queue: List<Record>,
+    val drafts: Int,
+    hasSent: Boolean = false,
+    private val earlierClear: Boolean = true,
+) {
     val attention = queue.count { it.has("error") }
     val waiting = queue.size - attention
+    val allSent = hasSent && earlierClear && queue.isEmpty() && drafts == 0
+    val draftDetail
+        get() = joined(SyncStrings.draftsCount(drafts), SyncStrings.onlyHere)
+
+    fun heading(offline: Boolean, waitingOnSpeech: Boolean): String? =
+        when {
+            attention > 0 -> SyncStrings.issues(attention)
+            waiting > 0 -> if (waitingOnSpeech) SyncStrings.recordings else SyncStrings.waitingCount(waiting)
+            !earlierClear -> null
+            offline -> SyncStrings.noneWaiting
+            else -> status(false)
+        }
+
     val signOutWarning: String?
         get() =
             when {
@@ -42,10 +60,12 @@ class SyncCounts(queue: List<Record>, val drafts: Int) {
                 else -> SyncStrings.issues(attention)
             }
         val details = joined(issue, if (waiting > 0) SyncStrings.waitingCount(waiting) else "")
-        return if (offline) SyncStrings.offlineSummary(details.ifEmpty { SyncStrings.viewing })
-        else details.ifEmpty { SyncStrings.sent }
+        if (offline) return SyncStrings.offlineSummary(details.ifEmpty { SyncStrings.viewing })
+        if (details.isNotEmpty()) return details
+        if (!earlierClear) return UpgradeStrings.check
+        return if (allSent) SyncStrings.sent else SyncStrings.noneWaiting
     }
 }
 
 val Workspace.counts
-    get() = SyncCounts(queue, drafts.length())
+    get() = SyncCounts(queue, drafts.length(), hasSent = lastSync.isNotEmpty(), earlierClear = earlierClear)

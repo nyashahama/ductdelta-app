@@ -7,6 +7,8 @@ enum SyncStrings {
     static let status = "Sync status"
     static let recordings = "Saved recordings"
     static let sent = "All changes sent"
+    static let noneWaiting = "No changes waiting"
+    static let onlyHere = "Only on this phone"
     static let offline = "Offline · Changes are saved on this phone."
     static let now = "Sync now"
     static let awaiting = "Awaiting confirmation"

@@ -6,6 +6,25 @@ final class SyncCountsTests: XCTestCase {
     func testAnEmptyQueueIsNotAReceiptForAnUnfinishedDraft() {
         XCTAssertEqual(SyncCounts([], 1).status(false), "No changes waiting")
         XCTAssertEqual(SyncCounts([], 0).status(false), "No changes waiting")
+        let draft = SyncCounts([], 1, hasSent: true)
+        XCTAssertFalse(draft.allSent)
+        XCTAssertEqual(draft.draftDetail, "1 draft · Only on this phone")
+        XCTAssertEqual(draft.heading(offline: true, waitingOnSpeech: false), "No changes waiting")
+        XCTAssertEqual(draft.status(false), "No changes waiting")
+    }
+
+    func testOnlyConfirmAnOnlineSendAfterCheckingEarlierWork() {
+        let sent = SyncCounts([], 0, hasSent: true)
+        XCTAssertTrue(sent.allSent)
+        XCTAssertEqual(sent.heading(offline: false, waitingOnSpeech: false), "All changes sent")
+        XCTAssertEqual(sent.heading(offline: true, waitingOnSpeech: false), "No changes waiting")
+        let unknown = SyncCounts([], 0, hasSent: true, earlierClear: false)
+        XCTAssertNil(unknown.heading(offline: false, waitingOnSpeech: false))
+        XCTAssertEqual(unknown.status(false), "Check earlier work")
+        let pending = SyncCounts([["speech_after": 2]], 2, hasSent: true)
+        XCTAssertEqual(pending.heading(offline: false, waitingOnSpeech: true), "Saved recordings")
+        XCTAssertEqual(pending.heading(offline: false, waitingOnSpeech: false), "1 waiting")
+        XCTAssertEqual(pending.draftDetail, "2 drafts · Only on this phone")
     }
 
     func testSignOutExplainsWhatWillBeLostAndWhichReviewWillHelp() {
@@ -27,6 +46,7 @@ final class SyncCountsTests: XCTestCase {
             ["id": "one", "error": "Denied"], ["id": "two"], ["id": "three", "speech_after": 2],
         ]
         let counts = SyncCounts(rows, 1)
+        XCTAssertEqual(counts.heading(offline: true, waitingOnSpeech: false), "1 needs attention")
         XCTAssertEqual(counts.waiting, 2)
         XCTAssertEqual(counts.attention, 1)
         XCTAssertEqual(counts.drafts, 1)
