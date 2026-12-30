@@ -55,11 +55,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // The field workspace stays white even when Android uses night mode.
         val lightBars = SystemBarStyle.light(SystemColor.TRANSPARENT, SystemColor.BLACK)
-        val nav =
-            if (BuildConfig.DEBUG && intent.getBooleanExtra("trySystemContrast", false))
-                SystemBarStyle.auto(SystemColor.TRANSPARENT, SystemColor.BLACK) { false }
-            else lightBars
-        enableEdgeToEdge(statusBarStyle = lightBars, navigationBarStyle = nav)
+        enableEdgeToEdge(statusBarStyle = lightBars, navigationBarStyle = lightBars)
+        if (BuildConfig.DEBUG && android.os.Build.VERSION.SDK_INT >= 29 &&
+            intent.getBooleanExtra("trySystemContrast", false)
+        ) {
+            window.isNavigationBarContrastEnforced = true
+        }
         if (savedInstanceState == null) receiveLink(intent)
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             cleanCaptureCache(applicationContext)
