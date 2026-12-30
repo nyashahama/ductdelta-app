@@ -1395,8 +1395,13 @@ query and brings back the keyboard so the technician can type again.
 Make the whole clear control tappable, including the padding around the
 symbol. Ignore delayed keyboard edits from before Clear, a form change
 or sign-out. Accept rapid consecutive edits in the current form.
-Back from the code returns to the entered address. Keep the code, the reason for a failed attempt
-and the resend action together on short screens. When space is limited,
+Keep the submitted address with its code. Back from the code restores
+that address for editing. Changing the address, sending a new code or
+clearing a rejected code ends the previous entry. Ignore delayed typing,
+autofill and Done from that entry. A failed connection keeps the entered
+digits available for an explicit retry.
+Keep the code, the reason for a failed attempt and the resend action
+together on short screens. When space is limited,
 move Check your email into the header and leave out the extra explanation.
 With a short window or large text and the keypad open, use Email code,
 a short expiry hint and a resend countdown. While entering digits,

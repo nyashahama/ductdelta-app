@@ -746,9 +746,23 @@ final class FieldUITests: XCTestCase {
         if !login { print("Initial screen", app.debugDescription) }
         XCTAssertTrue(login, "A fresh simulator must show the sign-in form")
         type("email", "alex@example.test")
+        let workEmail = app.textFields["email"].firstMatch
+        focus(workEmail, "Work email", at: true)
+        workEmail.typeText(XCUIKeyboardKey.delete.rawValue)
+        tap("dismiss-keyboard")
+        tap("Send code")
+        type("code", "12")
+        tap("Change email")
+        focus(workEmail, "Work email", at: true)
+        XCTAssertEqual(workEmail.value as? String, "alex@example.tes")
+        workEmail.typeText("t")
+        tap("dismiss-keyboard")
         tap("Send code")
         let code = app.textFields["code"].firstMatch
         focus(code, "Email code")
+        XCTAssertTrue(app.staticTexts["alex@example.test"].exists)
+        let fresh = code.value as? String ?? ""
+        XCTAssertTrue(fresh.isEmpty || fresh == code.placeholderValue)
         code.typeText("654321")
         let warning = app.staticTexts.matching(
             NSPredicate(
