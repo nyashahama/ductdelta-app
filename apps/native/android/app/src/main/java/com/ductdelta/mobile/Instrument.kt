@@ -170,14 +170,19 @@ private fun MeterUnits(choices: Map<String, UnitSpec>, unit: String, select: (St
 
 // Fit the labels within the readout before moving any keys. A long quantity
 // or queue count must still wrap at the minimum size instead of losing digits.
-private data class MeterLabelSize(val maxSp: Int, val lines: Int) : TextAutoSize {
+private data class MeterLabelSize(
+    val maxSp: Int,
+    val lines: Int,
+    val maxHeightPx: Int = Int.MAX_VALUE,
+) : TextAutoSize {
     override fun TextAutoSizeLayoutScope.getFontSize(
         constraints: Constraints,
         text: AnnotatedString,
     ): TextUnit {
         for (size in maxSp downTo 10) {
             val result = performLayout(constraints, text, size.sp)
-            if (result.lineCount <= lines && !result.hasVisualOverflow) return size.sp
+            if (result.lineCount <= lines && result.size.height <= maxHeightPx && !result.hasVisualOverflow)
+                return size.sp
         }
         return 9.sp
     }
@@ -250,7 +255,14 @@ private fun MeterRange(
             range,
             Modifier.fillMaxWidth().heightIn(min = line).wrapContentHeight(),
             style.copy(color = Sky),
-            autoSize = MeterLabelSize(maxSp = if (tight) 12 else 15, lines = 1),
+            // With nonlinear font scaling two single-line labels can have
+            // different heights. Fit the reserved row in both dimensions.
+            autoSize =
+                MeterLabelSize(
+                    maxSp = if (tight) 12 else 15,
+                    lines = 1,
+                    maxHeightPx = with(density) { line.roundToPx() },
+                ),
         )
     } else Copy(range, Sky, 15)
     val measure = rememberTextMeasurer()

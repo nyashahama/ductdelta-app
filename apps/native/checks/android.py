@@ -554,7 +554,7 @@ def enlarged_meter(status):
         if status:
             tap("°C")
             converted = capture("Expected 12.778 ± 1.667 °C", "122-enlarged-celsius")
-            assert converted == keys, "Switching units moved the enlarged keypad"
+            assert converted == keys, f"Switching units moved the enlarged keypad: {keys} to {converted}"
             tap("°F")
             find(fahrenheit)
         return keys
