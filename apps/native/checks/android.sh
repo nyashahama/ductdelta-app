@@ -28,7 +28,7 @@ fi
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
     shots=(android-shots/{03,23,24,28,39,51,59,67,80,85,109}-*.png)
     if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') == 35 ]]; then
-        shots+=(android-shots/{94,95}-*.png)
+        shots+=(android-shots/{83,94,95}-*.png)
     fi
     java -Djava.awt.headless=true checks/AndroidBars.java "${shots[@]}"
 fi

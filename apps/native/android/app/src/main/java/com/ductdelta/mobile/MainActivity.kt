@@ -1,14 +1,11 @@
 package com.ductdelta.mobile
 
 import android.content.Intent
-import android.graphics.Color as SystemColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -53,9 +50,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // The field workspace stays white even when Android uses night mode.
-        val lightBars = SystemBarStyle.light(SystemColor.TRANSPARENT, SystemColor.BLACK)
-        enableEdgeToEdge(statusBarStyle = lightBars, navigationBarStyle = lightBars)
+        applyFieldBars()
         if (savedInstanceState == null) receiveLink(intent)
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             cleanCaptureCache(applicationContext)
@@ -240,23 +235,24 @@ private fun FieldModel.FieldApp() {
     val header: @Composable () -> Unit = {
         if (signedIn && !workspace.updateRequired) {
             if (meter?.inlineBack != true || record.length() == 0) {
+                val target = visitTarget
+                val title = if (target != null) visitTitle(page.title, window.width) else null
                 Row(
                     Modifier.widthIn(max = 680.dp)
                         .fillMaxWidth()
                         .heightIn(min = if (typing) 48.dp else 56.dp)
-                        .padding(horizontal = 10.dp),
+                        .padding(horizontal = title?.inset ?: 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val target = visitTarget
                     if (nested) {
                         IconButton({ back() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, CommonStrings.back)
                         }
-                        val shortTitle =
-                            target != null &&
-                                with(LocalDensity.current) {
-                                    // Four 48 dp controls plus the row padding.
-                                    window.width.toDp() - 4 * 48.dp - 20.dp < 18.sp.toDp() * 5.1f
+                        val visitLabel =
+                            Modifier.weight(1f)
+                                .clearAndSetSemantics {
+                                    contentDescription = page.title
+                                    heading()
                                 }
                         if (meterStatus != null) MeterSync(meterStatus)
                         else if (page == Page.FIND)
@@ -268,16 +264,8 @@ private fun FieldModel.FieldApp() {
                                     onSearch = ::retryLookup,
                                 )
                             }
-                        else if (shortTitle)
-                            Copy(
-                                CommonStrings.visit,
-                                Ink,
-                                18,
-                                true,
-                                Modifier.weight(1f).clearAndSetSemantics {
-                                    contentDescription = page.title
-                                },
-                            )
+                        else if (title?.separate == true) Spacer(Modifier.weight(1f))
+                        else if (title != null) Text(title.text, visitLabel, style = title.style)
                         else Copy(page.title, Ink, 18, true, Modifier.weight(1f))
                         if (page == Page.JOB && record.id.isNotEmpty() && record.id == route.id)
                             JobMenu()
@@ -303,6 +291,13 @@ private fun FieldModel.FieldApp() {
                         IconButton({ perform { refresh() } }) {
                             Icon(Icons.Default.Refresh, CommonStrings.refresh, tint = Blue)
                         }
+                }
+                if (title?.separate == true) {
+                    Text(
+                        title.text,
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp).semantics { heading() },
+                        style = title.style,
+                    )
                 }
             }
             val saved = workspace.savedDetail(route, record)

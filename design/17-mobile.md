@@ -283,10 +283,12 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 - On an empty Day, offer New job even offline. Only suggest Refresh when
   connected. A saved list with no rows says nothing about live assignments.
 
-- Keep Android status and navigation icons dark on the white field
-  workspace, including when the phone uses its dark theme. On Android 15
-  dim only the workspace behind a dialog. Keep the status and navigation
-  bars on their original background. Leave the dialog in its own window
+- Keep Android status icons dark on the white field workspace. Use dark
+  navigation icons on white except in Android 15 night mode, where the
+  system can leave pale buttons on white. Give those buttons a navy
+  background. Each button needs at least 3:1 contrast against the bar.
+  On Android 15 dim only the workspace behind a dialog. Keep the status
+  and navigation bars on their original background. Leave the dialog in its own window
   so Back, the keyboard and screen reader focus work as usual. The keyboard
   and photo picker follow the phone's own settings. On iPhone use light
   system indicators over the navy full-screen photo viewer. Restore dark
@@ -403,10 +405,25 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   Keep the model and serial on one line when they fit. Otherwise start
   the S/N label and serial on the next line, without a dangling separator.
   Read the full equipment name and serial number once to screen readers.
+  In a narrow Android window, give each visit control its full 48 dp.
+  Use the outer margins for the title before reducing it to 16 sp.
+  If even Visit would split across lines, put the title below the controls.
   On Android, opening a visit note from either entry point places the
   cursor after the entire draft, including trailing spaces. While editing,
   preserve the technician's selection and the keyboard's composing text.
-  On both phones, try to save the draft locally as soon as the editor
+  With the Android keyboard up, keep the active line, Close and the whole
+  Save note or Retry draft button visible on a 320 × 568 dp phone at
+  200% text. In landscape, put the controls beside the field when there
+  is too little room below it. Keep the cursor in place as the layout
+  changes. Back hides the keyboard first. Keep the draft open for
+  review and let a tap resume typing. The visit stays out of reach while
+  editing. Close removes the keyboard and restores the open step and
+  scroll position on the same visit.
+  On both phones use the short Team note prompt in the visit and in the
+  editor. Explain that closing keeps the draft on this phone and that
+  saved notes go in the team's visit log. The office transcript includes
+  these notes. Keep them out of the customer update.
+  Try to save the draft locally as soon as the editor
   closes. If storage is full, keep the text and offer Retry saving draft
   in the editor and on the visit. Retrying writes only to the phone.
   Save note queues one observation. Ignore late keyboard changes from a
@@ -2928,6 +2945,11 @@ phone. Drafts lists the destination without the message body. Never enqueue
 or send on reconnect. Retain the request ID on an unchanged retry. Clear a
 draft only on explicit discard or a matching receipt, including a later read
 after a lost response. Preserve a competing edit for copying or discard.
+On native phones, verify the question, visit, job, sender, recipient,
+request time and the evidence for the returned status. A retry can return
+the same question already acknowledged, answered, cancelled or ended. Never
+retire the draft on a partial receipt, a conflicting status or an offline
+copy. Offer a refresh before another attempt when delivery is uncertain.
 
 When the technician opens a visit or checks requests, keep confirmed replies
 with its saved copy. Offline, show the question, author, reply and company

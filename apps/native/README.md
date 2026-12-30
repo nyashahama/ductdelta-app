@@ -171,9 +171,10 @@ fixture. Run them separately on disposable devices.
   must retain a solid area with at least 3:1 contrast against its bar.
   The script clears the preview app, changes display and font settings and
   saves screenshots in `apps/native/android-shots/`. On the disposable
-  API 35 emulator the tour also captures the sign-in screen with system
-  night mode on and restores the original setting. In CI it starts with
-  an empty media library, adds two sample photos and uses the system picker
+  API 35 emulator the tour also checks all three navigation buttons on the
+  sign-in screen with system night mode on and restores the original setting.
+  In CI it starts with an empty media library, adds two sample photos and
+  uses the system picker
   to test three attachments, zoom and removal at 320 × 568 dp. API 36+
   runs the earlier database check.
 
@@ -282,15 +283,17 @@ Both tours enter 5444 °F, check the correction on the meter, delete
 two digits and save 54 °F after reopening the keypad. The service
 checks the submitted value.
 
-On both phones, type the first part of a note from the toolbar, close it,
-then open it from More actions. Each walkthrough continues typing without
-moving the cursor and checks the full observation in order. After a lost
-reply, the phone restarts offline. Sync must show one queued note and no
-draft. The same note must stay out of drafts after a successful retry.
+Both tours start a note from the toolbar, close it and continue typing
+from More actions without moving the cursor. On Android 15 at 200% text,
+check that the input, Close and Save note all fit above the keyboard
+at 320 × 568 dp and 568 × 320 dp. Close must hide the keyboard. After
+reopening the note, one Back must hide the keyboard and keep the editor
+open with the full observation in order.
 
-The walkthrough also saves a visit note, loses the server reply
-and relaunches offline. It checks the saved times on the job and visit
-alongside the pending note. While a scheduled account check is still in
+After Save note and a lost reply, the phone restarts offline. Check the
+saved times on the job and visit. Sync must show one queued note and no
+draft. The note must stay out of drafts after a successful retry.
+While a scheduled account check is still in
 flight, one tap on Fault codes must open the saved page. A separate failed
 check precedes the explicit retry. Verify a single note on the server.
 

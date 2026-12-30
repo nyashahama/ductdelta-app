@@ -112,28 +112,37 @@ internal suspend fun handoff(tech: Workspace, asset: String) {
     val id = uuid7()
     val question =
         obj("id" to id, "recipient_id" to recipient, "question" to "Which check should I confirm?")
-    assertEquals("sent", tech.request(help, "POST", question).str("status"))
+    val sent = tech.request(help, "POST", question)
+    assertEquals("sent", sent.str("status"))
+    assertTrue(sentQuestion(sent, id, visit, owner, recipient, question.str("question")))
     assertEquals(id, tech.request(help, "POST", question).id)
     val inbox = lead.get("/help", false)
     assertEquals(1, inbox.rows("items").count { it.id == id })
-    assertEquals(visit, lead.get("/help/$id", false).str("session_id"))
+    val request = lead.get("/help/$id", false)
+    assertEquals(visit, request.str("session_id"))
     assertEquals(job, lead.get("/sessions/$visit", false).str("job_id"))
     val respond = "/help/$id/respond"
-    assertEquals(
-        "acknowledged",
-        lead.request(respond, "POST", obj("action" to "acknowledge")).str("status"),
-    )
+    val ack = lead.request(respond, "POST", obj("action" to "acknowledge"))
+    assertEquals("acknowledged", ack.str("status"))
+    assertTrue(sameQuestion(ack, request))
     val message = "Confirm the equipment number first."
     val reply = lead.request(respond, "POST", obj("action" to "reply", "reply" to message))
     assertEquals("answered", reply.str("status"))
+    assertTrue(sameQuestion(reply, request))
+    assertTrue(sentReply(reply, id, recipient, message))
     val history = tech.get(help)
     assertEquals(message, history.rows("requests").first().str("reply"))
     assertTrue(tech.cached(help).rows("recipients").isEmpty())
     assertEquals(0, lead.cached("/help").length())
     val next = uuid7()
-    tech.request(help, "POST", question.adding(obj("id" to next)))
+    val another = question.adding(obj("id" to next))
+    val open = tech.request(help, "POST", another)
     val cancelled = tech.request("$help/$next/cancel", "POST", obj())
     assertEquals("cancelled", cancelled.str("status"))
+    assertTrue(sameQuestion(cancelled, open))
+    val retried = tech.request(help, "POST", another)
+    assertEquals("cancelled", retried.str("status"))
+    assertTrue(sentQuestion(retried, next, visit, owner, recipient, another.str("question")))
 
     // A lost reply must leave the reviewable evidence on this phone.
     val route = Route(Page.VISIT, visit, job)

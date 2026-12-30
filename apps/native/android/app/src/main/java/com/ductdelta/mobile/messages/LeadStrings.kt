@@ -28,7 +28,7 @@ object LeadStrings {
     const val earlier = "Earlier requests"
     const val draftQuestion = "Draft a question"
     const val reconnectToSend =
-        "Reconnect to check requests, choose a lead and send. Reconnecting won’t send your draft."
+        "Reconnect to see pending questions and choose a lead. Your draft won’t send automatically."
     const val chooseLead = "Choose a lead"
     const val noLead = "No available lead. Contact your office."
     const val sharedData = "Your lead can see synced readings, notes and photos from this visit."
@@ -38,7 +38,8 @@ object LeadStrings {
     const val questionLength = "Use up to 1,000 characters for your question."
     const val sendQuestion = "Send question"
     const val reviewQuestion = "Review the question and recipient before sending."
-    const val unconfirmedQuestion = "Couldn’t verify the request."
+    const val unconfirmedQuestion =
+        "Couldn’t confirm your question was sent. Refresh to check before trying again."
     const val missingRequest = "This request is unavailable."
     const val reconnectToReply = "Reconnect to check this question before replying."
     const val reviewEvidence = "Review synced readings, notes and photos."
@@ -49,7 +50,8 @@ object LeadStrings {
     const val replyLength = "Use up to 2,000 characters for your reply."
     const val sendReply = "Send reply"
     const val requiredReply = "a reply"
-    const val unconfirmedReply = "Couldn’t verify this reply."
+    const val unconfirmedReply =
+        "Couldn’t confirm your reply was sent. Refresh to check before trying again."
     const val delivered = "Delivery confirmed"
     const val checkVisit = "Check the assignment, unit and visit before asking a lead."
 
