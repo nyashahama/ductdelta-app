@@ -11,7 +11,8 @@ import xml.etree.ElementTree as ET
 from android_controls import (
     app_nodes, append_report_cause, prepend_work_email,
     day_rail, decline_microphone, issue_choices, keyboard_target, launch_timings,
-    library_swipe, move_to_end, package, restored_manual_row, saved_heading, saved_sync_button,
+    library_swipe, move_to_end, package, restored_manual_row, reveal_copy_action,
+    saved_heading, saved_sync_button,
     start_after_theme_change, touch_targets, wait_for_clipboard,
 )
 
@@ -1120,14 +1121,14 @@ tap("View report")
 find("After · 54 °F",True)
 shot("10-report")
 find("FL-12 · Quantity 1",True)
-handoff = find("Copy customer update", True, action=True, snapshot=True)
+handoff = reveal_copy_action(find, shell, "Copy customer update", 60)
 assert not any("Copy office notes" in (node.get("text"), node.get("content-desc")) for node in handoff)
 shot("107-customer-update")
 tap("Copy customer update")
 find("Customer update copied", True)
 wait_for_clipboard(shell, time.sleep)
 tap("Office notes", True)
-find("Copy office notes", True, action=True)
+reveal_copy_action(find, shell, "Copy office notes", 50)
 shot("108-office-notes")
 tap("Copy office notes")
 receipt = find("Office notes copied", True, snapshot=True)
