@@ -413,12 +413,6 @@ def check_landscape_day(banner):
         for _ in range(6):
             nodes = find("Continue visit", action=True, snapshot=True)
             if day_rail(nodes, 320, height=height):
-                for node in app_nodes(nodes):
-                    name = node.get("text") or node.get("content-desc") or ""
-                    if node.get("scrollable") == "true" or node.get("clickable") == "true" or name in {
-                        "Your day", "Choose job", "Open profile", "Continue visit"
-                    }:
-                        print("Measured Day", node.get("bounds"), name[:40])
                 return
             time.sleep(0.5)
         shot("failed")
@@ -1120,11 +1114,15 @@ def check_microphone_denial():
     else:
         shot("failed")
         raise AssertionError("Missing system microphone permission prompt")
-    find("Microphone access is off. You can type instead.",True)
-    find("Open Settings",True,action=True)
-    find("Continue without voice",True,action=True)
+    # Check both choices in the same viewport before a swipe can expose them.
+    find("Microphone access is off. You can type instead.")
+    actions = ("Open Settings", "Continue without voice")
+    visible = find(actions[1], action=True, snapshot=True)
+    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
+    targets = touch_targets(visible, density, actions)
+    assert len(targets) == 2, targets
     shot("84-voice-denied")
-    tap("Continue without voice")
+    tap(actions[1])
     find("Record symptom")
     assert find("android.widget.EditText").get("text") == "Freezer temperature rising"
 

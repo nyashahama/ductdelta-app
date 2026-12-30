@@ -43,9 +43,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: short30, api: '30', target: default }
-          - { id: short35, api: '35', target: default }
-          - { id: short36, api: '36', target: default }
+          - { id: audio36, api: '36', target: default, mode: audio }
+          - { id: audio35, api: '35', target: default, mode: audio }
     runs-on: ubuntu-24.04
     concurrency:
       group: native-android-${{ matrix.id }}-${{ github.ref }}
@@ -76,7 +75,7 @@ jobs:
           # The SDK offers it when both direct memory and shared slots are enabled.
           emulator-options: -no-window -gpu swiftshader -feature GLDirectMem -feature HasSharedSlotsHostMemoryAllocator -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: bash apps/native/checks/short_meter.sh
+          script: bash apps/native/checks/platform.sh ${{ matrix.mode }}
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
