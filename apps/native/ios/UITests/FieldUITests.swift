@@ -1043,6 +1043,8 @@ final class FieldUITests: XCTestCase {
         XCTAssertLessThan(yes.frame.maxX, no.frame.minX)
         XCTAssertLessThan(yes.frame.maxY, concern.frame.minY)
         capture("06-next-step")
+        let previousReading = touchTarget("Correct last result")
+        XCTAssertEqual(previousReading.value as? String, "Last reading · 54 °F")
         tap("Ask a lead")
         XCTAssertTrue(app.staticTexts["Choose a lead"].waitForExistence(timeout: 30))
         capture("07-help")

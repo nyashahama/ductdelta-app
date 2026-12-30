@@ -879,6 +879,31 @@ def find_job():
             time.sleep(2)
 
 
+def check_last_reading():
+    find("Last reading · 54 °F", action=True)
+    if shell("getprop ro.build.version.sdk").strip() != "35":
+        return
+    scale = shell("settings get system font_scale").strip()
+    try:
+        shell("wm size 640x1600")
+        shell("wm density 320")
+        shell("settings put system font_scale 2.0")
+        # Expect the label and the complete quantity on two lines. A
+        # trailing separator or a third line for the unit fails this check.
+        reading = find("Last reading\n54 °F", action=True)
+        left, top, right, bottom = map(int, re.findall(r"-?\d+", reading.get("bounds")))
+        assert 0 <= left < right <= 640 and 0 <= top < bottom <= 1600, reading.attrib
+        assert 135 <= bottom - top <= 178, reading.attrib
+    finally:
+        shell("wm size reset")
+        shell("wm density reset")
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale", scale)
+    find("Last reading · 54 °F", action=True)
+
+
 def check_visit_unit():
     unit = "Aero AR-48. Serial number A1452"
     find(unit)
@@ -1513,6 +1538,7 @@ yes, no, report = (targets[label] for label in ("Yes", "No", concern))
 assert abs((yes[2] - yes[0]) - (no[2] - no[0])) <= 1 and yes[2] < no[0], targets
 assert yes[1] == no[1] and yes[3] == no[3] < report[1], targets
 shot("06-next-step")
+check_last_reading()
 tap("Ask a lead",True)
 find("Choose a lead")
 shot("07-help")

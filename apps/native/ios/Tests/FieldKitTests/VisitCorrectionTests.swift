@@ -3,6 +3,20 @@ import XCTest
 @testable import FieldKit
 
 final class VisitCorrectionTests: XCTestCase {
+    func testLastReadingMovesTheWholeQuantityBelowItsLabel() {
+        for (value, unit) in [("54.125", "°F"), ("-0.00001", "in. w.c."), ("0", "Ω")] {
+            let caption = CorrectionStrings.lastReading(value, unit)
+            XCTAssertEqual(caption.inline, "Last reading · \(value) \(unit)")
+            XCTAssertEqual(caption.stacked, "Last reading\n\(value) \(unit)")
+        }
+    }
+
+    func testLastAnswerKeepsSeparatorsInTheTechniciansWords() {
+        let caption = CorrectionStrings.lastAnswer("Low · stage 2")
+        XCTAssertEqual(caption.inline, "Last answer · Low · stage 2")
+        XCTAssertEqual(caption.stacked, "Last answer\nLow · stage 2")
+    }
+
     let first: Record = [
         "kind": "answer", "id": "a", "seq": 3, "payload": ["for_card_seq": 2, "text": "Running"] as Record,
     ]

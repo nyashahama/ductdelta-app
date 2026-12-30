@@ -519,12 +519,15 @@ extension FieldScreen {
             HStack(spacing: 12) {
                 Image(systemName: "pencil").foregroundStyle(Color.onSecondary).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    copy(result, .ink, 16, true).lineLimit(latest.unit.isEmpty ? 3 : nil)
+                    ViewThatFits(in: .horizontal) {
+                        copy(result.inline, .ink, 16, true).fixedSize(horizontal: true, vertical: true)
+                        copy(result.stacked, .ink, 16, true).lineLimit(latest.unit.isEmpty ? 3 : nil)
+                    }
                     copy(label, .onSecondary, 15, true)
                 }
             }.padding(.horizontal, 14).padding(.vertical, 10)
                 .background(Color.mist, in: RoundedRectangle(cornerRadius: 16))
-        }.buttonStyle(.plain).accessibilityLabel(label).accessibilityValue(result)
+        }.buttonStyle(.plain).accessibilityLabel(label).accessibilityValue(result.inline)
     }
 
     @ViewBuilder private func correction(_ latest: VisitCorrection?) -> some View {

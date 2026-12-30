@@ -13,8 +13,15 @@ enum CorrectionStrings {
     static let dismiss = "Dismiss unsent correction"
     static let saveFailed = "Couldn’t save this correction. Review the visit and your unsent edit."
 
-    static func lastReading(_ value: String, _ unit: String) -> String {
-        "Last reading · \(value) \(unit)"
+    struct Caption {
+        let title: String
+        let value: String
+        var inline: String { "\(title) · \(value)" }
+        var stacked: String { "\(title)\n\(value)" }
+    }
+
+    static func lastReading(_ value: String, _ unit: String) -> Caption {
+        Caption(title: "Last reading", value: "\(value) \(unit)")
     }
 
     static func reading(_ unit: String) -> String {
@@ -25,7 +32,7 @@ enum CorrectionStrings {
         "Save \(value) \(unit) outside the usual range?"
     }
 
-    static func lastAnswer(_ answer: String) -> String {
-        "Last answer · \(answer)"
+    static func lastAnswer(_ answer: String) -> Caption {
+        Caption(title: "Last answer", value: answer)
     }
 }
