@@ -71,6 +71,8 @@ def close():
     find("Diagnosis")
     wait_keyboard(False)
 
+original_rotation=shell("wm user-rotation").strip()
+
 def run():
     start()
     find("Send code")
@@ -235,7 +237,7 @@ def run():
     geometry("22-regular-resume")
     body = "Vent clear now and keep a little room for the paxnel"
     for direction in (1, 0):
-        shell("wm set-user-rotation lock",str(direction))
+        shell("wm user-rotation lock",str(direction))
         time.sleep(2)
         shot("23-turn-" + str(direction))
         print("IME after turn", direction, keyboard_shown(),flush=True)
@@ -247,7 +249,7 @@ def run():
     hide()
     time.sleep(1)
     for direction in (1,0):
-        shell("wm set-user-rotation lock", str(direction))
+        shell("wm user-rotation lock", str(direction))
         time.sleep(1)
         wait_keyboard(False)
         find(body+"s")
@@ -264,7 +266,7 @@ except Exception:
     shot("failure")
     raise
 finally:
-    shell("wm set-user-rotation free")
+    shell("wm user-rotation", original_rotation)
     shell("settings put system font_scale 1.0")
     shell("wm size reset")
     shell("wm density reset")
