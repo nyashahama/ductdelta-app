@@ -367,15 +367,13 @@ extension FieldScreen {
         let seq = card.int("seq")
         let kind = card.str("kind")
         let expected = card.obj("expected")
-        kicker(VisitStrings.stepTitle(card.int("step"), VisitStrings.stepKind(kind)))
-        heading(card.str("title"), 28)
-        copy(card.str("instruction"), .ink, 18)
-        let unit = preferredUnit(expected.str("unit"), m.company.str("unit_system"))
-        if let scale = meterScale(expected, unit, nil) {
-            panel(.navy) {
-                kicker(VisitStrings.expected, .accentMint)
-                heading(scale.expected(displayUnit(unit)), 24, .white)
-                ScaleMarks(scale: scale, dial: false)
+        VStack(alignment: .leading, spacing: 8) {
+            kicker(VisitStrings.stepTitle(card.int("step"), VisitStrings.stepKind(kind)))
+            heading(card.str("title"), 28)
+            copy(card.str("instruction"), .ink, 18)
+            let unit = preferredUnit(expected.str("unit"), m.company.str("unit_system"))
+            if let scale = meterScale(expected, unit, nil) {
+                ExpectedReading(scale: scale, unitLabel: displayUnit(unit))
             }
         }
         if kind == "conclude" {

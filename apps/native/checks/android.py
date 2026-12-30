@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 from android_controls import (
     app_nodes, append_report_cause, day_rail, decline_microphone, issue_choices, keyboard_target, launch_timings,
     library_swipe, move_to_end, package, restored_manual_row, saved_heading, saved_sync_button,
-    start_after_theme_change, wait_for_clipboard,
+    start_after_theme_change, touch_targets, wait_for_clipboard,
 )
 
 out = pathlib.Path("android-shots")
@@ -1034,8 +1034,14 @@ tap("Copy address")
 find("Address copied")
 wait_for_clipboard(shell, time.sleep)
 tap("Continue diagnosis")
-find("Enter reading",True)
+# Read the first viewport. Looking up a later row with scroll=True would hide a clipped action.
+reading_actions = ("Enter reading", "Skip or report a concern")
+first_step = find(reading_actions[0], action=True, snapshot=True)
 shot("04-visit")
+density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
+reachable = touch_targets(first_step, density, reading_actions)
+assert len(reachable) == 2, reachable
+assert reachable[reading_actions[0]][3] <= reachable[reading_actions[1]][1], reachable
 tap("Visit log")
 find("DIAGNOSIS ACTIVE · READ ONLY",True)
 find("Current unit · Aero · AR-48 · A1452",True)

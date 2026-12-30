@@ -764,8 +764,17 @@ final class FieldUITests: XCTestCase {
         copyAddress.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.88)).tap()
         XCTAssertTrue(app.staticTexts["Address copied"].waitForExistence(timeout: 10))
         tap("Continue diagnosis")
-        XCTAssertTrue(app.buttons["Enter reading"].firstMatch.waitForExistence(timeout: 30))
+        let measurement = app.buttons["Enter reading"].firstMatch
+        XCTAssertTrue(measurement.waitForExistence(timeout: 30))
         capture("04-visit")
+        // Check before any helper can scroll the safety action into view.
+        let safety = app.buttons["Skip or report a concern"].firstMatch
+        XCTAssertTrue(safety.waitForExistence(timeout: 10))
+        XCTAssertTrue(measurement.isHittable && safety.isHittable)
+        XCTAssertGreaterThanOrEqual(measurement.frame.height, minimumTouchExtent)
+        XCTAssertGreaterThanOrEqual(safety.frame.height, minimumTouchExtent)
+        XCTAssertLessThanOrEqual(measurement.frame.maxY, safety.frame.minY)
+        XCTAssertLessThanOrEqual(safety.frame.maxY, app.frame.maxY)
         tap("Visit log")
         XCTAssertTrue(app.staticTexts["DIAGNOSIS ACTIVE · READ ONLY"].firstMatch.waitForExistence(timeout: 15))
         XCTAssertTrue(
