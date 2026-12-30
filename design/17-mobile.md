@@ -346,8 +346,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   With the Android keyboard up, keep the active line, Close and the whole
   Save note or Retry draft button visible on a small portrait phone, even
   at 200% text. Back hides the keyboard first. Keep the draft open for
-  review and let a tap resume typing. Closing the editor removes the
-  keyboard from the visit.
+  review and let a tap resume typing. The visit stays out of reach while
+  editing. Close removes the keyboard and restores the open step and
+  scroll position on the same visit.
   On both phones, try to save the draft locally as soon as the editor
   closes. If storage is full, keep the text and offer Retry saving draft
   in the editor and on the visit. Retrying writes only to the phone.

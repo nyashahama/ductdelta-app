@@ -536,16 +536,18 @@ def start_visit_note():
         wait_keyboard(True)
         shell("input text","Vent")
         save = form_action("Save note", "Vent")
+        editor = find("Close note", snapshot=True)
+        # The covered visit must be absent from the accessibility tree.
+        labels = {n.get(key) for n in editor for key in ("text", "content-desc")}
+        assert not {"Diagnosis", "More actions"} & labels, labels
         if compact:
-            # API 35 reports the keyboard frame. The floating dialog can
-            # expose a clickable sliver even when the label is hidden.
+            # Hit testing alone can accept the edge of a clipped action.
             frame = re.search(r"type=ime frame=\[\d+,(\d+)\][^\n]* visible=true", shell("dumpsys window displays"))
             assert frame, "Missing the visible keyboard frame"
             bottom = int(re.findall(r"\d+", save.get("bounds"))[3])
             assert bottom <= int(frame[1]), (save.attrib, frame[0])
             shot("127-note-keyboard")
-        # Closing a focused editor must retire its keyboard too. The
-        # underlying diagnosis has another observation field.
+        # A focused editor must leave the visit without a keyboard.
         tap("Close note")
         wait_keyboard(False)
         find("Diagnosis")

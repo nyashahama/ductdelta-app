@@ -1,5 +1,6 @@
 package com.ductdelta.mobile
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -44,23 +45,11 @@ private fun DraftWarning() {
     }
 }
 
-// Use the activity's usable height. The dialog itself wraps the content, so
-// measuring it to decide how many lines to show would feed back into layout.
-@Composable
-private fun noteLines(): Int {
-    val window = LocalWindowInfo.current.containerSize
-    val safe = WindowInsets.safeDrawing
-    return with(LocalDensity.current) {
-        // Keep space for Close, the field label and padding, a warning and Retry.
-        val height = window.height - safe.getTop(this) - safe.getBottom(this)
-        ((height.toDp() - 200.dp) / 23.sp.toDp()).toInt().coerceIn(2, 7)
-    }
-}
-
-/** Focus is local to this window. Closing it cancels any delayed keyboard request. */
+// A second input window can leave the keyboard on the visit after Back on
+// Android 11. Give the editor the activity window until the technician exits.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
+internal fun FieldModel.VisitNotePage(target: VisitTools, close: () -> Unit) {
     val input = remember(target) { VisitNoteEditor(target, fields["note"].orEmpty()) }
     val editor = input.field
     fun update() = input.updateDraft(visitTarget, fields["note"].orEmpty()) { set("note", it) }
@@ -74,20 +63,23 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
     }
     // Pause and the two exit actions can precede collection of the final keystroke.
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { if (update()) flush() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
     val dismiss = {
+        keyboard?.hide()
+        focus.clearFocus()
         if (input.finish(VisitNoteEditor.Exit.CLOSE, visitTarget, ::write)) close()
     }
     DisposableEffect(input) { onDispose { input.close() } }
-    // A floating dialog can miss the keyboard insets reported by its activity.
-    val hostImeVisible = WindowInsets.isImeVisible
-    val lines = noteLines()
-    FieldDialog(onDismissRequest = dismiss) {
-        val keyboard = LocalSoftwareKeyboardController.current
+    BackHandler(onBack = dismiss)
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(White).safeDrawingPadding().imePadding(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
         val requester = remember { FocusRequester() }
         val window = LocalWindowInfo.current
         val entry = VisitText(editor.text.toString())
-        val typing = hostImeVisible || WindowInsets.isImeVisible
-        val focus = LocalFocusManager.current
+        val typing = WindowInsets.isImeVisible
         var showing by remember(input) { mutableStateOf(false) }
         LaunchedEffect(typing) {
             if (showing && !typing) focus.clearFocus()
@@ -102,11 +94,13 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                 if (input.accepts(visitTarget)) keyboard?.show()
             }
         }
-        val large = with(LocalDensity.current) { 23.sp.toDp() > 27.dp }
+        val line = with(LocalDensity.current) { 23.sp.toDp() }
+        val large = line > 27.dp
+        // Reserve room for Close, the field label and padding, a warning and Retry.
+        val lines = ((maxHeight - 200.dp) / line).toInt().coerceIn(2, 7)
         Column(
-            Modifier.fillMaxWidth()
-                .imePadding()
-                .background(White, rounded)
+            Modifier.widthIn(max = 560.dp)
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = if (typing) 6.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(if (typing) 4.dp else 12.dp),
@@ -162,13 +156,12 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
 }
 
 @Composable
-fun FieldModel.VisitMenu(target: VisitTools) {
+fun FieldModel.VisitMenu(target: VisitTools, note: () -> Unit) {
     var menu by remember(target) { mutableStateOf(false) }
-    var writing by remember(target) { mutableStateOf(false) }
     IconButton({ go(Page.LOG, target.id, target.job) }, enabled = !busy) {
         Icon(Icons.AutoMirrored.Filled.List, Page.LOG.title, tint = Ink)
     }
-    IconButton({ writing = true }, enabled = !busy) {
+    IconButton(note, enabled = !busy) {
         Icon(Icons.Default.Edit, VisitStrings.noteTitle, tint = Blue)
     }
     Box {
@@ -180,7 +173,7 @@ fun FieldModel.VisitMenu(target: VisitTools) {
                 { Copy(VisitStrings.addNote, Ink) },
                 {
                     menu = false
-                    writing = true
+                    note()
                 },
             )
             DropdownMenuItem(
@@ -224,5 +217,4 @@ fun FieldModel.VisitMenu(target: VisitTools) {
             )
         }
     }
-    if (writing) VisitNoteDialog(target) { writing = false }
 }
