@@ -271,7 +271,7 @@ fun FieldModel.Visit(inlineSync: MeterStatus?) {
         if (card?.str("kind") !in listOf("ask", "inspect")) VisitVoice()
     }
     if (active && !correcting) UnsentCorrections(latest?.field)
-    var gallery by remember { mutableStateOf<PhotoGallery?>(null) }
+    var gallery by remember(id, workspace.epoch) { mutableStateOf<PhotoGallery?>(null) }
     gallery?.let { EvidenceViewer(it) { gallery = null } }
     if (route.page != Page.LOG) Heading(Page.LOG.title, 21)
     var limit by remember(route) { mutableIntStateOf(VisitLog.BATCH_SIZE) }
