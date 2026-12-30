@@ -399,20 +399,35 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
                 ),
             verticalArrangement = Arrangement.spacedBy(layout.readoutGap.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (layout.inlineBack) {
-                    IconButton({ if (help) help = false else back() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, CommonStrings.back, tint = White)
-                    }
+            val backButton: @Composable () -> Unit = {
+                IconButton({ if (help) help = false else back() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, CommonStrings.back, tint = White)
                 }
+            }
+            val unitLabel: @Composable () -> Unit = {
+                Text(
+                    spec.label,
+                    color = Mint,
+                    fontFamily = Face,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = if (short) 14.sp else 17.sp,
+                    lineHeight = if (short) 17.sp else 22.sp,
+                )
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (layout.inlineBack && !layout.toolsBesideKeys) backButton()
                 Column(
                     Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(layout.readoutGap.dp),
                 ) {
+                    // On the smallest screens put the unit beside the value.
+                    // A wider label must not reflow the title or shift a key.
                     Row(
+                        if (layout.toolsBesideKeys) Modifier.height(layout.promptHeight.dp) else Modifier,
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        if (layout.toolsBesideKeys) backButton()
                         BasicText(
                             card.str("title"),
                             Modifier.weight(1f).semantics { heading() },
@@ -421,46 +436,53 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
                                     color = Sky,
                                     fontFamily = Face,
                                     fontWeight = FontWeight.SemiBold,
-                                    lineHeight = if (short) layout.shortTitleLine.sp else 20.sp,
+                                    lineHeight =
+                                        when {
+                                            layout.toolsBesideKeys -> 15.sp
+                                            short -> 17.sp
+                                            else -> 20.sp
+                                        },
                                     letterSpacing = (-0.2).sp,
                                 ),
                             maxLines = layout.titleLines,
                             overflow = TextOverflow.Ellipsis,
                             autoSize = TextAutoSize.StepBased(12.sp, if (short) 13.sp else 15.sp),
                         )
-                        Text(
-                            spec.label,
-                            color = Mint,
-                            fontFamily = Face,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = if (short) 14.sp else 17.sp,
-                            lineHeight = if (short) 17.sp else 22.sp,
-                        )
+                        if (!layout.toolsBesideKeys) unitLabel()
                     }
-                    // Reserve the full row for the sign, point, 15 digits and first excess digit.
-                    Box(
-                        Modifier.fillMaxWidth()
-                            .height(if (short) 34.dp else if (compact) 50.dp else 48.dp),
-                        contentAlignment = Alignment.CenterStart,
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        BasicText(
-                            raw.ifEmpty { "—" },
-                            Modifier.semantics {
-                                liveRegion = LiveRegionMode.Polite
-                                contentDescription =
-                                    if (raw.isEmpty()) ReadingStrings.empty
-                                    else "$raw ${spec.label}"
-                            },
-                            style =
-                                TextStyle(
-                                    color = White,
-                                    fontFamily = Face,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                            maxLines = 1,
-                            autoSize = TextAutoSize.StepBased(12.sp, 34.sp),
-                        )
+                        Box(
+                            Modifier.weight(1f)
+                                .height(if (short) 34.dp else if (compact) 50.dp else 48.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            BasicText(
+                                raw.ifEmpty { "—" },
+                                Modifier.semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                    contentDescription =
+                                        if (raw.isEmpty()) ReadingStrings.empty
+                                        else "$raw ${spec.label}"
+                                },
+                                style =
+                                    TextStyle(
+                                        color = White,
+                                        fontFamily = Face,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                maxLines = 1,
+                                autoSize =
+                                    TextAutoSize.StepBased(
+                                        if (layout.toolsBesideKeys) 10.sp else 12.sp,
+                                        34.sp,
+                                    ),
+                            )
+                        }
+                        if (layout.toolsBesideKeys) unitLabel()
                     }
                 }
             }

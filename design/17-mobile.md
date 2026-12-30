@@ -386,7 +386,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   including offline and with three-button navigation. In short portrait
   windows, use the space beside the three columns of digits for the unit,
   adjustments, Help and Delete. Keep each control at least 48 dp wide and
-  tall. If the scale would push Save below the screen, keep the exact
+  tall. Keep the unit beside the value and give the prompt its own two
+  lines so switching units cannot change the position of the keypad.
+  If the scale would push Save below the screen, keep the exact
   target and result in its place and show the scale in Help. Leave room for
   two lines of step text before restoring the taller readout or toolbar.
   On a short, wide Android screen, put the reading, controls and Save

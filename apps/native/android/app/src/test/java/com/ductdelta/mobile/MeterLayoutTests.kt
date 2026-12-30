@@ -11,8 +11,11 @@ class MeterLayoutTests {
         // 177.5 dp offline on Android 11, including a 21 dp scale and its gap.
         for (height in 490..568) {
             val layout = MeterLayout(height.toFloat(), 2f, 320f)
-            // Two lines at the meter's 1.5× font scale.
-            val display = (if (layout.showMarks) 178 else 156) - (17 - layout.shortTitleLine) * 3
+            // Reserve the same heading for both a long and a short unit.
+            // The rest of the measured readout takes 103 dp plus the scale.
+            val title = if (layout.toolsBesideKeys) layout.promptHeight else 53
+            val display = title + 103 + if (layout.showMarks) 22 else 0
+            assertTrue(title >= 48)
             val tools = if (layout.toolsBesideKeys) 0 else 48 + layout.sectionGap
             val grid = 4 * layout.keyHeight + 3 * layout.keyGap
             val saveBottom = 4 + display + tools + grid + 2 * layout.sectionGap + 64
