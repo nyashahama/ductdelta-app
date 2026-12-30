@@ -395,6 +395,9 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(match.label.contains("Opened 1 Jul 2026, 07:00"))
         XCTAssertTrue(match.label.contains("Serial number A1850"))
         XCTAssertTrue(keyboardDone.exists)
+        let count = app.staticTexts["1 match"].firstMatch
+        XCTAssertTrue(count.waitForExistence(timeout: 30))
+        XCTAssertEqual(match.frame.minX, count.frame.minX, accuracy: 1)
         XCTAssertLessThanOrEqual(match.frame.maxY, keyboardDone.frame.minY)
         capture("57-find-job")
         let clear = touchTarget("clear-q")
@@ -416,6 +419,17 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(keyboardDone.exists)
         field.typeText("A1850")
         expectText(field, "A1850")
+        XCTAssertTrue(count.waitForExistence(timeout: 30))
+        XCTAssertTrue(keyboardDone.exists)
+        // Hit the card halfway through its leading padding with the keyboard up.
+        let result = touchTarget(bakeryMatchButton)
+        let padding = CGVector(dx: count.frame.minX + 7 - result.frame.minX, dy: result.frame.height / 2)
+        result.coordinate(withNormalizedOffset: .zero).withOffset(padding).tap()
+        XCTAssertTrue(app.buttons["Manage job"].firstMatch.waitForExistence(timeout: 30))
+        tap("Back")
+        XCTAssertTrue(match.waitForExistence(timeout: 30))
+        XCTAssertEqual(field.value as? String, "A1850")
+        // A separate activation from the restored list must also work.
         tap(bakeryMatchButton)
         XCTAssertTrue(app.buttons["Manage job"].firstMatch.waitForExistence(timeout: 30))
         tap("Back")
