@@ -103,6 +103,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   a fresh list with the same current session. Restart the countdown clock
   whenever the phone becomes active, including a cold launch. Recalculate
   the remaining time from each deadline before refreshing the screen.
+- Save a local draft after 250 ms without edits. During continuous input,
+  schedule a write no later than two seconds after the first unsaved edit.
+  Save the latest fields together. Leaving the editor or backgrounding
+  the app still requests an immediate write. Only a successful write
+  counts as saved. Drafts stay private to this phone.
 - Warn separately about local drafts and changes waiting to sync before
   sign-out. Offer Saved drafts or Check sync for the work on this phone.
   Choosing either cancels the sign-out review. Start over on New job
