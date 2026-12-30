@@ -29,6 +29,21 @@ import kotlinx.coroutines.flow.first
 internal fun noteEditorValue(text: String, current: TextFieldValue?): TextFieldValue =
     current?.takeIf { it.text == text } ?: TextFieldValue(text, TextRange(text.length))
 
+@Composable
+private fun DraftWarning() {
+    Row(
+        Modifier.clearAndSetSemantics {
+            contentDescription = DraftStrings.noSpace
+            liveRegion = LiveRegionMode.Polite
+        },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(Icons.Default.Warning, null, tint = Red, modifier = Modifier.size(20.dp))
+        Copy(DraftStrings.freeSpace, Red, 16, true)
+    }
+}
+
 /** Focus is local to this window. Closing it cancels any delayed keyboard request. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -46,7 +61,6 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
         val text = fields["note"].orEmpty()
         val entry = VisitText(text)
         val typing = hostImeVisible || WindowInsets.isImeVisible
-        val warning = typing && (draftWriteFailed || entry.problem.isNotEmpty())
         var editor by remember(target) { mutableStateOf<TextFieldValue?>(null) }
         LaunchedEffect(target) {
             snapshotFlow { window.isWindowFocused }.first { it }
@@ -58,14 +72,16 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
             }
         }
         val large = with(LocalDensity.current) { 23.sp.toDp() > 27.dp }
-        val tight = warning || typing && large
         Column(
             Modifier.fillMaxWidth().imePadding().background(White, rounded).verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = if (typing) 6.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(if (typing) 4.dp else 12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { Heading(VisitStrings.note, 22) }
+                Box(Modifier.weight(1f)) {
+                    if (typing && large && draftWriteFailed) DraftWarning()
+                    else Heading(VisitStrings.note, 22)
+                }
                 IconButton(dismiss) {
                     Icon(Icons.Default.Close, VisitStrings.closeNote, tint = Ink)
                 }
@@ -81,8 +97,8 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                 Modifier.fillMaxWidth().focusRequester(requester),
                 label = { Copy(VisitStrings.observation) },
                 placeholder = { Copy(VisitStrings.observationHint) },
-                minLines = if (tight) 1 else 3,
-                maxLines = if (warning && large) 1 else if (tight) 2 else if (typing) 3 else 7,
+                minLines = if (typing) 2 else 3,
+                maxLines = if (typing) 2 else 7,
                 shape = rounded,
                 isError = entry.problem.isNotEmpty(),
                 textStyle =
@@ -90,22 +106,13 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
             )
             if (entry.problem.isNotEmpty()) Alert(entry.problem, true)
             if (draftWriteFailed) {
-                if (typing) Row(
-                    Modifier.clearAndSetSemantics {
-                        contentDescription = DraftStrings.noSpace
-                        liveRegion = LiveRegionMode.Polite
-                    },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(Icons.Default.Warning, null, tint = Red, modifier = Modifier.size(20.dp))
-                    Copy(DraftStrings.freeSpace, Red, 16, true)
-                } else Alert(DraftStrings.noSpace, true)
+                if (!typing) Alert(DraftStrings.noSpace, true)
+                else if (!large) DraftWarning()
                 Action(CommonStrings.retryDraft, enabled = !busy, shortLabel = if (typing) CommonStrings.retrySaving else null) {
                     if (input.accepts(visitTarget)) flush()
                 }
             } else {
-                Action(VisitStrings.saveNote, enabled = entry.enabled && !busy) {
+                Action(VisitStrings.saveNote, enabled = entry.enabled && !busy, shortLabel = if (typing && large) VisitStrings.saveNote else null) {
                     if (input.finish(VisitNoteEditor.Exit.SAVE, visitTarget) { flush() }) {
                         saveNote(target)
                         close()
