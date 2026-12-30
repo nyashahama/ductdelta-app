@@ -407,21 +407,18 @@ def check_landscape_day(banner):
     scale = shell("settings get system font_scale").strip()
     rotation = shell("wm user-rotation").strip()
     assert re.fullmatch(r"free|lock [0-3]", rotation), rotation
-    try:
-        shell("wm size 640x1136")
-        shell("wm density 320")
-        shell("settings put system font_scale 2.0")
-        shell("wm user-rotation lock 1")
-        time.sleep(2)
+
+    def check_actions(height):
         find(banner, action=True)
         for _ in range(6):
             nodes = find("Continue visit", action=True, snapshot=True)
-            if day_rail(nodes, 320):
-                for n in app_nodes(nodes):
-                    name=n.get('text') or n.get('content-desc') or ''
-                    if n.get("scrollable")=="true" or n.get("clickable")=="true" or name in {"Your day","Choose job","Open profile","Continue visit"}:
-                        print("Measured Day",n.get('bounds'),name[:40])
-                shot("93-landscape-day")
+            if day_rail(nodes, 320, height=height):
+                for node in app_nodes(nodes):
+                    name = node.get("text") or node.get("content-desc") or ""
+                    if node.get("scrollable") == "true" or node.get("clickable") == "true" or name in {
+                        "Your day", "Choose job", "Open profile", "Continue visit"
+                    }:
+                        print("Measured Day", node.get("bounds"), name[:40])
                 return
             time.sleep(0.5)
         shot("failed")
@@ -432,6 +429,20 @@ def check_landscape_day(banner):
                       {key: node.get(key) for key in flags},
                       [n.get("text") for n in node.iter("node") if n.get("text")])
         raise AssertionError("Expected a side rail, room to read Day and a pinned visit")
+
+    try:
+        shell("wm size 640x1136")
+        shell("wm density 320")
+        shell("settings put system font_scale 2.0")
+        shell("wm user-rotation lock 1")
+        time.sleep(2)
+        check_actions(640)
+        shot("93-landscape-day")
+        if shell("settings get secure navigation_mode").strip() == "0":
+            # Three buttons sit at the side. Take 24 dp off the height to
+            # exercise the same vertical budget as the bottom gesture bar.
+            shell("wm size 592x1136")
+            check_actions(592)
     finally:
         shell("wm user-rotation", rotation)
         shell("wm size reset")
@@ -1424,9 +1435,18 @@ targets = touch_targets(find(actions[1], action=True, snapshot=True), density, a
 shot("01-login")
 assert set(targets) == set(actions), targets
 reopen_field("alex")
-type_field("@example.test",append=True)
+type_field("@example.tes",append=True)
 tap("Send code",True)
 find("Verify & sign in")
+type_field("12")
+tap("Change email",True)
+address = find("android.widget.EditText",action=True)
+assert address.get("text") == "alex@example.tes"
+type_field("t",append=True)
+tap("Send code",True)
+find("Verify & sign in")
+find("alex@example.test")
+assert find("android.widget.EditText",action=True).get("text") in ("", "6 digits")
 reopen_field("654")
 tap("android.widget.EditText")
 shell("input keyevent KEYCODE_MOVE_END")
