@@ -162,6 +162,16 @@ extension Workspace {
                 }
             }
         }
+        // Some drafts have no verified site or share the same work order.
+        // Use the displayed order without revealing the contents of either form.
+        let groups = Dictionary(grouping: choices.keys) { choices[$0]?.removalContext.lowercased() }
+        for keys in groups.values where keys.count > 1 {
+            for (index, key) in orderedDraftKeys(keys).enumerated() {
+                guard let choice = choices[key] else { continue }
+                let position = DraftStrings.position(index + 1, keys.count)
+                choices[key] = DraftChoice(route: choice.route, detail: choice.detail + "\n" + position)
+            }
+        }
         return choices
     }
 }

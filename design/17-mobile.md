@@ -155,6 +155,10 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   Keep opening the draft visually primary. Use a separate red trash
   icon and text with a 48-point or 48-dp target. Include only the
   authorized row label in the spoken action and discard confirmation.
+  When these labels still match, append a draft number such as “Draft
+  1 of 2” in all three places. Keep the order stable after a restart.
+  Sort versions and step sequences numerically within the same form.
+  Drop the number when only one draft bears that label.
   Discard only the precise stored copy the owner reviewed, during the
   same sign-in. A changed draft, receipt or new session ends that review.
   Group draft readings by visit and order them by card sequence. Show the

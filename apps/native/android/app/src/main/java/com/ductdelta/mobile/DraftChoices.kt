@@ -228,5 +228,16 @@ fun Workspace.draftChoices(zone: ZoneId): Map<String, DraftChoice> {
             }
         }
     }
+    // Some drafts have no verified site or share the same work order.
+    // Use the displayed order without revealing the contents of either form.
+    val groups = choices.keys.groupBy { choices.getValue(it).removalContext.lowercase() }
+    for (keys in groups.values) {
+        if (keys.size < 2) continue
+        for ((index, key) in orderedDraftKeys(keys.asSequence()).withIndex()) {
+            val choice = choices.getValue(key)
+            val position = DraftStrings.position(index + 1, keys.size)
+            choices[key] = choice.copy(detail = choice.detail + "\n" + position)
+        }
+    }
     return choices
 }

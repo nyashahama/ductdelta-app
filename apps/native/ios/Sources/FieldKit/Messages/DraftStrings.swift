@@ -54,6 +54,10 @@ enum DraftStrings {
     static let unsentDraft = "Unsent draft"
     static let unavailable = "You can’t send this draft now."
 
+    static func position(_ number: Int, _ total: Int) -> String {
+        "Draft \(number) of \(total)"
+    }
+
     static func unsentReference(_ reference: String) -> String {
         "Unsent · \(reference)"
     }

@@ -13,10 +13,13 @@ func savedStep(_ route: Route, _ draft: Record, _ session: Record) -> Record? {
 }
 
 func orderedDraftKeys(_ drafts: Record) -> [String] {
-    drafts.keys.map { key -> (String, Int, String) in
-        guard let route = Route(draft: key), route.page == .reading, route.draft == key else {
-            return (key, 0, key)
-        }
-        return (Route(.reading, route.id, route.context).draft, route.version, key)
+    orderedDraftKeys(Array(drafts.keys))
+}
+
+// Compare step sequences and work order versions numerically, including 9 to 10.
+func orderedDraftKeys(_ keys: [String]) -> [String] {
+    keys.map { key -> (String, Int, String) in
+        guard let route = Route(draft: key), route.draft == key else { return (key, 0, key) }
+        return (Route(route.page, route.id, route.context).draft, route.version, key)
     }.sorted { $0 < $1 }.map { $0.2 }
 }

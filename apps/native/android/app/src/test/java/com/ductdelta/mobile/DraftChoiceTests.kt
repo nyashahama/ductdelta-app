@@ -189,4 +189,43 @@ class DraftChoiceTests {
         assertEquals("North", restored.draftChoices(zone)[route.draft]?.detail)
         assertTrue(service.restore("other").draftChoices(zone).isEmpty())
     }
+
+    @Test
+    fun identicalReviewsAreDistinctWithoutExposingPrivateWork() = runBlocking {
+        val service = ServiceStub()
+        val work = service.restore()
+        val a = Route(Page.PLAN, uuid7(), uuid7(), 2)
+        val b = a.copy(version = 10)
+        work.store("/jobs/${a.id}", job(a, "B12", "13").put("version", 10))
+        work.saveDraft(b.draft, obj("summary" to "New private note"))
+        work.saveDraft(a.draft, obj("summary" to "Old private note"))
+        assertEquals(listOf(a.draft, b.draft), orderedDraftKeys(work.drafts))
+        val choices = work.draftChoices(zone)
+        assertEquals(
+            "Follow-up\nGrove Bakery\nS/N B12\nDraft 1 of 2",
+            choices[a.draft]?.removalContext,
+        )
+        assertEquals(
+            "Follow-up\nGrove Bakery\nS/N B12\nDraft 2 of 2",
+            choices[b.draft]?.removalContext,
+        )
+        assertEquals(choices, service.restore().draftChoices(zone))
+        work.discardDraft(requireNotNull(work.draftRemoval(a.draft)))
+        assertEquals("Grove Bakery", work.draftChoices(zone)[b.draft]?.detail)
+        assertEquals("New private note", work.drafts.obj(b.draft).str("summary"))
+    }
+
+    @Test
+    fun unavailableAndDamagedCopiesHaveSeparateDiscardLabels() = runBlocking {
+        val work = ServiceStub().restore()
+        val a = Route(Page.EDIT, uuid7(), uuid7(), 2)
+        val b = Route(Page.EDIT, uuid7(), uuid7(), 2)
+        val keys = listOf(a.draft, b.draft, "broken one", "broken two")
+        for (key in keys) work.saveDraft(key, obj("notes" to "Private"))
+        val choices = work.draftChoices(zone)
+        assertEquals(keys.size, choices.values.map { it.removalContext }.toSet().size)
+        assertTrue(choices.values.none { "Private" in it.removalContext })
+        assertNull(choices["broken one"]?.route)
+        assertEquals(a, choices[a.draft]?.route)
+    }
 }

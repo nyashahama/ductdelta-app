@@ -58,6 +58,8 @@ object DraftStrings {
     const val unsentDraft = "Unsent draft"
     const val unavailable = "You can’t send this draft now."
 
+    fun position(number: Int, total: Int) = "Draft $number of $total"
+
     fun unsentReference(reference: String) = "Unsent · $reference"
 
     fun step(number: Int) = "Step $number"
