@@ -69,7 +69,7 @@ def move_to_end(read, send, expected):
     raise AssertionError("Expected the same prefilled editor to have focus")
 
 
-def prepend_work_email(read, send, address, prefix):
+def prepend_work_email(read, shell, address, prefix):
     """Finish one edit in the focused sign-in field before testing Home and End."""
     def focused(field):
         return field.get("package") == package and field.get("focused") == "true"
@@ -77,8 +77,20 @@ def prepend_work_email(read, send, address, prefix):
     editor = read()
     if not focused(editor) or editor.get("text") != address:
         raise AssertionError("Work email must still have focus and the original address")
-    send("input keyevent KEYCODE_MOVE_HOME")
-    send("input text " + prefix)
+    shell("input keyevent KEYCODE_MOVE_HOME")
+    # Key dispatch can finish while the IME still has a caret at the end.
+    # The address alone cannot distinguish Home from End. Check the live
+    # selection, not the one captured when the keyboard first opened.
+    for _ in range(4):
+        editor = read()
+        if not focused(editor) or editor.get("text") != address:
+            raise AssertionError("Work email changed while moving the caret")
+        cursors = re.findall(r"\bmCursorSelStart=(-?\d+)\s+mCursorSelEnd=(-?\d+)\b", shell("dumpsys input_method"))
+        if set(cursors) == {("0", "0")}:
+            break
+    else:
+        raise AssertionError("Work email caret did not reach the start of the address")
+    shell("input text " + prefix)
     # A dump can land between key events. Permit only a growing prefix
     # before the complete original address. Never retype the prefix.
     previous = ""
