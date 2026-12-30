@@ -12,6 +12,43 @@ final class VisitNoteTests: XCTestCase {
         ]
     }
 
+    @MainActor func testFullStorageKeepsTheLastNoteAndRetryOnlyWritesTheVisitDraft() async throws {
+        let service = ServiceStub()
+        let first: Record = ["id": "issue", "seq": 1, "kind": "symptom", "payload": ["text": "Noise"]]
+        service.request = { [job, visit] path, _ in
+            if path == "/jobs/job" { return job.adding(["version": 1]) }
+            if path == "/sessions/visit" { return visit.adding(["events": [first]]) }
+            return ["requests": [Record]()]
+        }
+        let prior = try service.restore()
+        try prior.saveDraft(route.draft, fields: ["note": "Vent", "answer-2": "Ice"])
+        let storage = DraftStorageStub(service.storage)
+        storage.full = false
+        let work = Workspace(origin: service.origin, api: service, storage: storage)
+        try work.restore()
+        let model = FieldModel(workspace: work, specs: [:])
+        model.signedIn = true
+        try await model.open(route)
+        XCTAssertNotNil(model.visitTarget)
+        storage.full = true
+        model.set("note", "Vent clear")
+        model.back()
+        let stale = try XCTUnwrap(model.draftExit)
+        XCTAssertTrue(model.draftWriteFailed)
+        XCTAssertEqual(work.drafts.obj(route.draft).str("note"), "Vent")
+        model.draftExit = nil
+        model.set("note", "Vent clear now")
+        XCTAssertFalse(model.leaveFailedDraft(stale))
+        storage.full = false
+        XCTAssertTrue(model.flush())
+        XCTAssertFalse(model.draftWriteFailed)
+        XCTAssertTrue(model.error.isEmpty)
+        let draft = work.drafts.obj(route.draft)
+        XCTAssertEqual(draft.str("note"), "Vent clear now")
+        XCTAssertEqual(draft.str("answer-2"), "Ice")
+        XCTAssertTrue(work.queue.isEmpty)
+    }
+
     func testLateKeyboardUpdateCannotRestoreASavedNoteOrReplaceNewWork() {
         let visit = VisitTools(id: "visit", job: "job", unit: "unit", epoch: 7)
         let editor = VisitNoteEditor(visit)
