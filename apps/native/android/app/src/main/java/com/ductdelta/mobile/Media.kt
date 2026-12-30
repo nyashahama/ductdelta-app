@@ -27,9 +27,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -527,11 +530,14 @@ fun FieldModel.EvidenceViewer(source: PhotoGallery, close: () -> Unit) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, Modifier.size(28.dp))
                     }
                 Copy(
-                    selection.label,
+                    selection.caption,
                     White,
                     16,
                     true,
-                    Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                    Modifier.weight(1f).clearAndSetSemantics {
+                        text = AnnotatedString(selection.label)
+                        liveRegion = LiveRegionMode.Polite
+                    },
                     textAlign = TextAlign.Center,
                 )
                 if (selection.entries.size > 1)
