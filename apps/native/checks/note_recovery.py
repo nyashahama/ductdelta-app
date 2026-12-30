@@ -158,6 +158,12 @@ def run():
         if cycle in (0,7):
             shot(f"note-{cycle}")
         close_note(f"second-{cycle}")
+        if cycle in (0,5,7):
+            tap("Note")
+            assert find(text).get("focused") == "true"
+            wait_keyboard(True)
+            close_note(f"direct-{cycle}")
+            print("Close with keyboard up", cycle,flush=True)
         tap("Back")
         resume()
         verify_process(pid)
@@ -182,6 +188,7 @@ except Exception:
     print(events[-1100:])
     raise
 finally:
+    print(adb("logcat","-d","DuctIme:I","*:S").decode(errors="replace")[-3400:])
     shell("wm set-user-rotation free")
     shell("wm size reset")
     shell("wm density reset")

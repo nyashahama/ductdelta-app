@@ -13,6 +13,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextRange
@@ -28,6 +34,7 @@ internal fun noteEditorValue(text: String, current: TextFieldValue?): TextFieldV
     current?.takeIf { it.text == text } ?: TextFieldValue(text, TextRange(text.length))
 
 /** Focus is local to this window. Closing it cancels any delayed keyboard request. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
     val input = remember(target) { VisitNoteEditor(target) }
@@ -37,6 +44,15 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
     DisposableEffect(input) { onDispose { input.close() } }
     FieldDialog(onDismissRequest = dismiss) {
         val keyboard = LocalSoftwareKeyboardController.current
+        val focus = LocalFocusManager.current
+        val imeVisible = WindowInsets.isImeVisible
+        fun endTyping() {
+            focus.clearFocus()
+            keyboard?.hide()
+        }
+        DisposableEffect(input) {
+            onDispose { endTyping() }
+        }
         val requester = remember { FocusRequester() }
         val window = LocalWindowInfo.current
         val text = fields["note"].orEmpty()
@@ -73,7 +89,15 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                         if (next.text != fields["note"].orEmpty()) set("note", next.text)
                     }
                 },
-                Modifier.fillMaxWidth().focusRequester(requester),
+                Modifier.fillMaxWidth().focusRequester(requester)
+                    .onPreInterceptKeyBeforeSoftKeyboard { event ->
+                        if (event.key == Key.Back) {
+                            android.util.Log.i("DuctIme", "Back ${event.type} visible=$imeVisible")
+                        }
+                        if (event.key != Key.Back || !imeVisible) return@onPreInterceptKeyBeforeSoftKeyboard false
+                        if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled) endTyping()
+                        true
+                    },
                 label = { Copy(VisitStrings.observation) },
                 placeholder = { Copy(VisitStrings.observationHint) },
                 minLines = 3,
