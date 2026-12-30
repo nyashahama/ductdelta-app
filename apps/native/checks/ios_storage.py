@@ -50,20 +50,6 @@ def restore():
 
 class Recovery(DeviceHandler):
     def do_GET(self):
-        if self.path == "/__field/allow-preview-microphone":
-            subprocess.run(["xcrun","simctl","privacy",device,"grant","microphone",bundle],
-                           check=True,timeout=30)
-            return self.respond({"granted":True})
-        if self.path == "/__field/voice-state":
-            data = subprocess.check_output(["xcrun","simctl","get_app_container",
-                                            device,bundle,"data"],text=True,timeout=30).strip()
-            assert device in data.upper() and "/Containers/Data/Application/" in data
-            scratch = Path(data) / "tmp"
-            assert scratch.is_dir()
-            count = len(list(scratch.rglob("dd-voice.*.m4a")))
-            print("Voice temporary files", count, flush=True)
-            assert count in (0,1)
-            return self.respond({"active":count==1})
         if self.path == "/__field/hold-write":
             block()
             return self.respond({"held":True})
