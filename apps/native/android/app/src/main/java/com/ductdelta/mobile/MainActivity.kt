@@ -173,13 +173,9 @@ private fun FieldModel.FieldApp() {
             workspace.counts.meterStatus(workspace.offline)
         else null
     BackHandler(nested || codeSent || busy) { back() }
-    val scroll = rememberScrollState()
-    val targetForNote = visitTarget
-    var writingNote by remember(targetForNote) { mutableStateOf(false) }
-    if (targetForNote != null && writingNote) {
-        VisitNotePage(targetForNote) { writingNote = false }
-        return
-    }
+    var note by remember { mutableStateOf<VisitTools?>(null) }
+    val writing = note?.takeIf { it == visitTarget }
+    if (note != null && writing == null) SideEffect { note = null }
     if (transferProgress.isNotEmpty() && !photo.hasPreview)
         FieldAlert(
             onDismissRequest = { stopTransfer() },
@@ -302,7 +298,7 @@ private fun FieldModel.FieldApp() {
                             Icon(Icons.Default.Search, Page.FIND.title, tint = Blue)
                         }
                     }
-                    if (target != null) VisitMenu(target) { writingNote = true }
+                    if (target != null) VisitMenu(target) { note = target }
                     else if (page != Page.READING && page != Page.FIND)
                         IconButton({ perform { refresh() } }) {
                             Icon(Icons.Default.Refresh, CommonStrings.refresh, tint = Blue)
@@ -340,7 +336,7 @@ private fun FieldModel.FieldApp() {
             }
         }
     }
-    FieldFrame(showTabs = tabs && !typing) { scrollDay, available ->
+    FieldFrame(showTabs = tabs && !typing, covered = writing != null) { scrollDay, available ->
         val line = with(LocalDensity.current) { 23.sp.toDp().value }
         val report = page == Page.EDIT || page == Page.REPAIR
         val scrollHeader =
@@ -358,6 +354,7 @@ private fun FieldModel.FieldApp() {
         if (busy && (!opening || workspace.updateRequired))
             LinearProgressIndicator(Modifier.fillMaxWidth())
         if (checkingPlan) Copy(CommonStrings.checkingPlan, size = 15)
+        val scroll = rememberScrollState()
         var manualViewport by remember(scroll) { mutableStateOf<ManualViewport?>(null) }
         val measureList =
             if (page == Page.LIBRARY)
@@ -521,6 +518,7 @@ private fun FieldModel.FieldApp() {
         }
         if (tabs && !typing && !inList) DayDock()
     }
+    if (writing != null) VisitNotePage(writing) { note = null }
 }
 
 @Composable

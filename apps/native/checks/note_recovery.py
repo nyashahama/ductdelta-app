@@ -195,10 +195,27 @@ def run():
             shot(f"note-{cycle}")
         close_note(f"second-{cycle}")
         if cycle in (0,5,7):
+            if cycle == 5:
+                tap("Skip or report a concern",True)
+                find("Why can’t you do this check?",True)
+                tap("Report a concern",True)
+                find("Unsafe suggestion",True,action=True)
+                before=find("Unsafe suggestion").get("bounds")
+                shot("before-note")
             tap("Note")
             assert find(text).get("focused") == "true"
             wait_keyboard(True)
+            nodes=app_nodes(list(screen().iter("node")))
+            labels={n.get(k) for n in nodes for k in ["text","content-desc"]}
+            assert "Close note" in labels and not labels.intersection({"Diagnosis","More actions","Unsafe suggestion"}),labels
             close_note(f"direct-{cycle}")
+            if cycle == 5:
+                wait_keyboard(False)
+                time.sleep(1)
+                after=find("Unsafe suggestion").get("bounds")
+                shot("after-note")
+                print("Preserved concern and scroll position",before,after,flush=True)
+                assert before == after
             print("Close with keyboard up", cycle,flush=True)
         tap("Back")
         resume()
