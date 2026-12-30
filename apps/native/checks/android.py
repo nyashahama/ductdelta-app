@@ -602,6 +602,15 @@ def compact_meter(offline=None):
             find("54.")
             tap("Delete last digit")
             find("54")
+            short = None
+            if shell("settings get secure navigation_mode").strip() in ("0", "null"):
+                # Three buttons sit at the side. Remove 24 dp of height
+                # to give both columns the space left by a gesture bar.
+                shell("wm size 592x1136")
+                time.sleep(2)
+                short = check_meter_targets(find("54", snapshot=True), offline)
+                assert short["Save reading"][2] < short["1"][0]
+                assert max(bottom for _, _, _, bottom in short.values()) <= 592
         finally:
             shell("wm user-rotation", rotation)
 
@@ -615,7 +624,7 @@ def compact_meter(offline=None):
         shell("wm density reset")
         time.sleep(2)
     find("54")
-    return small, wide, medium, enlarged
+    return small, wide, short, medium, enlarged
 
 
 def lost_note_receipt():
