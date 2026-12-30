@@ -797,6 +797,49 @@ def check_issue_photo(number, count):
         assert min(right - x, bottom - y) >= round(48 * density / 160), label
 
 
+def turn_issue_photo(number, count):
+    """Turning a phone is a common way to inspect a wide equipment photo."""
+    if shell("getprop ro.build.version.sdk").strip() != "35":
+        return
+    rotation = shell("wm user-rotation").strip()
+    assert re.fullmatch(r"free|lock [0-3]", rotation), rotation
+    try:
+        for turn in (1, 0):
+            shell("wm user-rotation lock", turn)
+            time.sleep(2)
+            find("Zoom in", action=True)
+            assert screen().get("rotation") == str(turn)
+            check_issue_photo(number, count)
+            if turn == 1:
+                shot("123-landscape-photo")
+    finally:
+        shell("wm user-rotation", rotation)
+
+
+def enlarge_issue_photo(number, count):
+    """A draft can open on a different thumbnail from the page under review."""
+    scale = shell("settings get system font_scale").strip()
+    try:
+        shell("settings put system font_scale 2.0")
+        time.sleep(2)
+        nodes = find("Zoom in", action=True, snapshot=True)
+        check_issue_photo(number, count)
+        shot("124-enlarged-photo")
+        # At 320 dpi the 22 sp line is at most 88 pixels tall, even on
+        # Android versions that scale all text linearly.
+        for label in ("Reset", "Done"):
+            text, = [n for n in nodes if n.get("text") == label]
+            left, top, right, bottom = map(int, re.findall(r"-?\d+", text.get("bounds")))
+            assert 0 <= left < right <= 640 and 0 < bottom - top <= 88, label
+    finally:
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale", scale)
+        time.sleep(2)
+    check_issue_photo(number, count)
+
+
 def compact_issue_photos():
     import picker
     picker.album(adb,shell)
@@ -823,6 +866,7 @@ def compact_issue_photos():
         tap("Previous photo")
         check_issue_photo(2, 3)
         find("Zoom in")
+        enlarge_issue_photo(2, 3)
         tap("Next photo")
         check_issue_photo(3, 3)
         tap("Done")
@@ -1034,6 +1078,7 @@ tap("Next photo")
 check_issue_photo(2, 2)
 find("Zoom in")
 shot("24-evidence")
+turn_issue_photo(2, 2)
 tap("Previous photo")
 check_issue_photo(1, 2)
 find("Zoom in")
