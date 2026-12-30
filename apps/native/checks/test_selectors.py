@@ -208,6 +208,27 @@ class FieldSelectorTests(unittest.TestCase):
         self.assertEqual(app_nodes(tree[:4]), [])
         self.assertEqual(app_nodes(tree), tree[4:])
 
+    def test_end_waits_for_the_live_caret_before_the_first_suffix_character(self):
+        from android_controls import move_to_end
+        issue = "Freezer temperature rising"
+        editor = {"package": package, "text": issue, "focused": "true"}
+        replies = iter([(20, 20), (20, 26), (26, 26)])
+        sent = []
+        caret = 20
+
+        def shell(command):
+            nonlocal caret
+            if command == "dumpsys input_method":
+                start, caret = next(replies)
+                return f"mCursorSelStart={start} mCursorSelEnd={caret}"
+            sent.append(command)
+
+        move_to_end(lambda: editor, shell, issue)
+        edited = issue[:caret] + " fast" + issue[caret:]
+        self.assertEqual(edited, issue + " fast")
+        self.assertIsNone(next(replies, None))
+        self.assertEqual(sent, ["input keyevent KEYCODE_MOVE_END"])
+
     def test_move_end_waits_for_the_prefilled_editor_to_receive_the_tap(self):
         from android_controls import move_to_end
         tree = fromstring("""<hierarchy>
@@ -228,6 +249,34 @@ class FieldSelectorTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 move_to_end(lambda: node, events.append, expected)
         self.assertEqual(events, [])
+
+    def test_end_does_not_accept_a_stale_or_ambiguous_selection(self):
+        from android_controls import move_to_end
+        field = {"package": package, "text": "Vent", "focused": "true"}
+        for selection in ("", "initialSelStart=4 initialSelEnd=4",
+                          "mCursorSelStart=3 mCursorSelEnd=4",
+                          "mCursorSelStart=4 mCursorSelEnd=4\nmCursorSelStart=0 mCursorSelEnd=0"):
+            with self.subTest(selection=selection):
+                events = []
+
+                def shell(command):
+                    if command == "dumpsys input_method":
+                        return selection
+                    events.append(command)
+
+                with self.assertRaisesRegex(AssertionError, "caret"):
+                    move_to_end(lambda: field, shell, "Vent")
+                self.assertEqual(events, ["input keyevent KEYCODE_MOVE_END"])
+
+    def test_end_rechecks_the_same_editor_after_the_key(self):
+        from android_controls import move_to_end
+        field = {"package": package, "text": "Vent", "focused": "true"}
+        for changed in (dict(field, text="Cold"), dict(field, focused="false"), dict(field, package="other")):
+            frames = iter([field, changed])
+            events = []
+            with self.assertRaisesRegex(AssertionError, "editor"):
+                move_to_end(lambda: next(frames), events.append, "Vent")
+            self.assertEqual(events, ["input keyevent KEYCODE_MOVE_END"])
 
     def test_job_and_diagnosis_keep_their_action_above_the_keyboard(self):
         from android_controls import keyboard_target
