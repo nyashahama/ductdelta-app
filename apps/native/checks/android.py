@@ -417,6 +417,10 @@ def check_landscape_day(banner):
         for _ in range(6):
             nodes = find("Continue visit", action=True, snapshot=True)
             if day_rail(nodes, 320):
+                for n in app_nodes(nodes):
+                    name=n.get('text') or n.get('content-desc') or ''
+                    if n.get("scrollable")=="true" or n.get("clickable")=="true" or name in {"Your day","Choose job","Open profile","Continue visit"}:
+                        print("Measured Day",n.get('bounds'),name[:40])
                 shot("93-landscape-day")
                 return
             time.sleep(0.5)
