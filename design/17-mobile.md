@@ -2647,6 +2647,9 @@ boundary as the server. Keep the entered precision and unit in the visit log
 and transcript, including small nonzero readings. Show the rounded company
 equivalent alongside it when the units differ. Keep a recheck in the first
 reading’s unit.
+Reopen saved quantities as plain decimal digits with a point when needed.
+Avoid grouping, exponent notation and added zeros. A small nonzero reading
+must stay nonzero even when the device formatter limits fractional digits.
 
 A technician can correct the last reading or typed answer even after a
 conclusion. Require a change to the current number, unit or answer before

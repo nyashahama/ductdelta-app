@@ -276,14 +276,23 @@ export function readingGauge(source: StoredStepCard['expected'], reading: Quanti
   };
 }
 
-const readingFormat = new Intl.NumberFormat('en-US', { useGrouping: false, maximumSignificantDigits: 21 });
-
+// The keypad parses this string again. A platform number formatter can round a
+// small value to zero or add enough padding to exceed the 15-digit limit.
 export function readingInputText(value: number): string {
-  return readingFormat.format(value);
+  if (!Number.isFinite(value)) return '—';
+  if (Object.is(value, -0)) return '-0';
+  const text = String(value);
+  if (!text.includes('e')) return text;
+
+  const { digits, places } = decimal(Math.abs(value));
+  const sign = value < 0 ? '-' : '';
+  if (places <= 0) return sign + digits + '0'.repeat(-places);
+  return sign + '0.' + digits.padStart(places, '0');
 }
 
 /** Nudges the displayed reading without crossing the unit's physical bounds. */
 export function adjustReading({ value, unit }: Quantity, direction: -1 | 1): string | null {
+  if (!Number.isFinite(value)) return null;
   const [amount, factor] = unit === 'Pa' ? [5, 1] : unit === 'inWC' ? [1, 100] : [1, 1];
   const original = readingInputText(value);
   if (tooManyDigits(original)) return null;

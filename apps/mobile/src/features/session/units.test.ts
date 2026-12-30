@@ -1,4 +1,4 @@
-import { adjustReading, checkReading, compareToExpected, compatibleUnits, expectedIn, expectedRange, formatNumber, gaugeMark, preferredUnit, parseReading, pressKey, readingGauge } from './units';
+import { adjustReading, checkReading, compareToExpected, compatibleUnits, expectedIn, expectedRange, formatNumber, gaugeMark, preferredUnit, parseReading, pressKey, readingGauge, readingInputText } from './units';
 
 describe('reading checks mirror internal/domain/reading.go', () => {
   it.each([
@@ -128,6 +128,32 @@ describe('reading pad keys', () => {
     expect(type(['1', '2', 'back'])).toBe('1');
     expect(type(['back'])).toBe('');
     expect(type(['x'])).toBe('');
+  });
+});
+
+describe('plain meter text', () => {
+  it.each([
+    '0', '-0', '0.000001', '0.0000001', '-0.00000001234567',
+    '0.00000000000001', '1.000000000001', '999999999999.99', '1000000000000',
+  ])('reopens %s without grouping, padding or scientific notation', (entered) => {
+    const value = Number(entered);
+    const text = readingInputText(value);
+    expect(text).toBe(entered);
+    expect(parseReading(text)).toBe(value);
+  });
+
+  it('preserves a signed tiny target in the label and the editable value', () => {
+    expect(formatNumber(-1e-12)).toBe('-0.000000000001');
+    expect(expectedRange({ value: -1e-12, tolerance: 1e-14, unit: 'VDC' }))
+      .toBe('-0.000000000001 ± 0.00000000000001');
+  });
+
+  it('uses the missing reading symbol for nonfinite values', () => {
+    for (const value of [NaN, Infinity, -Infinity]) {
+      expect(readingInputText(value)).toBe('—');
+      expect(parseReading(readingInputText(value))).toBeNull();
+      expect(adjustReading({ value, unit: 'VDC' }, 1)).toBeNull();
+    }
   });
 });
 
