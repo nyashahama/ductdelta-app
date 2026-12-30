@@ -233,7 +233,25 @@ def run():
     wait_keyboard(True)
     find("Vent clear now and keep a little room for the paxnel")
     geometry("22-regular-resume")
+    body = "Vent clear now and keep a little room for the paxnel"
+    for direction in (1, 0):
+        shell("wm set-user-rotation lock",str(direction))
+        time.sleep(2)
+        shot("23-turn-" + str(direction))
+        print("IME after turn", direction, keyboard_shown(),flush=True)
+    find(body)
+    wait_keyboard(True)
+    shell("input keyevent KEYCODE_MOVE_END")
+    shell("input text", "s")
+    find(body+"s")
     hide()
+    time.sleep(1)
+    for direction in (1,0):
+        shell("wm set-user-rotation lock", str(direction))
+        time.sleep(1)
+        wait_keyboard(False)
+        find(body+"s")
+        shot("24-review-" + str(direction))
     close()
     logs=Path("fixture.log").read_text()
     assert "GET /v1/jobs" in logs and "POST /v1/sync" not in logs
@@ -246,7 +264,7 @@ except Exception:
     shot("failure")
     raise
 finally:
-    print(adb("logcat","-d","DuctCaret:I","*:S").decode(errors="replace")[-5600:],flush=True)
+    shell("wm set-user-rotation free")
     shell("settings put system font_scale 1.0")
     shell("wm size reset")
     shell("wm density reset")
