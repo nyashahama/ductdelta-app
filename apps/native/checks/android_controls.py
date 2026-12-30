@@ -138,9 +138,8 @@ def saved_sync_button(nodes, status, saved, density):
     raise AssertionError("The status and saved time must share a Sync action")
 
 
-def issue_choices(nodes, density):
-    """All three choices must fit at the bottom of the enlarged issue dialog."""
-    names = ("Save for later", "Keep editing", "Discard changes")
+def button_bounds(nodes, names, density):
+    """Map visible labels to their enabled, full-size touch targets."""
     minimum = round(48 * density / 160)
     buttons = {}
     for node in app_nodes(nodes):
@@ -153,6 +152,13 @@ def issue_choices(nodes, density):
             label = child.get("text")
             if label in names:
                 buttons[label] = bounds
+    return buttons
+
+
+def issue_choices(nodes, density):
+    """All three choices must fit at the bottom of the enlarged issue dialog."""
+    names = ("Save for later", "Keep editing", "Discard changes")
+    buttons = button_bounds(nodes, names, density)
     return len(buttons) == len(names) and all(
         buttons[a][3] <= buttons[b][1] for a, b in zip(names, names[1:])
     )
