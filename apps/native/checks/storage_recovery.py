@@ -86,7 +86,7 @@ def run():
     for d in "54.":tap(d)
     find("54.")
     tap("Back")
-    visit()
+    find("Diagnosis")
     editor()
     shell("input text","Vent")
     find("Vent")
