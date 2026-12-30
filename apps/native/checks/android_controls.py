@@ -206,7 +206,7 @@ def issue_choices(nodes, density):
     )
 
 
-def day_rail(nodes, density):
+def day_rail(nodes, density, *, height=None):
     """Check the four actions, work list and pinned visit on a short display."""
     tabs = ("Day", "Library", "Profile", "New job")
     names = (*tabs, "Continue visit", "Choose job", "Open profile")
@@ -241,6 +241,8 @@ def day_rail(nodes, density):
         return False
     minimum = round(48 * density / 160)
     for left, top, right, bottom in buttons.values():
+        if top < 0 or (height is not None and bottom > height):
+            return False
         if min(right - left, bottom - top) < minimum:
             return False
     # At the test's 200% type setting the title itself needs at least 48 dp.

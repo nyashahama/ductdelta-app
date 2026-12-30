@@ -103,6 +103,9 @@ class FieldSelectorTests(unittest.TestCase):
         root.append(fromstring(f"""<node package="{package}" text="Civic Center"
             bounds="[306,72][612,153]"/>"""))
         self.assertTrue(day_rail(list(root), 320))
+        # The previous, taller frame must not pass while wm size is settling.
+        self.assertTrue(day_rail(list(root), 320, height=640))
+        self.assertFalse(day_rail(list(root), 320, height=592))
         root[2].set("selected", "false")
         self.assertFalse(day_rail(list(root), 320))
         root[2].set("selected", "true")

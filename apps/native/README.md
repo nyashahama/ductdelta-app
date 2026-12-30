@@ -228,8 +228,9 @@ beside the work list. The check requires Day to be selected, the other
 three navigation actions to be available and at least 80 dp for scrolling.
 It also checks the full Your day heading, 48 dp touch targets including
 the job picker and profile, and a separate Continue visit action below
-the list.
-It restores the rotation setting before continuing in portrait.
+the list. With three buttons on the side, the tour also checks a window
+24 dp shorter to match the space left by the gesture bar. It restores
+the rotation setting before continuing in portrait.
 
 On the same emulator, after editing the reported symptom, the tour opens
 Leave this issue at 320 × 480 dp with 200% text. Capture 94 shows the
