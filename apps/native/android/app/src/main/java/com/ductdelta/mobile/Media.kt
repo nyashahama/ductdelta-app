@@ -13,6 +13,9 @@ import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -23,8 +26,11 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -503,30 +509,36 @@ fun FieldModel.EvidenceViewer(source: PhotoGallery, close: () -> Unit) {
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
+                val arrows =
+                    IconButtonDefaults.iconButtonColors(
+                        contentColor = White,
+                        disabledContentColor = White.copy(alpha = 0.5f),
+                    )
                 if (selection.entries.size > 1)
-                    TextButton(
+                    IconButton(
                         { current = current.moveFrom(selection, -1) },
+                        Modifier.size(52.dp).semantics { contentDescription = MediaStrings.previous },
                         enabled = selection.index > 0,
+                        colors = arrows,
                     ) {
-                        Copy(
-                            CommonStrings.previous,
-                            if (selection.index > 0) White else Muted,
-                            15,
-                            true,
-                        )
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, Modifier.size(28.dp))
                     }
-                Copy(selection.label, White, 16, true, Modifier.weight(1f))
+                Copy(
+                    selection.label,
+                    White,
+                    16,
+                    true,
+                    Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                    textAlign = TextAlign.Center,
+                )
                 if (selection.entries.size > 1)
-                    TextButton(
+                    IconButton(
                         { current = current.moveFrom(selection, 1) },
+                        Modifier.size(52.dp).semantics { contentDescription = MediaStrings.next },
                         enabled = selection.index < selection.entries.lastIndex,
+                        colors = arrows,
                     ) {
-                        Copy(
-                            CommonStrings.next,
-                            if (selection.index < selection.entries.lastIndex) White else Muted,
-                            15,
-                            true,
-                        )
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(28.dp))
                     }
             }
         }

@@ -747,12 +747,24 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Enter reading"].waitForExistence(timeout: 30))
         tap("View issue photo 1 of 2")
         XCTAssertTrue(app.buttons["Zoom in"].firstMatch.waitForExistence(timeout: 30))
+        let previousPhoto = app.buttons["Previous photo"].firstMatch
+        let nextPhoto = app.buttons["Next photo"].firstMatch
+        for arrow in [previousPhoto, nextPhoto] {
+            XCTAssertTrue(arrow.exists)
+            XCTAssertGreaterThanOrEqual(min(arrow.frame.width, arrow.frame.height), 48)
+        }
+        XCTAssertFalse(previousPhoto.isEnabled)
+        XCTAssertTrue(nextPhoto.isEnabled)
         tap("Next photo")
         XCTAssertTrue(app.staticTexts["Issue photo 2 of 2"].waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Zoom in"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(previousPhoto.isEnabled)
+        XCTAssertFalse(nextPhoto.isEnabled)
         capture("24-evidence")
         tap("Previous photo")
         XCTAssertTrue(app.staticTexts["Issue photo 1 of 2"].waitForExistence(timeout: 30))
+        XCTAssertFalse(previousPhoto.isEnabled)
+        XCTAssertTrue(nextPhoto.isEnabled)
         tap("Done")
         tap("Back")
         tap(currentJobButton)

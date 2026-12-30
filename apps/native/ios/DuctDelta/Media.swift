@@ -3,6 +3,7 @@ import CoreTransferable
 import ImageIO
 import PhotosUI
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 // Decode at display/capture size and apply EXIF orientation (including mirrors)
@@ -523,6 +524,11 @@ struct EvidenceViewer: View {
     let close: () -> Void
     @State private var selected: Int?
 
+    private func move(from index: Int, by offset: Int) {
+        guard (selected ?? source.index) == index, source.entries.indices.contains(index + offset) else { return }
+        selected = index + offset
+    }
+
     var body: some View {
         let index = selected ?? source.index
         let entry = source.entries[index]
@@ -532,7 +538,7 @@ struct EvidenceViewer: View {
             HStack {
                 if source.entries.count > 1 {
                     Button {
-                        selected = index - 1
+                        move(from: index, by: -1)
                     } label: {
                         Image(systemName: "chevron.left").frame(width: 52, height: 52)
                     }
@@ -542,9 +548,12 @@ struct EvidenceViewer: View {
                     source.entries.count > 1
                     ? MediaStrings.title(source.title, index + 1, source.entries.count) : source.title
                 Text(label).font(.headline).frame(maxWidth: .infinity).multilineTextAlignment(.center)
+                    .onChange(of: index) { _, _ in
+                        UIAccessibility.post(notification: .pageScrolled, argument: label)
+                    }
                 if source.entries.count > 1 {
                     Button {
-                        selected = index + 1
+                        move(from: index, by: 1)
                     } label: {
                         Image(systemName: "chevron.right").frame(width: 52, height: 52)
                     }

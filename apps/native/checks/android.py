@@ -783,6 +783,20 @@ def check_microphone_denial():
     assert find("android.widget.EditText").get("text") == "Freezer temperature rising"
 
 
+def check_issue_photo(number, count):
+    nodes = find(f"Issue photo {number} of {count}", snapshot=True)
+    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
+    for label, enabled in [("Previous photo", number > 1), ("Next photo", number < count)]:
+        arrows = [n for n in nodes if n.get("content-desc") == label]
+        assert len(arrows) == 1, label
+        arrow = arrows[0]
+        assert arrow.get("enabled") == str(enabled).lower(), (number, label)
+        if enabled:
+            assert arrow.get("clickable") == "true", label
+        x, y, right, bottom = map(int, re.findall(r"-?\d+", arrow.get("bounds")))
+        assert min(right - x, bottom - y) >= round(48 * density / 160), label
+
+
 def compact_issue_photos():
     import picker
     picker.album(adb,shell)
@@ -803,14 +817,14 @@ def compact_issue_photos():
             shot(f"{51+number}-issue-preview")
             picker.verify_preview(screen,[label,remove,"Start diagnosis"])
         tap("Open Issue photo 3 of 3")
-        find("Issue photo 3 of 3")
+        check_issue_photo(3, 3)
         tap("Zoom in")
         shot("55-issue-zoom")
-        tap("Previous")
-        find("Issue photo 2 of 3")
+        tap("Previous photo")
+        check_issue_photo(2, 3)
         find("Zoom in")
-        tap("Next")
-        find("Issue photo 3 of 3")
+        tap("Next photo")
+        check_issue_photo(3, 3)
         tap("Done")
         tap("Remove photo 3")
         find("Open Issue photo 2 of 2",action=True)
@@ -1015,12 +1029,13 @@ tap("Continue visit",True)
 find("Enter reading",True)
 tap("View issue photo 1 of 2",True)
 find("Zoom in")
-tap("Next")
-find("Issue photo 2 of 2")
+check_issue_photo(1, 2)
+tap("Next photo")
+check_issue_photo(2, 2)
 find("Zoom in")
 shot("24-evidence")
-tap("Previous")
-find("Issue photo 1 of 2")
+tap("Previous photo")
+check_issue_photo(1, 2)
 find("Zoom in")
 tap("Done")
 # Wait until the dialog window has relinquished back handling.
