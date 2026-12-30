@@ -490,7 +490,8 @@ private val viewerProperties = DialogProperties(usePlatformDefaultWidth = false)
 
 @Composable
 fun FieldModel.EvidenceViewer(source: PhotoGallery, close: () -> Unit) {
-    var selection by remember(source) { mutableStateOf(source) }
+    var current by remember(source) { mutableStateOf(source) }
+    val selection = current
     val entry = selection.entries[selection.index]
     FieldDialog(close, properties = viewerProperties) {
         Column(Modifier.fillMaxSize().background(Navy).safeDrawingPadding()) {
@@ -504,7 +505,7 @@ fun FieldModel.EvidenceViewer(source: PhotoGallery, close: () -> Unit) {
             ) {
                 if (selection.entries.size > 1)
                     TextButton(
-                        { selection = selection.copy(index = selection.index - 1) },
+                        { current = current.moveFrom(selection, -1) },
                         enabled = selection.index > 0,
                     ) {
                         Copy(
@@ -517,7 +518,7 @@ fun FieldModel.EvidenceViewer(source: PhotoGallery, close: () -> Unit) {
                 Copy(selection.label, White, 16, true, Modifier.weight(1f))
                 if (selection.entries.size > 1)
                     TextButton(
-                        { selection = selection.copy(index = selection.index + 1) },
+                        { current = current.moveFrom(selection, 1) },
                         enabled = selection.index < selection.entries.lastIndex,
                     ) {
                         Copy(

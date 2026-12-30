@@ -53,6 +53,14 @@ fun Workspace.draftImage(entry: PhotoEntry): ByteArray {
 
 // Snapshot the gallery on tap so a refresh can't renumber or move the current photo.
 data class PhotoGallery(val title: String, val entries: List<PhotoEntry>, val index: Int) {
+    // A second tap can arrive before the buttons recompose. Consume a tap
+    // only on the page that displayed it, even after returning to that index.
+    internal fun moveFrom(displayed: PhotoGallery, offset: Int): PhotoGallery {
+        if (this !== displayed || (offset != -1 && offset != 1)) return this
+        val target = index + offset
+        return if (target in entries.indices) copy(index = target) else this
+    }
+
     val label
         get() = if (entries.size == 1) title else MediaStrings.title(title, index + 1, entries.size)
 
