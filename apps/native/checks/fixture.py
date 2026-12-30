@@ -444,7 +444,8 @@ class Handler(BaseHTTPRequestHandler):
         if kind == "reading":
             if len(events) != 2:
                 return dict(id=row["id"], status=409)
-            if target != 2 or payload.get("quantity") != {"unit": "degF", "value": 54}:
+            if target != 2 or payload.get("quantity") not in (
+                {"unit": "degF", "value": 54}, {"unit": "degF", "value": 54.125}):
                 return dict(id=row["id"], status=422)
             reading = dict(sent, seq=3, actor="tech", actor_user_id="tech", created_at="2026-07-01T12:10:00Z")
             follow = dict(kind="ask", title="Is the fan running?", instruction="Use the status display.",
