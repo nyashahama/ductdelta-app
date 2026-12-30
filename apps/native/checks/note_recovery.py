@@ -47,34 +47,33 @@ def dismiss_input(label="after-rotation"):
     # Observe single-Back failures independently of process stability.
     time.sleep(0.6)
     wait_keyboard(True)
-    shell("input keyevent KEYCODE_BACK")
+    if label[-1] in '2367':
+        # The keyboard-dismiss button on this Pixel 4 in portrait.
+        assert shell("wm size").strip().endswith("720x1280")
+        assert shell("settings get secure navigation_mode").strip() in ("0","null")
+        shell("input tap 211 1231")
+    else:
+        shell("input keyevent KEYCODE_BACK")
     samples=[]
-    for i in range(14):
+    for i in range(25):
         samples.append(keyboard_shown())
-        if len(samples)>3 and not any(samples[-4:]):
+        if len(samples)>6 and not any(samples[-7:]):
             break
         time.sleep(0.17)
     print("Back", label, samples, flush=True)
-    if samples[-1]:
+    if len(samples)<7 or any(samples[-7:]):
         back_issues.append(label)
         visibility(label)
         shot(f"after-back-{label}")
-        shell("input keyevent KEYCODE_BACK")
-        time.sleep(1.5)
-        print("Second Back",label,keyboard_shown(),flush=True)
-        if keyboard_shown():
-            # System UI's three-button keyboard dismiss icon.
-            bars=[n for n in screen().iter("node") if n.get("package")=="com.android.systemui" and n.get("resource-id","").endswith(":id/back")]
-            print("Bar controls",[(n.get("content-desc"),n.get("bounds")) for n in bars],flush=True)
-            if len(bars)==1:
-                tap_node(bars[0])
-    wait_keyboard(False)
+        if label in ("first-0","second-0"):
+            print("IME after attempted dismissal",label,keyboard_shown(),flush=True)
 
 def close_note():
-    if keyboard_shown():
-        dismiss_input()
+    # The dialog must always offer its own exit. Check that it also
+    # dismisses an IME that failed to stay closed after Back.
     tap("Close note")
     find("Diagnosis")
+    wait_keyboard(False)
 
 def run():
     start()
@@ -127,6 +126,7 @@ def run():
             shell("wm set-user-rotation lock 0")
             time.sleep(1)
             find(text)
+            print("Keyboard after two turns",cycle,keyboard_shown(),flush=True)
         close_note()
         if cycle % 2:
             tap("Note")
