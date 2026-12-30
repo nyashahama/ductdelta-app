@@ -226,16 +226,18 @@ def controls(tag,d,review=False):
 
 def with_keyboard():
     # Start in the real note input. A normal bottom-to-top test swipe would hit the keyboard.
+    shell("settings put secure show_ime_with_hard_keyboard 1")
     d,target = near_edge("small")
     tap("Vent")
     wait_keyboard(True)
+    time.sleep(1)
     shot("26-keyboard")
     for attempt in range(12):
         tree = list(screen().iter("node"))
         box=touch_targets(tree,int(160*d),[record]).get(record)
         if box: break
         shell("input swipe 40 420 40 228 910")
-    assert box and keyboard_shown()
+    assert box and box[3] < 860 and keyboard_shown(), box
     assert not files()
     shot("27-typing-record")
     shell("input tap", (box[0]+box[2])//2, (box[1]+box[3])//2)
@@ -243,7 +245,8 @@ def with_keyboard():
     assert len(files()) == 1
     print("Typing then recording, IME", keyboard_shown(), "target",box)
     available = controls("28-keyboard-recording", d)
-    if keyboard_shown():
+    covered = keyboard_shown()
+    if covered:
         shell("input keyevent KEYCODE_BACK")
         wait_keyboard(False)
     find(cancel,True,action=True)
@@ -254,6 +257,7 @@ def with_keyboard():
     assert field.get("class") == "android.widget.EditText"
     shot("29-retained")
     assert available, "Keyboard left too little room for recording controls"
+    assert not covered, "Keyboard stayed up as the hands-free recording began"
 
 
 def run():
