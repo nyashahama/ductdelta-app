@@ -5,6 +5,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -19,12 +20,15 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
@@ -185,6 +189,21 @@ private fun MeterUnits(choices: Map<String, UnitSpec>, unit: String, select: (St
     }
 }
 
+// Fit the labels within the readout before moving any keys. A long quantity
+// or queue count must still wrap at the minimum size instead of losing digits.
+private data class MeterLabelSize(val maxSp: Int, val lines: Int) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(
+        constraints: Constraints,
+        text: AnnotatedString,
+    ): TextUnit {
+        for (size in maxSp downTo 10) {
+            val result = performLayout(constraints, text, size.sp)
+            if (result.lineCount <= lines && !result.hasVisualOverflow) return size.sp
+        }
+        return 9.sp
+    }
+}
+
 @Composable
 internal fun FieldModel.MeterSync(status: MeterStatus, besideScale: Boolean = false) {
     val width = if (besideScale) Modifier.width(84.dp) else Modifier.fillMaxWidth()
@@ -197,15 +216,23 @@ internal fun FieldModel.MeterSync(status: MeterStatus, besideScale: Boolean = fa
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Copy(
-            if (besideScale) status.compact else status.full,
-            if (besideScale) OnSecondary else White,
-            if (besideScale) 12 else 15,
-            true,
-            Modifier.clearAndSetSemantics { contentDescription = status.full },
-            textAlign = TextAlign.Center,
-            lineHeight = if (besideScale) 15 else 21,
-        )
+        val label = Modifier.clearAndSetSemantics { contentDescription = status.full }
+        if (besideScale) {
+            BasicText(
+                status.compact,
+                label,
+                style =
+                    TextStyle(
+                        fontFamily = Face,
+                        fontWeight = FontWeight.SemiBold,
+                        color = OnSecondary,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 15.sp,
+                        letterSpacing = (-0.25).sp,
+                    ),
+                autoSize = MeterLabelSize(maxSp = 12, lines = 3),
+            )
+        } else Copy(status.full, White, 15, true, label, textAlign = TextAlign.Center)
     }
 }
 
@@ -238,14 +265,13 @@ private fun MeterRange(
     val brief = if (above) ReadingStrings.high else ReadingStrings.low
     val size = if (tight) 12.sp else 16.sp
     val style = TextStyle(fontFamily = Face, fontSize = size, fontWeight = FontWeight.SemiBold, color = color)
-    if (tight || (besideSync && density.fontScale <= 1.15f)) {
+    if (tight || besideSync || density.fontScale > 1.15f) {
         val line = if (tight) layout.rangeLine.dp else with(density) { 21.sp.toDp() }
         BasicText(
             range,
-            Modifier.fillMaxWidth().height(line),
+            Modifier.fillMaxWidth().heightIn(min = line).wrapContentHeight(),
             style.copy(color = Sky),
-            maxLines = 1,
-            autoSize = TextAutoSize.StepBased(9.sp, if (tight) size else 15.sp),
+            autoSize = MeterLabelSize(maxSp = if (tight) 12 else 15, lines = 1),
         )
     } else Copy(range, Sky, 15)
     val measure = rememberTextMeasurer()

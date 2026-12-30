@@ -19,8 +19,8 @@ internal class MeterLayout(height: Float, fontScale: Float, width: Float = 0f) {
     // Restore the full readout before opening up the gaps. The separate
     // 56 dp toolbar is the last thing to return, once Save still fits.
     val shortDisplay = height < 565f
-    private val narrowGaps = height < 600f
     val inlineBack = height < 660f
+    private val narrowGaps = height < 600f || (inlineBack && fontScale > 1.2f)
     val compact = height < 725f || fontScale > 1.2f
     val titleLines = if (narrowGaps && fontScale <= 1.2f) 1 else 2
     val sectionGap = if (spread) 8 else if (narrowGaps) 3 else 7
