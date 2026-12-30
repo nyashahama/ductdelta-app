@@ -2783,7 +2783,10 @@ submission of impossible dates. Check for a past date in company time on
 the phone and on the server. A date is still valid today. Flag an overdue
 update on both the job and plan if either clock says the date has passed.
 Keep the old date and action for correction. Do not offer the customer
-message until an active owner and a current date are confirmed.
+message until an active owner and a current date are confirmed. On both native
+apps the office must explicitly report that the plan is not overdue. If the
+date or its status is missing or malformed, keep the plan visible with a
+warning, withhold the customer preview and leave the clipboard untouched.
 
 Show the current owner and customer update first. While the phone checks
 the office plan, identify the check and keep any previous customer promise

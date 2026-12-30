@@ -17,7 +17,7 @@ final class UnitlessPlanTests: XCTestCase {
         let api = ServiceStub()
         let work = try api.restore()
         let model = FieldModel(workspace: work, specs: [:])
-        let pending = body.adding(["job_id": id, "owner_active": true, "owner_name": "Alex"])
+        let pending = body.adding(["job_id": id, "owner_active": true, "overdue": false, "owner_name": "Alex"])
         var current = job
         api.request = { [self] path, _ in path == route.path ? ["job": current, "pending": pending] : current }
         let link = "ductdelta://job/" + id + "/follow-up"

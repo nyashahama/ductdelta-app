@@ -5,6 +5,7 @@ object PlanStrings {
     const val pastDue = "The office marked this update overdue. Choose a later date."
     const val saved = "Saved follow-up"
     const val overdue = "Customer update overdue"
+    const val unverifiedDate = "Couldn’t verify the update date. Refresh before sharing."
     const val chooseOwner = "Choose a new owner."
     const val customerUpdate = "Customer update"
     const val reviewSharing = "Review before sharing. Copying sends nothing."

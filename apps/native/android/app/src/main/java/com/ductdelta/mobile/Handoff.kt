@@ -106,15 +106,16 @@ fun FieldModel.HandoffText(text: String, target: CopyTarget) {
 fun FieldModel.PlanSummary(state: Record) {
     val plan = state.obj("pending")
     val date = plan.str("update_by")
+    val today = companyDay()
     val asset = if (route.page == Page.PLAN) route.context else record.str("asset_id")
     val context = LocalContext.current
     Panel(Sky) {
         Kicker(PlanStrings.saved)
         val result = outcomes.toMap()[plan.str("result")].orEmpty()
         Copy(joined(plan.str("owner_name"), PlanStrings.updateBy(date)), Ink, 16, true)
-        if (plan.flag("overdue") || date < companyDay()) Alert(PlanStrings.overdue)
+        savedDateWarning(plan, today)?.let { Alert(it) }
         if (!plan.flag("owner_active")) Alert(PlanStrings.chooseOwner)
-        val update = customerUpdate(state, route.id, asset, companyDay())
+        val update = customerUpdate(state, route.id, asset, today)
         if (
             !workspace.offline &&
                 !state.flag("blocked") &&

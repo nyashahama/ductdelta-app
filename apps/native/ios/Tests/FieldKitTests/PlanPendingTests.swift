@@ -8,7 +8,7 @@ final class PlanPendingTests: XCTestCase {
     ]
     private let visit: Record = ["id": "visit", "job_id": "work", "status": "active"]
     private let plan: Record = [
-        "job_id": "work", "owner_id": "tech", "owner_active": true, "owner_name": "Alex",
+        "job_id": "work", "owner_id": "tech", "owner_active": true, "overdue": false, "owner_name": "Alex",
         "result": "awaiting_part", "summary": "Part ordered", "next_action": "Check delivery",
         "update_by": "2099-01-01",
     ]

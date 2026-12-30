@@ -3,6 +3,7 @@ enum PlanStrings {
     static let pastDue = "The office marked this update overdue. Choose a later date."
     static let saved = "Saved follow-up"
     static let overdue = "Customer update overdue"
+    static let unverifiedDate = "Couldn’t verify the update date. Refresh before sharing."
     static let chooseOwner = "Choose a new owner."
     static let customerUpdate = "Customer update"
     static let reviewSharing = "Review before sharing. Copying sends nothing."
