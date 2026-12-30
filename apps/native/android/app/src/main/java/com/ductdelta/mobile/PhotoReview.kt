@@ -7,9 +7,10 @@ sealed interface PhotoPurpose {
 
     data object Nameplate : PhotoPurpose
 
-    data object VisitNote : PhotoPurpose
+    data class Visit(val source: VisitCapture) : PhotoPurpose
 
-    data class Inspect(val seq: Int) : PhotoPurpose
+    val isVisitNote: Boolean
+        get() = this is Visit && source.seq == null
 }
 
 data class PhotoScope(val epoch: Long, val route: Route, val purpose: PhotoPurpose) {
@@ -18,9 +19,38 @@ data class PhotoScope(val epoch: Long, val route: Route, val purpose: PhotoPurpo
             when (purpose) {
                 PhotoPurpose.Issue -> route.page == Page.START
                 PhotoPurpose.Nameplate -> route.page == Page.IDENTIFY
-                PhotoPurpose.VisitNote -> route.page == Page.VISIT
-                is PhotoPurpose.Inspect -> route.page == Page.VISIT && purpose.seq > 0
+                is PhotoPurpose.Visit ->
+                    route.page == Page.VISIT &&
+                        epoch == purpose.source.visit.epoch &&
+                        route.id == purpose.source.visit.id &&
+                        route.context == purpose.source.visit.job &&
+                        (purpose.source.seq == null || purpose.source.seq > 0)
             }
+
+    // The picker outlives its launching control. Rebuild its destination
+    // from current permissions, even for visits without a unit snapshot.
+    fun currentDestination(
+        job: Record,
+        session: Record,
+        user: String,
+        queue: List<Record>,
+    ): VisitCapture? {
+        val source = (purpose as? PhotoPurpose.Visit)?.source ?: return null
+        val target = visitTools(route, job, session, user, queue, epoch) ?: return null
+        val seq = source.seq
+        if (seq != null) {
+            val card = currentCard(session)
+            if (
+                job.obj("session").str("status") != "active" ||
+                    session.str("status") != "active" ||
+                    missingStep(session) ||
+                    card?.int("seq") != seq ||
+                    card.str("kind") != "inspect"
+            )
+                return null
+        }
+        return visitCapture(target, session, seq)
+    }
 }
 
 /** One in-memory capture, from launching the picker through saving the preview. */
@@ -54,14 +84,10 @@ private constructor(val token: UUID?, val scope: PhotoScope?, private val bytes:
     }
 
     /** Check the current card again on every retry. Discard only after a successful local write. */
-    fun bytesForUse(token: UUID, scope: PhotoScope, card: Record? = null): ByteArray? {
+    fun bytesForUse(token: UUID, scope: PhotoScope, current: VisitCapture? = null): ByteArray? {
         if (!matches(token, scope)) return null
         val purpose = scope.purpose
-        if (
-            purpose is PhotoPurpose.Inspect &&
-                (card?.str("kind") != "inspect" || card.int("seq") != purpose.seq)
-        )
-            return null
+        if (purpose is PhotoPurpose.Visit && purpose.source != current) return null
         return preview
     }
 

@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
 
-class RecordingTests {
+class VisitCaptureTests {
     private val route = Route(Page.VISIT, "v", "job")
     private val bytes = byteArrayOf(1, 3, 5)
     private val fields = mapOf("note" to "Check again", "answer-2" to "Typed separately")
@@ -21,7 +21,7 @@ class RecordingTests {
             "session" to active,
         )
 
-    private fun visit(id: String = "step"): Record {
+    private fun visit(id: String = "step", inspection: Boolean = false): Record {
         val card =
             obj(
                 "kind" to "ask",
@@ -30,6 +30,13 @@ class RecordingTests {
                 "choices" to JSONArray(listOf("Yes", "No")),
                 "citations" to JSONArray(),
             )
+        if (inspection) {
+            val citation =
+                obj("source" to "page", "id" to "manual", "claim" to "Fan control", "verified" to true)
+            card.put("kind", "inspect")
+            card.remove("choices")
+            card.put("citations", JSONArray(listOf(citation)))
+        }
         val checks =
             obj("evidence_reviewed" to true, "unverified_claims" to false, "escalation" to false)
         val payload =
@@ -40,16 +47,20 @@ class RecordingTests {
         return Record(active.toString()).put("events", JSONArray(listOf(symptom, step)))
     }
 
-    private fun ready(api: ServiceStub = ServiceStub(), id: String = "step"): Workspace =
+    private fun ready(
+        api: ServiceStub = ServiceStub(),
+        id: String = "step",
+        inspection: Boolean = false,
+    ): Workspace =
         api.restore().apply {
-            store(route.path, visit(id))
+            store(route.path, visit(id, inspection))
             store("/jobs/job", job)
             saveDraft(route.draft, Record(fields))
         }
 
     private fun take(epoch: Long, seq: Int? = 2) =
         requireNotNull(
-            recording(visitTools(route, job, visit(), "tech", emptyList(), epoch), visit(), seq)
+            visitCapture(visitTools(route, job, visit(), "tech", emptyList(), epoch), visit(), seq)
         )
 
     @Test
@@ -57,7 +68,7 @@ class RecordingTests {
         val shown = visit()
         shown.rows("events")[1].put("pending", true)
         val target = visitTools(route, job, shown, "tech", emptyList(), 1)
-        assertNull(recording(target, shown, 2))
+        assertNull(visitCapture(target, shown, 2))
         val entry = StepEntry(route, 1, shown, 2)
         assertNull(entry.response(StepEntry.Choice("Yes"), visit(), fields, emptyMap()))
     }
@@ -122,5 +133,59 @@ class RecordingTests {
             work.commitRecording(answer, route, job, fields, bytes, 900)
         }
         assertEquals(listOf(stop.id), work.queue.map { it.id })
+    }
+
+    @Test
+    fun inspectionRequiresTheSameDeliveredStepAndAValidCheck() {
+        val tools = VisitTools(route.id, route.context, "unit", 1)
+        val source = requireNotNull(visitCapture(tools, visit(inspection = true), 2))
+        val scope = PhotoScope(1, route, PhotoPurpose.Visit(source))
+        assertEquals(source, scope.currentDestination(job, visit(inspection = true), "tech", emptyList()))
+        val changed = visit("different", inspection = true)
+        assertNotEquals(source, scope.currentDestination(job, changed, "tech", emptyList()))
+        assertNull(scope.currentDestination(job, visit(inspection = true), "other", emptyList()))
+        val pending = visit(inspection = true)
+        pending.rows("events")[1].put("pending", true)
+        assertNull(scope.currentDestination(job, pending, "tech", emptyList()))
+        assertNull(scope.currentDestination(job, visit(), "tech", emptyList()))
+    }
+
+    @Test
+    fun photoCannotFollowTheVisitToADifferentUnit() {
+        val api = ServiceStub()
+        val work = ready(api)
+        val source = take(work.epoch, null)
+        val scope = PhotoScope(work.epoch, route, PhotoPurpose.Visit(source))
+        val capture = PhotoReview().begin(scope)
+        val review = capture.complete(requireNotNull(capture.token), scope, bytes)
+        assertEquals(source, scope.currentDestination(job, visit("next"), "tech", emptyList()))
+        val unit = obj("asset_id" to "other", "asset" to obj("id" to "other"), "version" to 2)
+        work.store("/jobs/job", job.adding(unit))
+        assertThrows(ServiceError::class.java) {
+            work.commitPhoto(review, route, fields, fields["note"])
+        }
+        assertTrue(work.queue.isEmpty())
+        assertFalse(api.storage.records.keys.any { "\nfiles\n" in it })
+        assertEquals(fields["note"], work.drafts.obj(route.draft).str("note"))
+        assertArrayEquals(bytes, review.preview)
+    }
+
+    @Test
+    fun inspectionCannotAnswerAfterTheVisitConcludes() {
+        val work = ready(inspection = true)
+        val tools = VisitTools(route.id, route.context, "unit", work.epoch)
+        val source = requireNotNull(visitCapture(tools, visit(inspection = true), 2))
+        val scope = PhotoScope(work.epoch, route, PhotoPurpose.Visit(source))
+        val capture = PhotoReview().begin(scope)
+        val review = capture.complete(requireNotNull(capture.token), scope, bytes)
+        assertEquals("inspect", currentCard(visit(inspection = true))?.str("kind"))
+        work.store(route.path, visit(inspection = true).put("status", "concluded"))
+        assertThrows(ServiceError::class.java) { work.commitPhoto(review, route, fields) }
+        assertTrue(work.queue.isEmpty())
+        assertEquals(fields["answer-2"], work.drafts.obj(route.draft).str("answer-2"))
+        work.store(route.path, visit(inspection = true))
+        val row = requireNotNull(work.commitPhoto(review, route, fields).row)
+        assertEquals(2, row.obj("body").obj("payload").int("for_card_seq"))
+        assertArrayEquals(bytes, work.capture(row))
     }
 }

@@ -84,8 +84,19 @@ internal suspend fun manualReport(field: Workspace, asset: String) {
     val symptom = "Outdoor fan will not start. No cooling."
     create(second, symptom)
     val visit = field.beginDiagnosis(diagnosisRequest(second, asset, symptom, emptyList(), obj()))
-    field.attach(visit, photo, "photo", obj("caption" to "Synthetic display"))
-    val eventID = field.queue.first().obj("body").id
+    val screen = Route(Page.VISIT, visit, second)
+    val order = field.get("/jobs/$second")
+    val log = field.get(screen.path)
+    val tools = visitTools(screen, order, log, field.profile.obj("user").id, field.queue, field.epoch)
+    val source = requireNotNull(visitCapture(tools, log))
+    val scope = PhotoScope(field.epoch, screen, PhotoPurpose.Visit(source))
+    val picking = PhotoReview().begin(scope)
+    val review = picking.complete(requireNotNull(picking.token), scope, photo)
+    val fields = mapOf("note" to "Synthetic display")
+    field.saveDraft(screen.draft, Record(fields))
+    val saved = field.commitPhoto(review, screen, fields, fields["note"])
+    val eventID = requireNotNull(saved.row).obj("body").id
+    assertEquals(eventID, field.queue.first().obj("body").id)
     field.sync()
     assertTrue(
         field.queue.firstOrNull()?.str("error") ?: "Missing photo response",
