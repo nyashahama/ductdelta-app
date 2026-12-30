@@ -12,7 +12,10 @@ source paths, schema and web checks describe the earlier client.
 Use the same rounded mark and visual size in the phone headers. Keep the
 system launcher artwork separate. On sign-in explain that a six-digit code
 comes by email. On a 375 × 667 point iPhone at standard text size, fit help
-and Data & privacy below the primary action without scrolling.
+and Data & privacy below the primary action without scrolling. On Android
+measure the email form and both help actions inside the system bars before
+sizing the photo. Omit the photo if it would clip a control. Keep the
+editor mounted while the keyboard opens and closes.
 
 ### English messages
 
