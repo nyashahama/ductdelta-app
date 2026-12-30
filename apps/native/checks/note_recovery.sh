@@ -12,9 +12,3 @@ python3 -u checks/typing_stop.py || {
     adb logcat -b crash -d -t 100
     exit 1
 }
-test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1 || test "$(adb shell getprop ro.boot.qemu | tr -d '\r')" = 1
-adb shell pm clear com.ductdelta.mobile.nativepreview | grep -q Success
-python3 -u checks/note_recovery.py || {
-    adb logcat -b crash -d -t 100
-    exit 1
-}

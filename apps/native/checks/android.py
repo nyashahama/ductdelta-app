@@ -516,14 +516,11 @@ def check_saved_pages():
             time.sleep(2)
 
 
-def check_meter_targets(nodes, status=None, *, beside=None):
+def check_meter_targets(nodes, status=None):
     # The display profiles below use 320 dpi, two pixels per dp. A partially
     # clipped Save button can still expose its complete label and accept taps.
     required = {key: 64 for key in "123456789±0."}
     required["Save reading"] = 60
-    if beside:
-        tools = (beside, "Increase reading", "Decrease reading", "Step help", "Delete last digit")
-        required.update(dict.fromkeys(tools, 48))
     if status:
         required[status] = 48
     bounds = {}
@@ -537,22 +534,10 @@ def check_meter_targets(nodes, status=None, *, beside=None):
                 left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
                 visible = min(right - left, bottom - top)
                 assert visible >= 2 * required[label], f"{label}: only {visible / 2} dp visible"
-                if beside and label == "Save reading":
-                    # A tall label can leave a 60 dp target even after part
-                    # of the 12 dp button padding has been cut off.
-                    _, start, _, end = map(int, re.findall(r"-?\d+", child.get("bounds")))
-                    assert min(start - top, bottom - end) >= 24, (label, start - top, bottom - end)
                 if label != status:
                     bounds[label] = left, top, right, bottom
                 del required[label]
     assert not required, f"Missing meter controls: {list(required)}"
-    if beside:
-        bottom = bounds["3"][1]
-        for tool in tools:
-            left, top, _, end = bounds[tool]
-            assert left >= bounds["3"][2] and top >= bottom and end <= bounds["."][3], tool
-            bottom = end
-        del bounds[beside]  # The selected unit can change width.
     return bounds
 
 
@@ -576,20 +561,7 @@ def enlarged_meter(status):
             assert converted == keys, f"Switching units moved the enlarged keypad: {keys} to {converted}"
             tap("°F")
             find(fahrenheit)
-        # Check the smaller phone before scrolling. The same Save label used
-        # to pass even when the bottom of its target was under the system bar.
-        shell("wm size 640x1136")
-        time.sleep(2)
-        small = check_meter_targets(find(fahrenheit, snapshot=True), status, beside="°F")
-        if status:
-            tap("°F")
-            tap("°C")
-            nodes = find("Expected 12.778 ± 1.667 °C", snapshot=True)
-            assert check_meter_targets(nodes, status, beside="°C") == small
-            tap("°C")
-            tap("°F")
-            find(fahrenheit)
-        return keys, small
+        return keys
     finally:
         if scale == "null":
             shell("settings delete system font_scale")

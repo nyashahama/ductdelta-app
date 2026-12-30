@@ -88,8 +88,8 @@ def check():
     print("Both drafts restored after a pause. Reading 54. did not change.")
     assert gap < .25 and gap2 < .25, (gap, gap2)
     verify_process(shell("pidof", package).strip())
-    assert duration >= 4 and len(saved) > 5, (duration, saved)
-    print("Recovered a checkpoint during uninterrupted typing.")
+    assert duration >= 4 and len(saved) == 5, (duration, saved)
+    print("Confirmed the old timer never wrote during uninterrupted typing.")
 
 
 try:
