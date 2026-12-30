@@ -1,6 +1,17 @@
 import AVFoundation
 import SwiftUI
 
+/// The same warning can follow two different takes. Reveal each one just once.
+struct VoiceNotice: PreferenceKey, Equatable {
+    let take: UUID
+    let message: String
+    static let defaultValue: VoiceNotice? = nil
+
+    static func reduce(value: inout VoiceNotice?, nextValue: () -> VoiceNotice?) {
+        value = nextValue() ?? value
+    }
+}
+
 struct Voice: View {
     let purpose: VoicePurpose
     let send: (Data, Int) -> Void
@@ -12,7 +23,7 @@ struct Voice: View {
     @State private var timer: Task<Void, Never>?
     @State private var permission: Task<Void, Never>?
     @State private var denied = false
-    @State private var failure = ""
+    @State private var failure: VoiceNotice?
     @State private var review: Data?
     @State private var duration = 0
     @State private var elapsed = 0
@@ -79,12 +90,16 @@ struct Voice: View {
                 }
                 if audio != nil {
                     copy(VoiceStrings.recording(purpose.name, elapsed, label), .ink, 16, true)
-                } else if take == nil && failure.isEmpty {
+                } else if take == nil && failure == nil {
                     copy(purpose.hint, .muted, 15)
                 }
                 if take != nil { action(VoiceStrings.cancel, primary: false) { finish(.cancel) } }
             }
-            if !failure.isEmpty { warning(failure) }
+            if let failure {
+                warning(failure.message)
+                    .id(failure.take)
+                    .preference(key: VoiceNotice.self, value: failure)
+            }
         }
         .onChange(of: phase) { _, value in
             if value == .background || (value != .active && (audio != nil || isHolding)) {
@@ -137,7 +152,7 @@ struct Voice: View {
 
     private func begin(_ held: Bool) {
         guard phase == .active, take == nil else { return }
-        failure = ""
+        failure = nil
         let id = gate.begin(held: held)
         take = id
         permission = Task { @MainActor in
@@ -195,7 +210,7 @@ struct Voice: View {
             try? AVAudioSession.sharedInstance().setActive(false)
             try? FileManager.default.removeItem(at: url)
             finish(.cancel)
-            failure = VoiceStrings.noMicrophone
+            failure = VoiceNotice(take: id, message: VoiceStrings.noMicrophone)
         }
     }
 
@@ -222,12 +237,12 @@ struct Voice: View {
         switch result {
         case .discard: return
         case .interrupted:
-            failure = VoiceStrings.interrupted
+            failure = VoiceNotice(take: id, message: VoiceStrings.interrupted)
             return
         case .review, .submit: break
         }
         guard seconds >= 0.5, seconds <= 60, let bytes = try? Data(contentsOf: recorder.url), !bytes.isEmpty else {
-            failure = VoiceStrings.tooShort
+            failure = VoiceNotice(take: id, message: VoiceStrings.tooShort)
             return
         }
         let ms = Int(seconds * 1000)
