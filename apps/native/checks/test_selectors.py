@@ -32,6 +32,40 @@ class FieldSelectorTests(unittest.TestCase):
                 wait_for_clipboard(lambda cmd: "36" if cmd.startswith("getprop") else blocked, lambda _: None)
         wait_for_clipboard(lambda cmd: "26" if cmd.startswith("getprop") else self.fail(cmd), self.fail)
 
+    def test_report_copy_needs_the_entire_button_before_capture(self):
+        from android_controls import reveal_copy_action
+
+        def frame(height):
+            return [fromstring(f"""<node package="{package}" clickable="true" enabled="true"
+                bounds="[105,{2148 - height}][975,2148]"><node text="{label}"/></node>""")]
+
+        def shell(command, *args):
+            if command == "wm density":
+                return "Physical density: 320\nOverride density: 440"
+            if command == "wm size":
+                return "Physical size: 720x1280\nOverride size: 1080x2280"
+            self.assertEqual(command, "input swipe")
+            swipes.append(args)
+
+        for label, dp, full, clipped in [
+            ("Copy customer update", 60, 165, 82),
+            ("Copy customer update", 60, 165, 87),
+            ("Copy customer update", 60, 165, 164),
+            ("Copy office notes", 50, 138, 137),
+        ]:
+            with self.subTest(label=label, clipped=clipped):
+                swipes = []
+                visible = frame(full)
+                frames = iter([frame(clipped), visible])
+                result = reveal_copy_action(lambda *a, **kw: next(frames), shell, label, dp)
+                self.assertIs(result, visible)
+                self.assertEqual(swipes, [(540, 1710, 540, 1140, 650)])
+                swipes.clear()
+                reveal_copy_action(lambda *a, **kw: visible, shell, label, dp)
+                self.assertFalse(swipes)
+                with self.assertRaisesRegex(AssertionError, label):
+                    reveal_copy_action(lambda *a, **kw: frame(clipped), shell, label, dp)
+
     def test_issue_dialog_keeps_both_safe_choices_before_discard(self):
         from android_controls import issue_choices
         root = fromstring("<node/>")
