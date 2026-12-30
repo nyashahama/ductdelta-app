@@ -871,6 +871,98 @@ final class FieldUITests: XCTestCase {
     }
 
     @MainActor
+    func testUnwritableVisit() async throws {
+        continueAfterFailure = false
+        app.launch()
+        XCTAssertTrue(app.buttons["Send code"].firstMatch.waitForExistence(timeout: 30))
+        type("email", "alex@example.test")
+        tap("Send code")
+        let code = app.textFields["code"].firstMatch
+        focus(code, "Email code")
+        code.typeText("123456")
+        let retry = "Retry saving draft"
+        let warning = "Couldn't save this draft. Free some space and try again."
+        func openVisit() {
+            XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
+            tap("Continue visit")
+            XCTAssertTrue(app.buttons["Enter reading"].firstMatch.waitForExistence(timeout: 30))
+        }
+        func expectNote(_ text: String, line: UInt = #line) {
+            let match = NSPredicate(format: "identifier == %@ AND value == %@", "visit-note-input", text)
+            let field = app.descendants(matching: .any).matching(match).firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 30), "Expected " + text, line: line)
+        }
+        func edit() -> XCUIElement {
+            tap("Note")
+            let field = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
+            ready(field, "Observation")
+            XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 10))
+            return field
+        }
+        func expectRetry() {
+            XCTAssertTrue(app.buttons[retry].firstMatch.waitForExistence(timeout: 15))
+            ready(app.buttons[retry].firstMatch, retry)
+        }
+        openVisit()
+        edit().typeText("Vent")
+        expectNote("Vent")
+        tap("Close note")
+        let editor = edit()
+        expectNote("Vent")
+        try await fixture("/__field/hold-write", ["held": true])
+        editor.typeText(" clear")
+        expectNote("Vent clear")
+        XCTAssertTrue(app.staticTexts[warning].firstMatch.waitForExistence(timeout: 15))
+        capture("01-draft-keyboard")
+        tap("Hide keyboard")
+        expectRetry()
+        capture("02-no-space")
+        tap(retry)
+        expectNote("Vent clear")
+        expectRetry()
+        tap("Close note")
+        expectRetry()
+        capture("03-visit-warning")
+        tap("Back")
+        XCTAssertTrue(app.alerts["Draft not saved"].firstMatch.waitForExistence(timeout: 15))
+        capture("04-draft-choice")
+        tap("Keep editing")
+        _ = edit()
+        expectNote("Vent clear")
+        tap("Hide keyboard")
+        expectRetry()
+        try await fixture("/__field/restore-write", ["restored": true])
+        tap(retry)
+        ready(app.buttons["visit-note-save"].firstMatch, "Save note")
+        expectNote("Vent clear")
+        capture("05-local-retry")
+        tap("Close note")
+        app.terminate()
+        app.launch()
+        openVisit()
+        let fresh = edit()
+        expectNote("Vent clear")
+        try await fixture("/__field/hold-write", ["held": true])
+        fresh.typeText(" later")
+        expectNote("Vent clear later")
+        tap("Hide keyboard")
+        expectRetry()
+        tap("Close note")
+        expectRetry()
+        tap("Back")
+        tap("Leave without saving")
+        XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
+        try await fixture("/__field/restore-write", ["restored": true])
+        app.terminate()
+        app.launch()
+        openVisit()
+        _ = edit()
+        expectNote("Vent clear")
+        tap("Hide keyboard")
+        capture("06-earlier-copy")
+    }
+
+    @MainActor
     func testFieldScreens() async throws {
         continueAfterFailure = false
         app.resetAuthorizationStatus(for: .microphone)
