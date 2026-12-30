@@ -4,10 +4,14 @@ test "$GITHUB_ACTIONS" = true
 cd apps/native
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 result=0
-for trial in ohm temperature; do
+if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') = 35 ]]; then
+    adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural
+    test "$(adb shell settings get secure navigation_mode | tr -d '\r')" = 2
+fi
+for trial in ohm temperature pressure; do
     fixture=fixture
-    if [ "$trial" = ohm ]; then fixture=meter_example; fi
-    python3 checks/"$fixture".py > "$fixture".log 2>&1 &
+    if [ "$trial" != temperature ]; then fixture=meter_example; fi
+    python3 checks/"$fixture".py "$trial" > "$fixture".log 2>&1 &
     server=$!
     trap 'kill "$server" || true' EXIT
     if ! python3 -u checks/short_meter.py "$trial"; then result=1; fi

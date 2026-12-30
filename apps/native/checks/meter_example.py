@@ -1,6 +1,7 @@
 """Run a separate sample visit to check the upper limit on the meter."""
 from http.server import ThreadingHTTPServer
 import fixture
+import sys
 
 
 def make_server(port=8787):
@@ -11,6 +12,12 @@ def make_server(port=8787):
         safety=["Use the sample display only."],
     )
     fixture.card["citations"][0]["claim"] = "Displayed resistance range"
+    if "pressure" in sys.argv:
+        fixture.card.update(
+            title="Check the displayed differential pressure",
+            expected={"value": 0.5, "unit": "inWC", "tolerance": 0.1},
+        )
+        fixture.card["citations"][0]["claim"] = "Displayed pressure range"
     assert fixture.events[1]["payload"]["card"] == fixture.card
     return ThreadingHTTPServer(("127.0.0.1", port), fixture.Handler)
 

@@ -11,11 +11,14 @@ sdk = int(shell("getprop ro.build.version.sdk"))
 assert sdk in (26, 30, 35, 36)
 assert package == "com.ductdelta.mobile.nativepreview"
 activity = package + "/com.ductdelta.mobile.MainActivity"
-assert sys.argv[1] in ("ohm", "temperature")
+assert sys.argv[1] in ("ohm", "temperature", "pressure")
 temperature = sys.argv[1] == "temperature"
+pressure = sys.argv[1] == "pressure"
 label = "°F" if temperature else "Ω"
 text = "54" if temperature else "9000000.13000001"
 expected = "Expected 55 ± 3 °F" if temperature else "Expected 9000000.01 ± 0.12 Ω"
+if pressure:
+    label, text, expected = "in. WC", "0.56", "Expected 0.5 ± 0.1 in. WC"
 status = "Offline · Viewing saved work"
 prefix = sys.argv[1] + "-"
 
@@ -53,11 +56,16 @@ def capture(name, offline, *, raw=text, unit=label, target=expected):
     shot(prefix + name)
     (out / (prefix + name + ".xml")).write_bytes(adb("exec-out", "cat", "/sdcard/field.xml"))
     assert (status in words) == offline and raw in words and raw + " " + unit in words
-    if not temperature:
+    if not (temperature or pressure):
         verdict = "Less than 0.001 Ω above range" if raw == text else "Within range"
         assert any(verdict.lower() in w.lower() for w in words)
-    keys = check_meter_targets(nodes, status if offline else None, beside=unit if temperature else None)
+    keys = check_meter_targets(nodes, status if offline else None, beside=unit if temperature or pressure else None)
     print(name, "Save", keys["Save reading"], "Key", keys["1"])
+    left, y, right, bottom = keys["Save reading"]
+    values = [list(map(int, re.findall(r"-?\d+", n.get("bounds")))) for n in app_nodes(nodes)]
+    end = min(b for x, t, r, b in values if x == 0 and r == 640 and b >= bottom)
+    print(name, "Bottom clearance", (end - bottom) / 2, "dp")
+    assert bottom + 6 <= end, (keys["Save reading"], end)
     return keys
 
 
@@ -86,6 +94,15 @@ def check():
         find("55")
         tap("Decrease reading")
         find("54")
+    elif pressure:
+        tap(label)
+        find("Pa")
+        shot(prefix + "03-menu")
+        tap("Pa")
+        assert capture("04-pascal", True, unit="Pa", target="Expected 124.544 ± 24.909 Pa") == assigned
+        tap("Pa")
+        tap(label)
+        find(expected)
     else:
         tap("Delete last digit")
         assert capture("04-deleted", True, raw=text[:-1]) == assigned
