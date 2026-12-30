@@ -36,18 +36,13 @@ if [[ $(uname -m) == x86_64 ]]; then
   walkthrough_seconds=2400
 fi
 echo "Simulator ready for the field walkthrough"
-python3 ../checks/ios_storage.py "$device" > ../fixture.log 2>&1 &
+python3 ../checks/device_fixture.py > ../fixture.log 2>&1 &
 server=$!
 trap 'kill "$server" || true; cat ../fixture.log' EXIT
 xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath build/DerivedData -resultBundlePath build/Field.xcresult \
   -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance "$walkthrough_seconds" \
-  -only-testing:FieldUITests/FieldUITests/testSlideOffVoice test
+  -only-testing:FieldUITests/FieldUITests/testContinueLongNote test
 grep -F "GET /v1/jobs" ../fixture.log
 if grep -F 'POST /v1/sync' ../fixture.log; then exit 1; fi
-test "$(grep -c 'Voice temporary files 0' ../fixture.log)" = '2'
-test "$(grep -c 'DDPanel gesture' ../fixture.log)" = '2'
-test -s build/screens/pressed.png
-test -s build/screens/off-target.png
-if grep -E '(POST|PUT|PATCH) .*[/](events|transcrib|recordings|uploads|attac)' ../fixture.log; then exit 1; fi
-echo "Verified a held recording, sliding off and scrolling. No audio sent."
+echo "Verified exact continuation of a long note at the largest text size."

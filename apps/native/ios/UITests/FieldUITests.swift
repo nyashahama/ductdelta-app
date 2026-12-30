@@ -892,83 +892,101 @@ final class FieldUITests: XCTestCase {
     }
 
     @MainActor
-    func testSlideOffVoice() async throws {
+    func testContinueLongNote() throws {
         continueAfterFailure = false
         app.launch()
         XCTAssertTrue(app.buttons["Send code"].firstMatch.waitForExistence(timeout: 30))
-        app.terminate()
-        try await fixture("/__field/allow-preview-microphone", ["granted": true])
-        app.launchArguments = [
-            "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.extraExtraExtraLarge.rawValue,
-        ]
-        app.launch()
         type("email", "alex@example.test")
         tap("Send code")
         let code = app.textFields["code"].firstMatch
         focus(code, "Email code")
         code.typeText("123456")
         XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
+        let field = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
+        let hide = app.buttons["Hide keyboard"].firstMatch
+        let close = app.buttons["Close note"].firstMatch
+        let save = app.buttons["visit-note-save"].firstMatch
+        let keyboard = app.keyboards.firstMatch
+        let info = app.staticTexts["Closing keeps this draft on your phone. Saved notes go in your team’s visit log."].firstMatch
+        var problems = [String]()
+        func expectNote(_ text: String, _ stage: String, line: UInt = #line) {
+            let match = NSPredicate(format: "identifier == %@ AND value == %@", "visit-note-input", text)
+            if !app.descendants(matching: .any).matching(match).firstMatch.waitForExistence(timeout: 20) {
+                capture("wrong-" + stage)
+                print("DDPanel unexpected value", stage, field.value as? String ?? "none", "expected", text)
+                XCTFail("Expected draft " + text, line: line)
+            }
+        }
+        func keyboardUp() {
+            XCTAssertTrue(hide.waitForExistence(timeout: 15))
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 15))
+        }
+        func inspect(_ stage: String) {
+            keyboardUp()
+            XCTAssertTrue(save.waitForExistence(timeout: 10))
+            capture(stage)
+            let edge = keyboard.frame.minY
+            print("DDPanel", stage, field.frame, "save", save.frame, "keyboard", edge)
+            for item in [hide, close, save] {
+                if !item.isHittable || item.frame.height < 44 || item.frame.maxY > edge + 0.5 {
+                    problems.append(stage + " " + item.label + " clipped")
+                }
+            }
+            if stage != "01-typed" {
+                let heading = app.staticTexts["Team note"].firstMatch
+                if !heading.exists || !app.frame.contains(heading.frame) {
+                    problems.append(stage + " missing audience")
+                }
+                if info.exists { problems.append(stage + " expected the short heading only") }
+            }
+            if info.exists {
+                let area = info.frame
+                print("DDPanel", stage, "guidance", area)
+                if area.minY < edge && area.maxY > edge + 0.5 {
+                    problems.append(stage + " incomplete draft guidance")
+                }
+            }
+        }
+        let note = "Vent clear with guards in place and fan checked in zone "
         tap("Continue visit")
         tap("Note")
-        let field = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
-        ready(field, "Observation")
-        field.typeText("Vent")
+        keyboardUp()
+        app.typeText(note)
+        expectNote(note, "typed")
+        inspect("01-typed")
         tap("Close note")
-        XCTAssertTrue(app.buttons["Close note"].waitForNonExistence(timeout: 10))
-        let record = "Record voice note"
-        let cancel = "Cancel recording"
-        let stop = "Stop and save"
-        let notice = app.staticTexts["Recording interrupted. No audio was sent. Try again or type instead."].firstMatch
-        let button = reveal(record)
-        ready(button, record)
-        let window = app.frame
-        // Leave the button visible but too little room to read the warning below it.
-        for _ in 0..<3 {
-            let gap = window.maxY - button.frame.maxY
-            if gap >= 44 && gap <= 92 { break }
-            let line = window.height * 0.44
-            let dy = max(-line, min(line, gap - 67))
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: dy > 0 ? 0.32 : 0.7))
-            let end = start.withOffset(CGVector(dx: 0, dy: dy))
-            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
-        }
-        let space = window.maxY - button.frame.maxY
-        print("Initial room below voice button", space)
-        capture("00-near-bottom")
-        XCTAssertTrue(button.isHittable)
-        let contact = button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let outside = contact.withOffset(CGVector(dx: 0, dy: -148))
-        print("DDPanel screen", window, "record", button.frame)
-        try await fixture("/__field/watch-slide", ["watching": true])
-        // Stay on the button for long enough to hear back from the recorder,
-        // then keep the finger down outside it after sliding away.
-        contact.press(forDuration: 4.5, thenDragTo: outside, withVelocity: .slow, thenHoldForDuration: 4.0)
-        try await fixture("/__field/stop-watch", ["ok": true])
-        try await fixture("/__field/voice-state", ["active": false])
-        XCTAssertTrue(button.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons[cancel].exists)
-        XCTAssertFalse(app.buttons[stop].exists)
-        XCTAssertFalse(notice.exists)
-        capture("01-after-slide")
-        ready(button, record)
-        let y = button.frame.minY
-        let start = button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let finish = start.withOffset(CGVector(dx: 0, dy: -173))
-        try await fixture("/__field/watch-scroll", ["watching": true])
-        start.press(forDuration: 0.05, thenDragTo: finish, withVelocity: .fast, thenHoldForDuration: 0.35)
-        try await Task.sleep(for: .milliseconds(600))
-        try await fixture("/__field/stop-watch", ["ok": true])
-        try await fixture("/__field/voice-state", ["active": false])
-        capture("02-scrolled")
-        print("DDPanel scroll starting on Record", y, button.frame.minY)
-        XCTAssertLessThan(button.frame.minY, y - 10)
-        XCTAssertFalse(app.buttons[cancel].exists)
-        XCTAssertFalse(app.buttons[stop].exists)
-        XCTAssertFalse(notice.exists)
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        app.terminate()
+        app.launchArguments = [
+            "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
+        ]
+        app.launch()
+        tap("Continue visit")
         tap("Note")
-        ready(field, "Observation")
-        XCTAssertEqual(field.value as? String, "Vent")
-        capture("03-retained")
+        keyboardUp()
+        expectNote(note, "first")
+        inspect("02-restored")
+        // Type into the current responder. Tapping the field would place the caret.
+        app.typeText("42")
+        expectNote(note + "42", "continued")
+        inspect("03-continued")
+        tap("Close note")
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        tap("More actions")
+        tap("Add note")
+        keyboardUp()
+        expectNote(note + "42", "again")
+        inspect("04-reopened")
+        app.typeText("A")
+        expectNote(note + "42A", "appended")
+        inspect("05-appended")
+        tap("Hide keyboard")
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 10))
+        expectNote(note + "42A", "review")
+        XCTAssertTrue(info.waitForExistence(timeout: 10))
+        capture("06-review")
+        print("DDPanel final", problems)
+        XCTAssertTrue(problems.isEmpty, problems.joined(separator: ", "))
     }
 
     @MainActor

@@ -13,9 +13,12 @@ jobs:
           - runner: macos-26
             device: apple
             artifact: ios-screens
+          - runner: macos-15-intel
+            device: compact
+            artifact: ios-compact-screens
     runs-on: ${{ matrix.runner }}
     concurrency:
-      group: native-ios-voice-slide-${{ matrix.device }}-${{ github.ref }}
+      group: native-ios-visit-audience-${{ matrix.device }}-${{ github.ref }}
       cancel-in-progress: false
     timeout-minutes: 75
     steps:
@@ -51,7 +54,7 @@ jobs:
           echo 'a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  xcodegen.zip' | shasum -a 256 -c -
           unzip -q xcodegen.zip
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Distinguish holding and sliding away from a scroll that starts on Record
+      - name: Check the audience and current line after reopening a saved draft
         timeout-minutes: 61
         env:
           PACKAGE_SIMULATOR_PREVIEW: '0'
