@@ -3,8 +3,8 @@ import SwiftUI
 
 /// The same warning can follow two different takes. Reveal each one just once.
 struct VoiceNotice: PreferenceKey, Equatable {
+    let control: UUID
     let take: UUID
-    let message: String
     static let defaultValue: VoiceNotice? = nil
 
     static func reduce(value: inout VoiceNotice?, nextValue: () -> VoiceNotice?) {
@@ -23,7 +23,8 @@ struct Voice: View {
     @State private var timer: Task<Void, Never>?
     @State private var permission: Task<Void, Never>?
     @State private var denied = false
-    @State private var failure: VoiceNotice?
+    @State private var control = UUID()
+    @State private var failure: (take: UUID, message: String)?
     @State private var review: Data?
     @State private var duration = 0
     @State private var elapsed = 0
@@ -95,12 +96,11 @@ struct Voice: View {
                 }
                 if take != nil { action(VoiceStrings.cancel, primary: false) { finish(.cancel) } }
             }
-            if let failure {
-                warning(failure.message)
-                    .id(failure.take)
-                    .preference(key: VoiceNotice.self, value: failure)
-            }
+            if let failure { warning(failure.message) }
         }
+        // Keep the button and the warning together, without replacing a held button on retry.
+        .id(control)
+        .preference(key: VoiceNotice.self, value: failure.map { VoiceNotice(control: control, take: $0.take) })
         .onChange(of: phase) { _, value in
             if value == .background || (value != .active && (audio != nil || isHolding)) {
                 finish(audio == nil ? .cancel : .interrupt)
@@ -210,7 +210,7 @@ struct Voice: View {
             try? AVAudioSession.sharedInstance().setActive(false)
             try? FileManager.default.removeItem(at: url)
             finish(.cancel)
-            failure = VoiceNotice(take: id, message: VoiceStrings.noMicrophone)
+            failure = (id, VoiceStrings.noMicrophone)
         }
     }
 
@@ -237,12 +237,12 @@ struct Voice: View {
         switch result {
         case .discard: return
         case .interrupted:
-            failure = VoiceNotice(take: id, message: VoiceStrings.interrupted)
+            failure = (id, VoiceStrings.interrupted)
             return
         case .review, .submit: break
         }
         guard seconds >= 0.5, seconds <= 60, let bytes = try? Data(contentsOf: recorder.url), !bytes.isEmpty else {
-            failure = VoiceNotice(take: id, message: VoiceStrings.tooShort)
+            failure = (id, VoiceStrings.tooShort)
             return
         }
         let ms = Int(seconds * 1000)

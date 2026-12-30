@@ -211,7 +211,7 @@ struct FieldScreen: View {
         formScroll(size, inList: inList, proxy: proxy)
             .onPreferenceChange(VoiceNotice.self) { (notice: VoiceNotice?) in
                 guard let notice else { return }
-                Task { @MainActor in proxy.scrollTo(notice.take) }
+                Task { @MainActor in proxy.scrollTo(notice.control) }
             }
             .onChange(of: m.devices.review) { _, _ in proxy.scrollTo("start", anchor: .top) }
             .onChange(of: m.error) { _, value in
