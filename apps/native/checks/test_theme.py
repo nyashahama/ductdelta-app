@@ -103,16 +103,15 @@ class NativeThemeTests(unittest.TestCase):
                 self.assertIsNotNone(color)
                 self.assertEqual(color.group(1), default)
 
-    def test_field_status_bar_stays_light_and_navigation_defaults_to_light(self):
-        # AndroidBars checks actual icon contrast in both themes on Android 15.
+    def test_system_bars_keep_dark_icons_on_the_light_workspace(self):
+        # The native workspace stays white even if the phone requests night mode.
         source = (ANDROID / "MainActivity.kt").read_text()
         style = re.search(r"val\s+(\w+)\s*=\s*SystemBarStyle\.light\(", source)
         self.assertIsNotNone(style)
         setup = re.search(r"enableEdgeToEdge\(([^)]*)\)", source)
         self.assertIsNotNone(setup)
-        self.assertRegex(setup[1], rf"\bstatusBarStyle\s*=\s*{style[1]}\b")
-        self.assertRegex(setup[1], r"\bnavigationBarStyle\s*=\s*navigation\b")
-        self.assertRegex(source, rf"SystemBarStyle\.dark\(Navy\.toArgb\(\)\)\s+else\s+{style[1]}\b")
+        for bar in ("statusBarStyle", "navigationBarStyle"):
+            self.assertRegex(setup[1], rf"\b{bar}\s*=\s*{style[1]}\b")
 
     def test_android_icon_supplies_both_launcher_styles(self):
         from xml.etree import ElementTree

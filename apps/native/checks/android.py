@@ -246,7 +246,16 @@ def tap_node(node):
 
 def shot(name):
     time.sleep(0.6)
-    data=adb("exec-out","screencap","-p")
+    # Capture the disposable emulator's display from its host. Android 17's
+    # system screencap aborts in hasReadColorBufferDma, even on the launcher.
+    import tempfile
+    assert os.getenv("GITHUB_ACTIONS")=="true"
+    assert adb("get-serialno").decode().strip().startswith("emulator-")
+    with tempfile.TemporaryDirectory() as target:
+        reply=adb("emu","screenrecord","screenshot",target)
+        paths=list(pathlib.Path(target).glob("*.png"))
+        assert len(paths)==1, (reply,paths)
+        data=paths[0].read_bytes()
     assert data.startswith(b"\x89PNG") and len(data)>5000
     (out/(name+".png")).write_bytes(data)
 

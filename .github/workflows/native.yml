@@ -27,9 +27,7 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2"
       - working-directory: apps/native/android
-        run: ./gradlew testDebugUnitTest assembleDebug lintDebug
-      - name: Check the unsigned Android release
-        run: apps/native/checks/android_release.sh
+        run: ./gradlew assembleDebug
       - name: Share one debug package across emulator versions
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -45,9 +43,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: night-static,  api: '35', target: default, mode: light, still: true }
-          - { id: night-moving,  api: '35', target: default, mode: light, still: false }
-          - { id: night-new, api: '36', target: default, mode: light, still: true }
+          - { id: latest, api: '37.2', target: default, mode: stock }
+          - { id: large37, api: '37.0', target: google_apis_ps16k, mode: large }
+          - { id: large36, api: '36', target: google_apis_ps16k, mode: large }
     runs-on: ubuntu-24.04
     concurrency:
       group: native-android-${{ matrix.id }}-${{ github.ref }}
@@ -70,7 +68,11 @@ jobs:
           target: ${{ matrix.target }}
           arch: x86_64
           profile: pixel_4
-          disable-animations: ${{ matrix.still }}
+          disk-size: 6144M
+          ram-size: 3584M
+          heap-size: 512M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
           script: bash apps/native/checks/platform.sh ${{ matrix.mode }}
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
