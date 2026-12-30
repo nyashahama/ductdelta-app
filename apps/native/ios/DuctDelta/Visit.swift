@@ -441,7 +441,9 @@ extension FieldScreen {
                 m.go(ref.str("source") == "page" ? .document : .report, ref.id)
             }
         }
-        if !card.rows("hypotheses").isEmpty { link(VisitStrings.causes, "list.bullet", expanded: showCauses) { showCauses.toggle() } }
+        if !card.rows("hypotheses").isEmpty {
+            link(VisitStrings.causes, "list.bullet", expanded: showCauses) { showCauses.toggle() }
+        }
         if showCauses {
             ForEach(card.rows("hypotheses").indices, id: \.self) { index in
                 copy(card.rows("hypotheses")[index].str("cause"))
@@ -490,7 +492,9 @@ extension FieldScreen {
             panel(.sky) {
                 kicker(draft.seq == 0 ? VisitStrings.unknownDetails : VisitStrings.earlierDetails)
                 copy(draft.text, .ink).textSelection(.enabled)
-                link(VisitStrings.dismissDetails, danger: true) { draft.names.forEach { set($0, "") } }
+                link(VisitStrings.dismissDetails, danger: true) {
+                    for name in draft.names { set(name, "") }
+                }
             }
         }
     }
