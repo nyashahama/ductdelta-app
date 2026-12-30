@@ -355,6 +355,34 @@ final class FieldUITests: XCTestCase {
         }
     }
 
+    private func checkRestoredDay() throws {
+        app.terminate()
+        let host = URL(string: "http://127.0.0.1:8787/__field/")!
+        _ = try Data(contentsOf: host.appendingPathComponent("hold-day"))
+        app.launch()
+        XCTAssertTrue(app.staticTexts["CHECKING SAVED JOBS"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons[currentJobButton].firstMatch.waitForExistence(timeout: 10))
+        capture("86-checking-jobs")
+        _ = try Data(contentsOf: host.appendingPathComponent("hold-job"))
+        tap(currentJobButton)
+        XCTAssertTrue(app.staticTexts["Checking for updates…"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["No cooling in the west lobby"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Civic Center"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["Continue diagnosis"].firstMatch.exists)
+        capture("89-saved-preview")
+        let receipt = try Data(contentsOf: host.appendingPathComponent("resume-day"))
+        let result = try JSONDecoder().decode([String: Bool].self, from: receipt)
+        XCTAssertEqual(result["opened"], true)
+        let requested = try Data(contentsOf: host.appendingPathComponent("resume-job"))
+        let details = try JSONDecoder().decode([String: Bool].self, from: requested)
+        XCTAssertEqual(details["requested"], true)
+        XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["Checking for updates…"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["Open in Maps"].firstMatch.waitForExistence(timeout: 10))
+        tap("Back")
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 15))
+    }
+
     private func checkEnlargedPhoto() {
         let original = app.launchArguments
         defer { app.launchArguments = original }
@@ -383,34 +411,6 @@ final class FieldUITests: XCTestCase {
         }
         tap("Done")
         tap("Back")
-    }
-
-    private func checkRestoredDay() throws {
-        app.terminate()
-        let host = URL(string: "http://127.0.0.1:8787/__field/")!
-        _ = try Data(contentsOf: host.appendingPathComponent("hold-day"))
-        app.launch()
-        XCTAssertTrue(app.staticTexts["CHECKING SAVED JOBS"].firstMatch.waitForExistence(timeout: 30))
-        XCTAssertTrue(app.buttons[currentJobButton].firstMatch.waitForExistence(timeout: 10))
-        capture("86-checking-jobs")
-        _ = try Data(contentsOf: host.appendingPathComponent("hold-job"))
-        tap(currentJobButton)
-        XCTAssertTrue(app.staticTexts["Checking for updates…"].firstMatch.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["No cooling in the west lobby"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Civic Center"].firstMatch.exists)
-        XCTAssertFalse(app.buttons["Continue diagnosis"].firstMatch.exists)
-        capture("89-saved-preview")
-        let receipt = try Data(contentsOf: host.appendingPathComponent("resume-day"))
-        let result = try JSONDecoder().decode([String: Bool].self, from: receipt)
-        XCTAssertEqual(result["opened"], true)
-        let requested = try Data(contentsOf: host.appendingPathComponent("resume-job"))
-        let details = try JSONDecoder().decode([String: Bool].self, from: requested)
-        XCTAssertEqual(details["requested"], true)
-        XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 15))
-        XCTAssertFalse(app.staticTexts["Checking for updates…"].firstMatch.exists)
-        XCTAssertTrue(app.buttons["Open in Maps"].firstMatch.waitForExistence(timeout: 10))
-        tap("Back")
-        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 15))
     }
 
     private func findJob() {
@@ -772,7 +772,6 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Open profile"].firstMatch.waitForExistence(timeout: 10))
         _ = touchTarget("History")
         capture("02-day")
-        checkEnlargedPhoto()
         try checkRestoredDay()
         findJob()
         tap("Continue visit")
@@ -1169,6 +1168,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(license.waitForExistence(timeout: 10))
         tap("Back")
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
+        checkEnlargedPhoto()
         app.terminate()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
         app.launch()
