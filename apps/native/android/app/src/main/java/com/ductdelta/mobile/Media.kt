@@ -111,6 +111,7 @@ private fun FieldModel.currentPhotoScope(scope: PhotoScope) =
         scope.route == route
 
 private const val photoError = MediaStrings.chooseAnother
+private const val maximumPhotoZoom = 6f
 
 private fun FieldModel.readPhoto(
     context: Context,
@@ -432,7 +433,7 @@ private fun PhotoViewer(picture: ImageBitmap, close: () -> Unit) {
     var scale by remember(viewport) { mutableFloatStateOf(1f) }
     var offset by remember(viewport) { mutableStateOf(Offset.Zero) }
     fun adjust(next: Float, pan: Offset = Offset.Zero, anchor: Offset = Offset.Zero) {
-        val zoom = next.coerceIn(1f, 6f)
+        val zoom = next.coerceIn(1f, maximumPhotoZoom)
         val x = photoPanLimit(picture.width, picture.height, viewport.width, viewport.height, zoom)
         val y = photoPanLimit(picture.height, picture.width, viewport.height, viewport.width, zoom)
         val shifted = (offset - anchor) * (zoom / scale) + anchor + pan
@@ -445,18 +446,25 @@ private fun PhotoViewer(picture: ImageBitmap, close: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            TextButton({ adjust(1f) }) { Copy(MediaStrings.reset, White, 16, true) }
+            val zoomed = scale > 1f
+            val canEnlarge = scale < maximumPhotoZoom
+            val dimmed = White.copy(alpha = 0.5f)
+            TextButton({ adjust(1f) }, enabled = zoomed) {
+                Copy(MediaStrings.reset, if (zoomed) White else dimmed, 16, true)
+            }
             TextButton(
                 { adjust(scale / 1.5f) },
                 Modifier.semantics { contentDescription = MediaStrings.zoomOut },
+                enabled = zoomed,
             ) {
-                Copy("−", White, 23, true)
+                Copy("−", if (zoomed) White else dimmed, 23, true)
             }
             TextButton(
                 { adjust(scale * 1.5f) },
                 Modifier.semantics { contentDescription = MediaStrings.zoomIn },
+                enabled = canEnlarge,
             ) {
-                Copy("+", White, 23, true)
+                Copy("+", if (canEnlarge) White else dimmed, 23, true)
             }
             TextButton(close) { Copy(CommonStrings.done, White, 16, true) }
         }

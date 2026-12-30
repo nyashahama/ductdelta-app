@@ -436,9 +436,17 @@ private struct PhotoBackdrop: ViewModifier {
     }
 }
 
+extension View {
+    fileprivate func photoControlEnabled(_ enabled: Bool) -> some View {
+        // PhotoBackdrop's white foreground also applies to disabled controls.
+        disabled(!enabled).opacity(enabled ? 1 : 0.5)
+    }
+}
+
 private struct ImageViewer: View {
     let image: UIImage
     let close: () -> Void
+    private let maximumZoom: CGFloat = 6
     @State private var zoom: CGFloat = 1
     @State private var initialZoom: CGFloat = 1
     @State private var offset = CGSize.zero
@@ -451,7 +459,7 @@ private struct ImageViewer: View {
     }
 
     private func changeZoom(_ value: CGFloat) {
-        zoom = max(1, min(value, 6))
+        zoom = max(1, min(value, maximumZoom))
         initialZoom = zoom
         offset = .zero
         initialOffset = .zero
@@ -465,6 +473,7 @@ private struct ImageViewer: View {
                 } label: {
                     Text(MediaStrings.reset).fieldTapTarget(minWidth: 64)
                 }
+                .photoControlEnabled(zoom > 1)
                 Spacer(minLength: 0)
                 Button {
                     changeZoom(zoom / 1.5)
@@ -472,12 +481,14 @@ private struct ImageViewer: View {
                     Image(systemName: "minus.magnifyingglass").fieldTapTarget()
                 }
                 .accessibilityLabel(MediaStrings.zoomOut)
+                .photoControlEnabled(zoom > 1)
                 Button {
                     changeZoom(zoom * 1.5)
                 } label: {
                     Image(systemName: "plus.magnifyingglass").fieldTapTarget()
                 }
                 .accessibilityLabel(MediaStrings.zoomIn)
+                .photoControlEnabled(zoom < maximumZoom)
                 Spacer(minLength: 0)
                 Button(action: close) { Text(CommonStrings.done).fieldTapTarget(minWidth: 64) }
             }
@@ -493,7 +504,7 @@ private struct ImageViewer: View {
                     .accessibilityLabel(MediaStrings.zoomHint)
                     .gesture(
                         MagnifyGesture().onChanged { event in
-                            zoom = min(6, max(1, initialZoom * event.magnification))
+                            zoom = min(maximumZoom, max(1, initialZoom * event.magnification))
                             offset = bounded(offset, zoom, view)
                         }.onEnded { _ in
                             initialZoom = zoom
@@ -537,9 +548,7 @@ struct EvidenceViewer: View {
             Image(systemName: symbol).frame(width: 52, height: 52)
         }
         .accessibilityLabel(label)
-        .disabled(!enabled)
-        // PhotoBackdrop's white foreground also applies to disabled symbols.
-        .opacity(enabled ? 1 : 0.5)
+        .photoControlEnabled(enabled)
     }
 
     var body: some View {
