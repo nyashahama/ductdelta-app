@@ -163,6 +163,9 @@ private fun FieldModel.FieldApp() {
         }
     val meter = if (signedIn && page == Page.READING) meterLayout() else null
     BackHandler(nested || codeSent || busy) { back() }
+    var note by remember { mutableStateOf<VisitTools?>(null) }
+    val writing = note?.takeIf { it == visitTarget }
+    if (note != null && writing == null) SideEffect { note = null }
     if (transferProgress.isNotEmpty() && !photo.hasPreview)
         FieldAlert(
             onDismissRequest = { stopTransfer() },
@@ -279,7 +282,7 @@ private fun FieldModel.FieldApp() {
                             Icon(Icons.Default.Search, Page.FIND.title, tint = Ink)
                         }
                     }
-                    if (target != null) VisitMenu(target)
+                    if (target != null) VisitMenu(target) { note = target }
                     else if (page != Page.READING && page != Page.FIND)
                         IconButton({ perform { refresh() } }) {
                             Icon(Icons.Default.Refresh, CommonStrings.refresh, tint = Blue)
@@ -317,7 +320,7 @@ private fun FieldModel.FieldApp() {
             }
         }
     }
-    FieldFrame(showTabs = tabs && !typing) { scrollDay, available ->
+    FieldFrame(showTabs = tabs && !typing, covered = writing != null) { scrollDay, available ->
         val line = with(LocalDensity.current) { 23.sp.toDp().value }
         val report = page == Page.EDIT || page == Page.REPAIR
         val scrollHeader =
@@ -493,6 +496,7 @@ private fun FieldModel.FieldApp() {
         }
         if (tabs && !typing && !inList) DayDock()
     }
+    if (writing != null) VisitNotePage(writing) { note = null }
 }
 
 @Composable

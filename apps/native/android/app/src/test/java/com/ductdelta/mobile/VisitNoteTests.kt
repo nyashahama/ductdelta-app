@@ -1,7 +1,6 @@
 package com.ductdelta.mobile
 
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -19,15 +18,103 @@ class VisitNoteTests {
         )
 
     @Test
+    fun failedWriteBlocksSaveButCloseCanReturnToTheVisit() {
+        val target = VisitTools("visit", "job", "unit", 7)
+        val editor = VisitNoteEditor(target)
+        var writes = 0
+        fun write(): Boolean {
+            writes++
+            return false
+        }
+        assertFalse(editor.finish(VisitNoteEditor.Exit.SAVE, target, ::write))
+        assertTrue(editor.accepts(target))
+        assertTrue(editor.finish(VisitNoteEditor.Exit.CLOSE, target, ::write))
+        assertFalse(editor.accepts(target))
+        assertFalse(editor.finish(VisitNoteEditor.Exit.CLOSE, target, ::write))
+        val stale = VisitNoteEditor(target)
+        assertFalse(stale.finish(VisitNoteEditor.Exit.CLOSE, target.copy(epoch = 8), ::write))
+        assertFalse(stale.finish(VisitNoteEditor.Exit.SAVE, target, ::write))
+        val next = VisitNoteEditor(target)
+        assertTrue(next.finish(VisitNoteEditor.Exit.SAVE, target) { true })
+        assertFalse(next.finish(VisitNoteEditor.Exit.CLOSE, target, ::write))
+        assertEquals(2, writes)
+    }
+
+    @Test
+    fun localRetryKeepsTheOtherVisitFieldsAndSendsNothing() {
+        val api = ServiceStub()
+        val prior = api.restore()
+        val original = obj("note" to "Vent", "answer-2" to "Ice")
+        prior.saveDraft(route.draft, original)
+        var full = true
+        val storage =
+            object : Storage by api.storage {
+                override fun save(key: String, data: Record) {
+                    if (full && key.endsWith("\nwork")) throw ServiceError(0, "Storage full")
+                    api.storage.save(key, data)
+                }
+            }
+        val work = Workspace(api.origin, api, storage)
+        work.restore()
+        val latest = obj("note" to "Vent clear", "answer-2" to "Ice")
+        assertThrows(ServiceError::class.java) { work.saveDraft(route.draft, latest) }
+        assertEquals("Vent", work.drafts.obj(route.draft).str("note"))
+        assertTrue(work.queue.isEmpty())
+        full = false
+        work.saveDraft(route.draft, latest)
+        val restored = api.restore()
+        assertEquals("Vent clear", restored.drafts.obj(route.draft).str("note"))
+        assertEquals("Ice", restored.drafts.obj(route.draft).str("answer-2"))
+        assertTrue(restored.queue.isEmpty())
+    }
+
+    @Test
     fun continueNoteAtEndAndKeepDeliberateSelections() {
+        val target = VisitTools("visit", "job", "unit", 7)
         val raw = "Vent #7\n22 °C 💧  "
-        val restored = noteEditorValue(raw, null)
-        assertEquals(raw, restored.text)
-        assertEquals(TextRange(raw.length), restored.selection)
-        val editing = TextFieldValue(raw, TextRange(4, 0), TextRange(0, 4))
-        assertEquals(editing, noteEditorValue(raw, editing))
-        assertEquals(TextFieldValue("Fan", TextRange(3)), noteEditorValue("Fan", editing))
-        assertEquals(TextFieldValue(""), noteEditorValue("", editing))
+        val input = VisitNoteEditor(target, raw)
+        val field = input.field
+        assertEquals(raw, field.text.toString())
+        assertEquals(TextRange(raw.length), field.selection)
+        field.edit { selection = TextRange(4, 0) }
+        assertFalse(input.updateDraft(target, raw) { fail() })
+        assertEquals(TextRange(4, 0), field.selection)
+        assertFalse(input.updateDraft(target, "Fan") { fail() })
+        assertEquals("Fan", field.text.toString())
+        assertEquals(TextRange(3), field.selection)
+        assertFalse(input.updateDraft(target, "") { fail() })
+        assertEquals(TextRange(0), field.selection)
+    }
+
+    @Test
+    fun immediateCloseReadsTheLastEditOnlyForThisVisit() {
+        val target = VisitTools("visit", "job", "unit", 7)
+        var draft = "Vent"
+        val input = VisitNoteEditor(target, draft)
+        input.field.edit { append(" clear") }
+        assertFalse(input.updateDraft(target.copy(epoch = 8), draft) { fail() })
+        assertTrue(input.finish(VisitNoteEditor.Exit.CLOSE, target) {
+            input.updateDraft(target, draft) { draft = it }
+        })
+        assertEquals("Vent clear", draft)
+        input.field.edit { append(" late") }
+        assertFalse(input.updateDraft(target, draft) { fail() })
+        assertEquals("Vent clear", draft)
+    }
+
+    @Test
+    fun publishingEachEditLeavesTheKeyboardInChargeOfTheSelection() {
+        val target = VisitTools("visit", "job", "unit", 7)
+        val input = VisitNoteEditor(target, "Supply panel")
+        input.field.edit {
+            replace(0, 6, "Return")
+            selection = TextRange(3)
+        }
+        var draft = "Supply panel"
+        assertTrue(input.updateDraft(target, draft) { draft = it })
+        assertFalse(input.updateDraft(target, draft) { fail() })
+        assertEquals("Return panel", draft)
+        assertEquals(TextRange(3), input.field.selection)
     }
 
     @Test

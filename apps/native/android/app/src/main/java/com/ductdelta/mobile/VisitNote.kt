@@ -1,5 +1,8 @@
 package com.ductdelta.mobile
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+
 class VisitText(value: String) {
     val text = value.trim()
     val problem =
@@ -14,10 +17,42 @@ class VisitText(value: String) {
 
 // The same visit can reopen immediately. An old keyboard callback must belong
 // to this opening of the editor as well as the current assignment.
-internal class VisitNoteEditor(private val target: VisitTools) {
+internal class VisitNoteEditor(private val target: VisitTools, initial: String = "") {
+    val field = TextFieldState(initial)
+    private var previous = initial
     private var open = true
 
     fun accepts(current: VisitTools?) = open && target == current
+
+    // Leave selection and composition alone for edits from this keyboard.
+    // A replacement from the visit starts at the end of its own text.
+    fun updateDraft(current: VisitTools?, draft: String, put: (String) -> Unit): Boolean {
+        if (!accepts(current)) return false
+        val text = field.text.toString()
+        if (draft != previous) {
+            previous = draft
+            if (draft != text) field.setTextAndPlaceCursorAtEnd(draft)
+            return false
+        }
+        if (text == draft) return false
+        put(text)
+        previous = text
+        return true
+    }
+
+    enum class Exit { CLOSE, SAVE }
+
+    // Close keeps a failed draft on the visit, where the technician can retry.
+    // Save must leave the editor open until the latest text is safe.
+    fun finish(exit: Exit, current: VisitTools?, writeDraft: () -> Boolean): Boolean {
+        if (!accepts(current)) {
+            close()
+            return false
+        }
+        if (!writeDraft() && exit == Exit.SAVE) return false
+        close()
+        return true
+    }
 
     fun close() {
         open = false
