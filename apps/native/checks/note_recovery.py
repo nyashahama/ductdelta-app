@@ -188,7 +188,7 @@ except Exception:
     print(events[-1100:])
     raise
 finally:
-    print(adb("logcat","-d","DuctIme:I","*:S").decode(errors="replace")[-3400:])
+    print(adb("logcat","-d","DuctIme:I","*:S").decode(errors="replace")[-7600:])
     shell("wm set-user-rotation free")
     shell("wm size reset")
     shell("wm density reset")

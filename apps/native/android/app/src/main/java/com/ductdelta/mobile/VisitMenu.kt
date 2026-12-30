@@ -42,16 +42,24 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
         if (input.finish(VisitNoteEditor.Exit.CLOSE, visitTarget) { flush() }) close()
     }
     DisposableEffect(input) { onDispose { input.close() } }
+    val host = androidx.compose.ui.platform.LocalView.current
+    val hostShowsIme = WindowInsets.isImeVisible
     FieldDialog(onDismissRequest = dismiss) {
         val keyboard = LocalSoftwareKeyboardController.current
         val focus = LocalFocusManager.current
         val imeVisible = WindowInsets.isImeVisible
-        fun endTyping() {
-            focus.clearFocus()
+        val view = androidx.compose.ui.platform.LocalView.current
+        val im = view.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+        fun seesIme(v: android.view.View): Boolean? = if (android.os.Build.VERSION.SDK_INT >= 30)
+            v.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) else null
+        fun endTyping(kind: String) {
+            val dh=seesIme(view)
+            val ah=seesIme(host)
+            val active=im.isActive(view)
+            val hidden=im.hideSoftInputFromWindow(view.windowToken, 0)
             keyboard?.hide()
-        }
-        DisposableEffect(input) {
-            onDispose { endTyping() }
+            focus.clearFocus()
+            android.util.Log.i("DuctIme", "End $kind dialog=$imeVisible host=$hostShowsIme platform=$dh owner=$ah active=$active request=$hidden")
         }
         val requester = remember { FocusRequester() }
         val window = LocalWindowInfo.current
@@ -77,7 +85,7 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { Heading(VisitStrings.note, 22) }
-                IconButton(dismiss) {
+                IconButton({endTyping("Close");dismiss()}) {
                     Icon(Icons.Default.Close, VisitStrings.closeNote, tint = Ink)
                 }
             }
@@ -91,11 +99,8 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                 },
                 Modifier.fillMaxWidth().focusRequester(requester)
                     .onPreInterceptKeyBeforeSoftKeyboard { event ->
-                        if (event.key == Key.Back) {
-                            android.util.Log.i("DuctIme", "Back ${event.type} visible=$imeVisible")
-                        }
-                        if (event.key != Key.Back || !imeVisible) return@onPreInterceptKeyBeforeSoftKeyboard false
-                        if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled) endTyping()
+                        if (event.key != Key.Back) return@onPreInterceptKeyBeforeSoftKeyboard false
+                        if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled) endTyping("Back")
                         true
                     },
                 label = { Copy(VisitStrings.observation) },
