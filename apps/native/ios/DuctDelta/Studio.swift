@@ -85,7 +85,8 @@ private struct ActionButtonStyle: ButtonStyle {
 
 func action(
     _ label: String, primary: Bool = true, symbol: String? = nil, danger: Bool = false,
-    enabled: Bool = true, shortLabel: String? = nil, validate: @escaping () -> Bool = { true },
+    enabled: Bool = true, shortLabel: String? = nil, reference: String? = nil,
+    validate: @escaping () -> Bool = { true },
     _ callback: @escaping () -> Void
 ) -> some View {
     Button {
@@ -97,10 +98,22 @@ func action(
     } label: {
         HStack(spacing: 9) {
             if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
-            Text(shortLabel ?? label).font(.custom("Geist-SemiBold", size: 17)).fixedSize(
-                horizontal: false, vertical: true
-            )
-            .accessibilityLabel(label)
+            let title = Text(shortLabel ?? label).font(.custom("Geist-SemiBold", size: 17))
+                .fixedSize(horizontal: false, vertical: true).accessibilityLabel(label)
+            if let reference {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 0) {
+                        title
+                        // The full destination is already in the button's accessibility value.
+                        Text(" · " + reference)
+                            .font(.custom("GeistMono-Medium", size: 14, relativeTo: .body))
+                            .accessibilityHidden(true)
+                    }.fixedSize(horizontal: true, vertical: false)
+                    title
+                }
+            } else {
+                title
+            }
         }.padding(.horizontal, 12).padding(.vertical, shortLabel == nil ? 10 : 6)
     }.buttonStyle(ActionButtonStyle(primary: primary, danger: danger, compact: shortLabel != nil)).disabled(
         !enabled)

@@ -32,11 +32,24 @@ class DayResumeTests {
     }
 
     @Test
+    fun dockUsesTheWholeOrderReferenceAndNeverSubstitutesTheSite() {
+        val work = ServiceStub().restore()
+        fun reference(text: String): String? {
+            val order = job.adding(obj("external_ref" to text))
+            return requireNotNull(work.dayResume(order, visit, "")).orderReference
+        }
+        assertEquals("WO · West", reference("WO · West"))
+        assertNull(reference("   "))
+        assertNull(reference("WO-5\nWO-6"))
+    }
+
+    @Test
     fun overviewRequiresTheSameAccountJobUnitAndReadableVisit() = runBlocking {
         val service = ServiceStub()
         val work = service.restore()
         val next = requireNotNull(work.dayResume(job, visit, ""))
         assertEquals("WO-5 · Grove", next.title)
+        assertEquals("WO-5", next.orderReference)
         assertEquals("Grove", next.siteTitle)
         assertEquals(Route(Page.VISIT, "v", "j"), next.action.route)
         assertNull(work.dayResume(job, obj(), ""))

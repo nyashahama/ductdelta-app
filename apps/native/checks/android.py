@@ -1013,7 +1013,16 @@ find("Send code")
 find("Welcome back")
 find("DuctDelta")
 find("We’ll email you a six-digit code.")
+# A partially clipped privacy link can still expose its entire label.
+# Dismiss the keyboard if it opened on launch. Never scroll to the links.
+if keyboard_shown():
+    shell("input keyevent KEYCODE_BACK")
+    wait_keyboard(False)
+actions = ("No invite or code?", "Data & privacy")
+density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
+targets = touch_targets(find(actions[1], action=True, snapshot=True), density, actions)
 shot("01-login")
+assert set(targets) == set(actions), targets
 reopen_field("alex")
 type_field("@example.test",append=True)
 tap("Send code",True)

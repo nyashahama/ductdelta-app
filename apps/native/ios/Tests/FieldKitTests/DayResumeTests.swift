@@ -31,6 +31,7 @@ final class DayResumeTests: XCTestCase {
         let work = try service.restore()
         let next = try XCTUnwrap(work.dayResume(job, visit, ""))
         XCTAssertEqual(next.title, "WO-5 · Grove")
+        XCTAssertEqual(next.orderReference, "WO-5")
         XCTAssertEqual(next.action.route, Route(.visit, "v", "j"))
         XCTAssertNil(work.dayResume(job, [:], ""))
         XCTAssertNil(work.dayResume(job, visit.adding(["status": "closed"]), ""))
@@ -39,6 +40,17 @@ final class DayResumeTests: XCTestCase {
         XCTAssertNil(try service.restore("other").dayResume(job, visit, ""))
         try work.enqueue([change("v", "/sessions/v/close", [:])])
         XCTAssertNil(work.dayResume(job, visit, ""))
+    }
+
+    @MainActor func testDockUsesTheWholeOrderReferenceAndNeverSubstitutesTheSite() async throws {
+        let work = try ServiceStub().restore()
+        func reference(_ text: String) throws -> String? {
+            let order = job.adding(["external_ref": text])
+            return try XCTUnwrap(work.dayResume(order, visit, "")).orderReference
+        }
+        XCTAssertEqual(try reference("WO · West"), "WO · West")
+        XCTAssertNil(try reference("   "))
+        XCTAssertNil(try reference("WO-5\nWO-6"))
     }
 
     @MainActor func testGapAndSafetyStopHideAllEarlierInstructionsEvenWithARepairDraft() async throws {

@@ -767,7 +767,9 @@ final class FieldUITests: XCTestCase {
         capture("31-code-rejected")
         code.typeText("123456")
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
-        XCTAssertTrue(app.buttons["Continue visit"].waitForExistence(timeout: 30))
+        let visitAction = touchTarget("Continue visit")
+        XCTAssertGreaterThanOrEqual(visitAction.frame.height, 60 - 0.000_001)
+        XCTAssertTrue((visitAction.value as? String)?.contains("WO-1042 · Civic Center") == true)
         XCTAssertTrue(app.buttons["Open profile"].firstMatch.waitForExistence(timeout: 10))
         let history = touchTarget("History")
         if app.frame.height == 667 {

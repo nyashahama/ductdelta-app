@@ -12,7 +12,10 @@ source paths, schema and web checks describe the earlier client.
 Use the same rounded mark and visual size in the phone headers. Keep the
 system launcher artwork separate. On sign-in explain that a six-digit code
 comes by email. On a 375 × 667 point iPhone at standard text size, fit help
-and Data & privacy below the primary action without scrolling.
+and Data & privacy below the primary action without scrolling. On Android
+measure the email form and both help actions inside the system bars before
+sizing the photo. Omit the photo if it would clip a control. Keep the
+editor mounted while the keyboard opens and closes.
 
 ### English messages
 
@@ -369,6 +372,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 - Day highlights one active visit and gives the technician a job picker.
   Distinguish similar calls with equipment, serial, site and precise opening
   time. Keep the continuation action available from the top-level screens.
+  On Day, another job can scroll directly above the pinned action. Put
+  the active work order beside the action when the complete reference
+  fits on one line. Never shorten the action or the work order to make it
+  fit. Keep the site and work order in the accessible description. Leave
+  the general Sync action without a work order.
   Maps and Copy address act on the displayed site only after a tap.
   On iPhone give History, both address actions and the photo controls
   at least 48 points of touch height. Include the space above and below

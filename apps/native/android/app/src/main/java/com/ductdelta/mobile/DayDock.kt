@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,6 +87,24 @@ fun FieldModel.DayDock(inList: Boolean = false) {
                     ),
             ) {
                 Copy(next.title, LocalContentColor.current, 17, true, textAlign = TextAlign.Center)
+                // The list can scroll a different work order directly above this button.
+                // Keep the full action first, then a complete reference, then the arrow.
+                resume.orderReference?.let { order ->
+                    BoxWithConstraints {
+                        val text = " · $order"
+                        val style =
+                            LocalTextStyle.current.copy(
+                                fontFamily = Mono,
+                                fontSize = 14.sp,
+                                letterSpacing = 0.sp,
+                                lineHeight = 20.sp,
+                            )
+                        if (rememberTextMeasurer().measure(text, style).size.width <= constraints.maxWidth) {
+                            // stateDescription already includes the reference and site.
+                            Text(text, Modifier.clearAndSetSemantics {}, style = style, softWrap = false)
+                        }
+                    }
+                }
                 BoxWithConstraints {
                     if (showDayArrow(maxWidth.value)) {
                         Icon(forward, null, Modifier.padding(start = 10.dp).size(24.dp))
