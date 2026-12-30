@@ -140,8 +140,9 @@ private fun MeterUnits(choices: Map<String, UnitSpec>, unit: String, select: (St
                     .clickable(role = Role.Button, onClickLabel = ReadingStrings.changeUnit) {
                         expanded = true
                     }
-                    .heightIn(min = 48.dp)
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     .padding(horizontal = 6.dp),
+                horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BasicText(
@@ -250,7 +251,13 @@ private fun MeterRange(
     val size = if (tight) 12.sp else 16.sp
     val style = TextStyle(fontFamily = Face, fontSize = size, fontWeight = FontWeight.SemiBold, color = color)
     if (tight || besideSync || density.fontScale > 1.15f) {
-        val line = if (tight) layout.rangeLine.dp else with(density) { 21.sp.toDp() }
+        val line =
+            when {
+                tight -> layout.rangeLine.dp
+                // Allow two lines of a long expected value beside the offline status.
+                layout.toolsBesideKeys -> 35.dp
+                else -> with(density) { 21.sp.toDp() }
+            }
         BasicText(
             range,
             Modifier.fillMaxWidth().heightIn(min = line).wrapContentHeight(),
@@ -306,23 +313,45 @@ private fun MeterEditor(
     controls: Density,
     display: @Composable () -> Unit,
     digits: @Composable () -> Unit,
+    tools: @Composable (Modifier) -> Unit,
     action: @Composable () -> Unit,
 ) {
+    val readout: @Composable () -> Unit = {
+        display()
+        if (!layout.toolsBesideKeys) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                tools(Modifier.weight(1f))
+            }
+        }
+    }
     if (layout.sideBySide) {
         Row(horizontalArrangement = Arrangement.spacedBy(layout.columnGap.dp)) {
             Column(
                 Modifier.widthIn(min = layout.minDisplay.dp).fillMaxWidth(0.5f),
                 verticalArrangement = Arrangement.spacedBy(layout.sectionGap.dp),
             ) {
-                CompositionLocalProvider(LocalDensity provides controls, content = display)
+                CompositionLocalProvider(LocalDensity provides controls, content = readout)
                 action()
             }
             CompositionLocalProvider(LocalDensity provides controls, content = digits)
         }
     } else {
         CompositionLocalProvider(LocalDensity provides controls) {
-            display()
-            digits()
+            readout()
+            if (layout.toolsBesideKeys) {
+                Row(horizontalArrangement = Arrangement.spacedBy(layout.columnGap.dp)) {
+                    Box(Modifier.weight(1f)) { digits() }
+                    Column(
+                        Modifier.width(layout.toolWidth.dp)
+                            .height(layout.keypadHeight.dp)
+                            .background(Sky, rounded),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        tools(Modifier.heightIn(min = 48.dp))
+                    }
+                }
+            } else digits()
         }
         action()
     }
@@ -360,7 +389,7 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
     val controls = Density(density.density, density.fontScale.coerceAtMost(1.5f))
-    val display: @Composable () -> Unit = panel@{
+    val display: @Composable () -> Unit = {
         Column(
             Modifier.fillMaxWidth()
                 .background(Navy, rounded)
@@ -446,47 +475,49 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
                         Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(layout.readoutGap.dp),
                     ) {
-                        ScaleMarks(scale, !compact)
+                        if (help || layout.showMarks) ScaleMarks(scale, !compact)
                         MeterRange(scale, spec.label, correction, layout, help, inlineSync != null)
                     }
                     if (inlineSync != null) MeterSync(inlineSync, besideScale = true)
                 }
             } else if (inlineSync != null) MeterSync(inlineSync, besideScale = true)
         }
-        if (help) return@panel
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { MeterUnits(compatible, unit) { set("unit", it) } }
-            for (direction in listOf(-1, 1)) {
-                val enabled = adjustReading(raw, direction, unit, spec) != null
-                IconButton(
-                    onClick = {
-                        if (field("unit").ifBlank { preferred } == unit) {
-                            adjustReading(field("reading"), direction, unit, spec)?.let {
-                                changeValue(it)
-                            }
+    }
+    val tools: @Composable (Modifier) -> Unit = { unitBox ->
+        Box(unitBox, contentAlignment = Alignment.CenterStart) {
+            MeterUnits(compatible, unit) { set("unit", it) }
+        }
+        val steps = if (layout.toolsBesideKeys) listOf(1, -1) else listOf(-1, 1)
+        for (direction in steps) {
+            val enabled = adjustReading(raw, direction, unit, spec) != null
+            IconButton(
+                onClick = {
+                    if (field("unit").ifBlank { preferred } == unit) {
+                        adjustReading(field("reading"), direction, unit, spec)?.let {
+                            changeValue(it)
                         }
+                    }
+                },
+                enabled = enabled,
+                modifier =
+                    Modifier.semantics {
+                        contentDescription =
+                            if (direction < 0) ReadingStrings.decrease
+                            else ReadingStrings.increase
                     },
-                    enabled = enabled,
-                    modifier =
-                        Modifier.semantics {
-                            contentDescription =
-                                if (direction < 0) ReadingStrings.decrease
-                                else ReadingStrings.increase
-                        },
-                ) {
-                    Copy(if (direction < 0) "−" else "+", if (enabled) Blue else Muted, 22, true)
-                }
+            ) {
+                Copy(if (direction < 0) "−" else "+", if (enabled) Blue else Muted, 22, true)
             }
-            IconButton({ help = true }) {
-                Icon(Icons.Default.Info, ReadingStrings.help, tint = Blue)
-            }
-            IconButton({ changeValue(field("reading").dropLast(1)) }, enabled = raw.isNotEmpty()) {
-                Icon(
-                    painterResource(R.drawable.backspace),
-                    ReadingStrings.delete,
-                    tint = if (raw.isEmpty()) Muted else Blue,
-                )
-            }
+        }
+        IconButton({ help = true }) {
+            Icon(Icons.Default.Info, ReadingStrings.help, tint = Blue)
+        }
+        IconButton({ changeValue(field("reading").dropLast(1)) }, enabled = raw.isNotEmpty()) {
+            Icon(
+                painterResource(R.drawable.backspace),
+                ReadingStrings.delete,
+                tint = if (raw.isEmpty()) Muted else Blue,
+            )
         }
     }
     val digits: @Composable () -> Unit = {
@@ -532,7 +563,7 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
         return
     }
 
-    MeterEditor(layout, controls, display, digits) {
+    MeterEditor(layout, controls, display, digits, tools) {
         ReadingAction(card, selectedUnit, raw, spec, number, correction)
     }
 }
