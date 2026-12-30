@@ -5,6 +5,43 @@ import org.junit.Test
 
 class MeterLayoutTests {
     @Test
+    fun enlargedMeterKeepsAllTargetsAboveBothAndroidNavigationModesOnSmallPhones() {
+        // With a 30 dp status bar and three buttons, only 490 dp remain.
+        // The enlarged two-line prompt, exact target and result took
+        // 177.5 dp offline on Android 11, including a 21 dp scale and its gap.
+        for (height in 490..568) {
+            val layout = MeterLayout(height.toFloat(), 2f, 320f)
+            // Reserve the same heading for both a long and a short unit.
+            // The rest of the measured readout takes 103 dp plus the scale.
+            val title = if (layout.toolsBesideKeys) layout.promptHeight else 53
+            val display = title + 103 + if (layout.showMarks) 22 else 0
+            assertTrue(title >= 48)
+            val tools = if (layout.toolsBesideKeys) 0 else 48 + layout.sectionGap
+            val grid = 4 * layout.keyHeight + 3 * layout.keyGap
+            val saveBottom = 4 + display + tools + grid + 2 * layout.sectionGap + 64
+            assertTrue("Save ends at $saveBottom dp in $height dp", saveBottom + layout.bottom <= height)
+            assertEquals(64, layout.keyHeight)
+            assertEquals(2, layout.titleLines)
+            if (layout.toolsBesideKeys) {
+                val keys = 320 - 2 * 14 - layout.toolWidth - layout.columnGap
+                assertTrue(keys >= 3 * 64 + 2 * layout.keySpacing)
+                assertEquals(grid, layout.keypadHeight)
+                assertTrue(grid >= 5 * 48 && layout.toolWidth >= 48)
+            }
+        }
+    }
+
+    @Test
+    fun shortPortraitOnlyMovesToolsWhenEnlargedLabelsNeedTheRoom() {
+        assertTrue(MeterLayout(544f, 2f, 320f).toolsBesideKeys)
+        assertTrue(MeterLayout(544f, 2f, 320f).showMarks)
+        assertFalse(MeterLayout(496f, 1f, 320f).toolsBesideKeys)
+        assertFalse(MeterLayout(568f, 2f, 360f).toolsBesideKeys)
+        assertFalse(MeterLayout(296f, 2f, 520f).toolsBesideKeys)
+        assertFalse(MeterLayout(496f, 2f, 300f).toolsBesideKeys)
+    }
+
+    @Test
     fun saveStaysVisibleAsEnlargedPhonesRestoreTheReadoutAndToolbar() {
         // 360 × 640 dp leaves 568 dp above three-button navigation. At 200%
         // text, allow 170 dp for the short display and 216 for the full one.
