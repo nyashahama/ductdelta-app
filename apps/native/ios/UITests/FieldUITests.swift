@@ -817,7 +817,15 @@ final class FieldUITests: XCTestCase {
         XCTAssertFalse(saveReading.isEnabled)
         capture("96-meter-correction")
         tap("Delete last digit")
+        // Removing one digit makes this a valid but unusual reading.
+        // Check the result of each tap without retrying either edit.
+        XCTAssertTrue(app.staticTexts["544 °F"].firstMatch.waitForExistence(timeout: 10))
+        let unusual = app.buttons["Confirm unusual reading"].firstMatch
+        XCTAssertTrue(unusual.waitForExistence(timeout: 10))
+        XCTAssertFalse(saveReading.exists)
         tap("Delete last digit")
+        XCTAssertTrue(app.staticTexts["54 °F"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(unusual.exists)
         XCTAssertTrue(saveReading.waitForExistence(timeout: 10))
         XCTAssertTrue(saveReading.isEnabled)
         XCTAssertFalse(meterHint.exists)
