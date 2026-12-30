@@ -40,4 +40,15 @@ internal class MeterLayout(height: Float, fontScale: Float, width: Float = 0f) {
             else -> 5
         }
     val keyGap = if (spread) keySpacing else if (narrowGaps) 2 else 5
+    val keypadHeight = 4 * keyHeight + 3 * keyGap
+
+    // At 320 dp wide we have 292 dp after page padding. Three 64 dp keys,
+    // their gaps and the gutter need 212. Put the five 48 dp controls in
+    // the remaining width to free a whole row above Save.
+    val toolWidth = 76
+    val toolsBesideKeys = enlarged && width >= 320 && width < height && height < 568
+
+    // A 178 dp readout, 262 dp grid, 64 dp action and 13 dp of spacing
+    // need 517 dp. Keep the exact values and move the 21 dp scale to Help.
+    val showMarks = !toolsBesideKeys || height >= 520
 }
