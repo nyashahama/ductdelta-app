@@ -43,7 +43,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: day35, api: '35', target: default, mode: gesture }
+          - { id: cause36, api: '36', target: default, mode: report }
     runs-on: ubuntu-24.04
     concurrency:
       group: native-android-${{ matrix.id }}-${{ github.ref }}
