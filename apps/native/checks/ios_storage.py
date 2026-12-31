@@ -6,7 +6,8 @@ import signal
 import stat
 import subprocess
 import sys
-from threading import Lock
+from threading import Event, Lock, Thread
+from time import monotonic
 from uuid import UUID
 from device_fixture import DeviceHandler, DeviceServer
 
@@ -48,18 +49,96 @@ def restore():
             print("Restored original journal write access",flush=True)
         held.clear()
 
+def preview_scratch():
+    data = subprocess.check_output(["xcrun","simctl","get_app_container",
+                                    device,bundle,"data"],text=True,timeout=30).strip()
+    assert device in data.upper() and "/Containers/Data/Application/" in data
+    scratch = Path(data) / "tmp"
+    assert scratch.is_dir()
+    return scratch
+
+class Gesture:
+    # The test driver blocks during a drag. Watch only the presence of the
+    # recorder's temporary file on this disposable simulator, never its contents.
+    def __init__(self, kind):
+        assert kind in ("full","again","release","slide","scroll")
+        self.kind = kind
+        self.folder = preview_scratch()
+        self.proof = None
+        self.images = {}
+        self.elapsed = []
+        self.end = Event()
+        self.ready = Event()
+        self.thread = Thread(target=self.observe, daemon=True)
+        self.thread.start()
+        assert self.ready.wait(10)
+
+    def observe(self):
+        self.started = monotonic()
+        while not self.end.is_set() and monotonic() - self.started < 225:
+            current = monotonic() - self.started
+            files = len(list(self.folder.rglob("dd-voice.*.m4a")))
+            if not self.elapsed or self.elapsed[-1][1] != files:
+                self.elapsed.append((round(current, 3), files))
+            self.ready.set()
+            if self.kind=="again" and not self.proof and files==1 and current-self.elapsed[-1][0]>=.55:
+                self.proof=subprocess.Popen(["xcrun","simctl","io",device,"screenshot","build/screens/new-take.png"])
+            if self.kind == "slide" and current - self.elapsed[-1][0] >= 0.72:
+                key = {2: "pressed", 3: "off-target"}.get(len(self.elapsed))
+                if key and key not in self.images:
+                    self.images[key] = subprocess.Popen([
+                        "xcrun", "simctl", "io", device, "screenshot", "build/screens/" + key + ".png"
+                    ])
+            self.end.wait(0.03)
+
+    def finish(self):
+        self.end.set()
+        self.thread.join(3)
+        elapsed = monotonic() - self.started
+        print("DDPanel gesture", self.kind, self.elapsed, "end", round(elapsed, 3), flush=True)
+        if self.thread.is_alive() or elapsed >= 225:
+            return False
+        counts = [item[1] for item in self.elapsed]
+        if self.kind in ("scroll","slide"):
+            if self.kind == "scroll":
+                return counts == [0]
+            if counts != [0, 1, 0]:
+                return False
+            active = self.elapsed[-1][0] - self.elapsed[-2][0]
+            quiet = elapsed - self.elapsed[-1][0]
+            print("DDPanel slide active", round(active, 3), "quiet before response", round(quiet, 3), flush=True)
+            return (active > 1.75 and quiet > 2.5 and len(self.images)==2 and
+                    all(p.wait(timeout=20)==0 for p in self.images.values()))
+        if self.kind=="again":
+            if counts==[0,1,0]:
+                print("Fresh tap reached recorder cutoff",flush=True)
+            return counts==[0,1] and self.proof and self.proof.wait(timeout=20)==0
+        if counts!=[0,1,0]:
+            return False
+        active = self.elapsed[-1][0] - self.elapsed[-2][0]
+        if self.kind=="full":
+            return 56 <= active <= 61
+        return self.kind=="release" and 1 <= active <= 6
+
+gesture = None
 class Recovery(DeviceHandler):
     def do_GET(self):
+        global gesture
+        if self.path in ("/__field/watch-full","/__field/watch-again","/__field/watch-release","/__field/watch-slide","/__field/watch-scroll"):
+            assert gesture is None
+            gesture=Gesture(self.path.split("-")[-1])
+            return self.respond({"watching": True})
+        if self.path=="/__field/stop-watch":
+            assert gesture is not None
+            ok=gesture.finish()
+            gesture=None
+            return self.respond({"ok": ok})
         if self.path == "/__field/allow-preview-microphone":
             subprocess.run(["xcrun","simctl","privacy",device,"grant","microphone",bundle],
                            check=True,timeout=30)
             return self.respond({"granted":True})
         if self.path == "/__field/voice-state":
-            data = subprocess.check_output(["xcrun","simctl","get_app_container",
-                                            device,bundle,"data"],text=True,timeout=30).strip()
-            assert device in data.upper() and "/Containers/Data/Application/" in data
-            scratch = Path(data) / "tmp"
-            assert scratch.is_dir()
+            scratch = preview_scratch()
             count = len(list(scratch.rglob("dd-voice.*.m4a")))
             print("Voice temporary files", count, flush=True)
             assert count in (0,1)
