@@ -305,7 +305,8 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   targets on iPhone and 8 dp on Android. Stack the actions at accessibility
   text sizes on iPhone or when the two labels cannot fit side by side on
   Android. Keep the countdown readable when the server asks the phone
-  to wait.
+  to wait. Reserve enough width for the entire countdown on Android so
+  changing digits cannot move Cancel between rows.
 - Submitting a manuals search dismisses the keyboard, including after clearing and
   retyping a query on Android 8. Move focus to the results heading after
   an explicit search. Leave focus in the field while typing for local matches.
