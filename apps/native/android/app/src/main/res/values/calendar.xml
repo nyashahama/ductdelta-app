@@ -2,4 +2,12 @@
     <style name="FieldCalendar" parent="@android:style/Theme.Material.Light.Dialog.Alert">
         <item name="android:colorAccent">#193FCD</item>
     </style>
+    <style name="FieldDateWheels" parent="FieldCalendar">
+        <item name="android:datePickerStyle">@style/DateWheels</item>
+    </style>
+    <style name="DateWheels" parent="@android:style/Widget.Material.Light.DatePicker">
+        <item name="android:datePickerMode">spinner</item>
+        <item name="android:spinnersShown">true</item>
+        <item name="android:calendarViewShown">false</item>
+    </style>
 </resources>

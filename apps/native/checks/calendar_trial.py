@@ -1,5 +1,6 @@
 """Check phone date picker controls and partial input on a synthetic follow-up."""
 from pathlib import Path
+from android_calendar import check_date_controls
 source = Path(__file__).with_name("android.py").read_text()
 exec(compile(source[:source.rindex('adb("reverse","tcp:8787"')], "android.py", "exec"))
 
@@ -37,6 +38,29 @@ def capture(tag):
             items.append([x.get("resource-id"),x.get("text"),x.get("content-desc"),x.get("bounds")])
     print(tag, len(items), str(items[:4])[:167], flush=True)
     return root
+
+
+def wheel_date(nodes):
+    return [n.get('text') for n in nodes if n.get("resource-id")=="android:id/numberpicker_input"]
+
+
+def change_year(root,tag):
+    year,=[s for s in wheel_date(list(root.iter("node")))if re.fullmatch(r"[0-9]{4}",s)]
+    target=str(int(year)+1)
+    select,=[n for n in root.iter("node") if n.get("text")==target and n.get("class")=="android.widget.Button"]
+    tap_node(select)
+    time.sleep(1.2)
+    snap=capture(tag)
+    assert target in wheel_date(list(snap.iter("node")))
+    return target
+
+
+def validate_frames():
+    for tag in ("03-compact","04-large","05-turned","06-upright","07-landscape","08-medium","09-choice","10-adjusted","12-again"):
+        xml=ET.parse(out/(tag+".xml"))
+        rows=list(xml.iter("node"))
+        print(tag,wheel_date(rows),flush=True)
+        check_date_controls(rows,320)
 
 
 def existing():
@@ -154,16 +178,33 @@ try:
     exit_date()
     resize(640,1136,2)
     snap=calendar("09-choice")
+    year=change_year(snap,"10-adjusted")
+    resize(840,1650,1)
+    grid=capture("11-grid")
+    assert year in [n.get("text")for n in grid.iter("node")if n.get('resource-id')=="android:id/date_picker_header_year"]
+    resize(1136,640,2)
+    snap=capture("12-again")
+    assert year in wheel_date(list(snap.iter('node')))
+    tap_node(next(n for n in snap.iter("node")if n.get('resource-id')=="android:id/button2"))
+    time.sleep(1.1)
+    assert existing()=="202"
+    resize(720,1280,2)
+    snap=calendar("13-wide")
+    assert year==change_year(snap,"14-changed")
+    resize(640,1136,2)
+    snap=capture("15-accept")
     confirm=[n for n in snap.iter("node") if n.get("resource-id")=="android:id/button1"]
     if confirm:
         tap_node(confirm[0])
         time.sleep(1)
-        root=capture("10-date")
+        root=capture("16-date")
         text=existing()
         assert re.fullmatch(r"\d{4}-\d{2}-\d{2}",text), text
         print("Accepted calendar date",text,flush=True)
+        assert text.startswith(year+"-"),text
+        validate_frames()
     else:
-        print("No visible confirmation button",flush=True)
+        raise AssertionError("No visible confirmation button")
     assert shell("pidof",package).strip()==pid
     assert package not in shell("logcat -b crash -d -t 300")
 finally:

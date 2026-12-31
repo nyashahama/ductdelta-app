@@ -20,6 +20,16 @@ class PlanTest {
         )
 
     @Test
+    fun useWheelsIfTheSystemMonthGridWillNotFit() {
+        assertTrue(useDateWheels(568f, 320f, 1f))
+        assertTrue(useDateWheels(640f, 360f, 2f))
+        assertTrue(useDateWheels(320f, 720f, 1f))
+        assertTrue(useDateWheels(420f, 840f, 2f))
+        assertFalse(useDateWheels(360f, 640f, 1f))
+        assertFalse(useDateWheels(412f, 892f, 1.15f))
+    }
+
+    @Test
     fun calendarRespectsTheCompanyDayAndAcceptedDraftFormats() {
         val today = "2032-02-28"
         val date = planCalendar("20320229", obj(), today)
