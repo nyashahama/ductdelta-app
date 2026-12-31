@@ -11,6 +11,7 @@ struct VoiceContact: UIViewRepresentable {
 
     func makeUIView(context: Context) -> Surface {
         let view = Surface()
+        view.isOpaque = false
         let press = UILongPressGestureRecognizer(target: view, action: #selector(Surface.pressed))
         press.minimumPressDuration = 0.42
         press.allowableMovement = 12
@@ -23,6 +24,7 @@ struct VoiceContact: UIViewRepresentable {
 
     func updateUIView(_ view: Surface, context: Context) {
         view.contact = self
+        view.isUserInteractionEnabled = context.environment.isEnabled
     }
 
     final class Surface: UIView {
