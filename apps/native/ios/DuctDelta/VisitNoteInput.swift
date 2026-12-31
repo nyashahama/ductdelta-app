@@ -39,7 +39,7 @@ struct VisitNoteInput: UIViewRepresentable {
             view.font = UIFont(name: "Geist-Regular", size: size) ?? UIFont.systemFont(ofSize: size)
         }
         if view.text != text && view.markedTextRange == nil { view.text = text }
-        view.requestFocus(focused)
+        view.requestInitialFocus(focused)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: Editor, context: Context) -> CGSize? {
@@ -52,7 +52,7 @@ struct VisitNoteInput: UIViewRepresentable {
 
     static func dismantleUIView(_ view: Editor, coordinator: Coordinator) {
         view.delegate = nil
-        view.requestFocus(false)
+        view.requestInitialFocus(false)
     }
 
     @MainActor final class Coordinator: NSObject, UITextViewDelegate {
@@ -75,18 +75,26 @@ struct VisitNoteInput: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if window != nil { requestFocus(wantsFocus) }
+            if window != nil { requestInitialFocus(wantsFocus) }
         }
 
-        func requestFocus(_ active: Bool) {
+        // Focus changes can resize the sheet and invoke the delegate. Keep them
+        // outside SwiftUI's update pass. After opening, UIKit owns focus and
+        // the sheet only reflects the delegate's state, even during dismissal.
+        func requestInitialFocus(_ active: Bool) {
+            guard opening else { return }
             wantsFocus = active
-            guard window != nil, active != isFirstResponder else { return }
-            guard active else {
-                resignFirstResponder()
+            guard active, window != nil else { return }
+            Task { @MainActor [weak self] in self?.openEditor() }
+        }
+
+        private func openEditor() {
+            guard opening, wantsFocus, window != nil else { return }
+            guard !isFirstResponder else {
+                opening = false
                 return
             }
             guard becomeFirstResponder() else { return }
-            guard opening else { return }
             opening = false
             selectedTextRange = textRange(from: endOfDocument, to: endOfDocument)
             viewport = .zero
