@@ -76,6 +76,20 @@ def type_work(label, size=None, scale=1):
     wait_keyboard(True)
     time.sleep(0.6)
     snap(label+"-typing")
+    audience = "Work performed · Customer update"
+    field = find("input-action", action=True)
+    assert field.get("focused") == "true" and field.get("text") == expected
+    assert audience in [n.get("content-desc") for n in field.iter("node")]
+    visible = find(audience if scale == 1 else "Customer update")
+    assert visible.get("text") == (audience if scale == 1 else "Customer update")
+    target = find("Save edits", action=True)
+    def box(node):
+        return list(map(int,re.findall(r"-?\d+",node.get("bounds"))))
+    a,b,c = box(visible),box(field),box(target)
+    density = int(re.findall(r"density: (\d+)",shell("wm density"))[-1])/160
+    assert 18*density <= a[3]-a[1] <= 42*density
+    assert 0 < a[1] < a[3] <= b[1] and b[1]+48*density <= b[3] <= c[1],(a,b,c)
+    print("Customer update visible",a,b,c)
     shell("input keyevent KEYCODE_BACK")
     wait_keyboard(False)
     find("input-action",True,action=True)
@@ -89,6 +103,7 @@ try:
     type_work("02-small","640x1136")
     type_work("03-large","640x1136",1.5)
     type_work("04-largest","720x1280",2)
+    type_work("05-tight","640x1136",2)
     assert "PATCH /v1/fix-records" not in Path("fixture.log").read_text()
 except Exception:
     snap("failed-work")
