@@ -73,7 +73,7 @@ requests the server-rendered privacy page, which also works without email
 credentials. Configure the monitored support inbox for production.
 
 Run `just site-check` from the repository root to verify the built page.
-Before distributing either app, run `just mobile-privacy-check` to verify the
+Before distributing either app, run `just site-privacy-check` to verify the
 public URL. The public check rejects redirects, generic success pages and
 missing mobile disclosures.
 

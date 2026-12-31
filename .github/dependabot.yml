@@ -3,8 +3,8 @@ updates:
   - package-ecosystem: gomod
     directory: /
     schedule: { interval: weekly }
-    target-branch: rewrite
+    target-branch: main
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
-    target-branch: rewrite
+    target-branch: main

@@ -122,5 +122,5 @@ site-check:
     cd apps/site && pnpm install --frozen-lockfile && pnpm test && pnpm build && node scripts/check-privacy.mjs
 
 # Check the actual public URL before shipping either mobile app.
-mobile-privacy-check:
+site-privacy-check:
     node apps/site/scripts/check-privacy.mjs --public

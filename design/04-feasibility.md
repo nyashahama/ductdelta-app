@@ -99,8 +99,8 @@ Estimates are working days for one developer; they are revised at each weekly re
 Rough total: about 12 weeks after the spikes, before slippage.
 
 **Working in small batches** (DORA): each pull request does one thing, aims for
-≤ 400 changed lines excluding generated code, merges into `rewrite` within two
-working days, and keeps `rewrite` green. Large items split behind incomplete-but-safe
+≤ 400 changed lines excluding generated code, merges into `main` within two
+working days, and keeps `main` green. Large items split behind incomplete-but-safe
 seams (an unused endpoint, a hidden page) rather than long-lived branches.
 
 **Review cadence:** weekly review (demo, bench results, cost and latency numbers,

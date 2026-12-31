@@ -111,7 +111,7 @@ model records the canonical document ID and only the newly added model IDs.
 | SSDF group | What we do |
 |---|---|
 | PO: prepare the organization | Security requirements live in this document; a security review is part of M13 and of any change to auth, RLS or uploads |
-| PS: protect the software | Branch protection on `main` and `rewrite`; PRs required; secrets only in the host's secret store; secret scanning on the repo; signed release tags |
+| PS: protect the software | Branch protection on `main`; PRs required; secrets only in the host's secret store; secret scanning on the repo; signed release tags |
 | PW: produce well-secured software | Threats below reviewed per design change; parameterized SQL only (sqlc); strict input decoding; dependencies pinned (go.sum, pnpm lock); govulncheck, golangci-lint (gosec), pnpm audit in CI; tests for every row of the authorization table and for RLS |
 | RV: respond to vulnerabilities | `SECURITY.md` with a contact; Dependabot alerts triaged weekly; patch targets in 03; incidents get a written review |
 
