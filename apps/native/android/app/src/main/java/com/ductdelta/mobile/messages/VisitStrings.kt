@@ -65,6 +65,7 @@ object VisitStrings {
     const val notes = "Visit notes"
     const val observation = "Observation"
     const val noteHint = "Team note"
+    const val noteEntry = "$observation · $noteHint"
     const val saveNote = "Save note"
     const val saveForTeam = "Save for team"
     const val earlierAnswer = "Unsent answer · Earlier step"

@@ -376,8 +376,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   explanation, use Team note as the heading and keep the explanation
   on Save for VoiceOver. Hiding the keyboard restores the larger
   editor and full explanation for review.
-  On both phones use the short Team note prompt in the visit and in the
-  editor. Explain that closing keeps the draft on this phone and that
+  On both phones label the field on the visit “Observation · Team note”.
+  If it would wrap, show “Team note” and retain the full accessible name.
+  Keep the audience above the field even when the draft has text.
+  In the separate editor use the short Team note prompt.
+  Explain that closing keeps the draft on this phone and that
   saved notes go in the team's visit log. The office transcript includes
   these notes. Keep them out of the customer update.
   Try to save the draft locally as soon as the editor

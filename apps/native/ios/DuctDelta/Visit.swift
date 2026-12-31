@@ -290,7 +290,7 @@ extension FieldScreen {
             link(ReportStrings.followUp, "calendar") { m.visitDestination(.plan, target) }
             link(workspace.repairLinks(m.currentWork).title, "wrench") { m.visitDestination(.repair, target) }
             heading(VisitStrings.notes, 21)
-            input("note", VisitStrings.observation, VisitStrings.noteHint, lines: 2)
+            input("note", VisitStrings.noteEntry, lines: 2, shortLabel: VisitStrings.noteHint)
             let note = VisitText(field("note"))
             if !note.problem.isEmpty { warning(note.problem, danger: true) }
             action(VisitStrings.saveNote, primary: false, enabled: note.enabled) { m.saveNote(target) }

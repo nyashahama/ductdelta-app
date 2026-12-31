@@ -420,6 +420,14 @@ final class FieldUITests: XCTestCase {
         draft.typeText("Vent")
         expectText(draft, "Vent")
         tap("Close note")
+        // Revisit the same draft inline, where the prompt is already gone.
+        let inline = app.descendants(matching: .any).matching(identifier: "note").firstMatch
+        let team = "Observation · Team note"
+        focus(reveal(inline), team)
+        expectText(inline, "Vent")
+        XCTAssertEqual(inline.label, team)
+        XCTAssertTrue(app.staticTexts[team].firstMatch.isHittable)
+        tap("dismiss-keyboard")
         tap("More actions")
         XCTAssertTrue(app.buttons["Close actions"].waitForExistence(timeout: 10))
         ready(app.buttons["Add note"].firstMatch, "Add note")

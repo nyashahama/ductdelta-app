@@ -60,6 +60,7 @@ enum VisitStrings {
     static let notes = "Visit notes"
     static let observation = "Observation"
     static let noteHint = "Team note"
+    static let noteEntry = observation + " · " + noteHint
     static let saveNote = "Save note"
     static let earlierAnswer = "Unsent answer · Earlier step"
     static let unsentAnswer = "The step changed. Your text has not been sent."
