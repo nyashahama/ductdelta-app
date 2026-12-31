@@ -29,6 +29,50 @@ final class FieldUITests: XCTestCase {
         super.tearDown()
     }
 
+    private func checkRestoredNote() {
+        // Only the last line extends into the middle of the field.
+        let note = "1\n2\n3\n4\n5\n6\n7\n8\nZone 4"
+        let field = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
+        let hide = app.buttons["Hide keyboard"].firstMatch
+        let close = app.buttons["Close note"].firstMatch
+        tap("Continue visit")
+        tap("Note")
+        XCTAssertTrue(hide.waitForExistence(timeout: 15))
+        app.typeText(note)
+        expectText(field, note)
+        tap("Close note")
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 10), .completed)
+
+        let previous = app.launchArguments
+        app.terminate()
+        let category = UIContentSizeCategory.accessibilityExtraExtraExtraLarge
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", category.rawValue]
+        app.launch()
+        tap("Continue visit")
+        tap("More actions")
+        tap("Add note")
+        XCTAssertTrue(hide.waitForExistence(timeout: 15))
+        expectText(field, note)
+        // A tap to focus would move the caret and mask a stale scroll offset.
+        let save = app.buttons["visit-note-save"].firstMatch
+        XCTAssertTrue(save.isHittable)
+        XCTAssertLessThanOrEqual(field.frame.maxY, save.frame.minY)
+        capture("128-note-resumed")
+        checkLastNoteLine(field)
+        app.typeText("2")
+        expectText(field, note + "2")
+        app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: note.count + 1))
+        XCTAssertFalse(save.isEnabled)
+        tap("Close note")
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 10), .completed)
+        app.terminate()
+        app.launchArguments = previous
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
+    }
+
     // A LazyVStack only publishes nearby rows to the accessibility tree.
     // Start from the visible screen and reveal them like a technician would.
     private func reveal(_ label: String) -> XCUIElement {
@@ -754,6 +798,7 @@ final class FieldUITests: XCTestCase {
         capture("02-day")
         try checkRestoredDay()
         findJob()
+        checkRestoredNote()
         tap("Continue visit")
         XCTAssertTrue(app.buttons["Enter reading"].waitForExistence(timeout: 30))
         tap("View issue photo 1 of 2")
