@@ -42,6 +42,26 @@ class UnitReplacement(
 
     val hasPhoto
         get() = creation.str("blob") == "photo"
+
+    val confirmation: String
+        get() {
+            val difference =
+                when {
+                    siteChanged && modelChanged -> UnitStrings.confirmDifferentSiteAndModel
+                    siteChanged -> UnitStrings.confirmDifferentSite
+                    modelChanged -> UnitStrings.confirmDifferentModel
+                    else -> ""
+                }
+            return listOf(
+                    difference,
+                    destination,
+                    UnitStrings.replaceLocal,
+                    if (hasPhoto) UnitStrings.removeLocalPhoto else "",
+                    if (fields == null) "" else UnitStrings.keepReport,
+                )
+                .filter(String::isNotEmpty)
+                .joinToString("\n\n")
+        }
 }
 
 private fun heldManualFields(row: Record, job: String, unit: String): Map<String, String>? {
