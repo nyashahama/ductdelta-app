@@ -3,6 +3,7 @@ import CoreTransferable
 import ImageIO
 import PhotosUI
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 // Decode at display/capture size and apply EXIF orientation (including mirrors)
@@ -524,6 +525,21 @@ struct EvidenceViewer: View {
     let close: () -> Void
     @State private var selected: Int?
 
+    private func move(from index: Int, by offset: Int) {
+        guard (selected ?? source.index) == index, source.entries.indices.contains(index + offset) else { return }
+        selected = index + offset
+    }
+
+    private func arrow(_ symbol: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).frame(width: 52, height: 52)
+        }
+        .accessibilityLabel(label)
+        .disabled(!enabled)
+        // PhotoBackdrop's white foreground also applies to disabled symbols.
+        .opacity(enabled ? 1 : 0.5)
+    }
+
     var body: some View {
         let index = selected ?? source.index
         let entry = source.entries[index]
@@ -532,24 +548,21 @@ struct EvidenceViewer: View {
                 .id(entry.key).frame(maxWidth: .infinity, maxHeight: .infinity)
             HStack {
                 if source.entries.count > 1 {
-                    Button {
-                        selected = index - 1
-                    } label: {
-                        Image(systemName: "chevron.left").frame(width: 52, height: 52)
+                    arrow("chevron.left", label: MediaStrings.previous, enabled: index > 0) {
+                        move(from: index, by: -1)
                     }
-                    .accessibilityLabel(MediaStrings.previous).disabled(index == 0)
                 }
                 let label =
                     source.entries.count > 1
                     ? MediaStrings.title(source.title, index + 1, source.entries.count) : source.title
                 Text(label).font(.headline).frame(maxWidth: .infinity).multilineTextAlignment(.center)
-                if source.entries.count > 1 {
-                    Button {
-                        selected = index + 1
-                    } label: {
-                        Image(systemName: "chevron.right").frame(width: 52, height: 52)
+                    .onChange(of: index) { _, _ in
+                        UIAccessibility.post(notification: .pageScrolled, argument: label)
                     }
-                    .accessibilityLabel(MediaStrings.next).disabled(index + 1 == source.entries.count)
+                if source.entries.count > 1 {
+                    arrow("chevron.right", label: MediaStrings.next, enabled: index + 1 < source.entries.count) {
+                        move(from: index, by: 1)
+                    }
                 }
             }.padding(8)
         }.modifier(PhotoBackdrop())

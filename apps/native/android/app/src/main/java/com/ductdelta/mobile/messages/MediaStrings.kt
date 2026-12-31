@@ -42,6 +42,8 @@ object MediaStrings {
     const val zoomOut = "Zoom out"
     const val zoomIn = "Zoom in"
     const val zoomHint = "Pinch or double tap to zoom"
+    const val previous = "Previous photo"
+    const val next = "Next photo"
     const val localMissing = "This local photo is unavailable."
     const val photoFailed = "Couldn’t open this photo."
     const val retryLater = "The service asked us to wait."

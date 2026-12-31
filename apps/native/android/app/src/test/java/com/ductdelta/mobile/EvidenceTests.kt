@@ -11,6 +11,36 @@ class EvidenceTests {
     private val second = "/v1/sessions/visit/events/symptom/photos/2"
 
     @Test
+    fun dispatchingTheSamePhotoButtonTwiceStaysOnTheAdjacentPhoto() {
+        val entries = listOf(PhotoEntry("a", photo, ""), PhotoEntry("b", second, ""))
+        val first = PhotoGallery(MediaStrings.issue, entries, 0)
+        val last = first.moveFrom(first, 1)
+        assertEquals("Issue photo 2 of 2", last.label)
+        assertSame(entries, last.entries)
+        assertSame(last, last.moveFrom(first, 1))
+        assertSame(last, last.moveFrom(last, 1))
+        val back = last.moveFrom(last, -1)
+        assertEquals(first, back)
+        assertSame(back, back.moveFrom(first, 1))
+        assertSame(back, back.moveFrom(last, -1))
+        assertSame(back, back.moveFrom(back, -1))
+    }
+
+    @Test
+    fun aQueuedTapCannotSkipAPhotoOrMoveAReopenedGallery() {
+        val entries = List(3) { PhotoEntry("event$it", "/photo/$it", "") }
+        val first = PhotoGallery(MediaStrings.visit, entries, 0)
+        assertSame(first, first.moveFrom(first, 2))
+        val middle = first.moveFrom(first, 1)
+        assertEquals(entries[1], middle.entries[middle.index])
+        assertSame(middle, middle.moveFrom(first, 1))
+        assertSame(first, first.moveFrom(first.copy(), 1))
+        val last = middle.moveFrom(middle, 1)
+        assertEquals(entries[2], last.entries[last.index])
+        assertEquals(middle, last.moveFrom(last, -1))
+    }
+
+    @Test
     fun previewsRequireAccessOnEveryOpenAndAreNeverSaved() = runBlocking {
         val service = ServiceStub()
         val w = service.restore()

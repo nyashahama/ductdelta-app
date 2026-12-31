@@ -1442,7 +1442,14 @@ and move between photos without losing their place in the log. Group
 fault photos together and visit photos separately. If there are several
 visit photos, number them in recording order on the buttons and in the
 viewer. Open at the selected photo. Hold that order while the viewer is
-open, including during sync. A step photo stays with its own check.
+open, including during sync. Previous and Next move one photo at a time.
+Ignore repeated taps from an earlier page. Stop at the first and last
+photos without wrapping. Keep the position centered between the two
+arrows. Dim the unavailable arrow at either end and expose its disabled
+state to assistive technology. Give each a 48 pt or dp minimum target
+and an accessible name that identifies photo navigation. Announce the
+new position to screen readers when the photo changes. A step photo
+stays with its own check.
 A pending photo can be opened from this technician's upload queue offline.
 Once confirmed, request a private preview by session, event and photo number
 only when opened. Do not save that preview in the image cache. Apply the
