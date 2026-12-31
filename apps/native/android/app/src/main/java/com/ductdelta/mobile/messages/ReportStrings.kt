@@ -161,6 +161,7 @@ object ReportStrings {
     const val cause = "Confirmed cause"
     const val causeHint = "What did you find?"
     const val work = "Work performed"
+    const val workEntry = "$work · ${PlanStrings.customerUpdate}"
     const val workHint = "What did you do?"
     const val workWarning =
         "Customers may see this. Keep internal details in private notes."

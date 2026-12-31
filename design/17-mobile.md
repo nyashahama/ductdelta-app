@@ -335,6 +335,23 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   the equipment. Keep the full explanation accessible and restore its
   visible text when the keyboard closes. Saving the draft must not shift
   the active field while the technician types.
+- Label Work performed with “Customer update” on new and edited reports.
+  Keep that audience visible when typing, even if the keyboard covers
+  the reminder about private notes. Where the full label would wrap,
+  show “Customer update” and keep the full field name for assistive
+  technology. Keep the name “Work performed” in report summaries.
+- Keep Cancel and Save edits the same height. Leave 8 pt between the
+  targets on iPhone and 8 dp on Android. Stack the actions at accessibility
+  text sizes on iPhone or when the two labels cannot fit side by side on
+  Android. Keep the countdown readable when the server asks the phone
+  to wait. Reserve enough width for the entire countdown on Android so
+  changing digits cannot move Cancel between rows.
+- For a server wait on starting a diagnosis, identifying a unit or
+  editing a report, count full elapsed seconds from the response.
+  Keep the remaining time on the action. Do not repeat the initial
+  duration in a warning that stays on screen as the time changes.
+  Clear the wait message at expiry without clearing a later error.
+  Require a new tap before retrying.
 - Submitting a manuals search dismisses the keyboard, including after clearing and
   retyping a query on Android 8. Move focus to the results heading after
   an explicit search. Leave focus in the field while typing for local matches.
@@ -435,8 +452,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   explanation, use Team note as the heading and keep the explanation
   on Save for VoiceOver. Hiding the keyboard restores the larger
   editor and full explanation for review.
-  On both phones use the short Team note prompt in the visit and in the
-  editor. Explain that closing keeps the draft on this phone and that
+  On both phones label the field on the visit “Observation · Team note”.
+  If it would wrap, show “Team note” and retain the full accessible name.
+  Keep the audience above the field even when the draft has text.
+  In the separate editor use the short Team note prompt.
+  Explain that closing keeps the draft on this phone and that
   saved notes go in the team's visit log. The office transcript includes
   these notes. Keep them out of the customer update.
   Try to save the draft locally as soon as the editor

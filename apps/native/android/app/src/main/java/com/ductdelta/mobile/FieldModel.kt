@@ -193,7 +193,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var devices by mutableStateOf(DevicePrompt())
         private set
 
-    private var actionRetryUntil = 0L
+    private var actionDelay: ActionDelay? = null
     var actionWait by mutableIntStateOf(0)
         private set
 
@@ -448,9 +448,9 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                             route.page in listOf(Page.START, Page.EDIT, Page.IDENTIFY)
                     ) {
                         actionWait = e.retryAfter
-                        actionRetryUntil = Instant.now().epochSecond + actionWait
-                    }
-                    error = e.message.orEmpty()
+                        actionDelay = ActionDelay(actionWait, SystemClock.elapsedRealtime())
+                        error = CommonStrings.actionPaused
+                    } else error = e.message.orEmpty()
                 } catch (_: IOException) {
                     error =
                         if (workspace.offline) CommonStrings.connection
@@ -493,7 +493,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         editFailure = ""
         editDeadline = null
         actionWait = 0
-        actionRetryUntil = 0
+        actionDelay = null
         devices = DevicePrompt()
         stopTransfer()
         preparing?.cancel()
@@ -752,11 +752,13 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (devices.wait > 0) devices.tick()
-        if (actionWait > 0)
-            actionWait =
-                (actionRetryUntil - Instant.now().epochSecond)
-                    .coerceIn(0L, Int.MAX_VALUE.toLong())
-                    .toInt()
+        actionDelay?.let { delay ->
+            actionWait = delay.remaining(SystemClock.elapsedRealtime())
+            if (actionWait == 0) {
+                actionDelay = null
+                if (error == CommonStrings.actionPaused) error = ""
+            }
+        }
         retrySeconds = workspace.retryIn()
     }
 

@@ -69,6 +69,17 @@ val pill = RoundedCornerShape(50)
 val rounded = RoundedCornerShape(16.dp)
 
 @Composable
+private fun labelWidth(text: String, size: Int): Int {
+    val style = TextStyle(
+        fontFamily = Face,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = size.sp,
+        letterSpacing = (-0.25).sp,
+    )
+    return rememberTextMeasurer().measure(text, style, softWrap = false).size.width
+}
+
+@Composable
 fun Copy(
     text: String,
     color: Color = Muted,
@@ -147,6 +158,7 @@ fun Action(
     danger: Boolean = false,
     enabled: Boolean = true,
     shortLabel: String? = null,
+    reserveLabel: String? = null,
     onClick: () -> Unit,
 ) {
     val focus = LocalFocusManager.current
@@ -178,15 +190,20 @@ fun Action(
             Icon(icon, null)
             Spacer(Modifier.width(9.dp))
         }
-        if (shortLabel == null) Copy(label, LocalContentColor.current, 17, true)
-        else
-            Copy(
-                shortLabel,
-                LocalContentColor.current,
-                17,
-                true,
-                Modifier.clearAndSetSemantics { contentDescription = label },
-            )
+        val space =
+            if (reserveLabel == null) Modifier
+            else {
+                val width = labelWidth(reserveLabel, 17)
+                Modifier.widthIn(min = with(LocalDensity.current) { width.toDp() })
+            }
+        Copy(
+            shortLabel ?: label,
+            LocalContentColor.current,
+            17,
+            true,
+            if (shortLabel == null) space else space.clearAndSetSemantics { contentDescription = label },
+            textAlign = if (reserveLabel == null) null else TextAlign.Center,
+        )
     }
 }
 
@@ -267,6 +284,7 @@ fun FieldModel.Input(
     inlineWarning: String? = null,
     initialValue: String = "",
     accessory: (@Composable () -> Unit)? = null,
+    shortLabel: String? = null,
     onDone: (() -> Unit)? = null,
 ) {
     val focus = LocalFocusManager.current
@@ -363,15 +381,16 @@ fun FieldModel.Input(
         },
         verticalArrangement = Arrangement.spacedBy(if (tight) 2.dp else 6.dp),
     ) {
-        if (route.page != Page.FIND)
-            Copy(
-                label,
-                Ink,
-                15,
-                true,
-                Modifier.onSizeChanged { labelHeight = it.height },
-                lineHeight = if (tight) 17 else 21,
-            )
+        if (route.page != Page.FIND) {
+            val measureLabel = Modifier.onSizeChanged { labelHeight = it.height }
+            val line = if (tight) 17 else 21
+            if (shortLabel == null) Copy(label, Ink, 15, true, measureLabel, lineHeight = line)
+            else
+                BoxWithConstraints(measureLabel) {
+                    val visible = if (labelWidth(label, 15) <= constraints.maxWidth) label else shortLabel
+                    Copy(visible, Ink, 15, true, lineHeight = line)
+                }
+        }
         OutlinedTextField(
             value,
             inputEdits.onChange { input -> if (name == "code") enterCode(input) else set(name, input) },

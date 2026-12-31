@@ -3,6 +3,17 @@ import XCTest
 @testable import FieldKit
 
 final class RetryActionTests: XCTestCase {
+    func testWaitUsesFullElapsedSecondsEvenAcrossAClockBoundary() {
+        let start = ContinuousClock.Instant.now
+        let delay = ActionDelay(seconds: 2, start: start)
+        XCTAssertEqual(delay.remaining(at: start - .milliseconds(1)), 2)
+        XCTAssertEqual(delay.remaining(at: start + .milliseconds(999)), 2)
+        XCTAssertEqual(delay.remaining(at: start + .seconds(1)), 1)
+        XCTAssertEqual(delay.remaining(at: start + .milliseconds(1999)), 1)
+        XCTAssertEqual(delay.remaining(at: start + .seconds(2)), 0)
+        XCTAssertEqual(delay.remaining(at: start + .seconds(50)), 0)
+    }
+
     func testCountdownKeepsEachActionIdentifiableAndRespectsFormValidity() {
         let waiting = RetryAction("Read nameplate", wait: 8)
         XCTAssertEqual(waiting.label, "Read nameplate in 8 s")
@@ -36,6 +47,7 @@ final class RetryActionTests: XCTestCase {
         model.startDiagnosis()
         while model.busy { await Task.yield() }
         XCTAssertGreaterThan(model.actionWait, 0)
+        XCTAssertEqual(model.error, "Try again when the countdown ends.")
         let audio = Data([4, 8])
         model.transcribe(audio)
         while model.busy { await Task.yield() }
