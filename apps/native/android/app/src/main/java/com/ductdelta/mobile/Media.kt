@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.ActivityResultRegistry
@@ -448,7 +449,7 @@ private fun PhotoViewer(picture: ImageBitmap, close: () -> Unit) {
         offset = Offset(shifted.x.coerceIn(-x, x), shifted.y.coerceIn(-y, y))
         scale = zoom
     }
-    Column(Modifier.fillMaxSize().background(Navy)) {
+    Column(Modifier.fillMaxSize().background(Navy).safeDrawingPadding()) {
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -511,7 +512,14 @@ private fun PhotoViewer(picture: ImageBitmap, close: () -> Unit) {
     }
 }
 
-private val viewerProperties = DialogProperties(usePlatformDefaultWidth = false)
+// On Android 11 and 12 the system window metrics used for wrap-content
+// dialogs can still describe the old orientation. Match the window on those
+// releases and apply the current system bar insets in the viewer instead.
+private val viewerProperties =
+    DialogProperties(
+        usePlatformDefaultWidth = false,
+        decorFitsSystemWindows = Build.VERSION.SDK_INT !in Build.VERSION_CODES.R..Build.VERSION_CODES.S,
+    )
 
 @Composable
 fun FieldModel.EvidenceViewer(source: PhotoGallery, close: () -> Unit) {
