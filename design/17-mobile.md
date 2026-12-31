@@ -2955,6 +2955,11 @@ phone. Drafts lists the destination without the message body. Never enqueue
 or send on reconnect. Retain the request ID on an unchanged retry. Clear a
 draft only on explicit discard or a matching receipt, including a later read
 after a lost response. Preserve a competing edit for copying or discard.
+On native phones, verify the question, visit, job, sender, recipient,
+request time and the evidence for the returned status. A retry can return
+the same question already acknowledged, answered, cancelled or ended. Never
+retire the draft on a partial receipt, a conflicting status or an offline
+copy. Offer a refresh before another attempt when delivery is uncertain.
 
 When the technician opens a visit or checks requests, keep confirmed replies
 with its saved copy. Offline, show the question, author, reply and company

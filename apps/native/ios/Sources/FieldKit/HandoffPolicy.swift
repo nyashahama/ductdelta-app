@@ -35,16 +35,49 @@ func helpCopy(_ data: Record, _ visit: String, _ user: String) -> Record {
     return ["saved": true, "requests": answers]
 }
 
+// An idempotent retry can return the question after a reply, cancellation or
+// visit end. Only a complete server receipt can retire a local draft.
+private let questionFields = ["id", "session_id", "job_id", "requested_by", "recipient_id", "question"]
+
+private func leadReceipt(_ row: Record) -> Bool {
+    guard !row.flag("saved"), questionFields.allSatisfy({ !row.str($0).trimmed.isEmpty }),
+        timestamp(row.str("requested_at")) != nil
+    else { return false }
+
+    let acknowledged = row.str("acknowledged_at")
+    let answered = row.str("answered_at")
+    let cancelled = row.str("cancelled_at")
+    let reply = row.str("reply").trimmed
+    if !acknowledged.isEmpty && timestamp(acknowledged) == nil { return false }
+    let status = row.str("status")
+    if status == "answered" {
+        return !acknowledged.isEmpty && timestamp(answered) != nil && !reply.isEmpty && cancelled.isEmpty
+    }
+    guard answered.isEmpty, reply.isEmpty else { return false }
+    if status == "cancelled" { return timestamp(cancelled) != nil }
+    guard cancelled.isEmpty else { return false }
+    switch status {
+    case "sent": return acknowledged.isEmpty
+    case "acknowledged": return !acknowledged.isEmpty
+    case "ended": return true
+    default: return false
+    }
+}
+
+func sameQuestion(_ receipt: Record, _ row: Record) -> Bool {
+    leadReceipt(receipt) && questionFields.allSatisfy { receipt.str($0) == row.str($0) }
+}
+
 func sentQuestion(
     _ row: Record, _ id: String, _ session: String, _ user: String, _ recipient: String, _ text: String
 ) -> Bool {
     !id.isEmpty && row.id == id && row.str("session_id") == session && row.str("requested_by") == user
-        && row.str("recipient_id") == recipient && row.str("question") == text && !text.isEmpty
+        && row.str("recipient_id") == recipient && row.str("question") == text && leadReceipt(row)
 }
 
 func sentReply(_ row: Record, _ id: String, _ recipient: String, _ text: String) -> Bool {
     !id.isEmpty && row.id == id && row.str("recipient_id") == recipient && row.str("status") == "answered"
-        && !text.isEmpty && row.str("reply") == text
+        && row.str("reply") == text && leadReceipt(row)
 }
 
 extension FieldModel {

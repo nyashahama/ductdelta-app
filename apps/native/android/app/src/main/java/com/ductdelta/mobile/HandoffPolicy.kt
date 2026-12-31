@@ -43,6 +43,37 @@ fun helpCopy(data: Record, visit: String, user: String): Record {
     return obj("saved" to true, "requests" to JSONArray(answers))
 }
 
+// An idempotent retry can return the question after a reply, cancellation or
+// visit end. Only a complete server receipt can retire a local draft.
+private val questionFields = listOf("id", "session_id", "job_id", "requested_by", "recipient_id", "question")
+
+private fun leadReceipt(row: Record): Boolean {
+    fun timestamp(value: String) = runCatching { Instant.parse(value) }.isSuccess
+    if (row.flag("saved") || questionFields.any { row.str(it).isBlank() } || !timestamp(row.str("requested_at")))
+        return false
+
+    val acknowledged = row.str("acknowledged_at")
+    val answered = row.str("answered_at")
+    val cancelled = row.str("cancelled_at")
+    val reply = row.str("reply")
+    if (acknowledged.isNotEmpty() && !timestamp(acknowledged)) return false
+    val status = row.str("status")
+    if (status == "answered")
+        return acknowledged.isNotEmpty() && timestamp(answered) && reply.isNotBlank() && cancelled.isEmpty()
+    if (answered.isNotEmpty() || reply.isNotBlank()) return false
+    if (status == "cancelled") return timestamp(cancelled)
+    if (cancelled.isNotEmpty()) return false
+    return when (status) {
+        "sent" -> acknowledged.isEmpty()
+        "acknowledged" -> acknowledged.isNotEmpty()
+        "ended" -> true
+        else -> false
+    }
+}
+
+fun sameQuestion(receipt: Record, row: Record) =
+    leadReceipt(receipt) && questionFields.all { receipt.str(it) == row.str(it) }
+
 fun sentQuestion(
     row: Record,
     id: String,
@@ -57,15 +88,15 @@ fun sentQuestion(
         row.str("requested_by") == user &&
         row.str("recipient_id") == recipient &&
         row.str("question") == text &&
-        text.isNotEmpty()
+        leadReceipt(row)
 
 fun sentReply(row: Record, id: String, recipient: String, text: String): Boolean =
     id.isNotEmpty() &&
         row.id == id &&
         row.str("recipient_id") == recipient &&
         row.str("status") == "answered" &&
-        text.isNotEmpty() &&
-        row.str("reply") == text
+        row.str("reply") == text &&
+        leadReceipt(row)
 
 val FieldModel.waitingForReply
     get() =

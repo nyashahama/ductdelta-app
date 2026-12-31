@@ -81,6 +81,7 @@ extension LiveTests {
         let question: Record = ["id": id, "recipient_id": recipient, "question": "Which check should I confirm?"]
         let sent = try await tech.request(help, method: "POST", body: question)
         XCTAssertEqual(sent.str("status"), "sent")
+        XCTAssertTrue(sentQuestion(sent, id, visit, owner, recipient, question.str("question")))
         let again = try await tech.request(help, method: "POST", body: question)
         XCTAssertEqual(again.id, id)
         let inbox = try await lead.get("/help", save: false)
@@ -92,17 +93,25 @@ extension LiveTests {
         let respond = "/help/" + id + "/respond"
         let ack = try await lead.request(respond, method: "POST", body: ["action": "acknowledge"])
         XCTAssertEqual(ack.str("status"), "acknowledged")
+        XCTAssertTrue(sameQuestion(ack, request))
         let message = "Confirm the equipment number first."
         let reply = try await lead.request(respond, method: "POST", body: ["action": "reply", "reply": message])
         XCTAssertEqual(reply.str("status"), "answered")
+        XCTAssertTrue(sameQuestion(reply, request))
+        XCTAssertTrue(sentReply(reply, id, recipient, message))
         let history = try await tech.get(help)
         XCTAssertEqual(history.rows("requests").first?.str("reply"), message)
         XCTAssertTrue(try tech.cached(help).rows("recipients").isEmpty)
         XCTAssertTrue(try lead.cached("/help").isEmpty)
         let newID = uuid7()
-        try await tech.request(help, method: "POST", body: question.adding(["id": newID]))
+        let next = question.adding(["id": newID])
+        let open = try await tech.request(help, method: "POST", body: next)
         let cancelled = try await tech.request(help + "/" + newID + "/cancel", method: "POST", body: [:])
         XCTAssertEqual(cancelled.str("status"), "cancelled")
+        XCTAssertTrue(sameQuestion(cancelled, open))
+        let retried = try await tech.request(help, method: "POST", body: next)
+        XCTAssertEqual(retried.str("status"), "cancelled")
+        XCTAssertTrue(sentQuestion(retried, newID, visit, owner, recipient, next.str("question")))
 
         // A lost reply must leave the reviewable evidence on this phone.
         let route = Route(.visit, visit, job)

@@ -72,12 +72,6 @@ private func openQuestion(_ row: Record) -> Bool {
     ["sent", "acknowledged"].contains(row.str("status"))
 }
 
-private func sameQuestion(_ receipt: Record, _ row: Record) -> Bool {
-    ["id", "session_id", "job_id", "requested_by", "recipient_id"].allSatisfy {
-        !row.str($0).isEmpty && receipt.str($0) == row.str($0)
-    }
-}
-
 extension FieldScreen {
     func planSummary(_ state: Record) -> some View {
         let plan = state.obj("pending")
