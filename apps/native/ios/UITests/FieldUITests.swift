@@ -974,6 +974,23 @@ final class FieldUITests: XCTestCase {
         try await scroll("02-beside", outside: true, dy: -150)
         try await scroll("03-on-record", outside: false, dy: 110)
         try await scroll("04-on-record", outside: false, dy: -110)
+        // Confirm ordinary taps, then release inside and stop in the
+        // diagnostic build before any bytes reach the submission callback.
+        try await Task.sleep(for: .milliseconds(550))
+        tap(record)
+        XCTAssertTrue(app.buttons[cancel].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons[stop].firstMatch.waitForExistence(timeout: 15))
+        try await fixture("/__field/voice-state", ["active": true])
+        capture("06-ordinary-tap")
+        tap(cancel)
+        XCTAssertTrue(button.waitForExistence(timeout: 10))
+        try await fixture("/__field/voice-state", ["active": false])
+        try await Task.sleep(for: .milliseconds(600))
+        button.press(forDuration: 4.5)
+        try await fixture("/__field/voice-state", ["active": false])
+        let reached = app.staticTexts["The held recording reached submit."].firstMatch
+        XCTAssertTrue(reached.waitForExistence(timeout: 15))
+        capture("07-released")
         tap("Note")
         ready(field, "Observation")
         XCTAssertEqual(field.value as? String, "Vent")

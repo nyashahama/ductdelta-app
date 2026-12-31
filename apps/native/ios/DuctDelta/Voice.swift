@@ -1,5 +1,37 @@
 import AVFoundation
 import SwiftUI
+import UIKit
+
+// Wait for a deliberate hold. The list can recognize a pan until then.
+@available(iOS 18.0, *)
+private struct VoicePress: UIGestureRecognizerRepresentable {
+    let handle: (UIGestureRecognizer.State, CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let press = UILongPressGestureRecognizer()
+        press.minimumPressDuration = 0.42
+        press.allowableMovement = 12
+        return press
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        handle(recognizer.state, context.converter.localLocation)
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func voicePress(
+        _ fallback: some Gesture,
+        handle: @escaping (UIGestureRecognizer.State, CGPoint) -> Void
+    ) -> some View {
+        if #available(iOS 18.0, *) {
+            gesture(VoicePress(handle: handle))
+        } else {
+            simultaneousGesture(fallback)
+        }
+    }
+}
 
 /// Reveal each change of controls once. Timer updates and a held finger
 /// must never pull the page away from the technician.
@@ -90,7 +122,7 @@ struct Voice: View {
                 } action: {
                     targetSize = $0
                 }
-                .simultaneousGesture(hold(targetSize))
+                .voicePress(hold(targetSize), handle: handlePress)
                 .onChange(of: pressing) { _, down in
                     guard !down, isHolding else { return }
                     // A scroll or a system interruption can cancel a gesture
@@ -139,6 +171,24 @@ struct Voice: View {
         .onDisappear {
             finish(.cancel)
             review = nil
+        }
+    }
+
+    private func handlePress(_ state: UIGestureRecognizer.State, _ point: CGPoint) {
+        let inside = CGRect(origin: .zero, size: targetSize).contains(point)
+        switch state {
+        case .began:
+            guard inside, !isHolding, take == nil else { return }
+            isHolding = true
+            begin(true)
+        case .changed:
+            if isHolding && !inside { finish(.cancel) }
+        case .ended, .cancelled, .failed:
+            guard isHolding else { return }
+            isHolding = false
+            suppressTap = Date().addingTimeInterval(0.4)
+            if gate.held { finish(state == .ended && inside ? .release : .cancel) }
+        default: break
         }
     }
 
@@ -268,7 +318,8 @@ struct Voice: View {
             duration = ms
             review = bytes
         } else {
-            send(bytes, ms)
+            // Isolated simulator build. Stop before the submission callback.
+            failure = (id, "The held recording reached submit.")
         }
     }
 }

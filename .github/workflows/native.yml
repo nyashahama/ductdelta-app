@@ -15,7 +15,7 @@ jobs:
             artifact: ios-screens
     runs-on: ${{ matrix.runner }}
     concurrency:
-      group: native-ios-voice-scroll-control-${{ matrix.device }}-${{ github.ref }}
+      group: native-ios-voice-press-${{ matrix.device }}-${{ github.ref }}
       cancel-in-progress: false
     timeout-minutes: 75
     steps:

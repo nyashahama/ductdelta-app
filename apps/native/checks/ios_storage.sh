@@ -45,7 +45,8 @@ xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -destination "platform
   -only-testing:FieldUITests/FieldUITests/testSlideOffVoice test
 grep -F "GET /v1/jobs" ../fixture.log
 if grep -F 'POST /v1/sync' ../fixture.log; then exit 1; fi
-test "$(grep -c 'Voice temporary files 0' ../fixture.log)" = '4'
+test "$(grep -c 'Voice temporary files 0' ../fixture.log)" = '6'
+test "$(grep -c 'Voice temporary files 1' ../fixture.log)" = '1'
 test "$(grep -c 'DDPanel gesture' ../fixture.log)" = '4'
 test -s build/screens/pressed.png
 test -s build/screens/off-target.png
