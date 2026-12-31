@@ -7,8 +7,8 @@ class MeterLayoutTests {
     @Test
     fun standardTextKeepsTheScaleAndSaveAboveThreeButtonNavigation() {
         // A 568 dp screen with a 30 dp status bar and three buttons
-        // has 490 dp left. The short prompt can measure 18 dp at 100%.
-        for ((scale, line) in listOf(1f to 18, 1.15f to 20)) {
+        // has 490 dp left. The unit can be taller than the short prompt.
+        for ((scale, line) in listOf(1f to 18, 1.15f to 22)) {
             for (height in 490..519) {
                 val layout = MeterLayout(height.toFloat(), scale, 320f)
                 assertTrue(layout.showMarks)
@@ -18,6 +18,21 @@ class MeterLayoutTests {
                 val bottom = 4 + panel + tools + layout.keypadHeight + 2 * layout.sectionGap + 60
                 assertTrue("Save ends at $bottom dp in $height dp at $scale", bottom + layout.bottom <= height)
             }
+        }
+    }
+
+    @Test
+    fun intermediateTextLeavesRoomToWrapTheTitleBeforeExpandingGaps() {
+        // 115% type on Android 11. After the full readout returns, reserve
+        // 25 dp for the unit, or 46 for a wrapping title, and both labels.
+        for (height in 565..750) {
+            val layout = MeterLayout(height.toFloat(), 1.15f, 360f)
+            val prompt = if (layout.titleLines == 1) 25 else 46
+            val scale = if (layout.compact) 12 + 50 + 21 else 24 + 48 + 80
+            val panel = prompt + scale + 25 + 26 + 4 * layout.readoutGap
+            val toolbar = if (layout.inlineBack) 0 else 56
+            val bottom = toolbar + 4 + panel + 48 + layout.keypadHeight + 3 * layout.sectionGap + 60
+            assertTrue("Save ends at $bottom dp in $height dp", bottom + 3 <= height)
         }
     }
 
