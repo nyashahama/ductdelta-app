@@ -157,8 +157,12 @@ func link(
 }
 
 func warning(_ message: String, danger: Bool = false) -> some View {
-    HStack(alignment: .top, spacing: 10) {
-        Image(systemName: "exclamationmark.triangle.fill").accessibilityHidden(true)
+    HStack(alignment: .firstTextBaseline, spacing: 10) {
+        // Leave room for long words at the largest text sizes. Only the
+        // decorative symbol stops growing, never the warning itself.
+        Image(systemName: "exclamationmark.triangle.fill")
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .accessibilityHidden(true)
         copy(message, danger ? .danger : .safetyText, 16, true)
     }.padding(14).foregroundStyle(danger ? Color.danger : .safetyText)
         .background(danger ? Color.dangerSurface : .safetySurface, in: RoundedRectangle(cornerRadius: 16))

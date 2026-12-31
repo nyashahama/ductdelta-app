@@ -1,4 +1,5 @@
 enum ReportStrings {
+    static let shortTitle = "Report"
     static let example = "R-410A"
     static let job = "Job report"
     static let diagnosis = "Diagnosis report"

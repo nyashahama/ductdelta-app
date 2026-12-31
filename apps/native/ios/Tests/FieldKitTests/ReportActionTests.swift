@@ -70,22 +70,51 @@ final class ReportActionTests: XCTestCase {
         XCTAssertEqual(live.shortLabel, "Close job")
         XCTAssertEqual(offline.shortLabel, "Save offline")
         XCTAssertEqual(offline.label, "Save report offline")
-        XCTAssertEqual(repairLines(3, 0, 22, 0), 8)
-        XCTAssertEqual(repairLines(1, 400, 22, 0), 1)
-        XCTAssertEqual(repairLines(3, 155, 24, 0), 4)
-        XCTAssertEqual(repairLines(3, 155, 24, 60), 1)
+        XCTAssertEqual(editorLines(3, 0, 22, 0), 8)
+        XCTAssertEqual(editorLines(1, 400, 22, 0), 1)
+        XCTAssertEqual(editorLines(3, 155, 24, 0), 4)
+        XCTAssertEqual(editorLines(3, 155, 24, 60), 1)
+    }
+
+    func testWrappedCustomerLabelSharesTheKeyboardViewportWithTheWorkField() {
+        // On iPhone SE at AX5 the short label itself takes two lines.
+        // Two rows placed the border 18 pt under the divider above Save.
+        let line = 47.5 * 1.3
+        let label = 109.5
+        XCTAssertEqual(editorLines(3, 233, line, 0, labelHeight: label), 1)
+        XCTAssertEqual(editorLines(3, 233, line, 0, labelHeight: 54.5), 2)
+        XCTAssertEqual(editorLines(3, 344, line, 0, labelHeight: label), 3)
+        XCTAssertEqual(editorLines(3, 344, line, 55, labelHeight: label), 2)
+        XCTAssertEqual(editorLines(3, 0, line, 0, labelHeight: label), 8)
+    }
+
+    func testVisitNoteOutlineCanBeHiddenEvenWithAVisibleCaret() throws {
+        // iPhone SE at XXXL. The field ended at 391 pt with another
+        // 14 pt of padding. Done started at 359 pt, above suggestions.
+        let label = 288.0
+        let toolbar = 359.0
+        let height = 391 + 14 - label
+        let clipped = try XCTUnwrap(
+            EditorScroll.Adjustment("note", top: label, height: height, viewport: toolbar))
+        var scroll = EditorScroll()
+        scroll.measure(clipped, for: "note", focus: "note")
+        XCTAssertEqual(scroll.adjustment(for: "note"), clipped)
+        scroll.movedByHand = true
+        XCTAssertNil(scroll.adjustment(for: "note"))
+        let centered = (toolbar - height) / 2
+        XCTAssertNil(EditorScroll.Adjustment("note", top: centered, height: height, viewport: toolbar))
     }
 
     func testReportCorrectionVisibilityIncludesTheWholeGroup() {
         // The SE keyboard can leave the caret visible with the warning
         // underneath the action. Values are points in the scrolling form.
-        XCTAssertTrue(clippedCorrection(top: 188.2, height: 123.2, viewport: 260.5))
-        XCTAssertTrue(clippedCorrection(top: -5, height: 123.2, viewport: 260.5))
-        XCTAssertFalse(clippedCorrection(top: 68.5, height: 123.2, viewport: 260.5))
-        XCTAssertFalse(clippedCorrection(top: 0, height: 260.5, viewport: 260.5))
+        XCTAssertTrue(clippedEditor(top: 188.2, height: 123.2, viewport: 260.5))
+        XCTAssertTrue(clippedEditor(top: -5, height: 123.2, viewport: 260.5))
+        XCTAssertFalse(clippedEditor(top: 68.5, height: 123.2, viewport: 260.5))
+        XCTAssertFalse(clippedEditor(top: 0, height: 260.5, viewport: 260.5))
         // A second centering cannot fit an oversized group or a pending layout.
-        XCTAssertFalse(clippedCorrection(top: -15, height: 292, viewport: 260.5))
-        XCTAssertFalse(clippedCorrection(top: 188, height: 123, viewport: 0))
+        XCTAssertFalse(clippedEditor(top: -15, height: 292, viewport: 260.5))
+        XCTAssertFalse(clippedEditor(top: 188, height: 123, viewport: 0))
     }
 
     func testLeaveSpaceBetweenAnInlineCorrectionAndTheFixedReportAction() {
@@ -93,19 +122,19 @@ final class ReportActionTests: XCTestCase {
         // final warning baseline sat directly on the footer divider.
         let top = 214.7 - 74
         let height = 318.4 + 19.5 - 214.7
-        XCTAssertTrue(clippedCorrection(top: top, height: height, viewport: 260.5))
-        XCTAssertTrue(clippedCorrection(top: 134, height: height, viewport: 260.5))
-        XCTAssertFalse(clippedCorrection(top: 129, height: height, viewport: 260.5))
+        XCTAssertTrue(clippedEditor(top: top, height: height, viewport: 260.5))
+        XCTAssertTrue(clippedEditor(top: 134, height: height, viewport: 260.5))
+        XCTAssertFalse(clippedEditor(top: 129, height: height, viewport: 260.5))
         // Accept a group that only just fits, even at the largest text size.
-        XCTAssertFalse(clippedCorrection(top: 0, height: 258, viewport: 260.5))
-        XCTAssertTrue(clippedCorrection(top: 3, height: 258, viewport: 260.5))
+        XCTAssertFalse(clippedEditor(top: 0, height: 258, viewport: 260.5))
+        XCTAssertTrue(clippedEditor(top: 3, height: 258, viewport: 260.5))
     }
 
     func testAKeyboardAdjustmentAfterTheFocusScrollCanRevealTheSameCorrectionAgain() {
         let field = "root_cause"
-        var scroll = ReportScroll()
-        func sample(_ top: Double) -> ReportScroll.Adjustment? {
-            ReportScroll.Adjustment(field, top: top, height: 123.2, viewport: 260.5)
+        var scroll = EditorScroll()
+        func sample(_ top: Double) -> EditorScroll.Adjustment? {
+            EditorScroll.Adjustment(field, top: top, height: 123.2, viewport: 260.5)
         }
         scroll.measure(sample(68.5), for: field, focus: field)
         XCTAssertNil(scroll.adjustment(for: field))
@@ -126,10 +155,10 @@ final class ReportActionTests: XCTestCase {
         let field = "root_cause"
         // The compact phone left the label at y=235 and the divider at
         // y=285. The caret fit, but the validation message was below it.
-        let clipped = try XCTUnwrap(ReportScroll.Adjustment(field, top: 171, height: 124, viewport: 221))
-        var scroll = ReportScroll()
+        let clipped = try XCTUnwrap(EditorScroll.Adjustment(field, top: 171, height: 124, viewport: 221))
+        var scroll = EditorScroll()
         scroll.measure(clipped, for: field, focus: field)
-        let delays = ReportScroll.settleDelays
+        let delays = EditorScroll.settleDelays
         XCTAssertGreaterThan(delays.count, 1)
         XCTAssertLessThanOrEqual(delays.reduce(Duration.zero, +), .seconds(1))
         for _ in delays {
@@ -145,7 +174,7 @@ final class ReportActionTests: XCTestCase {
 
     func testReportCorrectionNeverOverridesAnIntentionalScrollOrAnotherField() {
         let field = "pendingCode"
-        var scroll = ReportScroll()
+        var scroll = EditorScroll()
         scroll.movedByHand = true
         scroll.measure(.init(field, top: -12, height: 88, viewport: 195), for: field, focus: field)
         XCTAssertNil(scroll.adjustment(for: field))
