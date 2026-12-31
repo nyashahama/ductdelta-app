@@ -249,6 +249,10 @@ interface Storage {
     fun save(key: String, data: Record) = write(key, data.toString().toByteArray())
 }
 
+// Existing private files use lowercase hex with two characters per byte.
+internal fun storageFileName(name: String): String =
+    MessageDigest.getInstance("SHA-256").digest(name.toByteArray()).toHexString()
+
 class PrivateStorage(context: Context) : Storage {
     private val root = context.noBackupFilesDir
     private val secret by lazy {
@@ -270,17 +274,12 @@ class PrivateStorage(context: Context) : Storage {
             }
     }
 
-    private fun digest(name: String) =
-        MessageDigest.getInstance("SHA-256").digest(name.toByteArray()).joinToString("") {
-            "%02x".format(it)
-        }
-
     @Synchronized
     override fun reconcileFiles(folder: String, expected: Map<String, Int>): Set<String> {
         val dir = file(folder)
         if (!dir.exists()) return emptySet()
         val entries = dir.listFiles() ?: throw IOException(ManualStrings.unreadable)
-        val names = expected.keys.associateBy(::digest)
+        val names = expected.keys.associateBy(::storageFileName)
         val available = mutableSetOf<String>()
         for (entry in entries) {
             val id = names[entry.name]
@@ -293,7 +292,7 @@ class PrivateStorage(context: Context) : Storage {
     }
 
     private fun file(key: String) =
-        key.split('\n').fold(root) { dir, name -> File(dir, digest(name)) }
+        key.split('\n').fold(root) { dir, name -> File(dir, storageFileName(name)) }
 
     @Synchronized
     override fun read(key: String): ByteArray? {

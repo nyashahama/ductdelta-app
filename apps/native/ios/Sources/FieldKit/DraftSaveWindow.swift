@@ -6,7 +6,7 @@ final class DraftSaveWindow {
 
     func edit(at now: ContinuousClock.Instant) -> ContinuousClock.Instant? {
         if let scheduled, scheduled <= now { return nil }
-        let limit = deadline ?? now + .seconds(2)
+        let limit = deadline ?? now + .seconds(1)
         let due = min(limit, now + .milliseconds(250))
         guard due != scheduled else { return nil }
         deadline = limit
