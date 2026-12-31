@@ -176,6 +176,17 @@ final class FieldUITests: XCTestCase {
         }
         capture("84-voice-denied")
         tap("Continue without voice")
+        // With permission already denied, the warning replaces the button
+        // mid-hold, just as review replaces it at the recording limit.
+        // The next tap must still work after the original finger lifts.
+        XCTAssertTrue(warning.waitForNonExistence(timeout: 10))
+        touchTarget("Record symptom").press(forDuration: 1.5)
+        XCTAssertTrue(warning.waitForExistence(timeout: 10))
+        tap("Continue without voice")
+        XCTAssertTrue(warning.waitForNonExistence(timeout: 10))
+        tap("Record symptom")
+        XCTAssertTrue(warning.waitForExistence(timeout: 10))
+        tap("Continue without voice")
         XCTAssertTrue(app.buttons["Record symptom"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertEqual(symptom.value as? String, "Freezer temperature rising")
     }
