@@ -131,7 +131,7 @@ struct CopyFeedback {
 // Reopening a job can retire a report without changing its version. Compare
 // the status and both displayed messages before copying either one.
 struct ReportHandoff: Equatable {
-    let id, job, asset, session: String
+    let id, job, asset, session, confirmer: String
     let version: Int
     let current: Bool?
     let office: String
@@ -142,6 +142,7 @@ struct ReportHandoff: Equatable {
         job = report.str("job_id")
         asset = report.str("asset_id")
         session = report.str("session_id")
+        confirmer = report.str("confirmed_by")
         version = report.int("version")
         current = report.bool("current_for_job")
         // This is the service's stored FSM summary format, independent of the app's labels.
@@ -151,7 +152,8 @@ struct ReportHandoff: Equatable {
             ? summary
             : summary.components(separatedBy: "\n")
                 .filter { !$0.hasPrefix("Service at visit: Repaired and checked") }.joined(separator: "\n")
-        customerText = report.str("action").trimmed.isEmpty ? "" : customerReport(report, evidence)
+        let unconfirmed = ["saved", "pending", "refused"].contains(where: report.flag)
+        customerText = unconfirmed || report.str("action").trimmed.isEmpty ? "" : customerReport(report, evidence)
     }
 
     func text(customer: Bool, offline: Bool) -> String? {
@@ -163,6 +165,21 @@ struct ReportHandoff: Equatable {
     }
 
     func verifies(_ previous: ReportHandoff) -> Bool {
-        id == previous.id && job == previous.job && asset == previous.asset && version >= previous.version
+        id == previous.id && job == previous.job && asset == previous.asset && session == previous.session
+            && confirmer == previous.confirmer && version >= previous.version
+    }
+}
+
+extension Workspace {
+    // Use the same job history on a copy check as on first open. A reopened
+    // job can retire its latest report without changing the report version.
+    func handoffSource(_ row: Record, _ route: Route, _ previous: ReportHandoff) -> Record? {
+        guard route.page == .report, validSession(origin, profile), readableReport(row, route.id),
+            !row.flag("pending"), !row.flag("saved"), ReportHandoff(row).verifies(previous)
+        else { return nil }
+        let source = reportOptions(previous.job, row, offline: false)?.source
+        if !route.context.isEmpty && (route.context != previous.job || source == nil) { return nil }
+        if let source { return source.verified(row, profile) }
+        return row
     }
 }

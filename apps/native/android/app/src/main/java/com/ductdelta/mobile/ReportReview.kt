@@ -159,6 +159,13 @@ fun FieldModel.leaveEditor() = perform {
     open(reportDestination, replace = true)
 }
 
+private fun FieldModel.clearHandoff() {
+    record = obj()
+    results = obj()
+    reportLinks = null
+    reportEquipment = obj()
+}
+
 fun FieldModel.copyReport(customer: Boolean, copy: (String) -> Boolean) {
     val shown = route
     val foreground = activity
@@ -168,39 +175,37 @@ fun FieldModel.copyReport(customer: Boolean, copy: (String) -> Boolean) {
     perform {
         if (activity != foreground || route != shown) return@perform
         copyResult = null
-        if (workspace.offline) {
-            if (customer) return@perform
-            copyResult = CopyFeedback(CopyTarget.OFFICE, copy(text))
-            return@perform
-        }
-        val latest =
+        workspace.expireIfNeeded()
+        val response =
             try {
-                workspace.get(shown.path, false)
+                if (workspace.offline) null else workspace.get(shown.path, false)
             } catch (error: ServiceError) {
-                if (route == shown && reportRefused(error.status)) {
-                    record = obj()
-                    results = obj()
-                }
+                if (route == shown && reportRefused(error.status)) clearHandoff()
                 throw error
             }
         if (activity != foreground || route != shown || previous != ReportHandoff(record, evidence))
             return@perform
-        val fresh = ReportHandoff(latest, evidence)
-        if (!fresh.verifies(previous)) throw ServiceError(0, OfficeStrings.verifyFailed)
-        // A later receipt may have arrived while the request was in flight.
-        val saved = workspace.cached(shown.path)
-        val local = ReportHandoff(saved, evidence)
-        if (!local.verifies(previous)) {
-            record = obj()
-            results = obj()
+        // Recheck receipts and refusals even if coverage was lost after opening the report.
+        val saved = workspace.handoffSource(workspace.cached(shown.path), shown, previous)
+        if (saved == null) {
+            clearHandoff()
             throw ServiceError(0, OfficeStrings.verifyFailed)
         }
-        if (local != previous) {
-            record = saved
+        val local = if (record.flag("saved")) saved.adding(obj("saved" to true)) else saved
+        if (ReportHandoff(local, evidence) != previous) {
+            record = if (workspace.offline) saved.adding(obj("saved" to true)) else local
             notice = OfficeStrings.savedChanged
             prepareReport()
             return@perform
         }
+        if (response == null) {
+            if (!customer) copyResult = CopyFeedback(CopyTarget.OFFICE, copy(text))
+            return@perform
+        }
+        val latest =
+            workspace.handoffSource(response, shown, previous)
+                ?: throw ServiceError(0, OfficeStrings.verifyFailed)
+        val fresh = ReportHandoff(latest, evidence)
         workspace.store(shown.path, latest)
         record = latest
         if (fresh != previous) {

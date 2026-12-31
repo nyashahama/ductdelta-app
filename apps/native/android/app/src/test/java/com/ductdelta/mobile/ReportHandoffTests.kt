@@ -122,4 +122,51 @@ class ReportHandoffTests {
         assertTrue(reportRefused(issue.status))
         assertEquals(0, work.cached(path).length())
     }
+
+    @Test
+    fun savedFallbackCannotPresentAConfirmedCustomerUpdate() {
+        for (state in listOf("saved", "pending", "refused")) {
+            val handoff = ReportHandoff(report.adding(obj(state to true)))
+            assertNull(state, handoff.text(customer = true, offline = false))
+        }
+    }
+
+    @Test
+    fun copyCannotMoveToADifferentVisitOrConfirmer() {
+        for (field in listOf("session_id", "confirmed_by")) {
+            val other = ReportHandoff(report.adding(obj(field to "other")))
+            assertFalse(field, other.verifies(ReportHandoff(report)))
+        }
+    }
+
+    @Test
+    fun copyingRechecksAccessAndTheJobThatOpenedTheReport() {
+        val work = ServiceStub().restore()
+        val shown = ReportHandoff(report)
+        val direct = Route(Page.REPORT, "fix")
+        assertNotNull(work.handoffSource(report, direct, shown))
+        for (change in listOf(
+            obj("tenant_id" to "other"), obj("refused" to true), obj("pending" to true),
+            obj("saved" to true), obj("session_id" to "other"), obj("confirmed_by" to "other"),
+        )) {
+            assertNull(work.handoffSource(report.adding(change), direct, shown))
+        }
+        val history = Route(Page.REPORT, "fix", "job")
+        assertNull(work.handoffSource(report, history, shown))
+        work.store(
+            "/jobs/job",
+            obj(
+                "id" to "job",
+                "assigned_to" to "tech",
+                "asset_id" to "unit",
+                "version" to 3,
+                "status" to "open",
+                "fix_record_id" to "fix",
+            ),
+        )
+        val earlier = requireNotNull(work.handoffSource(report, history, shown))
+        assertEquals(false, earlier.opt("current_for_job"))
+        assertNull(ReportHandoff(earlier).text(customer = true, offline = false))
+        assertEquals("Office notes", ReportHandoff(earlier).text(customer = false, offline = true))
+    }
 }

@@ -242,6 +242,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   Enable manual selection for that message only if the checked clipboard
   write fails. Clear the feedback when the office disclosure closes and
   collapse it when the report revision changes. Copying sends nothing.
+  Check the signed-in company, visit, equipment, confirmer and saved
+  revision before a copy. A reopened job keeps its earlier report label
+  even if a report reply still calls it current. Never show a customer
+  update from a saved fallback. Offline office copy requires a matching
+  local report. Show a newer copy for review and withdraw a missing one.
 
 - A new save earns a Report synced receipt and one system confirmation
   haptic only after a matching, current server report loads. Match the
