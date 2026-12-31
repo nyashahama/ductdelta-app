@@ -36,14 +36,28 @@ final class FieldUITests: XCTestCase {
         let field = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
         let hide = app.buttons["Hide keyboard"].firstMatch
         let close = app.buttons["Close note"].firstMatch
+        let save = app.buttons["visit-note-save"].firstMatch
+        func keepDraft() {
+            tap("Close note")
+            let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
+            XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 10), .completed)
+        }
+        func checkLine(_ name: String) {
+            XCTAssertTrue(hide.waitForExistence(timeout: 15))
+            expectText(field, note)
+            // A tap to focus would move the caret and mask a stale scroll offset.
+            XCTAssertTrue(save.isHittable)
+            XCTAssertLessThanOrEqual(field.frame.maxY, save.frame.minY)
+            capture(name)
+            checkLastNoteLine(field)
+        }
+
         tap("Continue visit")
         tap("Note")
         XCTAssertTrue(hide.waitForExistence(timeout: 15))
         app.typeText(note)
         expectText(field, note)
-        tap("Close note")
-        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
-        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 10), .completed)
+        keepDraft()
 
         let previous = app.launchArguments
         app.terminate()
@@ -51,23 +65,23 @@ final class FieldUITests: XCTestCase {
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", category.rawValue]
         app.launch()
         tap("Continue visit")
+        // The direct path presents a new sheet. More actions reuses one.
+        tap("Note")
+        checkLine("128-note-direct")
+        keepDraft()
         tap("More actions")
         tap("Add note")
-        XCTAssertTrue(hide.waitForExistence(timeout: 15))
-        expectText(field, note)
-        // A tap to focus would move the caret and mask a stale scroll offset.
-        let save = app.buttons["visit-note-save"].firstMatch
-        XCTAssertTrue(save.isHittable)
-        XCTAssertLessThanOrEqual(field.frame.maxY, save.frame.minY)
-        capture("128-note-resumed")
-        checkLastNoteLine(field)
+        checkLine("128-note-resumed")
         app.typeText("2")
         expectText(field, note + "2")
         app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: note.count + 1))
-        XCTAssertFalse(save.isEnabled)
-        tap("Close note")
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
-        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 10), .completed)
+        let cleared = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                field.exists && (field.value as? String ?? "").isEmpty && save.exists && !save.isEnabled
+            }, object: field)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [cleared], timeout: 15), .completed, "Clearing the note must disable Save")
+        keepDraft()
         app.terminate()
         app.launchArguments = previous
         app.launch()
