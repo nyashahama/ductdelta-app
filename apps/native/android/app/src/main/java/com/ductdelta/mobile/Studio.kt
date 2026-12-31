@@ -69,6 +69,17 @@ val pill = RoundedCornerShape(50)
 val rounded = RoundedCornerShape(16.dp)
 
 @Composable
+private fun labelWidth(text: String, size: Int): Int {
+    val style = TextStyle(
+        fontFamily = Face,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = size.sp,
+        letterSpacing = (-0.25).sp,
+    )
+    return rememberTextMeasurer().measure(text, style, softWrap = false).size.width
+}
+
+@Composable
 fun Copy(
     text: String,
     color: Color = Muted,
@@ -147,6 +158,7 @@ fun Action(
     danger: Boolean = false,
     enabled: Boolean = true,
     shortLabel: String? = null,
+    reserveLabel: String? = null,
     onClick: () -> Unit,
 ) {
     val focus = LocalFocusManager.current
@@ -178,15 +190,20 @@ fun Action(
             Icon(icon, null)
             Spacer(Modifier.width(9.dp))
         }
-        if (shortLabel == null) Copy(label, LocalContentColor.current, 17, true)
-        else
-            Copy(
-                shortLabel,
-                LocalContentColor.current,
-                17,
-                true,
-                Modifier.clearAndSetSemantics { contentDescription = label },
-            )
+        val space =
+            if (reserveLabel == null) Modifier
+            else {
+                val width = labelWidth(reserveLabel, 17)
+                Modifier.widthIn(min = with(LocalDensity.current) { width.toDp() })
+            }
+        Copy(
+            shortLabel ?: label,
+            LocalContentColor.current,
+            17,
+            true,
+            if (shortLabel == null) space else space.clearAndSetSemantics { contentDescription = label },
+            textAlign = if (reserveLabel == null) null else TextAlign.Center,
+        )
     }
 }
 
@@ -370,16 +387,7 @@ fun FieldModel.Input(
             if (shortLabel == null) Copy(label, Ink, 15, true, measureLabel, lineHeight = line)
             else
                 BoxWithConstraints(measureLabel) {
-                    val labelStyle =
-                        TextStyle(
-                            fontFamily = Face,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp,
-                            letterSpacing = (-0.25).sp,
-                        )
-                    val width =
-                        rememberTextMeasurer().measure(label, labelStyle, softWrap = false).size.width
-                    val visible = if (width <= constraints.maxWidth) label else shortLabel
+                    val visible = if (labelWidth(label, 15) <= constraints.maxWidth) label else shortLabel
                     Copy(visible, Ink, 15, true, lineHeight = line)
                 }
         }

@@ -389,7 +389,13 @@ fun FieldModel.ReportFooter(typing: Boolean, brief: Boolean, tight: Boolean) {
                     Action(CommonStrings.done, enabled = !busy) { leaveEditor() }
                 action == ReportAction.WAITING -> {
                     val wait = ReportStrings.saveIn(actionWait)
-                    Action(wait, enabled = false, shortLabel = if (brief) wait else null) {}
+                    // Zero is the widest digit in Geist. Reserve the original digit count
+                    // for the whole wait so Cancel cannot move under a finger at 120 → 119.
+                    val widest = remember(shown) { wait.replace(Regex("[0-9]"), "0") }
+                    Action(
+                        wait, enabled = false, shortLabel = if (brief) wait else null,
+                        reserveLabel = widest,
+                    ) {}
                 }
                 busy || action == ReportAction.DONE ->
                     Action(label, enabled = false, shortLabel = short) {}

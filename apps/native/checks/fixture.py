@@ -1,5 +1,6 @@
 """Loopback-only synthetic server for rendering checks. Never packaged in either client."""
 import json
+import os
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -295,7 +296,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond({}, 400)
         if not valid_report_patch(body):
             return self.respond(dict(code="validation", status=422), 422)
-        self.respond(*self.report.apply(key, int(match[1:-1]), body))
+        if os.getenv("TEST_REPORT_RETRY") != "1":
+            return self.respond(*self.report.apply(key, int(match[1:-1]), body))
+        # This diagnostic only runs with the local fixture. Validate the
+        # entire action, but do not modify the stored synthetic report.
+        self.send_response(429)
+        requested = Path("retry-preview").read_text().strip()
+        assert requested in ("123", "103", "16", "125", "102")
+        self.send_header("Retry-After", requested)
+        self.send_header("Content-Type", "application/json")
+        body = b'{"code":"rate_limited","status":429}'
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def first_check(self, session, log, step):
         # A local preview can start without a separate walkthrough controller.
