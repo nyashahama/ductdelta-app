@@ -57,7 +57,7 @@ extension Workspace {
         var id = visit ? route.context : route.id
         var note = ""
         if route.page == .edit {
-            guard validSession(origin, profile), let report = try? cached(route.path),
+            guard let report = try? cached(route.path),
                 readableReport(report, route.id), report.str("asset_id") == route.context,
                 report.int("version") >= route.version,
                 draft.str("_editContext") == reportEditContext(report),
@@ -74,11 +74,18 @@ extension Workspace {
             let saved = try? cached("/jobs/" + id)
         else { return nil }
         let job = withJobSite(jobView(saved.isEmpty ? ["id": id] : saved, queue))
-        guard job.id == id,
-            job.str("assigned_to") == profile.obj("user").id && !profile.obj("user").id.isEmpty
-                || !job.str("pending_creation").isEmpty && !job.flag("refused")
-        else { return nil }
         let asset = job.obj("asset")
+        let assignee = job.obj("assignee")
+        let user = profile.obj("user").id
+        // Only the local queue can establish a new job without an assignee.
+        let creating =
+            saved.isEmpty && job.str("assigned_to").isEmpty && !job.str("pending_creation").isEmpty
+            && !job.flag("refused")
+        guard job.id == id, job.str("assigned_to") == user || creating,
+            assignee.isEmpty || assignee.id == user && assignee.flag("active"),
+            [saved, job, asset, assignee, job.obj("session")].allSatisfy({ sameCompany($0, profile) }),
+            !saved.flag("refused"), !asset.flag("refused"), !assignee.flag("refused")
+        else { return nil }
         let unit = job.str("asset_id")
         if visit, job.obj("session").id != route.id { return nil }
         let expectsUnit = [.start, .repair, .plan].contains(route.page)
@@ -107,6 +114,7 @@ extension Workspace {
     }
 
     func draftChoices(_ zone: TimeZone) -> [String: DraftChoice] {
+        guard signedIn, !updateRequired, validSession(origin, profile) else { return [:] }
         var choices = [String: DraftChoice]()
         var labels = [DraftLabel]()
         var sessions = [String: Record]()
@@ -152,6 +160,16 @@ extension Workspace {
                         route: row.jobFirst ? Route(.job, row.job) : row.route,
                         detail: details.joinedNonEmpty("\n").fallback(DraftStrings.checkJob))
                 }
+            }
+        }
+        // Some drafts have no verified site or share the same work order.
+        // Use the displayed order without revealing the contents of either form.
+        let groups = Dictionary(grouping: choices.keys) { choices[$0]?.removalContext.lowercased() }
+        for keys in groups.values where keys.count > 1 {
+            for (index, key) in orderedDraftKeys(keys).enumerated() {
+                guard let choice = choices[key] else { continue }
+                let position = DraftStrings.position(index + 1, keys.count)
+                choices[key] = DraftChoice(route: choice.route, detail: choice.detail + "\n" + position)
             }
         }
         return choices

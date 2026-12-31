@@ -109,4 +109,64 @@ final class DraftChoiceTests: XCTestCase {
         XCTAssertEqual(choices[form.draft]?.detail, "New location")
         XCTAssertEqual(choices[form.draft]?.route, form)
     }
+
+    @MainActor func testLabelsRequireTheSameCompanyAndAnActiveAssignment() async throws {
+        let route = Route(.repair, uuid7(), uuid7(), 2)
+        let saved = job(route, "B12", "13")
+        let changes: [Record] = [
+            ["tenant_id": "other"],
+            ["pending_creation": uuid7(), "assigned_to": "other"],
+            ["asset": saved.obj("asset").adding(["tenant_id": "other"])],
+            ["session": ["id": uuid7(), "job_id": route.id, "tenant_id": "other"]],
+            ["assignee": ["id": "tech", "active": false] as Record],
+            ["assignee": ["id": "tech", "active": true, "tenant_id": "other"] as Record],
+        ]
+        for change in changes {
+            let work = try ServiceStub().restore()
+            try work.store(route.path, saved.adding(change))
+            try work.saveDraft(route.draft, fields: ["notes": "Private"])
+            XCTAssertEqual(work.draftChoices(zone)[route.draft]?.removalContext, "Repair report\nCheck job")
+        }
+    }
+
+    @MainActor func testPendingJobStillShowsItsSiteAfterRestart() async throws {
+        let service = ServiceStub()
+        let work = try service.restore()
+        let route = Route(.identify, uuid7(), "", 1)
+        try work.queueNewJob(["site": "North", "address": "Private road"], id: route.id)
+        let restored = try service.restore()
+        XCTAssertEqual(restored.draftChoices(zone)[route.draft]?.detail, "North")
+        XCTAssertTrue(try service.restore("other").draftChoices(zone).isEmpty)
+    }
+
+    @MainActor func testIdenticalReviewsAreDistinctWithoutExposingPrivateWork() async throws {
+        let service = ServiceStub()
+        let work = try service.restore()
+        let a = Route(.plan, uuid7(), uuid7(), 2)
+        let b = Route(.plan, a.id, a.context, 10)
+        try work.store("/jobs/" + a.id, job(a, "B12", "13").adding(["version": 10]))
+        try work.saveDraft(b.draft, fields: ["summary": "New private note"])
+        try work.saveDraft(a.draft, fields: ["summary": "Old private note"])
+        XCTAssertEqual(orderedDraftKeys(work.drafts), [a.draft, b.draft])
+        let choices = work.draftChoices(zone)
+        XCTAssertEqual(choices[a.draft]?.removalContext, "Follow-up\nGrove Bakery\nS/N B12\nDraft 1 of 2")
+        XCTAssertEqual(choices[b.draft]?.removalContext, "Follow-up\nGrove Bakery\nS/N B12\nDraft 2 of 2")
+        XCTAssertEqual(try service.restore().draftChoices(zone), choices)
+        try work.discardDraft(XCTUnwrap(work.draftRemoval(a.draft)))
+        XCTAssertEqual(work.draftChoices(zone)[b.draft]?.detail, "Grove Bakery")
+        XCTAssertEqual(work.drafts.obj(b.draft).str("summary"), "New private note")
+    }
+
+    @MainActor func testUnavailableAndDamagedCopiesHaveSeparateDiscardLabels() async throws {
+        let work = try ServiceStub().restore()
+        let a = Route(.edit, uuid7(), uuid7(), 2)
+        let b = Route(.edit, uuid7(), uuid7(), 2)
+        let keys = [a.draft, b.draft, "broken one", "broken two"]
+        for key in keys { try work.saveDraft(key, fields: ["notes": "Private"]) }
+        let choices = work.draftChoices(zone)
+        XCTAssertEqual(Set(choices.values.map(\.removalContext)).count, keys.count)
+        XCTAssertTrue(choices.values.allSatisfy { !$0.removalContext.contains("Private") })
+        XCTAssertNil(choices["broken one"]?.route)
+        XCTAssertEqual(choices[a.draft]?.route, a)
+    }
 }

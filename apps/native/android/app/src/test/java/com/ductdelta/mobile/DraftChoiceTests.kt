@@ -154,4 +154,78 @@ class DraftChoiceTests {
         assertEquals("New location", choices[form.draft]?.detail)
         assertEquals(form, choices[form.draft]?.route)
     }
+
+    @Test
+    fun labelsRequireTheSameCompanyAndAnActiveAssignment() = runBlocking {
+        val route = Route(Page.REPAIR, uuid7(), uuid7(), 2)
+        val saved = job(route, "B12", "13")
+        val changes =
+            listOf(
+                obj("tenant_id" to "other"),
+                obj("pending_creation" to uuid7(), "assigned_to" to "other"),
+                obj("asset" to saved.obj("asset").adding(obj("tenant_id" to "other"))),
+                obj("session" to obj("id" to uuid7(), "job_id" to route.id, "tenant_id" to "other")),
+                obj("assignee" to obj("id" to "tech", "active" to false)),
+                obj("assignee" to obj("id" to "tech", "active" to true, "tenant_id" to "other")),
+            )
+        for (change in changes) {
+            val work = ServiceStub().restore()
+            work.store(route.path, saved.adding(change))
+            work.saveDraft(route.draft, obj("notes" to "Private"))
+            assertEquals(
+                "Repair report\nCheck job",
+                work.draftChoices(zone)[route.draft]?.removalContext,
+            )
+        }
+    }
+
+    @Test
+    fun pendingJobStillShowsItsSiteAfterRestart() {
+        val service = ServiceStub()
+        val work = service.restore()
+        val route = Route(Page.IDENTIFY, uuid7(), "", 1)
+        work.queueNewJob(mapOf("site" to "North", "address" to "Private road"), route.id)
+        val restored = service.restore()
+        assertEquals("North", restored.draftChoices(zone)[route.draft]?.detail)
+        assertTrue(service.restore("other").draftChoices(zone).isEmpty())
+    }
+
+    @Test
+    fun identicalReviewsAreDistinctWithoutExposingPrivateWork() = runBlocking {
+        val service = ServiceStub()
+        val work = service.restore()
+        val a = Route(Page.PLAN, uuid7(), uuid7(), 2)
+        val b = a.copy(version = 10)
+        work.store("/jobs/${a.id}", job(a, "B12", "13").put("version", 10))
+        work.saveDraft(b.draft, obj("summary" to "New private note"))
+        work.saveDraft(a.draft, obj("summary" to "Old private note"))
+        assertEquals(listOf(a.draft, b.draft), orderedDraftKeys(work.drafts))
+        val choices = work.draftChoices(zone)
+        assertEquals(
+            "Follow-up\nGrove Bakery\nS/N B12\nDraft 1 of 2",
+            choices[a.draft]?.removalContext,
+        )
+        assertEquals(
+            "Follow-up\nGrove Bakery\nS/N B12\nDraft 2 of 2",
+            choices[b.draft]?.removalContext,
+        )
+        assertEquals(choices, service.restore().draftChoices(zone))
+        work.discardDraft(requireNotNull(work.draftRemoval(a.draft)))
+        assertEquals("Grove Bakery", work.draftChoices(zone)[b.draft]?.detail)
+        assertEquals("New private note", work.drafts.obj(b.draft).str("summary"))
+    }
+
+    @Test
+    fun unavailableAndDamagedCopiesHaveSeparateDiscardLabels() = runBlocking {
+        val work = ServiceStub().restore()
+        val a = Route(Page.EDIT, uuid7(), uuid7(), 2)
+        val b = Route(Page.EDIT, uuid7(), uuid7(), 2)
+        val keys = listOf(a.draft, b.draft, "broken one", "broken two")
+        for (key in keys) work.saveDraft(key, obj("notes" to "Private"))
+        val choices = work.draftChoices(zone)
+        assertEquals(keys.size, choices.values.map { it.removalContext }.toSet().size)
+        assertTrue(choices.values.none { "Private" in it.removalContext })
+        assertNull(choices["broken one"]?.route)
+        assertEquals(a, choices[a.draft]?.route)
+    }
 }
