@@ -681,21 +681,54 @@ def compact_meter(offline=None):
     return small, wide, short, medium, enlarged
 
 
+def start_visit_note():
+    compact = shell("getprop ro.build.version.sdk").strip() == "35"
+    scale = shell("settings get system font_scale").strip()
+    try:
+        if compact:
+            shell("wm size 640x1136")
+            shell("wm density 320")
+            shell("settings put system font_scale 2.0")
+            time.sleep(2)
+        tap("Note")
+        find("Visit note")
+        wait_keyboard(True)
+        shell("input text","Vent")
+        save = form_action("Save note", "Vent")
+        editor = find("Close note", snapshot=True)
+        # The covered visit must be absent from the accessibility tree.
+        labels = {n.get(key) for n in editor for key in ("text", "content-desc")}
+        assert not {"Diagnosis", "More actions"} & labels, labels
+        if compact:
+            # Hit testing alone can accept the edge of a clipped action.
+            frame = re.search(r"type=ime frame=\[\d+,(\d+)\][^\n]* visible=true", shell("dumpsys window displays"))
+            assert frame, "Missing the visible keyboard frame"
+            bottom = int(re.findall(r"\d+", save.get("bounds"))[3])
+            assert bottom <= int(frame[1]), (save.attrib, frame[0])
+            shot("127-note-keyboard")
+        # A focused editor must leave the visit without a keyboard.
+        tap("Close note")
+        wait_keyboard(False)
+        find("Diagnosis")
+        assert keyboard_shown() is False, "Keyboard returned after Close note"
+    finally:
+        if compact:
+            shell("wm size reset")
+            shell("wm density reset")
+            if scale == "null":
+                shell("settings delete system font_scale")
+            else:
+                shell("settings put system font_scale", scale)
+            time.sleep(2)
+
+
 def lost_note_receipt():
     # The host commits this observation but drops the response and goes
     # offline. The app must journal it and recover the original request.
     previous = shell("settings get secure show_ime_with_hard_keyboard").strip()
     try:
         shell("settings put secure show_ime_with_hard_keyboard 1")
-        tap("Note")
-        find("Visit note")
-        wait_keyboard(True)
-        shell("input text","Vent")
-        shell("input keyevent KEYCODE_BACK")
-        wait_keyboard(False)
-        tap("Close note")
-        find("Diagnosis")
-        wait_keyboard(False)
+        start_visit_note()
         tap("More actions")
         tap("Add note")
         wait_keyboard(True)
@@ -704,9 +737,12 @@ def lost_note_receipt():
         editor = find("Vent")
         assert editor.get("focused") == "true"
         shell("input text","%schecked")
+        form_action("Save note", "Vent checked")
         shell("input keyevent KEYCODE_BACK")
         wait_keyboard(False)
         find("Vent checked")
+        # A single sample during dismissal can miss the IME reopening.
+        assert keyboard_shown() is False, "Keyboard returned after one Back"
         shot("39-visit-note")
         tap("Save note",True)
     finally:

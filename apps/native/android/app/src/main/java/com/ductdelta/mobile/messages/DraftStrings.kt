@@ -53,6 +53,7 @@ object DraftStrings {
     const val checkDiagnosis =
         "Review the current diagnosis before using this report. Your draft is still on this phone."
     const val reviewBoth = "The visit or draft changed. Check both drafts again."
+    const val freeSpace = "Free up storage."
     const val noSpace = "Couldn't save this draft. Free some space and try again."
     const val removeEdits = "Remove your unsent edits from this phone?"
     const val unsentDraft = "Unsent draft"
