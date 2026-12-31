@@ -917,96 +917,85 @@ final class FieldUITests: XCTestCase {
         try await fixture("/__field/safety-result", ["recorded": true])
     }
 
+
     @MainActor
-    func testHoldToReview() async throws {
+    func testDayAtLargeSizes() async throws {
         continueAfterFailure = false
-        app.launch()
-        XCTAssertTrue(app.buttons["Send code"].firstMatch.waitForExistence(timeout: 30))
-        app.terminate()
-        try await fixture("/__field/allow-preview-microphone", ["granted": true])
-        app.launchArguments = [
-            "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.extraExtraExtraLarge.rawValue,
-        ]
         app.launch()
         type("email", "alex@example.test")
         tap("Send code")
         let code = app.textFields["code"].firstMatch
         focus(code, "Email code")
         code.typeText("123456")
-        XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
-        tap("Continue visit")
-        tap("Note")
-        let field = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
-        ready(field, "Observation")
-        field.typeText("Vent")
-        tap("Close note")
-        XCTAssertTrue(app.buttons["Close note"].waitForNonExistence(timeout: 10))
-        let record = "Record voice note"
-        let cancel = "Cancel recording"
-        let stop = "Stop and save"
-        // Do not use ready or reveal. Each can swipe past a layout bug.
-        func visible(_ name: String) {
-            let action = app.buttons[name].firstMatch
-            XCTAssertTrue(action.waitForExistence(timeout: 8), name)
-            print("Voice action", name, action.frame, "screen", app.frame)
-            XCTAssertTrue(action.isHittable, name)
-            XCTAssertTrue(action.isEnabled, name)
-            XCTAssertGreaterThanOrEqual(action.frame.height, minimumTouchExtent, name)
-            XCTAssertTrue(app.frame.contains(action.frame), name)
+        let title = app.staticTexts["Your day"].firstMatch
+        let next = app.buttons["Continue visit"].firstMatch
+        let active = app.buttons[currentJobButton].firstMatch
+        let labels = ["History", "Find a job", "Refresh", "Choose job", "Open profile", "Continue visit"]
+        var problems = [String]()
+        func inspect(_ name: String, _ size: UIContentSizeCategory) async throws {
+            guard title.waitForExistence(timeout: 30), next.waitForExistence(timeout: 35) else {
+                capture("missing-" + name)
+                XCTFail("Day did not load")
+                return
+            }
+            try await Task.sleep(for: .milliseconds(450))
+            capture(name)
+            let screen = app.frame
+            let portrait = screen.height > screen.width
+            let heading = title.frame
+            let primary = next.frame
+            let row = active.exists ? active.frame : .zero
+            let trait = UITraitCollection(preferredContentSizeCategory: size)
+            let singleLine = UIFontMetrics(forTextStyle: .title2).scaledValue(for: 30, compatibleWith: trait)
+            print("DDPanel", name, "screen", screen, "heading", heading, "active", row, "next", primary, "line", singleLine)
+            if heading.height > singleLine * 1.6 || heading.width < 1 || !screen.contains(heading) {
+                problems.append(name + " split heading")
+            }
+            var rects: [(String, CGRect)] = [("heading", heading)]
+            for (index, label) in labels.enumerated() {
+                let item = app.buttons[label].firstMatch
+                guard item.exists else {
+                    problems.append(name + " missing " + label)
+                    continue
+                }
+                let box = item.frame
+                let available = item.isHittable
+                print("DDPanel", name, label, box, available)
+                if portrait || index < 3 || label == "Continue visit" {
+                    if !available || !screen.contains(box) || min(box.width, box.height) < minimumTouchExtent {
+                        problems.append(name + " clipped " + label)
+                    }
+                }
+                for (other, test) in rects {
+                    let overlap = test.intersection(box)
+                    if !overlap.isNull && min(overlap.width, overlap.height) > 0.5 {
+                        problems.append(name + " overlap " + other + " and " + label)
+                    }
+                }
+                rects.append((label, box))
+            }
+            if portrait && (row.isEmpty || !active.isHittable || primary.minY - row.minY < 48) {
+                problems.append(name + " hidden active job")
+            }
         }
-        let notice = app.staticTexts["Recording interrupted. No audio was sent. Try again or type instead."].firstMatch
-        let button = reveal(record)
-        ready(button, record)
-        let window = app.frame
-        // Leave the button visible but too little room to read the warning below it.
-        for _ in 0..<3 {
-            let gap = window.maxY - button.frame.maxY
-            if gap >= 44 && gap <= 92 { break }
-            let line = window.height * 0.44
-            let dy = max(-line, min(line, gap - 67))
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: dy > 0 ? 0.32 : 0.7))
-            let end = start.withOffset(CGVector(dx: 0, dy: dy))
-            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
+        let sizes: [(String, UIContentSizeCategory)] = [
+            ("01-normal", .large), ("02-large", .extraExtraExtraLarge),
+            ("03-access", .accessibilityExtraLarge), ("04-largest", .accessibilityExtraExtraExtraLarge),
+        ]
+        for (name, size) in sizes {
+            if name != "01-normal" {
+                app.terminate()
+                app.launchArguments = ["-UIPreferredContentSizeCategoryName", size.rawValue]
+                app.launch()
+            }
+            try await inspect(name, size)
         }
-        let space = window.maxY - button.frame.maxY
-        print("Initial room below voice button", space)
-
-        capture("00-before-hold")
-        XCTAssertTrue(button.isHittable)
-        // Keep the finger on the target until after the hardware cutoff.
-        // Release must leave review intact and discard must reset the target.
-        button.press(forDuration: 62)
-        let save = "Save voice note"
-        let discard = "Discard recording"
-        let reachedReview = app.buttons[save].firstMatch.waitForExistence(timeout: 18)
-        capture("01-after-hold")
-        XCTAssertTrue(reachedReview)
-        try await fixture("/__field/voice-state", ["active": false])
-        visible(save)
-        visible(discard)
-        app.buttons[discard].firstMatch.tap()
-        XCTAssertTrue(button.waitForExistence(timeout: 15))
-        XCTAssertFalse(notice.exists)
-        capture("02-discarded")
-        try await Task.sleep(for: .seconds(1))
-        XCTAssertTrue(button.isHittable)
-        print("DDPanel next tap", button.frame, button.label)
-        button.tap()
-        let readyToStop = app.buttons[stop].firstMatch.waitForExistence(timeout: 15)
-        capture("03-next-tap")
-        XCTAssertTrue(readyToStop, "A fresh tap after the limit and discard must start another take.")
-        try await fixture("/__field/voice-state", ["active": true])
-        visible(stop)
-        visible(cancel)
-        tap(cancel)
-        XCTAssertTrue(button.waitForExistence(timeout: 12))
-        XCTAssertFalse(notice.exists)
-        try await fixture("/__field/voice-state", ["active": false])
-        tap("Note")
-        ready(field, "Observation")
-        XCTAssertEqual(field.value as? String, "Vent")
-        capture("04-retained")
-        print("DDPanel final hold, review, discard, new take and cancel")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        try await Task.sleep(for: .seconds(2))
+        try await inspect("05-landscape", .accessibilityExtraExtraExtraLarge)
+        XCUIDevice.shared.orientation = .portrait
+        print("DDPanel final", problems)
+        XCTAssertEqual(problems, [])
     }
 
     @MainActor

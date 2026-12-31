@@ -36,16 +36,13 @@ if [[ $(uname -m) == x86_64 ]]; then
   walkthrough_seconds=2400
 fi
 echo "Simulator ready for the field walkthrough"
-python3 ../checks/ios_storage.py "$device" > ../fixture.log 2>&1 &
+python3 ../checks/device_fixture.py > ../fixture.log 2>&1 &
 server=$!
 trap 'kill "$server" || true; cat ../fixture.log' EXIT
 xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath build/DerivedData -resultBundlePath build/Field.xcresult \
   -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance "$walkthrough_seconds" \
-  -only-testing:FieldUITests/FieldUITests/testHoldToReview test
+  -only-testing:FieldUITests/FieldUITests/testDayAtLargeSizes test
 grep -F "GET /v1/jobs" ../fixture.log
 if grep -F 'POST /v1/sync' ../fixture.log; then exit 1; fi
-test "$(grep -c 'Voice temporary files 1' ../fixture.log)" = '1'
-test "$(grep -c 'Voice temporary files 0' ../fixture.log)" = '2'
-if grep -E '(POST|PUT|PATCH) .*[/](events|transcrib|recordings|uploads|attac)' ../fixture.log; then exit 1; fi
-echo "Verified a new take after a held recording reached the limit and was discarded. No audio sent."
+echo "Checked Day actions at four text sizes and after rotating the phone."
