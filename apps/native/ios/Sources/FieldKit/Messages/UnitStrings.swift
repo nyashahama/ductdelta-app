@@ -56,6 +56,7 @@ enum UnitStrings {
     static let reconnect = "Connect to verify and link this unit."
     static let wait = "Wait for sync before linking this unit."
     static let useExisting = "Use existing unit"
+    static let linkAndRemovePhoto = "Link unit and remove photo"
     static let confirmDifferentSite = "The site differs from your entry."
     static let confirmDifferentModel = "The model differs from your entry."
     static let confirmDifferentSiteAndModel = "The site and model differ from your entry."

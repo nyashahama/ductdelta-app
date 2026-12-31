@@ -27,6 +27,7 @@ struct UnitReplacement {
     }
     var earlierCopy: Bool { approval.draft?.key.hasPrefix("earlier:") == true }
     var hasPhoto: Bool { creation.str("blob") == "photo" }
+    var actionLabel: String { hasPhoto ? UnitStrings.linkAndRemovePhoto : UnitStrings.useExisting }
     var confirmation: String {
         let difference: String
         switch (siteChanged, modelChanged) {

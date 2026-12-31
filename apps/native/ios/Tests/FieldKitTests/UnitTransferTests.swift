@@ -13,6 +13,7 @@ final class UnitTransferTests: XCTestCase {
         let file = Data([1, 2, 3])
         try work.enqueueWithCapture(group, row: plate.id, bytes: file, kind: "photo")
         let check = try XCTUnwrap(work.unitReplacement(s.job))
+        XCTAssertEqual(check.actionLabel, "Link unit and remove photo")
         XCTAssertTrue(check.confirmation.contains(UnitStrings.removeLocalPhoto))
         XCTAssertTrue(check.confirmation.contains(UnitStrings.keepReport))
         XCTAssertNil(try work.capture(plate))

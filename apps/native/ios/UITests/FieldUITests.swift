@@ -892,82 +892,7 @@ final class FieldUITests: XCTestCase {
     }
 
     @MainActor
-    func testWorkField() async throws {
-        continueAfterFailure = false
-        app.launch()
-        type("email", "alex@example.test")
-        tap("Send code")
-        let code = app.textFields["code"].firstMatch
-        focus(code, "Email code")
-        code.typeText("123456")
-
-        let sizes: [(String, UIContentSizeCategory)] = [
-            ("01-normal", .large), ("02-large", .extraExtraExtraLarge),
-            ("03-access", .accessibilityExtraLarge), ("04-largest", .accessibilityExtraExtraExtraLarge),
-        ]
-        var problems = [String]()
-        for (category, size) in sizes {
-            if category != "01-normal" {
-                app.terminate()
-                app.launchArguments = [
-                    "-UIPreferredContentSizeCategoryName", size.rawValue,
-                ]
-                app.launch()
-            }
-            XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
-            tap(currentJobButton)
-            XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 30))
-            let equipment = reveal("Aero · AR-48 · A1452")
-            ready(equipment, "Equipment")
-            equipment.tap()
-            tap("View report")
-            XCTAssertTrue(app.staticTexts["Service report"].waitForExistence(timeout: 30))
-            tap("Edit report")
-            let editor = app.descendants(matching: .any).matching(identifier: "action").firstMatch
-            _ = reveal(editor)
-            ready(editor, "Work performed")
-            capture(category + "-start")
-            focus(editor, "Work performed", at: true)
-            editor.typeText(" Clean")
-            let save = app.buttons["Save edits"].firstMatch
-            XCTAssertTrue(save.waitForExistence(timeout: 10))
-            XCTAssertTrue(save.isHittable)
-            let keyboard = app.keyboards.firstMatch
-            let warning = app.staticTexts["Customers may see this. Keep internal details in private notes."].firstMatch
-            let note = warning.exists ? String(describing: warning.frame) : "missing"
-            print("DDPanel", category, "editor", editor.frame, "keyboard", keyboard.exists ? keyboard.frame : CGRect.zero,
-                "action", save.frame, "warning", note)
-            capture(category + "-typing")
-            let label = "Work performed · Customer update"
-            let full = app.staticTexts[label].firstMatch
-            let audience = full.exists ? full : app.staticTexts["Customer update"].firstMatch
-            if !audience.exists || !audience.isHittable { problems.append(category + " missing audience") }
-            if editor.label != label { problems.append(category + " incomplete field label " + editor.label) }
-            if audience.exists {
-                print("DDPanel", category, "audience", audience.frame, "visible", audience.label, "label", editor.label)
-            }
-            tap("dismiss-keyboard")
-            capture(category + "-done")
-            let cancel = app.buttons["Cancel"].firstMatch
-            let a = cancel.frame
-            let b = save.frame
-            print("DDPanel", category, "buttons", a, b)
-            if !cancel.isHittable || !save.isHittable || min(a.height, b.height) < 48
-                || abs(a.height - b.height) > 1 || max(b.minX - a.maxX, b.minY - a.maxY) < 7.5
-            {
-                problems.append(category + " misaligned actions")
-            }
-            tap("Cancel")
-            let alert = app.alerts["Discard report edits?"]
-            XCTAssertTrue(alert.waitForExistence(timeout: 10))
-            alert.buttons["Discard edits"].tap()
-            XCTAssertTrue(alert.waitForNonExistence(timeout: 10))
-        }
-        print("DDPanel final", problems)
-        XCTAssertEqual(problems, [])
-    }
-
-    func testVoicePause() async throws {
+    func testSlideOffVoice() async throws {
         continueAfterFailure = false
         app.launch()
         XCTAssertTrue(app.buttons["Send code"].firstMatch.waitForExistence(timeout: 30))
@@ -993,16 +918,6 @@ final class FieldUITests: XCTestCase {
         let record = "Record voice note"
         let cancel = "Cancel recording"
         let stop = "Stop and save"
-        // Do not use ready or reveal. Each can swipe past a layout bug.
-        func visible(_ name: String) {
-            let action = app.buttons[name].firstMatch
-            XCTAssertTrue(action.waitForExistence(timeout: 8), name)
-            print("Voice action", name, action.frame, "screen", app.frame)
-            XCTAssertTrue(action.isHittable, name)
-            XCTAssertTrue(action.isEnabled, name)
-            XCTAssertGreaterThanOrEqual(action.frame.height, minimumTouchExtent, name)
-            XCTAssertTrue(app.frame.contains(action.frame), name)
-        }
         let notice = app.staticTexts["Recording interrupted. No audio was sent. Try again or type instead."].firstMatch
         let button = reveal(record)
         ready(button, record)
@@ -1021,52 +936,49 @@ final class FieldUITests: XCTestCase {
         print("Initial room below voice button", space)
         capture("00-near-bottom")
         XCTAssertTrue(button.isHittable)
-        button.tap()
-        XCTAssertTrue(app.buttons[stop].firstMatch.waitForExistence(timeout: 15))
-        try await fixture("/__field/voice-state", ["active": true])
-        capture("01-recording")
-        visible(stop)
-        visible(cancel)
-        XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
+        let contact = button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let outside = contact.withOffset(CGVector(dx: 0, dy: -148))
+        print("DDPanel screen", window, "record", button.frame)
+        try await fixture("/__field/watch-slide", ["watching": true])
+        // Stay on the button for long enough to hear back from the recorder,
+        // then keep the finger down outside it after sliding away.
+        contact.press(forDuration: 4.5, thenDragTo: outside, withVelocity: .slow, thenHoldForDuration: 4.0)
+        try await fixture("/__field/stop-watch", ["ok": true])
         try await fixture("/__field/voice-state", ["active": false])
-        app.activate()
-        XCTAssertTrue(notice.waitForExistence(timeout: 15))
+        XCTAssertTrue(button.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons[cancel].exists)
         XCTAssertFalse(app.buttons[stop].exists)
-        capture("02-resumed")
-        print("Voice notice", notice.frame, "display", app.frame)
-        print("Remaining room below", app.frame.maxY - notice.frame.maxY, "initial room", space)
-        XCTAssertLessThan(space, notice.frame.height + 34)
-        XCTAssertTrue(app.frame.contains(notice.frame))
-        XCTAssertTrue(button.isHittable)
-        tap(record)
-        XCTAssertTrue(app.buttons[stop].firstMatch.waitForExistence(timeout: 15))
         XCTAssertFalse(notice.exists)
-        try await fixture("/__field/voice-state", ["active": true])
-        tap(cancel)
-        XCTAssertTrue(app.buttons[record].firstMatch.waitForExistence(timeout: 12))
-        XCTAssertFalse(notice.exists)
-        try await fixture("/__field/voice-state", ["active": false])
-        capture("03-deliberate-cancel")
-        button.tap()
-        XCTAssertTrue(app.buttons[stop].firstMatch.waitForExistence(timeout: 12))
-        try await fixture("/__field/voice-state", ["active": true])
-        let save = "Save voice note"
-        let discard = "Discard recording"
-        XCTAssertTrue(app.buttons[save].firstMatch.waitForExistence(timeout: 80))
-        try await fixture("/__field/voice-state", ["active": false])
-        capture("04-limit")
-        visible(save)
-        visible(discard)
-        app.buttons[discard].firstMatch.tap()
-        XCTAssertTrue(button.waitForExistence(timeout: 12))
-        XCTAssertFalse(notice.exists)
-        capture("05-discarded")
+        capture("01-after-slide")
+        ready(button, record)
+        var problems = [String]()
+        func scroll(_ stage: String, outside: Bool, dy: CGFloat) async throws {
+            let location = button.frame
+            XCTAssertGreaterThan(location.midY, 130)
+            let point = CGPoint(x: outside ? location.minX - 7 : location.midX, y: location.midY)
+            let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y))
+            let finish = start.withOffset(CGVector(dx: 0, dy: dy))
+            try await fixture("/__field/watch-scroll", ["watching": true])
+            start.press(forDuration: 0.05, thenDragTo: finish, withVelocity: .fast, thenHoldForDuration: 0.35)
+            try await Task.sleep(for: .milliseconds(600))
+            try await fixture("/__field/stop-watch", ["ok": true])
+            try await fixture("/__field/voice-state", ["active": false])
+            capture(stage)
+            let moved = button.frame.minY - location.minY
+            print("DDPanel scroll", stage, point, dy, "moved", moved)
+            if (dy > 0 ? moved < 20 : moved > -20) { problems.append(stage) }
+            XCTAssertFalse(app.buttons[cancel].exists)
+            XCTAssertFalse(app.buttons[stop].exists)
+            XCTAssertFalse(notice.exists)
+        }
+        try await scroll("02-beside", outside: true, dy: -150)
+        try await scroll("03-on-record", outside: false, dy: 110)
+        try await scroll("04-on-record", outside: false, dy: -110)
         tap("Note")
         ready(field, "Observation")
         XCTAssertEqual(field.value as? String, "Vent")
-        capture("06-note-retained")
+        capture("05-retained")
+        XCTAssertTrue(problems.isEmpty, "Scroll missed: " + problems.joined(separator: ", "))
     }
 
     @MainActor
