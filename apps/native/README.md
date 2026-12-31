@@ -181,6 +181,11 @@ fixture. Run them separately on disposable devices.
   to test three attachments, zoom and removal at 320 × 568 dp. API 36+
   runs the earlier database check.
 
+Both phone walkthroughs request a code, enter two digits and use Change
+email to correct the address. The second code field must start empty
+and display the corrected address above it. After a rejected code, enter
+the next six digits without tapping again.
+
 After sign-in, both walkthroughs restart with a saved workday. The fixture
 holds the personal list response while the technician opens a saved work
 order. It holds the detail request too, checks that only the saved
