@@ -384,8 +384,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   visible together for an ordinary reading at 320 × 568 and 360 × 640 dp.
   Resize the window in both directions with a reading in progress. Fit
   the header, keys and Save to the new space without tapping or scrolling.
-  At both sizes, keep those targets fully visible at 200% text too,
-  including offline and with three-button navigation. In short portrait
+  At both sizes, keep those targets fully visible through 200% text,
+  including offline and with three-button navigation. With 490 dp of
+  usable height, keep the scale at standard text size. In short portrait
   windows, use the space beside the three columns of digits for the unit,
   adjustments, Help and Delete. Keep each control at least 48 dp wide and
   tall. Keep the unit beside the value and give the prompt its own two
