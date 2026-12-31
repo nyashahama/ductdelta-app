@@ -167,15 +167,24 @@ fixture. Run them separately on disposable devices.
   emulators running API 26, 35 and 36 with animations disabled.
   On those three-button emulators the JDK 17 check in
   [AndroidBars.java](checks/AndroidBars.java) reads the original PNGs
-  for a work order, photos, menus and warnings. Each navigation icon
-  must retain a solid area with at least 3:1 contrast against its bar.
+  for a work order, photos, menus, warnings and the date picker. Each
+  navigation icon must retain a solid area with at least 3:1 contrast
+  against its bar. On API 35 and later the day tour also checks that
+  dialogs leave both system bar backgrounds light. This catches the
+  dimmed bar even if Android has already switched to light icons.
   The script clears the preview app, changes display and font settings and
   saves screenshots in `apps/native/android-shots/`. On the disposable
-  API 35 emulator the tour also captures the sign-in screen with system
-  night mode on and restores the original setting. In CI it starts with
-  an empty media library, adds two sample photos and uses the system picker
+  API 35 emulator the tour also checks all three navigation buttons on the
+  sign-in screen with system night mode on and restores the original setting.
+  In CI it starts with an empty media library, adds two sample photos and
+  uses the system picker
   to test three attachments, zoom and removal at 320 × 568 dp. API 36+
   runs the earlier database check.
+
+Both phone walkthroughs request a code, enter two digits and use Change
+email to correct the address. The second code field must start empty
+and display the corrected address above it. After a rejected code, enter
+the next six digits without tapping again.
 
 After sign-in, both walkthroughs restart with a saved workday. The fixture
 holds the personal list response while the technician opens a saved work
@@ -223,6 +232,11 @@ iPhone text size and on the 320 dp Android issue form at 200%. Both
 buttons should fill their own row, camera first, with whole words. Compare
 with the same actions at standard size in capture 21.
 
+In capture 129 the Android 15 tour switches to a different private
+photo while disconnected. At 200% text on a 568 × 320 dp screen, check
+the text inside Try again as well as its touch target. After reconnecting,
+one tap must open the selected photo. Check both arrows and Done.
+
 During the offline restart both walkthroughs open the saved Specifications
 and Fault codes rows, follow Next page between the two warnings, and
 check that Back restores the selected row without scrolling. Captures 90
@@ -242,8 +256,9 @@ beside the work list. The check requires Day to be selected, the other
 three navigation actions to be available and at least 80 dp for scrolling.
 It also checks the full Your day heading, 48 dp touch targets including
 the job picker and profile, and a separate Continue visit action below
-the list.
-It restores the rotation setting before continuing in portrait.
+the list. With three buttons on the side, the tour also checks a window
+24 dp shorter to match the space left by the gesture bar. It restores
+the rotation setting before continuing in portrait.
 
 On the same emulator, after editing the reported symptom, the tour opens
 Leave this issue at 320 × 480 dp with 200% text. Capture 94 shows the
@@ -283,10 +298,13 @@ two digits and save 54 °F after reopening the keypad. The service
 checks the submitted value.
 
 Both tours start a note from the toolbar, close it and continue typing
-from More actions without moving the cursor. Android checks Save note
-above the keyboard and confirms that Close hides the keyboard. After
-reopening the note, one Back must hide the keyboard and keep the editor
-open with the full observation in order.
+from More actions without moving the cursor. On Android 15 at 200% text,
+check that the input, Close and Save note all fit above the keyboard
+at 320 × 568 dp and 568 × 320 dp. Check landscape with three buttons
+and with gestures. When only one row fits, Close moves to the right of
+Save note or Retry draft. Each target needs at least 48 dp. Close must
+hide the keyboard. After reopening the note, one Back must hide the
+keyboard and keep the editor open with the full observation in order.
 
 After Save note and a lost reply, the phone restarts offline. Check the
 saved times on the job and visit. Sync must show one queued note and no

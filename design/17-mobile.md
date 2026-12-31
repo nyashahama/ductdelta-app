@@ -103,6 +103,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   a fresh list with the same current session. Restart the countdown clock
   whenever the phone becomes active, including a cold launch. Recalculate
   the remaining time from each deadline before refreshing the screen.
+- Save a local draft after 250 ms without edits. During continuous input,
+  schedule a write no later than one second after the first unsaved edit.
+  Save the latest fields together. Leaving the editor or backgrounding
+  the app still requests an immediate write. Only a successful write
+  counts as saved. Drafts stay private to this phone.
 - Warn separately about local drafts and changes waiting to sync before
   sign-out. Offer Saved drafts or Check sync for the work on this phone.
   Choosing either cancels the sign-out review. Start over on New job
@@ -283,11 +288,14 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 - On an empty Day, offer New job even offline. Only suggest Refresh when
   connected. A saved list with no rows says nothing about live assignments.
 
-- Keep Android status and navigation icons dark on the white field
-  workspace, including when the phone uses its dark theme. On Android 15
-  dim only the workspace behind a dialog. Keep the status and navigation
-  bars on their original background. Leave the dialog in its own window
-  so Back, the keyboard and screen reader focus work as usual. The keyboard
+- Keep Android status icons dark on the white field workspace. Use dark
+  navigation icons on white except in Android 15 night mode, where the
+  system can leave pale buttons on white. Give those buttons a navy
+  background. Each button needs at least 3:1 contrast against the bar.
+  On Android 15 and later, dim only the workspace behind a dialog, including
+  the date picker. Keep the status and navigation bars on their original
+  background. Leave the dialog in its own window so Back, the keyboard
+  and screen reader focus work as usual. The keyboard
   and photo picker follow the phone's own settings. On iPhone use light
   system indicators over the navy full-screen photo viewer. Restore dark
   indicators on white when the viewer closes. Cover the standalone photo
@@ -307,7 +315,12 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   before a loss of connectivity so a new status cannot change how
   the list scrolls. On windows under 400 dp high abbreviate the weekday
   and month and trim padding around History and Choose job. Keep both
-  touch targets at least 48 dp tall. If the first card can fall below the
+  touch targets at least 48 dp tall. If the system bars leave too little
+  height, trim the space above the date and around the pinned action.
+  Keep the action at least 60 dp tall. On a 568 by
+  320 dp phone at 200% text, keep Your day, Choose job and Open profile
+  entirely above Continue visit with gestures or three buttons, including
+  when offline. If the first card can fall below the
   fold at that height, show the active site beside the app mark on Day.
   Use the same verified visit as Continue visit. Restore the wordmark when
   there is no active shortcut.
@@ -332,6 +345,34 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   the equipment. Keep the full explanation accessible and restore its
   visible text when the keyboard closes. Saving the draft must not shift
   the active field while the technician types.
+- Label Work performed with “Customer update” on new and edited reports.
+  Keep that audience visible when typing, even if the keyboard covers
+  the reminder about private notes. Where the full label would wrap,
+  show “Customer update” and keep the full field name for assistive
+  technology. Keep the name “Work performed” in report summaries.
+- When editing a visit or repair on iPhone, show the label and the whole
+  focused field above Done or Save, including its bottom border. Allow for
+  the suggestion bar. Measure wrapped labels at the selected text size
+  before choosing how many lines to show. A short field can scroll within
+  its border. Include the correction when one appears. If the group
+  cannot fit, let the technician scroll. Stop centering as soon as they drag.
+  Align Done with the trailing edge of the form at every text size.
+  Keep the margin tappable so the keyboard can still be dismissed there.
+  Use “Report” when the repair or edit heading would need a second line.
+  Keep the full title for VoiceOver. Let warning text grow to the selected
+  size while limiting the decorative triangle to XXXL.
+- Keep Cancel and Save edits the same height. Leave 8 pt between the
+  targets on iPhone and 8 dp on Android. Stack the actions at accessibility
+  text sizes on iPhone or when the two labels cannot fit side by side on
+  Android. Keep the countdown readable when the server asks the phone
+  to wait. Reserve enough width for the entire countdown on Android so
+  changing digits cannot move Cancel between rows.
+- For a server wait on starting a diagnosis, identifying a unit or
+  editing a report, count full elapsed seconds from the response.
+  Keep the remaining time on the action. Do not repeat the initial
+  duration in a warning that stays on screen as the time changes.
+  Clear the wait message at expiry without clearing a later error.
+  Require a new tap before retrying.
 - Submitting a manuals search dismisses the keyboard, including after clearing and
   retyping a query on Android 8. Move focus to the results heading after
   an explicit search. Leave focus in the field while typing for local matches.
@@ -370,6 +411,15 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   the app mark, ahead of Search and Refresh. Give the active visit the
   extra row. Keep the full date available to screen readers when the
   displayed date needs to use an abbreviated month or omit the weekday.
+  On iPhone at accessibility text sizes, keep the date and a labelled
+  History icon beside Search and Refresh. While checking the saved list,
+  show Saved with a progress indicator in place of the mark and announce
+  Checking saved jobs. Keep the same header height when the date returns
+  so that a refresh with the same jobs leaves the active job in place.
+  If the complete title, job count and profile cannot share a line, move
+  the job picker below the title. Leave room to tap the active job above
+  Continue visit on a compact portrait phone. Scale the active site as a
+  heading at accessibility sizes and let long names wrap in full.
   Leave the existing active-site header on short landscape windows.
   Give the active work order and status a full line on Android, with the
   chevron beside the site. Keep the current step clear of Continue visit
@@ -410,12 +460,39 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   cursor after the entire draft, including trailing spaces. While editing,
   preserve the technician's selection and the keyboard's composing text.
   With the Android keyboard up, keep the active line, Close and the whole
-  Save note or Retry draft button visible on a small portrait phone, even
-  at 200% text. Back hides the keyboard first. Keep the draft open for
-  review and let a tap resume typing. The visit stays out of reach while
+  Save note or Retry draft button visible on a 320 × 568 dp phone at
+  200% text. In landscape, put the controls beside the field when there
+  is too little room below it. If gesture navigation leaves less than
+  104 dp above the keyboard, put the field, action and Close on one row.
+  When the keyboard hides the explanation, show Team note above
+  the editor or beside it. In the single row use Save for team so the
+  audience stays visible after typing replaces the prompt.
+  Keep the field label for TalkBack. Mark a failed write on the field
+  and Retry draft, announce the storage warning and show the full message
+  when the keyboard closes. Keep the cursor in place as the layout changes.
+  Back hides the keyboard first. Keep the draft open for review and
+  let a tap resume typing. The visit stays out of reach while
   editing. Close removes the keyboard and restores the open step and
   scroll position on the same visit.
-  On both phones, try to save the draft locally as soon as the editor
+  On iPhone, fit the active line and the whole action above the keyboard,
+  including at the largest Dynamic Type setting. When either entry point
+  opens an existing note, keep the insertion line visible as the keyboard
+  arrives, even after a restart. Let the technician move the cursor without
+  resetting the selection when the keyboard changes. Keep Hide keyboard and
+  Close in reach. Show storage guidance beside those controls when a
+  draft write fails. Keep the full explanation and action name for
+  VoiceOver. When the keyboard leaves too little room for the draft
+  explanation, use Team note as the heading and keep the explanation
+  on Save for VoiceOver. Hiding the keyboard restores the larger
+  editor and full explanation for review.
+  On both phones label the field on the visit “Observation · Team note”.
+  If it would wrap, show “Team note” and retain the full accessible name.
+  Keep the audience above the field even when the draft has text.
+  In the separate editor use the short Team note prompt.
+  Explain that closing keeps the draft on this phone and that
+  saved notes go in the team's visit log. The office transcript includes
+  these notes. Keep them out of the customer update.
+  Try to save the draft locally as soon as the editor
   closes. If storage is full, keep the text and offer Retry saving draft
   in the editor and on the visit. Retrying writes only to the phone.
   Save note queues one observation. Ignore late keyboard changes from a
@@ -464,16 +541,30 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   correction and save controls in reach. On Android at standard type,
   keep the full 60 dp Save reading button and all twelve 64 dp keys
   visible together for an ordinary reading at 320 × 568 and 360 × 640 dp.
-  At 360 × 640 dp, keep those targets fully visible at 200% text too,
-  including offline and with three-button navigation. Leave room for
+  Resize the window in both directions with a reading in progress. Fit
+  the header, keys and Save to the new space without tapping or scrolling.
+  At both sizes, keep those targets fully visible through 200% text,
+  including offline and with three-button navigation. With 490 dp of
+  usable height, keep the scale at standard text size. In short portrait
+  windows, use the space beside the three columns of digits for the unit,
+  adjustments, Help and Delete. Keep each control at least 48 dp wide and
+  tall. Keep the unit beside the value and give the prompt its own two
+  lines so switching units cannot change the position of the keypad.
+  If the scale would push Save below the screen, keep the exact
+  target and result in its place and show the scale in Help. Leave room for
   two lines of step text before restoring the taller readout or toolbar.
   On a short, wide Android screen, put the reading, controls and Save
   beside the keypad. At 568 × 320 dp show the digits, all twelve keys
-  and Save together at standard text size, online and offline. Allow
-  scrolling for warnings and enlarged text. Keep Help full width.
+  and the full Save button at standard text size, online and offline.
+  With gesture navigation the bottom bar takes space below both columns.
+  Tighten the gaps inside the readout before cutting into a target.
+  Allow scrolling for warnings and enlarged text. Keep Help full width.
   Bring back the full readout and spacing before the separate toolbar.
   Keep the number keys in place when the connection drops or changes
-  start waiting. On Android, keep the visible keys steady while switching
+  start waiting. On Android, reserve the same space for the expected value
+  online and offline. Fit the status inside the toolbar when it returns.
+  Check intermediate text sizes, including 115%, as well as both ends
+  of the range. Keep the visible keys steady while switching
   between Fahrenheit and Celsius even with 200% system text. Fit the
   adjacent labels first. Allow long quantities and counts to wrap if
   necessary to show every digit. Use the meter toolbar for the Sync button.
@@ -491,7 +582,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 - Offer hands-free and held recording. Explain whether the take will be
   transcribed as a symptom, submitted as an answer or saved as a visit note.
   Slide-away, interruption and a cancelled permission request must discard
-  the attempt. Reaching the time limit offers a separate choice.
+  the attempt. At 59 seconds, let the technician review or discard
+  the recording. Measure elapsed time from the start of the take
+  so a delayed screen update cannot push that choice past the cutoff.
   Name temporary voice clips for their launch and take. When reopening,
   remove only abandoned native clips from previous launches. Never sweep
   saved evidence or the current recording. Protect the file on iPhone
@@ -543,11 +636,21 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   in Saved drafts. A second draft or queued report blocks the copy.
   If an older selection has no preview, show the saved site only
   when its site ID and job both match. Bind the confirmation to that
-  address. Repeat the destination model, serial, site and available
-  street in the confirmation to distinguish sites with the same name.
+  address. If the site, model or both differ, name those differences at
+  the start of the confirmation. Use the same checks as the comparison
+  above the report, including site IDs when the names match. Repeat the
+  destination model, serial, site and available street in the confirmation.
+  When linking removes a local nameplate photo, name the removal on the
+  action itself and use the destructive style on both phones.
+  On Android keep both choices in view while the comparison scrolls,
+  including at 200% text on a 320 × 568 dp phone. Indicate the position
+  in long dialogs. When a photo would be removed or there is too little
+  space to read the details, let the actions follow the warning.
   On confirmation recheck the equipment and assignment online. Replace
   the failed group with one new selection in the same local write that
-  preserves the draft. Release the reviewed local photo after that save.
+  preserves the draft. If linking will remove a local nameplate photo,
+  say so and use the destructive action style. Release the reviewed local
+  photo only after that save.
   The technician must check and submit the report again.
   Offer Review matching unit on the job and in Sync. Stack the two sites
   and equipment labels, flag different sites or models, show the full
@@ -896,10 +999,23 @@ src/app/
     step saves a voice note without changing the reading. An ask or
     inspection step takes a spoken answer. Before diagnosis, transcribe
     the issue for review. Show the matching release action on the button,
-    in the recording indicator and in the screen reader hint. Hands-free recording and clips at the time limit
-    offer the matching action and a choice to discard. Leaving the step, backgrounding the app or
-    an interruption stops recording without sending. Denied access offers
-    Settings and an exit. A technician can always continue without voice.
+    in the recording indicator and in the screen reader hint. On a tap,
+    dismiss the keyboard without clearing the draft and bring the timer,
+    stop action and Cancel into view together. Keep the button still
+    during a hold. Never scroll on each timer tick.
+    At the limit, show both the matching action and Discard before
+    sending anything. If review or a permission warning replaces Record
+    during a hold, releasing must leave that choice intact. After Discard
+    or Continue without voice, respond to the next tap on Record.
+    Leaving the step, backgrounding the app or an
+    interruption stops recording without sending. When the app loses
+    focus during a recording or the microphone stops, tell the technician
+    beside the record button that no audio was sent. Offer another take
+    or typing. Keep their typed work, clear the notice on the next take
+    and stay quiet after a deliberate cancellation. A late interruption
+    for an earlier take must not cancel or label the current one. Denied
+    access offers Settings and an exit. A technician can always continue
+    without voice.
     Reuse an existing grant. After a new grant, start hands-free only
     if the app is active and the technician is still on the same step.
     Before starting a diagnosis, let the technician review and correct
@@ -1433,6 +1549,8 @@ viewer closes, the selected photo changes or the login ends. A longer
 limit counts down on the retry button. Leave navigation and closing
 available and wait for a new tap before retrying. On failure, clear the previous image,
 explain when a connection is needed and offer retry.
+On a short screen, keep Done, the photo arrows and the full retry label
+in view. Let a longer explanation scroll above the action.
 Unit details offer View nameplate beside the serial when the unit has a
 confirmed scan. Retrieve it only on request, by unit ID, with the same zoom,
 retry and cache rules. A saved unit can still show its serial offline.
@@ -1533,8 +1651,13 @@ query and brings back the keyboard so the technician can type again.
 Make the whole clear control tappable, including the padding around the
 symbol. Ignore delayed keyboard edits from before Clear, a form change
 or sign-out. Accept rapid consecutive edits in the current form.
-Back from the code returns to the entered address. Keep the code, the reason for a failed attempt
-and the resend action together on short screens. When space is limited,
+Keep the submitted address with its code. Back from the code restores
+that address for editing. Changing the address, sending a new code or
+clearing a rejected code ends the previous entry. Ignore delayed typing,
+autofill and Done from that entry. A failed connection keeps the entered
+digits available for an explicit retry.
+Keep the code, the reason for a failed attempt and the resend action
+together on short screens. When space is limited,
 move Check your email into the header and leave out the extra explanation.
 With a short window or large text and the keypad open, use Email code,
 a short expiry hint and a resend countdown. While entering digits,
@@ -2704,7 +2827,12 @@ Avoid grouping, exponent notation and added zeros. A small nonzero reading
 must stay nonzero even when the device formatter limits fractional digits.
 
 A technician can correct the last reading or typed answer even after a
-conclusion. Require a change to the current number, unit or answer before
+conclusion. In the correction button, keep a short result beside its
+label. When they do not fit on one line, drop the separator and start the
+whole reading or answer on a new line. Keep every digit and the unit
+visible even at the largest text size.
+
+Require a change to the current number, unit or answer before
 submitting. Formatting the same number or adding spaces does not count.
 Repeated corrections target the original event. Send the ID of the result
 being edited, including when it is a correction awaiting sync. If another

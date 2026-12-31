@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -161,8 +162,9 @@ private fun MeterUnits(choices: Map<String, UnitSpec>, unit: String, select: (St
                     .clickable(role = Role.Button, onClickLabel = ReadingStrings.changeUnit) {
                         expanded = true
                     }
-                    .heightIn(min = 48.dp)
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     .padding(horizontal = 6.dp),
+                horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BasicText(
@@ -222,22 +224,29 @@ internal fun FieldModel.MeterSync(status: MeterStatus, besideScale: Boolean = fa
         contentAlignment = Alignment.Center,
     ) {
         val label = Modifier.clearAndSetSemantics { contentDescription = status.full }
-        if (besideScale) {
-            BasicText(
-                status.compact,
-                label,
-                style =
-                    TextStyle(
-                        fontFamily = Face,
-                        fontWeight = FontWeight.SemiBold,
-                        color = OnSecondary,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 15.sp,
-                        letterSpacing = (-0.25).sp,
+        // A two-line offline message must fit the toolbar that it replaces.
+        // Keep the full wording, including counts, available to TalkBack.
+        BasicText(
+            if (besideScale) status.compact else status.full,
+            label,
+            style =
+                TextStyle(
+                    fontFamily = Face,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (besideScale) OnSecondary else White,
+                    textAlign = TextAlign.Center,
+                    lineHeight = if (besideScale) 15.sp else TextUnit.Unspecified,
+                    letterSpacing = (-0.25).sp,
+                ),
+            autoSize =
+                if (besideScale) MeterLabelSize(maxSp = 12, lines = 3)
+                else
+                    MeterLabelSize(
+                        maxSp = 15,
+                        lines = 2,
+                        maxHeightPx = with(LocalDensity.current) { 48.dp.roundToPx() },
                     ),
-                autoSize = MeterLabelSize(maxSp = 12, lines = 3),
-            )
-        } else Copy(status.full, White, 15, true, label, textAlign = TextAlign.Center)
+        )
     }
 }
 
@@ -248,7 +257,6 @@ private fun MeterRange(
     correction: MeterCorrection?,
     layout: MeterLayout,
     help: Boolean,
-    besideSync: Boolean,
 ) {
     val range = ReadingStrings.expected(scale.expected(label))
     val comparison = correction?.hint ?:
@@ -263,29 +271,25 @@ private fun MeterRange(
     val density = LocalDensity.current
     // Reserve both rows in every unit. A longer converted target must never
     // displace the keypad, even with a difference or correction beside it.
-    val tight = layout.shortDisplay && density.fontScale <= 1.15f
+    val tight = layout.shortRange
     val full = comparison.ifEmpty { ReadingStrings.enter }
     val above = (scale.reading ?: scale.target) > scale.target
     val status = if (above) ReadingStrings.above else ReadingStrings.below
     val brief = if (above) ReadingStrings.high else ReadingStrings.low
     val size = if (tight) 12.sp else 16.sp
     val style = TextStyle(fontFamily = Face, fontSize = size, fontWeight = FontWeight.SemiBold, color = color)
-    if (tight || besideSync || density.fontScale > 1.15f) {
-        val line = if (tight) layout.rangeLine.dp else with(density) { 21.sp.toDp() }
-        BasicText(
-            range,
-            Modifier.fillMaxWidth().heightIn(min = line).wrapContentHeight(),
-            style.copy(color = Sky),
-            // With nonlinear font scaling two single-line labels can have
-            // different heights. Fit the reserved row in both dimensions.
-            autoSize =
-                MeterLabelSize(
-                    maxSp = if (tight) 12 else 15,
-                    lines = 1,
-                    maxHeightPx = with(density) { line.roundToPx() },
-                ),
-        )
-    } else Copy(range, Sky, 15)
+    val line = layout.targetHeight.dp
+    BasicText(
+        range,
+        Modifier.fillMaxWidth().heightIn(min = line).wrapContentHeight(),
+        style.copy(color = Sky),
+        autoSize =
+            MeterLabelSize(
+                maxSp = if (tight) 12 else 15,
+                lines = 1,
+                maxHeightPx = with(density) { line.roundToPx() },
+            ),
+    )
     val measure = rememberTextMeasurer()
     val height = if (tight) layout.rangeLine.dp else with(density) { 22.sp.toDp() }
     BoxWithConstraints(
@@ -311,10 +315,9 @@ private fun MeterRange(
 }
 
 @Composable
-internal fun meterLayout(): MeterLayout {
+internal fun meterLayout(size: IntSize): MeterLayout {
     val density = LocalDensity.current
     val bars = WindowInsets.safeDrawing
-    val size = LocalWindowInfo.current.containerSize
     val direction = LocalLayoutDirection.current
     val height = size.height - bars.getTop(density) - bars.getBottom(density)
     val width = size.width - bars.getLeft(density, direction) - bars.getRight(density, direction)
@@ -327,30 +330,52 @@ private fun MeterEditor(
     controls: Density,
     display: @Composable () -> Unit,
     digits: @Composable () -> Unit,
+    tools: @Composable (Modifier) -> Unit,
     action: @Composable () -> Unit,
 ) {
+    val readout: @Composable () -> Unit = {
+        display()
+        if (!layout.toolsBesideKeys) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                tools(Modifier.weight(1f))
+            }
+        }
+    }
     if (layout.sideBySide) {
         Row(horizontalArrangement = Arrangement.spacedBy(layout.columnGap.dp)) {
             Column(
                 Modifier.widthIn(min = layout.minDisplay.dp).fillMaxWidth(0.5f),
                 verticalArrangement = Arrangement.spacedBy(layout.sectionGap.dp),
             ) {
-                CompositionLocalProvider(LocalDensity provides controls, content = display)
+                CompositionLocalProvider(LocalDensity provides controls, content = readout)
                 action()
             }
             CompositionLocalProvider(LocalDensity provides controls, content = digits)
         }
     } else {
         CompositionLocalProvider(LocalDensity provides controls) {
-            display()
-            digits()
+            readout()
+            if (layout.toolsBesideKeys) {
+                Row(horizontalArrangement = Arrangement.spacedBy(layout.columnGap.dp)) {
+                    Box(Modifier.weight(1f)) { digits() }
+                    Column(
+                        Modifier.width(layout.toolWidth.dp)
+                            .height(layout.keypadHeight.dp)
+                            .background(Sky, rounded),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        tools(Modifier.heightIn(min = 48.dp))
+                    }
+                }
+            } else digits()
         }
         action()
     }
 }
 
 @Composable
-fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
+internal fun FieldModel.Reading(card: Record, layout: MeterLayout, inlineSync: MeterStatus?) {
     val expected = card.obj("expected")
     val source = expected.str("unit")
     val preferred = preferredUnit(source, company.str("unit_system"))
@@ -368,7 +393,6 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
     val number = spec.parse(raw)
     val correction = spec.meterCorrection(raw, number)
     val density = LocalDensity.current
-    val layout = meterLayout()
     val compact = layout.compact
     val short = layout.shortDisplay && !layout.sideBySide
     val scale = meterScale(expected, unit, number)
@@ -380,8 +404,8 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
         set("reading", text)
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
-    val controls = Density(density.density, density.fontScale.coerceAtMost(1.5f))
-    val display: @Composable () -> Unit = panel@{
+    val controls = Density(density.density, layout.controlScale)
+    val display: @Composable () -> Unit = {
         Column(
             Modifier.fillMaxWidth()
                 .background(Navy, rounded)
@@ -389,22 +413,37 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
                     horizontal = 13.dp,
                     vertical = if (short) 2.dp else if (compact) 6.dp else 12.dp,
                 ),
-            verticalArrangement = Arrangement.spacedBy(if (short) 1.dp else 5.dp),
+            verticalArrangement = Arrangement.spacedBy(layout.readoutGap.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (layout.inlineBack) {
-                    IconButton({ if (help) help = false else back() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, CommonStrings.back, tint = White)
-                    }
+            val backButton: @Composable () -> Unit = {
+                IconButton({ if (help) help = false else back() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, CommonStrings.back, tint = White)
                 }
+            }
+            val unitLabel: @Composable () -> Unit = {
+                Text(
+                    spec.label,
+                    color = Mint,
+                    fontFamily = Face,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = if (short) 14.sp else 17.sp,
+                    lineHeight = if (short) 17.sp else 22.sp,
+                )
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (layout.inlineBack && !layout.toolsBesideKeys) backButton()
                 Column(
                     Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(if (short) 1.dp else 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(layout.readoutGap.dp),
                 ) {
+                    // On the smallest screens put the unit beside the value.
+                    // A wider label must not reflow the title or shift a key.
                     Row(
+                        if (layout.toolsBesideKeys) Modifier.height(layout.promptHeight.dp) else Modifier,
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        if (layout.toolsBesideKeys) backButton()
                         BasicText(
                             card.str("title"),
                             Modifier.weight(1f).semantics { heading() },
@@ -413,46 +452,53 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
                                     color = Sky,
                                     fontFamily = Face,
                                     fontWeight = FontWeight.SemiBold,
-                                    lineHeight = if (short) 17.sp else 20.sp,
+                                    lineHeight =
+                                        when {
+                                            layout.toolsBesideKeys -> 15.sp
+                                            short -> 17.sp
+                                            else -> 20.sp
+                                        },
                                     letterSpacing = (-0.2).sp,
                                 ),
                             maxLines = layout.titleLines,
                             overflow = TextOverflow.Ellipsis,
                             autoSize = TextAutoSize.StepBased(12.sp, if (short) 13.sp else 15.sp),
                         )
-                        Text(
-                            spec.label,
-                            color = Mint,
-                            fontFamily = Face,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = if (short) 14.sp else 17.sp,
-                            lineHeight = if (short) 17.sp else 22.sp,
-                        )
+                        if (!layout.toolsBesideKeys) unitLabel()
                     }
-                    // Reserve the full row for the sign, point, 15 digits and first excess digit.
-                    Box(
-                        Modifier.fillMaxWidth()
-                            .height(if (short) 34.dp else if (compact) 50.dp else 48.dp),
-                        contentAlignment = Alignment.CenterStart,
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        BasicText(
-                            raw.ifEmpty { "—" },
-                            Modifier.semantics {
-                                liveRegion = LiveRegionMode.Polite
-                                contentDescription =
-                                    if (raw.isEmpty()) ReadingStrings.empty
-                                    else "$raw ${spec.label}"
-                            },
-                            style =
-                                TextStyle(
-                                    color = White,
-                                    fontFamily = Face,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                            maxLines = 1,
-                            autoSize = TextAutoSize.StepBased(12.sp, 34.sp),
-                        )
+                        Box(
+                            Modifier.weight(1f)
+                                .height(if (short) 34.dp else if (compact) 50.dp else 48.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            BasicText(
+                                raw.ifEmpty { "—" },
+                                Modifier.semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                    contentDescription =
+                                        if (raw.isEmpty()) ReadingStrings.empty
+                                        else "$raw ${spec.label}"
+                                },
+                                style =
+                                    TextStyle(
+                                        color = White,
+                                        fontFamily = Face,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                maxLines = 1,
+                                autoSize =
+                                    TextAutoSize.StepBased(
+                                        if (layout.toolsBesideKeys) 10.sp else 12.sp,
+                                        34.sp,
+                                    ),
+                            )
+                        }
+                        if (layout.toolsBesideKeys) unitLabel()
                     }
                 }
             }
@@ -465,49 +511,51 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
                 ) {
                     Column(
                         Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(if (short) 1.dp else 5.dp),
+                        verticalArrangement = Arrangement.spacedBy(layout.readoutGap.dp),
                     ) {
-                        ScaleMarks(scale, !compact)
-                        MeterRange(scale, spec.label, correction, layout, help, inlineSync != null)
+                        if (help || layout.showMarks) ScaleMarks(scale, !compact)
+                        MeterRange(scale, spec.label, correction, layout, help)
                     }
                     if (inlineSync != null) MeterSync(inlineSync, besideScale = true)
                 }
             } else if (inlineSync != null) MeterSync(inlineSync, besideScale = true)
         }
-        if (help) return@panel
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { MeterUnits(compatible, unit) { set("unit", it) } }
-            for (direction in listOf(-1, 1)) {
-                val enabled = adjustReading(raw, direction, unit, spec) != null
-                IconButton(
-                    onClick = {
-                        if (field("unit").ifBlank { preferred } == unit) {
-                            adjustReading(field("reading"), direction, unit, spec)?.let {
-                                changeValue(it)
-                            }
+    }
+    val tools: @Composable (Modifier) -> Unit = { unitBox ->
+        Box(unitBox, contentAlignment = Alignment.CenterStart) {
+            MeterUnits(compatible, unit) { set("unit", it) }
+        }
+        val steps = if (layout.toolsBesideKeys) listOf(1, -1) else listOf(-1, 1)
+        for (direction in steps) {
+            val enabled = adjustReading(raw, direction, unit, spec) != null
+            IconButton(
+                onClick = {
+                    if (field("unit").ifBlank { preferred } == unit) {
+                        adjustReading(field("reading"), direction, unit, spec)?.let {
+                            changeValue(it)
                         }
+                    }
+                },
+                enabled = enabled,
+                modifier =
+                    Modifier.semantics {
+                        contentDescription =
+                            if (direction < 0) ReadingStrings.decrease
+                            else ReadingStrings.increase
                     },
-                    enabled = enabled,
-                    modifier =
-                        Modifier.semantics {
-                            contentDescription =
-                                if (direction < 0) ReadingStrings.decrease
-                                else ReadingStrings.increase
-                        },
-                ) {
-                    Copy(if (direction < 0) "−" else "+", if (enabled) Blue else Muted, 22, true)
-                }
+            ) {
+                Copy(if (direction < 0) "−" else "+", if (enabled) Blue else Muted, 22, true)
             }
-            IconButton({ help = true }) {
-                Icon(Icons.Default.Info, ReadingStrings.help, tint = Blue)
-            }
-            IconButton({ changeValue(field("reading").dropLast(1)) }, enabled = raw.isNotEmpty()) {
-                Icon(
-                    painterResource(R.drawable.backspace),
-                    ReadingStrings.delete,
-                    tint = if (raw.isEmpty()) Muted else Blue,
-                )
-            }
+        }
+        IconButton({ help = true }) {
+            Icon(Icons.Default.Info, ReadingStrings.help, tint = Blue)
+        }
+        IconButton({ changeValue(field("reading").dropLast(1)) }, enabled = raw.isNotEmpty()) {
+            Icon(
+                painterResource(R.drawable.backspace),
+                ReadingStrings.delete,
+                tint = if (raw.isEmpty()) Muted else Blue,
+            )
         }
     }
     val digits: @Composable () -> Unit = {
@@ -553,7 +601,7 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
         return
     }
 
-    MeterEditor(layout, controls, display, digits) {
+    MeterEditor(layout, controls, display, digits, tools) {
         ReadingAction(card, selectedUnit, raw, spec, number, correction)
     }
 }

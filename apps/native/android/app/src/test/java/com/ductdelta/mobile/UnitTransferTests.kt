@@ -20,6 +20,9 @@ class UnitTransferTests {
         val file = byteArrayOf(1, 2, 3)
         work.enqueueWithCapture(group, plate.id, file, "photo")
         val check = requireNotNull(work.unitReplacement(s.job))
+        assertEquals("Link unit and remove photo", check.actionLabel)
+        assertTrue(check.confirmation.contains(UnitStrings.removeLocalPhoto))
+        assertTrue(check.confirmation.contains(UnitStrings.keepReport))
         assertNull(work.capture(plate))
         assertArrayEquals(file, work.reviewPlate(check.approval))
         api.request = { path, _ ->

@@ -1,6 +1,7 @@
 package com.ductdelta.mobile
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -149,6 +150,11 @@ internal class InputEdits {
         val opened = generation
         return { text -> if (opened == generation) apply(text) }
     }
+
+    fun onSubmit(apply: () -> Unit): () -> Unit {
+        val opened = generation
+        return { if (opened == generation) apply() }
+    }
 }
 
 class FieldModel(app: Application) : AndroidViewModel(app) {
@@ -187,7 +193,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var devices by mutableStateOf(DevicePrompt())
         private set
 
-    private var actionRetryUntil = 0L
+    private var actionDelay: ActionDelay? = null
     var actionWait by mutableIntStateOf(0)
         private set
 
@@ -205,17 +211,19 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     var error by mutableStateOf("")
     var signedIn by mutableStateOf(false)
     var locked by mutableStateOf(false)
-    var codeSent by mutableStateOf(false)
+    internal val signInInput = SignInInput(inputEdits)
+    val codeSent
+        get() = signInInput.codeSent
     private var loginLimits = LoginLimits()
     private var loginTime by mutableLongStateOf(Instant.now().epochSecond)
     var retrySeconds by mutableIntStateOf(0)
         private set
 
     val resendSeconds
-        get() = loginLimits.remaining(field("email"), false, loginTime)
+        get() = loginLimits.remaining(signInInput.address, false, loginTime)
 
     val verifySeconds
-        get() = loginLimits.remaining(field("email"), true, loginTime)
+        get() = loginLimits.remaining(signInInput.address, true, loginTime)
 
     var photo by mutableStateOf(PhotoReview())
     var editingResult by mutableStateOf<VisitCorrection?>(null)
@@ -369,6 +377,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 "kind" to field("kind"),
             )
 
+    private val saveWindow = DraftSaveWindow()
     private var pendingSave: Job? = null
     private var dirty by mutableStateOf(false)
     val repairPrompt
@@ -439,9 +448,9 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                             route.page in listOf(Page.START, Page.EDIT, Page.IDENTIFY)
                     ) {
                         actionWait = e.retryAfter
-                        actionRetryUntil = Instant.now().epochSecond + actionWait
-                    }
-                    error = e.message.orEmpty()
+                        actionDelay = ActionDelay(actionWait, SystemClock.elapsedRealtime())
+                        error = CommonStrings.actionPaused
+                    } else error = e.message.orEmpty()
                 } catch (_: IOException) {
                     error =
                         if (workspace.offline) CommonStrings.connection
@@ -484,7 +493,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         editFailure = ""
         editDeadline = null
         actionWait = 0
-        actionRetryUntil = 0
+        actionDelay = null
         devices = DevicePrompt()
         stopTransfer()
         preparing?.cancel()
@@ -492,7 +501,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         deniedSearch.clear()
         modelOptions = emptyList()
         stack = listOf(Route(Page.DAY))
-        inputEdits.reset()
+        signInInput.clear()
         route = stack.last()
         pendingSave?.cancel()
         dirty = false
@@ -518,8 +527,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun set(name: String, value: String) {
-        if (!signedIn && (name == "email" || name == "code") && fields[name].orEmpty() != value)
-            error = ""
+        if (!signedIn && name == "code" && fields[name].orEmpty() != value) error = ""
         if (route.page == Page.REPAIR) {
             if (fields["_evidence"] == null) fields = fields + ("_evidence" to evidenceKey)
             if (fields["_fixCount"] == null)
@@ -551,16 +559,22 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (name.startsWith("remove")) focusRequest = ""
         if (signedIn && route.draft.isNotEmpty()) {
             dirty = true
+            // Only an outstanding timer can extend an existing burst of edits.
+            if (pendingSave?.isActive != true) saveWindow.reset()
+            val now = SystemClock.uptimeMillis()
+            val due = saveWindow.edit(now) ?: return
             pendingSave?.cancel()
             pendingSave =
                 viewModelScope.launch {
-                    delay(250)
+                    delay(due - now)
+                    pendingSave = null
                     flush()
                 }
         }
     }
 
     fun flush(): Boolean {
+        pendingSave?.cancel()
         if (!dirty || route.draft.isEmpty() || !workspace.signedIn) return true
         return try {
             val clear =
@@ -594,7 +608,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun login(resend: Boolean = false) = perform {
-        val email = field("email").lowercase()
+        val email = signInInput.address.lowercase()
         val code = if (codeSent && !resend) field("code") else ""
         if (!android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches())
             throw ServiceError(0, SignInStrings.invalidEmail)
@@ -608,16 +622,17 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             val failure = LoginFailure(e, code.isNotEmpty())
             if (failure.seconds > 0) cooldown(email, failure.seconds, code.isNotEmpty())
             if (failure.rejected) {
+                inputEdits.reset()
                 fields = fields - "code"
                 focusRequest = "code"
             }
             error = failure.message
             return@perform
         }
-        codeSent = code.isEmpty()
-        if (codeSent) {
+        if (code.isEmpty()) {
+            signInInput.sent(email)
             cooldown(email, 30)
-            fields = mapOf("email" to email)
+            fields = emptyMap()
         } else {
             loginLimits = LoginLimits()
             reset()
@@ -721,11 +736,12 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun enterCode(text: String) {
+        if (busy || !codeSent) return
         val code = loginCode(text)
         val changed = code != field("code")
         set("code", code)
         refreshLoginTime()
-        if (codeSent && changed && code.length == 6 && verifySeconds == 0) login()
+        if (changed && code.length == 6 && verifySeconds == 0) login()
     }
 
     private fun refreshDeadlines() {
@@ -736,11 +752,13 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (devices.wait > 0) devices.tick()
-        if (actionWait > 0)
-            actionWait =
-                (actionRetryUntil - Instant.now().epochSecond)
-                    .coerceIn(0L, Int.MAX_VALUE.toLong())
-                    .toInt()
+        actionDelay?.let { delay ->
+            actionWait = delay.remaining(SystemClock.elapsedRealtime())
+            if (actionWait == 0) {
+                actionDelay = null
+                if (error == CommonStrings.actionPaused) error = ""
+            }
+        }
         retrySeconds = workspace.retryIn()
     }
 
@@ -1084,8 +1102,8 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (!signedIn && codeSent) {
-            codeSent = false
-            fields = mapOf("email" to field("email"))
+            signInInput.changeEmail()
+            fields = emptyMap()
             focusRequest = ""
             error = ""
         } else if (signedIn) perform { open(stack.dropLast(1).lastOrNull() ?: Route(Page.DAY)) }

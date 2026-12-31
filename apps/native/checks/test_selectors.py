@@ -88,6 +88,34 @@ class FieldSelectorTests(unittest.TestCase):
         root.remove(root[2])
         self.assertFalse(ready())
 
+    def test_enlarged_photo_error_needs_a_readable_retry_label(self):
+        from android_controls import photo_retry_fits
+        root = fromstring(f"""<node>
+            <node package="{package}" clickable="true" enabled="true" bounds="[822,92][1008,201]">
+                <node package="{package}" text="Done" bounds="[846,108][984,185]"/>
+            </node>
+            <node package="{package}" clickable="true" enabled="true" bounds="[32,399][1008,526]">
+                <node package="{package}" text="Try again" bounds="[396,423][644,502]"/>
+            </node>
+        </node>""")
+
+        def fits():
+            return photo_retry_fits(root.iter("node"), 320)
+
+        self.assertTrue(fits())
+        # On Android 11 the action remained tappable with just 2.5 dp of label.
+        root[1].set("bounds", "[32,399][1008,495]")
+        root[1][0].set("bounds", "[396,444][644,449]")
+        self.assertFalse(fits())
+        root[1].set("bounds", "[32,399][1008,526]")
+        root[1][0].set("bounds", "[396,423][644,502]")
+        # A cut across the bottom can leave most of the letters above it.
+        root[1].set("bounds", "[32,399][1008,505]")
+        self.assertFalse(fits())
+        root[1].set("bounds", "[32,399][1008,526]")
+        root[0].set("bounds", "[0,0][0,0]")
+        self.assertFalse(fits())
+
     def test_sync_strip_is_one_tappable_button_including_both_lines(self):
         from android_controls import saved_sync_button
         root = fromstring(f"""<node>
@@ -137,6 +165,9 @@ class FieldSelectorTests(unittest.TestCase):
         root.append(fromstring(f"""<node package="{package}" text="Civic Center"
             bounds="[306,72][612,153]"/>"""))
         self.assertTrue(day_rail(list(root), 320))
+        # The previous, taller frame must not pass while wm size is settling.
+        self.assertTrue(day_rail(list(root), 320, height=640))
+        self.assertFalse(day_rail(list(root), 320, height=592))
         root[2].set("selected", "false")
         self.assertFalse(day_rail(list(root), 320))
         root[2].set("selected", "true")
@@ -242,6 +273,42 @@ class FieldSelectorTests(unittest.TestCase):
         self.assertEqual(app_nodes(tree[:4]), [])
         self.assertEqual(app_nodes(tree), tree[4:])
 
+    def after_end(self, events, index):
+        # Each invocation models a new tap. A previous edit must not
+        # supply an end position before this field gets its own End key.
+        moved = False
+
+        def shell(command):
+            nonlocal moved
+            if command == "dumpsys input_method":
+                self.assertTrue(moved, "Read end position before sending End")
+                return f"mCursorSelStart={index} mCursorSelEnd={index}"
+            if command == "input keyevent KEYCODE_MOVE_END":
+                moved = True
+            events.append(command)
+        return shell
+
+    def test_end_waits_for_the_live_caret_before_the_first_suffix_character(self):
+        from android_controls import move_to_end
+        issue = "Freezer temperature rising"
+        editor = {"package": package, "text": issue, "focused": "true"}
+        replies = iter([(20, 20), (20, 26), (26, 26)])
+        sent = []
+        caret = 20
+
+        def shell(command):
+            nonlocal caret
+            if command == "dumpsys input_method":
+                start, caret = next(replies)
+                return f"mCursorSelStart={start} mCursorSelEnd={caret}"
+            sent.append(command)
+
+        move_to_end(lambda: editor, shell, issue)
+        edited = issue[:caret] + " fast" + issue[caret:]
+        self.assertEqual(edited, issue + " fast")
+        self.assertIsNone(next(replies, None))
+        self.assertEqual(sent, ["input keyevent KEYCODE_MOVE_END"])
+
     def test_move_end_waits_for_the_prefilled_editor_to_receive_the_tap(self):
         from android_controls import move_to_end
         tree = fromstring("""<hierarchy>
@@ -249,19 +316,54 @@ class FieldSelectorTests(unittest.TestCase):
             <node package="com.ductdelta.mobile.nativepreview" text="Reported" focused="true"/>
         </hierarchy>""")
         events = []
-        frames = iter(tree)
+        frames = iter([tree[0], tree[1], tree[1]])
 
         def read():
             events.append("read")
             return next(frames)
 
-        move_to_end(read, events.append, "Reported")
-        self.assertEqual(events, ["read", "read", "input keyevent KEYCODE_MOVE_END"])
+        move_to_end(read, self.after_end(events, 8), "Reported")
+        self.assertEqual(events, ["read", "read", "input keyevent KEYCODE_MOVE_END", "read"])
         events.clear()
         for node, expected in [(tree[0], "Reported"), (tree[1], "Changed")]:
             with self.assertRaises(AssertionError):
                 move_to_end(lambda: node, events.append, expected)
         self.assertEqual(events, [])
+
+    def test_end_counts_android_selection_offsets(self):
+        from android_controls import move_to_end
+        field = {"package": package, "text": "24 °C 🧊", "focused": "true"}
+        events = []
+        move_to_end(lambda: field, self.after_end(events, 8), field["text"])
+        self.assertEqual(events, ["input keyevent KEYCODE_MOVE_END"])
+
+    def test_end_does_not_accept_a_stale_or_ambiguous_selection(self):
+        from android_controls import move_to_end
+        field = {"package": package, "text": "Vent", "focused": "true"}
+        for selection in ("", "initialSelStart=4 initialSelEnd=4",
+                          "mCursorSelStart=3 mCursorSelEnd=4",
+                          "mCursorSelStart=4 mCursorSelEnd=4\nmCursorSelStart=0 mCursorSelEnd=0"):
+            with self.subTest(selection=selection):
+                events = []
+
+                def shell(command):
+                    if command == "dumpsys input_method":
+                        return selection
+                    events.append(command)
+
+                with self.assertRaisesRegex(AssertionError, "caret"):
+                    move_to_end(lambda: field, shell, "Vent")
+                self.assertEqual(events, ["input keyevent KEYCODE_MOVE_END"])
+
+    def test_end_rechecks_the_same_editor_after_the_key(self):
+        from android_controls import move_to_end
+        field = {"package": package, "text": "Vent", "focused": "true"}
+        for changed in (dict(field, text="Cold"), dict(field, focused="false"), dict(field, package="other")):
+            frames = iter([field, changed])
+            events = []
+            with self.assertRaisesRegex(AssertionError, "editor"):
+                move_to_end(lambda: next(frames), events.append, "Vent")
+            self.assertEqual(events, ["input keyevent KEYCODE_MOVE_END"])
 
     def test_job_and_diagnosis_keep_their_action_above_the_keyboard(self):
         from android_controls import keyboard_target
@@ -437,24 +539,24 @@ class FieldSelectorTests(unittest.TestCase):
 
         first = "Restricted airflow"
         events = []
-        frames = iter([field(first, "false"), field(first), field(first + " at filter")])
-        append_report_cause(lambda: next(frames), events.append, first, "at filter")
+        frames = iter([field(first, "false"), field(first), field(first), field(first + " at filter")])
+        append_report_cause(lambda: next(frames), self.after_end(events, len(first)), first, "at filter")
         self.assertEqual(events, ["input keyevent KEYCODE_MOVE_END", "input text %sat%sfilter"])
 
-        frames = iter([field(first), field("Restricted a at filterirflow")])
+        frames = iter([field(first), field(first), field("Restricted a at filterirflow")])
         with self.assertRaisesRegex(AssertionError, "Confirmed cause"):
-            append_report_cause(lambda: next(frames), events.append, first, "at filter")
+            append_report_cause(lambda: next(frames), self.after_end(events, len(first)), first, "at filter")
 
     def test_second_report_edit_can_arrive_in_several_snapshots_after_one_input(self):
         from android_controls import append_report_cause
         prior = "Restricted airflow at filter"
-        values = iter([prior, prior, prior + " Con", prior + " Conflict"])
+        values = iter([prior, prior, prior, prior + " Con", prior + " Conflict"])
         events = []
 
         def read():
             return {"package": package, "focused": "true", "text": next(values)}
 
-        append_report_cause(read, events.append, prior, "Conflict")
+        append_report_cause(read, self.after_end(events, len(prior)), prior, "Conflict")
         self.assertEqual(events, ["input keyevent KEYCODE_MOVE_END", "input text %sConflict"])
         self.assertIsNone(next(values, None))
 
@@ -468,9 +570,9 @@ class FieldSelectorTests(unittest.TestCase):
                       dict(done, text=prior + " Conflict "), initial):
             with self.subTest(final=final):
                 events = []
-                frames = iter([initial, final, final, final])
+                frames = iter([initial, initial, final, final, final])
                 with self.assertRaisesRegex(AssertionError, "Confirmed cause.*focused=.*length="):
-                    append_report_cause(lambda: next(frames), events.append, prior, "Conflict")
+                    append_report_cause(lambda: next(frames), self.after_end(events, len(prior)), prior, "Conflict")
                 self.assertEqual(events, ["input keyevent KEYCODE_MOVE_END", "input text %sConflict"])
                 if final["text"] not in (prior, prior + " Con"):
                     self.assertIsNotNone(next(frames, None))

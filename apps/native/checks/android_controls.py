@@ -76,13 +76,31 @@ def decline_microphone(nodes):
                  and n.get("enabled") != "false"), None)
 
 
-def move_to_end(read, send, expected):
-    """Wait for the tap to set the caret before sending End on an older emulator."""
+def wait_for_end(focused, send, expected):
+    # Android reports UTF-16 offsets. EditorInfo can still show the original
+    # tap position, so require a single unambiguous live selection.
+    end = str(len(expected.encode("utf-16-le")) // 2)
     for _ in range(4):
+        if not focused():
+            raise AssertionError("Prefilled editor changed while moving the caret")
+        state = send("dumpsys input_method")
+        cursors = re.findall(r"\bmCursorSelStart=(-?\d+)\s+mCursorSelEnd=(-?\d+)\b", state)
+        if set(cursors) == {(end, end)}:
+            return
+    raise AssertionError("The caret did not reach the end of the prefilled text")
+
+
+def move_to_end(read, send, expected):
+    """Wait for the original editor both before and after sending End once."""
+    def focused():
         editor = read()
-        if (editor.get("package") == package and editor.get("focused") == "true"
-                and editor.get("text") == expected):
+        return (editor.get("package") == package and editor.get("focused") == "true"
+                and editor.get("text") == expected)
+
+    for _ in range(4):
+        if focused():
             send("input keyevent KEYCODE_MOVE_END")
+            wait_for_end(focused, send, expected)
             return
     raise AssertionError("Expected the same prefilled editor to have focus")
 
@@ -185,6 +203,28 @@ def keyboard_target(read, action, value, height, density):
     raise AssertionError(f"{action} must settle above the keyboard with the expected text")
 
 
+def photo_retry_fits(nodes, density):
+    """At 200% text a clipped label can still have a full 48 dp button."""
+    nodes = app_nodes(nodes)
+    buttons = touch_targets(nodes, density, ("Done", "Try again"))
+    if len(buttons) != 2 or buttons["Done"][3] > buttons["Try again"][1]:
+        return False
+    for label, (left, top, right, bottom) in buttons.items():
+        texts = [node for node in nodes if node.get("text") == label]
+        if len(texts) != 1:
+            return False
+        coords = list(map(int, re.findall(r"-?\d+", texts[0].get("bounds", ""))))
+        if len(coords) != 4:
+            return False
+        x, y, r, b = coords
+        # Both labels exceed 24 dp at this size, including with nonlinear scaling.
+        if not (left <= x < r <= right and top <= y < b <= bottom and b - y >= round(24 * density / 160)):
+            return False
+        if label == "Try again" and min(y - top, bottom - b) < round(12 * density / 160):
+            return False
+    return True
+
+
 def saved_sync_button(nodes, status, saved, density):
     """The message and the time belong to one full-height Sync action."""
     for node in app_nodes(nodes):
@@ -224,7 +264,7 @@ def issue_choices(nodes, density):
     )
 
 
-def day_rail(nodes, density):
+def day_rail(nodes, density, *, height=None):
     """Check the four actions, work list and pinned visit on a short display."""
     tabs = ("Day", "Library", "Profile", "New job")
     names = (*tabs, "Continue visit", "Choose job", "Open profile")
@@ -259,6 +299,8 @@ def day_rail(nodes, density):
         return False
     minimum = round(48 * density / 160)
     for left, top, right, bottom in buttons.values():
+        if top < 0 or (height is not None and bottom > height):
+            return False
         if min(right - left, bottom - top) < minimum:
             return False
     # At the test's 200% type setting the title itself needs at least 48 dp.

@@ -73,6 +73,18 @@ class NativeThemeTests(unittest.TestCase):
                     target = 3 if foreground == "strongBorder" else 7
                     self.assertGreaterEqual(contrast(palette[foreground], palette[background]), target)
 
+    def test_voice_press_leaves_the_label_and_fill_at_full_contrast(self):
+        # A black overlay at 8% opacity darkens both colors and drops the
+        # secondary label from 7.15:1 to 6.65:1. Keep feedback at the edge.
+        surface = (IOS / "VoiceContact.swift").read_text()
+        fills = re.findall(r"\bbackgroundColor\s*=\s*(\S+)", surface)
+        self.assertEqual(set(fills) - {".clear", "nil"}, set())
+        voice = (IOS / "Voice.swift").read_text()
+        self.assertIn(".strokeBorder(", voice)
+        self.assertIn(".allowsHitTesting(false)", voice)
+        self.assertIn("enabled ? fill : .sunken", voice)
+        self.assertIn("enabled ? foreground : .muted", voice)
+
     def test_meter_uses_backspace_for_one_digit_corrections(self):
         swift = (IOS / "Instrument.swift").read_text()
         kotlin = (ANDROID / "Instrument.kt").read_text()
@@ -103,15 +115,17 @@ class NativeThemeTests(unittest.TestCase):
                 self.assertIsNotNone(color)
                 self.assertEqual(color.group(1), default)
 
-    def test_system_bars_keep_dark_icons_on_the_light_workspace(self):
-        # The native workspace stays white even if the phone requests night mode.
-        source = (ANDROID / "MainActivity.kt").read_text()
+    def test_field_status_bar_stays_light_and_navigation_defaults_to_light(self):
+        # AndroidBars checks actual icon contrast in both themes on Android 15.
+        self.assertIn("applyFieldBars()", (ANDROID / "MainActivity.kt").read_text())
+        source = (ANDROID / "SystemBars.kt").read_text()
         style = re.search(r"val\s+(\w+)\s*=\s*SystemBarStyle\.light\(", source)
         self.assertIsNotNone(style)
         setup = re.search(r"enableEdgeToEdge\(([^)]*)\)", source)
         self.assertIsNotNone(setup)
-        for bar in ("statusBarStyle", "navigationBarStyle"):
-            self.assertRegex(setup[1], rf"\b{bar}\s*=\s*{style[1]}\b")
+        self.assertRegex(setup[1], rf"\bstatusBarStyle\s*=\s*{style[1]}\b")
+        self.assertRegex(setup[1], r"\bnavigationBarStyle\s*=\s*navigation\b")
+        self.assertRegex(source, rf"SystemBarStyle\.dark\(Navy\.toArgb\(\)\)\s+else\s+{style[1]}\b")
 
     def test_android_icon_supplies_both_launcher_styles(self):
         from xml.etree import ElementTree

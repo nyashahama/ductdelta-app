@@ -407,17 +407,12 @@ def check_landscape_day(banner):
     scale = shell("settings get system font_scale").strip()
     rotation = shell("wm user-rotation").strip()
     assert re.fullmatch(r"free|lock [0-3]", rotation), rotation
-    try:
-        shell("wm size 640x1136")
-        shell("wm density 320")
-        shell("settings put system font_scale 2.0")
-        shell("wm user-rotation lock 1")
-        time.sleep(2)
+
+    def check_actions(height):
         find(banner, action=True)
         for _ in range(6):
             nodes = find("Continue visit", action=True, snapshot=True)
-            if day_rail(nodes, 320):
-                shot("93-landscape-day")
+            if day_rail(nodes, 320, height=height):
                 return
             time.sleep(0.5)
         shot("failed")
@@ -428,6 +423,20 @@ def check_landscape_day(banner):
                       {key: node.get(key) for key in flags},
                       [n.get("text") for n in node.iter("node") if n.get("text")])
         raise AssertionError("Expected a side rail, room to read Day and a pinned visit")
+
+    try:
+        shell("wm size 640x1136")
+        shell("wm density 320")
+        shell("settings put system font_scale 2.0")
+        shell("wm user-rotation lock 1")
+        time.sleep(2)
+        check_actions(640)
+        shot("93-landscape-day")
+        if shell("settings get secure navigation_mode").strip() == "0":
+            # Three buttons sit at the side. Take 24 dp off the height to
+            # exercise the same vertical budget as the bottom gesture bar.
+            shell("wm size 592x1136")
+            check_actions(592)
     finally:
         shell("wm user-rotation", rotation)
         shell("wm size reset")
@@ -507,11 +516,14 @@ def check_saved_pages():
             time.sleep(2)
 
 
-def check_meter_targets(nodes, status=None):
+def check_meter_targets(nodes, status=None, *, beside=None):
     # The display profiles below use 320 dpi, two pixels per dp. A partially
     # clipped Save button can still expose its complete label and accept taps.
     required = {key: 64 for key in "123456789±0."}
     required["Save reading"] = 60
+    if beside:
+        tools = (beside, "Increase reading", "Decrease reading", "Step help", "Delete last digit")
+        required.update(dict.fromkeys(tools, 48))
     if status:
         required[status] = 48
     bounds = {}
@@ -525,10 +537,22 @@ def check_meter_targets(nodes, status=None):
                 left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
                 visible = min(right - left, bottom - top)
                 assert visible >= 2 * required[label], f"{label}: only {visible / 2} dp visible"
+                if beside and label == "Save reading":
+                    # A tall label can leave a 60 dp target even after part
+                    # of the 12 dp button padding has been cut off.
+                    _, start, _, end = map(int, re.findall(r"-?\d+", child.get("bounds")))
+                    assert min(start - top, bottom - end) >= 24, (label, start - top, bottom - end)
                 if label != status:
                     bounds[label] = left, top, right, bottom
                 del required[label]
     assert not required, f"Missing meter controls: {list(required)}"
+    if beside:
+        bottom = bounds["3"][1]
+        for tool in tools:
+            left, top, _, end = bounds[tool]
+            assert left >= bounds["3"][2] and top >= bottom and end <= bounds["."][3], tool
+            bottom = end
+        del bounds[beside]  # The selected unit can change width.
     return bounds
 
 
@@ -552,7 +576,38 @@ def enlarged_meter(status):
             assert converted == keys, f"Switching units moved the enlarged keypad: {keys} to {converted}"
             tap("°F")
             find(fahrenheit)
-        return keys
+        # Check the smaller phone before scrolling. The same Save label used
+        # to pass even when the bottom of its target was under the system bar.
+        shell("wm size 640x1136")
+        time.sleep(2)
+        small = check_meter_targets(find(fahrenheit, snapshot=True), status, beside="°F")
+        if status:
+            tap("°F")
+            tap("°C")
+            nodes = find("Expected 12.778 ± 1.667 °C", snapshot=True)
+            assert check_meter_targets(nodes, status, beside="°C") == small
+            tap("°C")
+            tap("°F")
+            find(fahrenheit)
+        # With a 24 dp status bar, remove another 6 dp to match the
+        # 490 dp left by a taller bar and three-button navigation.
+        # Exercise both sides of the transition to larger range labels,
+        # a wrapping prompt and a full-size toolbar with an offline label.
+        transitions = []
+        for dimensions, setting in (
+            ("640x1124", "1.0"),
+            ("640x1124", "1.15"),
+            ("640x1124", "1.2"),
+            ("720x1344", "1.15"),
+            ("720x1560", "2.0"),
+        ):
+            shell("wm size", dimensions)
+            shell("settings put system font_scale", setting)
+            time.sleep(2)
+            nodes = find(fahrenheit, snapshot=True)
+            assert any(n.get("text") == "54" for n in nodes)
+            transitions.append(check_meter_targets(nodes, status))
+        return keys, small, transitions
     finally:
         if scale == "null":
             shell("settings delete system font_scale")
@@ -603,6 +658,15 @@ def compact_meter(offline=None):
             find("54.")
             tap("Delete last digit")
             find("54")
+            short = None
+            if shell("settings get secure navigation_mode").strip() in ("0", "null"):
+                # Three buttons sit at the side. Remove 24 dp of height
+                # to give both columns the space left by a gesture bar.
+                shell("wm size 592x1136")
+                time.sleep(2)
+                short = check_meter_targets(find("54", snapshot=True), offline)
+                assert short["Save reading"][2] < short["1"][0]
+                assert max(bottom for _, _, _, bottom in short.values()) <= 592
         finally:
             shell("wm user-rotation", rotation)
 
@@ -610,13 +674,49 @@ def compact_meter(offline=None):
         shell("wm size 720x1280")
         time.sleep(2)
         medium = capture("115-offline-360" if offline else "112-meter-360")
+        # After rotation the editor may still use the larger window's
+        # spacing. Check all the targets before any tap or scroll can help.
+        for dimensions, expected in (("640x1136", small), ("720x1280", medium)):
+            shell("wm size", dimensions)
+            time.sleep(2)
+            resized = check_meter_targets(find("54", snapshot=True), offline)
+            assert resized == expected, f"Meter did not refit after resizing to {dimensions}"
         enlarged = enlarged_meter(offline)
     finally:
         shell("wm size reset")
         shell("wm density reset")
         time.sleep(2)
     find("54")
-    return small, wide, medium, enlarged
+    return small, wide, short, medium, enlarged
+
+
+def compact_note_bounds(shot_name, landscape):
+    # Hit testing alone can accept the edge of a clipped button. On these
+    # 320 dpi phones the complete 48 dp target needs at least 96 pixels.
+    close = form_action("Close note", "Vent")
+    # A gesture keyboard can leave room only for the editor and two buttons.
+    # Check after typing so an empty field's placeholder cannot pass this test.
+    nodes = app_nodes(find("Vent", snapshot=True))
+    labels = {n.get(key) for n in nodes for key in ("text", "content-desc")}
+    if "Save for team" in labels:
+        assert landscape, labels
+        save = form_action("Save for team", "Vent")
+    else:
+        assert "Team note" in labels, labels
+        save = form_action("Save note", "Vent")
+    field = find("Vent")
+    frame = re.search(
+        r"type=ime frame=\[\d+,(\d+)\]\[(\d+),(\d+)\][^\n]* visible=true",
+        shell("dumpsys window displays"),
+    )
+    assert frame, "Missing the visible keyboard frame"
+    top, width, height = map(int, frame.groups())
+    assert (width > height) == landscape, frame[0]
+    shot(shot_name)
+    for control in (field, close, save):
+        x, y, right, bottom = map(int, re.findall(r"-?\d+", control.get("bounds")))
+        assert 0 <= x < right <= width and 0 <= y < bottom <= top, (control.attrib, frame[0])
+        assert min(right - x, bottom - y) >= 96, control.attrib
 
 
 def start_visit_note():
@@ -629,26 +729,35 @@ def start_visit_note():
             shell("settings put system font_scale 2.0")
             time.sleep(2)
         tap("Note")
-        find("Visit note")
+        find("Close note")
         wait_keyboard(True)
         shell("input text","Vent")
-        save = form_action("Save note", "Vent")
+        if compact:
+            compact_note_bounds("127-note-keyboard", landscape=False)
+        else:
+            form_action("Save note", "Vent")
         editor = find("Close note", snapshot=True)
         # The covered visit must be absent from the accessibility tree.
         labels = {n.get(key) for n in editor for key in ("text", "content-desc")}
+        assert "Team note" in labels, labels
         assert not {"Diagnosis", "More actions"} & labels, labels
-        if compact:
-            # Hit testing alone can accept the edge of a clipped action.
-            frame = re.search(r"type=ime frame=\[\d+,(\d+)\][^\n]* visible=true", shell("dumpsys window displays"))
-            assert frame, "Missing the visible keyboard frame"
-            bottom = int(re.findall(r"\d+", save.get("bounds"))[3])
-            assert bottom <= int(frame[1]), (save.attrib, frame[0])
-            shot("127-note-keyboard")
         # A focused editor must leave the visit without a keyboard.
         tap("Close note")
         wait_keyboard(False)
         find("Diagnosis")
         assert keyboard_shown() is False, "Keyboard returned after Close note"
+        if compact:
+            rotation = shell("wm user-rotation").strip()
+            try:
+                shell("wm user-rotation lock 1")
+                time.sleep(2)
+                tap("Note")
+                wait_keyboard(True)
+                compact_note_bounds("128-note-landscape", landscape=True)
+                tap("Close note")
+                wait_keyboard(False)
+            finally:
+                shell("wm user-rotation", rotation)
     finally:
         if compact:
             shell("wm size reset")
@@ -667,6 +776,17 @@ def lost_note_receipt():
     try:
         shell("settings put secure show_ime_with_hard_keyboard 1")
         start_visit_note()
+        # The same draft can be edited directly on the visit. A placeholder
+        # alone can no longer tell the technician where this text will go.
+        tap("input-note", True)
+        wait_keyboard(True)
+        field = find("input-note", action=True)
+        assert field.get("focused") == "true" and field.get("text") == "Vent"
+        label = "Observation · Team note"
+        assert label in [n.get("content-desc") for n in field.iter("node")]
+        assert find(label).get("text") == label
+        shell("input keyevent KEYCODE_BACK")
+        wait_keyboard(False)
         tap("More actions")
         tap("Add note")
         wait_keyboard(True)
@@ -851,6 +971,31 @@ def find_job():
             time.sleep(2)
 
 
+def check_last_reading():
+    find("Last reading · 54 °F", action=True)
+    if shell("getprop ro.build.version.sdk").strip() != "35":
+        return
+    scale = shell("settings get system font_scale").strip()
+    try:
+        shell("wm size 640x1600")
+        shell("wm density 320")
+        shell("settings put system font_scale 2.0")
+        # Expect the label and the complete quantity on two lines. A
+        # trailing separator or a third line for the unit fails this check.
+        reading = find("Last reading\n54 °F", action=True)
+        left, top, right, bottom = map(int, re.findall(r"-?\d+", reading.get("bounds")))
+        assert 0 <= left < right <= 640 and 0 <= top < bottom <= 1600, reading.attrib
+        assert 135 <= bottom - top <= 178, reading.attrib
+    finally:
+        shell("wm size reset")
+        shell("wm density reset")
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale", scale)
+    find("Last reading · 54 °F", action=True)
+
+
 def check_visit_unit():
     unit = "Aero AR-48. Serial number A1452"
     find(unit)
@@ -1015,11 +1160,15 @@ def check_microphone_denial():
     else:
         shot("failed")
         raise AssertionError("Missing system microphone permission prompt")
-    find("Microphone access is off. You can type instead.",True)
-    find("Open Settings",True,action=True)
-    find("Continue without voice",True,action=True)
+    # Check both choices in the same viewport before a swipe can expose them.
+    find("Microphone access is off. You can type instead.")
+    actions = ("Open Settings", "Continue without voice")
+    visible = find(actions[1], action=True, snapshot=True)
+    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
+    targets = touch_targets(visible, density, actions)
+    assert len(targets) == 2, targets
     shot("84-voice-denied")
-    tap("Continue without voice")
+    tap(actions[1])
     find("Record symptom")
     assert find("android.widget.EditText").get("text") == "Freezer temperature rising"
 
@@ -1082,6 +1231,52 @@ def turn_issue_photo(number, count):
         time.sleep(2)
     find("Zoom in", action=True)
     check_issue_photo(number, count)
+
+
+def retry_private_photo():
+    """Navigate offline, then recover the selected page with one tap in landscape."""
+    from android_controls import photo_retry_fits
+    if shell("getprop ro.build.version.sdk").strip() != "35":
+        return
+    rotation = shell("wm user-rotation").strip()
+    assert re.fullmatch(r"free|lock [0-3]", rotation), rotation
+    scale = shell("settings get system font_scale").strip()
+    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
+    assert "Override" not in shell("wm size")
+    try:
+        check_control("disconnect", connected=False)
+        try:
+            tap("Previous photo")
+            find("Try again")
+            # Keep the current density. Changing it can recreate the whole activity.
+            shell("settings put system font_scale 2.0")
+            shell("wm size", f"{round(320*density/160)}x{round(568*density/160)}")
+            time.sleep(2)
+            find("Try again")
+            shell("wm user-rotation lock 1")
+            time.sleep(2)
+            find("Connect to the internet to open this photo.")
+            check_issue_photo(1, 2)
+            frame = screen()
+            shot("129-photo-retry")
+            assert frame.get("rotation") == "1"
+            assert photo_retry_fits(frame.iter("node"), density), "Clipped landscape photo controls"
+        finally:
+            check_control("reconnect", connected=True)
+        tap("Try again")
+        find("Zoom in", action=True)
+        check_issue_photo(1, 2)
+        tap("Next photo")
+        find("Zoom in", action=True)
+        check_issue_photo(2, 2)
+    finally:
+        shell("wm user-rotation", rotation)
+        shell("wm size reset")
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale", scale)
+        time.sleep(2)
 
 
 def enlarge_issue_photo(number, count):
@@ -1277,6 +1472,28 @@ def form_action(action, value):
     return target
 
 
+def check_report_actions():
+    nodes = find("Cancel", action=True, snapshot=True)
+    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1]) / 160
+
+    def target(label):
+        button, = [node for node in nodes if node.get("clickable") == "true"
+                   and any(child.get("text") == label for child in node.iter("node"))]
+        assert button.get("enabled") == "true"
+        text, = [child for child in button.iter("node") if child.get("text") == label]
+        left, top, right, bottom = map(int, re.findall(r"-?\d+", button.get("bounds")))
+        _, start, _, end = map(int, re.findall(r"-?\d+", text.get("bounds")))
+        assert min(right - left, bottom - top) >= 48 * density - 1
+        # Even at 200% a single line fits in 41 dp. Check the text as
+        # well as the button so a lone letter on line two fails this test.
+        assert top <= start < end <= bottom and end - start <= 41 * density, (label, start, end)
+        return left, top, right, bottom
+
+    cancel, save = target("Cancel"), target("Save edits")
+    assert cancel[3] - cancel[1] == save[3] - save[1], (cancel, save)
+    assert max(save[0] - cancel[2], save[1] - cancel[3]) >= 8 * density - 1, (cancel, save)
+
+
 def save_report_edit(suffix):
     tap("Edit report",True)
     find("Confirmed cause",True)
@@ -1302,10 +1519,21 @@ def save_report_edit(suffix):
             shot("45-typing-report")
             shell("input keyevent KEYCODE_BACK")
             wait_keyboard(False)
+            tap("input-action",True)
+            form_action("Save edits", "Replaced the return air filter.")
+            full = "Work performed · Customer update"
+            field = find("input-action",action=True)
+            assert field.get("focused") == "true"
+            assert full in [node.get("content-desc") for node in field.iter("node")]
+            cue = find("Customer update",contains=True)
+            assert cue.get("text") == ("Customer update" if compact else full)
+            shell("input keyevent KEYCODE_BACK")
+            wait_keyboard(False)
             tap("Cancel")
             find("Discard report edits?")
             tap("Keep editing")
             find("Save edits",action=True)
+            check_report_actions()
             shot("46-report-actions")
             tap("Save edits")
         else:
@@ -1358,9 +1586,18 @@ targets = touch_targets(find(actions[1], action=True, snapshot=True), density, a
 shot("01-login")
 assert set(targets) == set(actions), targets
 reopen_field("alex")
-type_field("@example.test",append=True)
+type_field("@example.tes",append=True)
 tap("Send code",True)
 find("Verify & sign in")
+type_field("12")
+tap("Change email",True)
+address = find("android.widget.EditText",action=True)
+assert address.get("text") == "alex@example.tes"
+type_field("t",append=True)
+tap("Send code",True)
+find("Verify & sign in")
+find("alex@example.test")
+assert find("android.widget.EditText",action=True).get("text") in ("", "6 digits")
 reopen_field("654")
 tap("android.widget.EditText")
 shell("input keyevent KEYCODE_MOVE_END")
@@ -1398,6 +1635,7 @@ check_issue_photo(2, 2)
 find("Zoom in")
 shot("24-evidence")
 turn_issue_photo(2, 2)
+retry_private_photo()
 tap("Previous photo")
 check_issue_photo(1, 2)
 find("Zoom in")
@@ -1485,6 +1723,7 @@ yes, no, report = (targets[label] for label in ("Yes", "No", concern))
 assert abs((yes[2] - yes[0]) - (no[2] - no[0])) <= 1 and yes[2] < no[0], targets
 assert yes[1] == no[1] and yes[3] == no[3] < report[1], targets
 shot("06-next-step")
+check_last_reading()
 tap("Ask a lead",True)
 find("Choose a lead")
 shot("07-help")
@@ -1850,6 +2089,36 @@ check_safety_stop()
 check_lead_reply()
 
 
+def inspect_matching_unit(*, enlarged):
+    shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
+    tap("4 need attention",True)
+    tap("Review latest job",True)
+    tap("Review matching unit",True)
+    find("310 Market Street",True)
+    find("312 Market Street",True)
+    find("Different model. Check the nameplate before continuing.",True)
+    if not enlarged:
+        shot("76-unit-match")
+    find("Repair to review".upper(),True)
+    find("Loose bracket",True,contains=True)
+    find("BR-10",True,contains=True)
+    find("Use existing unit",True,action=True)
+    if not enlarged:
+        shot("77-held-repair")
+    tap("Use existing unit")
+    find("Use existing unit?")
+    find("The site and model differ from your entry.",contains=True)
+    find("312 Market Street",contains=True)
+    find("S/N T-7021",contains=True)
+    # The technician can back out without scrolling past the warning.
+    find("Go back",action=True)
+    find("Use existing unit",action=True)
+    if not enlarged:
+        shot("79-confirm-equipment")
+    tap("Go back")
+    find("Use existing unit",action=True)
+
+
 # Exercise the actual earlier database schema after the normal clean-install tour.
 if int(shell("getprop ro.build.version.sdk").strip()) >= 36:
     import upgrade
@@ -1880,24 +2149,19 @@ if int(shell("getprop ro.build.version.sdk").strip()) >= 36:
         shell("input swipe",width//2,height//3,width//2,height*3//4,380)
     find("4 need attention")
     shell("am force-stop",package)
-    shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
-    tap("4 need attention",True)
-    tap("Review latest job",True)
-    tap("Review matching unit",True)
-    find("310 Market Street",True)
-    find("312 Market Street",True)
-    find("Different model. Check the nameplate before continuing.",True)
-    shot("76-unit-match")
-    find("Repair to review".upper(),True)
-    find("BR-10",True,contains=True)
-    find("Use existing unit",True,action=True)
-    shot("77-held-repair")
-    tap("Use existing unit")
-    find("Use existing unit?")
-    find("312 Market Street",contains=True)
-    find("S/N T-7021",contains=True)
-    shot("79-confirm-equipment")
-    tap("Go back")
+    try:
+        shell("wm size 640x1136")
+        shell("wm density 320")
+        shell("settings put system font_scale 2.0")
+        time.sleep(2)
+        inspect_matching_unit(enlarged=True)
+    finally:
+        shell("am force-stop",package)
+        shell("wm size reset")
+        shell("wm density reset")
+        shell("settings put system font_scale 1.0")
+    # The cancelled match must reopen with the same report and part.
+    inspect_matching_unit(enlarged=False)
     tap("Use existing unit")
     find("Use existing unit?")
     tap("Use existing unit")

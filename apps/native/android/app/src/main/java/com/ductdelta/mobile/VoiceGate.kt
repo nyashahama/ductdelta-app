@@ -7,12 +7,14 @@ enum class TakeEnd {
     SEND,
     LIMIT,
     CANCEL,
+    INTERRUPT,
 }
 
 enum class TakeResult {
     REVIEW,
     SUBMIT,
     DISCARD,
+    INTERRUPTED,
 }
 
 // A permission dialog can outlive the touch, screen or microphone request.
@@ -37,18 +39,17 @@ class VoiceGate {
 
     fun finish(id: UUID, reason: TakeEnd, recording: Boolean = true): TakeResult {
         if (current != id) return TakeResult.DISCARD
-        // Release or the time limit can beat the system's interruption callback.
         val result =
-            if (!recording) TakeResult.DISCARD
-            else
-                when (reason) {
-                    TakeEnd.CANCEL -> TakeResult.DISCARD
-                    TakeEnd.LIMIT -> TakeResult.REVIEW
-                    TakeEnd.RELEASE -> if (held) TakeResult.SUBMIT else TakeResult.DISCARD
-                    TakeEnd.SEND -> TakeResult.SUBMIT
-                }
+            when (reason) {
+                TakeEnd.CANCEL -> TakeResult.DISCARD
+                TakeEnd.INTERRUPT -> TakeResult.INTERRUPTED
+                TakeEnd.LIMIT -> TakeResult.REVIEW
+                TakeEnd.RELEASE -> if (held) TakeResult.SUBMIT else TakeResult.DISCARD
+                TakeEnd.SEND -> TakeResult.SUBMIT
+            }
         cancel()
-        return result
+        // Release, Send or the limit can beat the recorder's interruption callback.
+        return if (!recording && reason != TakeEnd.CANCEL) TakeResult.INTERRUPTED else result
     }
 }
 
