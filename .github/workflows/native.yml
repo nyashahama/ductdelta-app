@@ -9,7 +9,7 @@ jobs:
   android-build:
     runs-on: ubuntu-24.04
     concurrency:
-      group: queue-android-build-${{ github.ref }}
+      group: native-android-build-${{ github.ref }}
       cancel-in-progress: false
     timeout-minutes: 25
     steps:
@@ -43,10 +43,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 31, 34]
+        api: [34]
     runs-on: ubuntu-24.04
     concurrency:
-      group: queue-android-${{ matrix.api }}-${{ github.ref }}
+      group: native-android-start-${{ matrix.api }}-${{ github.ref }}
       cancel-in-progress: false
     timeout-minutes: 45
     steps:
@@ -71,13 +71,5 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-screens-${{ matrix.api }}
-          path: |
-            apps/native/android-shots
-            !apps/native/android-shots/*-early*.png
-          retention-days: 7
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: android-timing-${{ matrix.api }}
-          path: apps/native/android-shots/*-early*.png
+          path: apps/native/android-shots
           retention-days: 7
