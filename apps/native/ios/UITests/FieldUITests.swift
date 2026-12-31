@@ -1081,7 +1081,7 @@ final class FieldUITests: XCTestCase {
         let query = app.textFields["q"].firstMatch
         let second = NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "match-", "A1851")
         let firstWords = String(repeating: "Fan cycles after a restart. ", count: 5)
-        let shouldFind = false
+        let shouldFind = true
         let expected = ["East probe reads FL-003.20.", "West probe reads FL-003.21."]
         func run(_ tag: String) {
             XCTAssertTrue(day.waitForExistence(timeout: 45))
