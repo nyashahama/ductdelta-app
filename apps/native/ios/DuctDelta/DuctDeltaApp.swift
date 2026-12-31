@@ -95,14 +95,16 @@ struct FieldScreen: View {
     @Environment(\.openURL) var openURL
     @FocusState var focus: String?
     @ScaledMetric(relativeTo: .body) private var fieldSize: CGFloat = 17
-    @State private var reportHeight: CGFloat = 0
-    @State private var reportScroll = ReportScroll()
+    @State private var formHeight: CGFloat = 0
+    @State private var editorScroll = EditorScroll()
     @State private var warningHeights = [String: CGFloat]()
-    private var isReport: Bool { route.page == .repair || route.page == .edit }
+    private var tracksEditor: Bool {
+        route.page == .repair || route.page == .edit || route.page == .visit
+    }
     private var focusTarget: String {
         guard let focus else { return "" }
-        guard isReport else { return focus }
-        return [route.draft, focus, String(Int(reportHeight)), String(Int(warningHeights[focus] ?? 0))].joined(
+        guard tracksEditor else { return focus }
+        return [route.draft, focus, String(Int(formHeight)), String(Int(warningHeights[focus] ?? 0))].joined(
             separator: "|")
     }
     @State private var signInHelp = false
@@ -185,15 +187,15 @@ struct FieldScreen: View {
             .coordinateSpace(.named("field-form"))
             .scrollDismissesKeyboard(.interactively)
             .modifier(
-                UserScrollObserver(enabled: isReport || route.page == .library) {
-                    if isReport { reportScroll.movedByHand = true } else { m.stopManualReturn() }
+                UserScrollObserver(enabled: tracksEditor || route.page == .library) {
+                    if tracksEditor { editorScroll.movedByHand = true } else { m.stopManualReturn() }
                 }
             )
-            .onChange(of: focus) { _, _ in reportScroll.movedByHand = false }
+            .onChange(of: focus) { _, _ in editorScroll.movedByHand = false }
             .onGeometryChange(for: CGFloat.self) {
                 $0.size.height
             } action: { height in
-                reportHeight = height
+                formHeight = height
             }
             .onChange(of: route.page == .start ? issuePhotos(m.fields).count : 0) { old, count in
                 guard count > old else { return }
@@ -267,12 +269,12 @@ struct FieldScreen: View {
     }
 
     private func focusedForm(_ size: CGSize, inList: Bool, proxy: ScrollViewProxy) -> some View {
-        let adjustment = isReport ? reportScroll.adjustment(for: focus) : nil
+        let adjustment = tracksEditor ? editorScroll.adjustment(for: focus) : nil
         return fieldScroll(size, inList: inList, proxy: proxy)
             .task(id: focusTarget) {
                 guard let value = focus else { return }
                 try? await Task.sleep(for: .milliseconds(280))
-                guard !Task.isCancelled, focus == value, !isReport || !reportScroll.movedByHand else { return }
+                guard !Task.isCancelled, focus == value, !tracksEditor || !editorScroll.movedByHand else { return }
                 proxy.scrollTo(value, anchor: .center)
             }
             .task(id: adjustment) {
@@ -280,9 +282,9 @@ struct FieldScreen: View {
                 // A caret reveal can consume a scroll request without changing
                 // the measured offset. In that case SwiftUI won't restart this
                 // task. Retry only while the same group is still clipped.
-                for delay in ReportScroll.settleDelays {
+                for delay in EditorScroll.settleDelays {
                     try? await Task.sleep(for: delay)
-                    guard !Task.isCancelled, reportScroll.adjustment(for: focus) == adjustment else { return }
+                    guard !Task.isCancelled, editorScroll.adjustment(for: focus) == adjustment else { return }
                     proxy.scrollTo(adjustment.field, anchor: .center)
                 }
             }
@@ -314,7 +316,7 @@ struct FieldScreen: View {
                     let group =
                         ["result", "parts", "gas"].contains(request)
                         || (request == "after" && m.evidence == nil)
-                    if isReport { reportScroll.movedByHand = false }
+                    if tracksEditor { editorScroll.movedByHand = false }
                     focus = group ? nil : request
                     m.focusRequest = ""
                     proxy.scrollTo(request, anchor: .center)
@@ -481,7 +483,8 @@ struct FieldScreen: View {
 
     // Both the toolbar and the scrollable list use the same safe-area measurement.
     private func compactDay(_ size: CGSize) -> Bool {
-        route.page == .day && !nested && !data.isEmpty && size.width < size.height && size.height < 700
+        route.page == .day && !nested && !data.isEmpty
+            && (textSize.isAccessibilitySize || (size.width < size.height && size.height < 700))
     }
 
     @ViewBuilder func topBar(compactDay: Bool) -> some View {
@@ -577,10 +580,12 @@ struct FieldScreen: View {
     ) -> some View {
         let value = Binding(get: { m.fields[name] ?? initialValue }, set: m.inputChange(name))
         let problem = inlineWarning ?? m.reportWarnings.first(where: { $0.field == name })?.message
-        let viewport = isReport && focus == name ? reportHeight : 0
+        let viewport = tracksEditor && focus == name ? formHeight : 0
         let correction = problem == nil ? 0 : warningHeights[name, default: 0]
-        let checkPosition = viewport > 0 && problem != nil && !reportScroll.movedByHand
-        let rows = repairLines(lines, viewport, fieldSize * 1.3, correction)
+        // Showing the caret can leave the field outline behind the controls
+        // above the keyboard, even before there is a validation error.
+        let checkPosition = viewport > 0 && !editorScroll.movedByHand
+        let rows = editorLines(lines, viewport, fieldSize * 1.3, correction)
         return VStack(alignment: .leading, spacing: 6) {
             if route.page != .find {
                 if let shortLabel {
@@ -648,12 +653,12 @@ struct FieldScreen: View {
                     .onDisappear { warningHeights[name] = nil }
             }
         }
-        .onGeometryChange(for: ReportScroll.Adjustment?.self) { geometry in
+        .onGeometryChange(for: EditorScroll.Adjustment?.self) { geometry in
             guard checkPosition else { return nil }
             let frame = geometry.frame(in: .named("field-form"))
-            return ReportScroll.Adjustment(name, top: frame.minY, height: frame.height, viewport: viewport)
+            return EditorScroll.Adjustment(name, top: frame.minY, height: frame.height, viewport: viewport)
         } action: { adjustment in
-            reportScroll.measure(adjustment, for: name, focus: focus)
+            editorScroll.measure(adjustment, for: name, focus: focus)
         }
         .id(name)
     }
