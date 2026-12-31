@@ -646,6 +646,13 @@ def compact_meter(offline=None):
         shell("wm size 720x1280")
         time.sleep(2)
         medium = capture("115-offline-360" if offline else "112-meter-360")
+        # After rotation the editor may still use the larger window's
+        # spacing. Check all the targets before any tap or scroll can help.
+        for dimensions, expected in (("640x1136", small), ("720x1280", medium)):
+            shell("wm size", dimensions)
+            time.sleep(2)
+            resized = check_meter_targets(find("54", snapshot=True), offline)
+            assert resized == expected, f"Meter did not refit after resizing to {dimensions}"
         enlarged = enlarged_meter(offline)
     finally:
         shell("wm size reset")
