@@ -60,7 +60,7 @@ struct MatchingUnit: View {
                         m.workspace.offline
                             ? UnitStrings.reconnect : UnitStrings.wait)
                 } else {
-                    Confirm(UnitStrings.useExisting, review.confirmation, danger: review.hasPhoto) {
+                    Confirm(review.actionLabel, review.confirmation, danger: review.hasPhoto) {
                         m.perform {
                             let patch = try await m.workspace.replaceUnit(review.approval)
                             try await m.finishSave([patch], Route(.job, review.target.id))

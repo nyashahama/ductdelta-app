@@ -14,6 +14,7 @@ final class UnitReplacementTests: XCTestCase {
             ])
             try work.enqueue([s.refused.adding(["existing_unit": existing]), s.selection])
             let review = try XCTUnwrap(work.unitReplacement(s.job))
+            XCTAssertEqual(review.actionLabel, "Use existing unit")
             XCTAssertEqual(
                 review.confirmation,
                 [warning, review.destination, UnitStrings.replaceLocal].compactMap { $0 }.joined(separator: "\n\n")

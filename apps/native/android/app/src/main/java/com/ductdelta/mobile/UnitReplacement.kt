@@ -43,6 +43,9 @@ class UnitReplacement(
     val hasPhoto
         get() = creation.str("blob") == "photo"
 
+    val actionLabel
+        get() = if (hasPhoto) UnitStrings.linkAndRemovePhoto else UnitStrings.useExisting
+
     val confirmation: String
         get() {
             val difference =

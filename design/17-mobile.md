@@ -462,6 +462,8 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   the start of the confirmation. Use the same checks as the comparison
   above the report, including site IDs when the names match. Repeat the
   destination model, serial, site and available street in the confirmation.
+  When linking removes a local nameplate photo, name the removal on the
+  action itself and use the destructive style on both phones.
   On confirmation recheck the equipment and assignment online. Replace
   the failed group with one new selection in the same local write that
   preserves the draft. If linking will remove a local nameplate photo,
