@@ -9,7 +9,12 @@ exec(compile(setup, "android.py", "exec"))
 assert os.getenv("GITHUB_ACTIONS") == "true"
 system=int(shell("getprop ro.build.version.sdk").strip())
 assert system in (30,31,34)
-rotate="wm set-user-rotation" if "set-user-rotation" in shell("wm help") else "wm user-rotation"
+# The help subcommand itself returns 255 on AOSP emulators.
+menu = subprocess.run(["adb", "shell", "wm", "help"], capture_output=True, text=True, timeout=15)
+commands = menu.stdout + menu.stderr
+assert menu.returncode in (0, 255), menu
+rotate = "wm set-user-rotation" if system==30 or "set-user-rotation" in commands else "wm user-rotation"
+print("Rotation command", rotate, flush=True)
 assert shell("getprop ro.product.cpu.abi").strip() == "x86_64"
 assert package == "com.ductdelta.mobile.nativepreview"
 print("Device", shell("getprop ro.build.fingerprint").strip(), flush=True)
