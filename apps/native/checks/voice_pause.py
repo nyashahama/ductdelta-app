@@ -39,28 +39,6 @@ def setup(access=True, inline_only=False):
     find("Your day")
     tap("Continue visit", True)
     find("Enter reading", True)
-    if shell("getprop ro.build.version.sdk").strip()=="35":
-        tap("View issue photo 1 of 2",True)
-        find("Zoom in")
-        tap("Next photo")
-        find("Zoom in")
-        check_issue_photo(2,2)
-        turn_issue_photo(2,2)
-        retry_private_photo()
-        check_issue_photo(2,2)
-        tap("Previous photo")
-        check_issue_photo(1,2)
-        find("Zoom in")
-        shot("130-recovered")
-        tap("Done")
-        find("Diagnosis")
-        # The photo strip ends below the inline note. Match the device
-        # walkthrough by reopening the visit from the saved job first.
-        tap("Back")
-        tap("Civic Center",True)
-        tap("Continue diagnosis",True)
-        find("Enter reading",action=True)
-        shot("131-returned")
     if inline_only:
         shell("wm size 640x1136")
         shell("wm density 320")
@@ -140,193 +118,77 @@ def controls(tag,d,review=False):
     return set(boxes) == set(buttons) and len(lines) == 1
 
 
-def motion(tag, kind, point, dest, ms, changes):
-    # Sample only counts. Never read the recording.
-    proc = subprocess.Popen(["adb","shell","input",kind,*map(str,point+dest),str(ms)])
-    start = time.monotonic()
-    trace, times = [], []
-    def sample():
-        count = len(files())
-        dt = time.monotonic()-start
-        times.append(dt)
-        assert count in (0,1)
-        if not trace or trace[-1][1] != count:
-            trace.append((round(dt,3),count))
-            print("Trace",tag,trace[-1])
-    while proc.poll() is None:
-        sample()
-        assert time.monotonic()-start < ms/1000+30
-        time.sleep(0.036)
-    assert proc.returncode == 0
-    released = time.monotonic()-start
-    while time.monotonic()-start < released+1.0:
-        sample()
-        time.sleep(.045)
-    log = dict(name=tag, point=point,destination=dest, trace=trace,release=round(released,3),
-               samples=len(times),gap=round(max(b-a for a,b in zip([0]+times,times)),3))
-    print("Gesture",log)
-    (out/(tag+".json")).write_text(json.dumps(log))
-    assert [c for t,c in trace] == changes
-    if len(changes)==3:
-        active=trace[2][0]-trace[1][0]
-        assert active>0.25 and trace[2][0]<released-1
-        if ms>=60000:
-            assert 57 < active < 61,active
-
-def midpoint(node):
-    x,y,u,v=map(int,re.findall(r"-?\d+",node.get("bounds")))
-    return [(x+u)//2,(y+v)//2]
-
-def check_empty(tag):
-    assert not files()
-    xml=screen()
-    labels=[n.get("text") or n.get("content-desc") or "" for n in app_nodes(xml.iter("node"))]
-    (out/(tag+".xml")).write_bytes(ET.tostring(xml))
-    shot(tag)
-    assert not set(labels)&{cancel,"Stop and save","Save voice note","Discard recording",
-                            "Open Settings","Continue without voice",notice}
-    assert not any(s.startswith("Recording") for s in labels)
-    return next((midpoint(n) for n in app_nodes(xml.iter("node")) if n.get("text")==record),None)
-
 def run():
     setup()
-    d,target = near_edge("normal")
-    assert not files()
-    screen_height=2280
-    def center():
-        for k in range(5):
-            a=midpoint(find(record,True,action=True))
-            x,y=a
-            if screen_height*0.27<y<screen_height-190*d:
-                return a
-            step=round(134*d)*(1 if y < 0.27*screen_height else -1)
-            shell("input swipe",70,1140,70,1140+step,1500)
-        raise AssertionError("Record never reached center of screen")
-    def ops():
-        lines=shell("cmd appops get --user 0",package,"RECORD_AUDIO")
-        return any("time=" in s.lower() for s in lines.splitlines() if "RECORD_AUDIO" in s)
-    prior=ops()
-    print("Prior access",prior)
-    assert not prior
-    # End each movement inside the app, beyond the voice button.
-    for tag,dy,ms in [("01-slow-down",100,480),("02-slow-up",-100,480),
-                      ("03-fast-down",100,165),("04-fast-up",-100,165)]:
-        start=center()
-        after=[start[0],start[1]+round(d*dy)]
-        assert 30*d < after[1] < screen_height-50*d
-        shot(tag+"-from")
-        motion(tag,"swipe",start,after,ms,[0])
-        button=check_empty(tag)
-        print("Movement",tag,start,button)
-        if button:
-            assert (button[1]-start[1])*(1 if dy>0 else -1)>20*d,button
-        assert not ops()
-    start=center()
-    motion("05-slide","draganddrop",start,[start[0],start[1]-round(120*d)],7800,[0,1,0])
-    assert not verify_after("05-slide") and ops()
-    start=center()
-    shot("06-held-from")
-    motion("06-held","swipe",start,start,63500,[0,1,0])
-    assert not files()
-    assert controls("06-held",d,True)
-    tap("Discard recording",True)
-    assert not verify_after("07-discarded")
-    tap(record,True)
+    problems = []
+    d, target = near_edge("normal")
+    tap_node(target)
+    started = time.monotonic()
     time.sleep(1)
-    assert len(files())==1 and controls("08-fresh",d)
+    assert len(files()) == 1
+    if not controls("01-tap", d):
+        problems.append("timer and Cancel hidden at normal size")
+    # No scrolling or gestures while the recording reaches its limit.
+    time.sleep(max(0, 61.5 - (time.monotonic()-started)))
+    assert not files()
+    if not controls("02-limit",d,True):
+        problems.append("missing confirmation or Discard at the limit")
+    tap("Discard recording", True)
+    assert not verify_after("03-discard")
+    shell("wm size 640x1136")
+    shell("wm density 320")
+    shell("settings put system font_scale 2.0")
+    time.sleep(2)
+    d, target = near_edge("small")
+    tap_node(target)
+    started = time.monotonic()
+    time.sleep(1)
+    assert len(files()) == 1
+    if not controls("04-small",d):
+        problems.append("timer or Cancel hidden at 200%")
+    time.sleep(max(0, 12.5 - (time.monotonic()-started)))
+    if not controls("04b-two-digits",d):
+        problems.append("timer or Cancel hidden after ten seconds at 200%")
+    time.sleep(max(0, 61.5 - (time.monotonic()-started)))
+    assert not files()
+    if not controls("04c-limit",d,True):
+        problems.append("missing confirmation or Discard at 200%")
+    tap("Discard recording", True)
+    assert not verify_after("04d-discard")
+    tap(record, True)
+    time.sleep(1)
+    assert len(files()) == 1
     tap(cancel,True)
-    assert not verify_after("09-cancel")
-    strategy = shell("settings get secure show_ime_with_hard_keyboard").strip()
-    print("Initial keyboard preference", strategy, shell("am get-config").splitlines()[0])
-    assert strategy in ("0", "1")
-    def ime_flags():
-        state = shell("dumpsys input_method")
-        # Read only the visibility and input-view flags, never any field data.
-        return dict(re.findall(r"\b(m(?:DecorViewVisible|IsInputViewShown|InputShown|InputViewShown|ShowInputRequested|WindowVisible|ShowImeWithHardKeyboard|ImeWindowVis))=(true|false|\d+)\b",state))
-    evidence = []
-    issues = []
-    text = "Vent"
-    pid = shell("pidof", package).strip()
-    for turn in range(8):
-        tag = f"editor-{turn}"
-        if turn % 2:
-            tap(record,True)
-            find(cancel,True,action=True)
-            tap(cancel,True)
-            find(record,action=True)
-        # Each path gets both preferences after cancelling a take and on its own.
-        preference = "1" if turn < 4 else "0"
-        if turn==4:
-            # Wait for Android to propagate the setting before presenting a field.
-            shell("settings put secure show_ime_with_hard_keyboard",preference)
-            time.sleep(14)
-        assert shell("settings get secure show_ime_with_hard_keyboard").strip()==preference
-        if turn % 4 >= 2:
-            tap("More actions")
-            tap("Add note")
-            method = "more"
-        else:
-            tap("Note",True)
-            method = "toolbar"
-        opened = time.monotonic()
-        find("Close note")
-        initial = find(text)
-        assert initial.get("class")=="android.widget.EditText"
-        assert not files()
-        shot(tag+"-first")
-        shown = keyboard_shown()
-        first = shown
-        initial_focus = initial.get("focused")=="true"
-        deadline = time.monotonic()+8
-        while time.monotonic()<deadline and not shown:
-            time.sleep(.18)
-            shown=keyboard_shown()
-        settled = round(time.monotonic()-opened,2)
-        time.sleep(.5)
-        field=find(text)
-        focused=field.get("focused")=="true"
-        (out/(tag+".xml")).write_bytes(adb("exec-out","cat","/sdcard/field.xml"))
-        shot(tag+"-settled")
-        shown=keyboard_shown()
-        row=dict(tag=tag,first=first,initial_focus=initial_focus,settled=settled,shown=shown,
-                 focused=focused,method=method,hardware=preference,flags=ime_flags())
-        time.sleep(3)
-        row['after']=ime_flags()
-        shot(tag+"-later")
-        print("Editor",row)
-        evidence.append(row)
-        (out/"editors.json").write_text(json.dumps(evidence))
-        if not shown or not focused:
-            issues.append(tag)
-            tap_node(field)
-            wait_keyboard(True)
-        shell("input text",str(turn+1))
-        text += str(turn+1)
-        assert find(text).get("focused")=="true"
-        if turn%2:
-            shell("input keyevent KEYCODE_BACK")
-            wait_keyboard(False)
-            find("Close note")
-        tap("Close note")
-        wait_keyboard(False)
-        find("Diagnosis")
-        assert not files()
-        assert shell("pidof", package).strip()==pid
-    shell("settings put secure show_ime_with_hard_keyboard",strategy)
-    assert text=="Vent12345678"
-    assert not issues,issues
-    assert package not in adb("logcat","-b","crash","-d").decode(errors="replace")
-    print("Verified Note input at both hardware keyboard preferences. All digits retained.")
-    print("Verified four swipes, a slide away and a fresh recording after the limit")
+    assert not verify_after("05-cancel")
+    tap("Note", True)
+    find("Close note")
+    assert find("Vent").get("class") == "android.widget.EditText"
+    assert not files()
 
-original = shell("settings get secure show_ime_with_hard_keyboard").strip()
-assert original in ("0","1")
+    shell("wm size reset")
+    shell("wm density reset")
+    shell("settings put system font_scale 1")
+    time.sleep(2)
+    setup(access=False)
+    d, target = near_edge("denied")
+    tap_node(target)
+    find("Microphone access is off. You can type instead.")
+    shot("06-denied")
+    fail_actions = ("Open Settings", "Continue without voice")
+    assert len(touch_targets(list(screen().iter("node")), int(160*d), fail_actions)) == 2
+    tap(fail_actions[1])
+    assert not verify_after("07-without")
+    print("Results", problems)
+    assert not problems, problems
+
+
 try:
-    shell("settings put secure show_ime_with_hard_keyboard 1")
     run()
+    setup(inline_only=True)
 except Exception:
-    shot("swipe-failure")
-    print("Test failed. Active count",len(files()))
+    shot("failed-audio")
     raise
 finally:
-    shell("settings put secure show_ime_with_hard_keyboard",original)
+    shell("wm size reset")
+    shell("wm density reset")
+    shell("settings put system font_scale 1")

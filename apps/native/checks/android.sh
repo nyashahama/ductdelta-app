@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd apps/native
+bash checks/inspect/build.sh "$RUNNER_TEMP/inspect.apk"
+adb install -t "$RUNNER_TEMP/inspect.apk"
 python3 checks/device_fixture.py > fixture.log 2>&1 &
 server=$!
 trap 'kill "$server" || true' EXIT
