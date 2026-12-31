@@ -69,20 +69,8 @@ private func submittedReading(_ row: Record) -> Route? {
 // binds the parent job, even after the visit cache has been cleared.
 func confirmsReadingDraft(_ row: Record, _ body: Record) -> Bool {
     guard row["reading_key"] != nil else { return true }
-    let event = body.obj("event")
-    let received = event.obj("payload")
-    let sent = row.obj("body").obj("payload")
-    guard let target = submittedReading(row), target.context == body.obj("session").str("job_id"),
-        event.int("seq") > target.version, received.int("v") == 1
-    else { return false }
-    if event.str("kind") == "skip" {
-        return sent.str("reason") == received.str("reason") && sent.str("note") == received.str("note")
-    }
-    let original = sent.obj("quantity")
-    let quantity = received.obj("quantity")
-    guard let value = original.number("value") else { return false }
-    return original.str("unit") == quantity.str("unit") && value == quantity.number("value")
-        && sent.flag("confirmed_out_of_range") == received.flag("confirmed_out_of_range")
+    guard let target = submittedReading(row) else { return false }
+    return target.context == body.obj("session").str("job_id")
 }
 
 extension Workspace {

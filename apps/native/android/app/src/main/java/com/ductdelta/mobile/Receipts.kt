@@ -107,25 +107,24 @@ private fun matchesJobReceipt(row: Record, body: Record): Boolean {
         edits.all { sent.opt(it) is String && sent.str(it) == body.opt(it) }
 }
 
-// Go stores these observations verbatim. Check the submitted fields before
-// retiring a note or the only local copy of a recording or photo.
-private fun matchesEventPayload(kind: String, sent: Record, received: Record): Boolean {
-    if (sent.int("for_card_seq") != received.int("for_card_seq")) return false
-    when (kind) {
-        "note" -> if (sent.str("text").isBlank()) return false
-        "photo",
-        "audio" -> {
-            if (!confirmsUpload(sent.str("key"), received.str("key"))) return false
-            if (kind == "audio" && sent.int("duration_ms") !in 1..120000) return false
-        }
-        else -> return true
-    }
-    // The flat v1 payload contains only strings and integers. A visit photo
-    // can omit its caption and a standalone observation has no card.
+// Go preserves the v1 fields. Compare JSON types as well as values, so a
+// numeric 1 cannot replace a true confirmation. Only quantities are nested.
+private fun sameObservation(sent: Record, received: Record): Boolean {
     if (sent.int("v") != 1 || sent.length() != received.length()) return false
     return sent.keys().asSequence().all { name ->
+        if (name == "quantity") {
+            val original = sent.obj(name)
+            val quantity = received.obj(name)
+            val value = (original.opt("value") as? Number)?.toDouble() ?: return false
+            return@all original.length() == 2 &&
+                quantity.length() == 2 &&
+                original.str("unit").isNotEmpty() &&
+                original.str("unit") == quantity.str("unit") &&
+                value.isFinite() &&
+                value == (quantity.opt("value") as? Number)?.toDouble()
+        }
         when (val value = sent.opt(name)) {
-            is String -> value == received.opt(name)
+            is String, is Boolean -> value == received.opt(name)
             is Number ->
                 value.toDouble() >= 0 &&
                     value.toDouble() == sent.int(name).toDouble() &&
@@ -133,6 +132,45 @@ private fun matchesEventPayload(kind: String, sent: Record, received: Record): B
             else -> false
         }
     }
+}
+
+// Under the visit lock Go resolves provisional IDs to durable sequences.
+// The replacement itself, including its original card, is stored verbatim.
+private fun matchesCorrection(sent: Record, received: Record, seq: Int): Boolean {
+    val target = received.int("corrects_seq")
+    val expected = received.int("expected_result_seq")
+    val replacement = sent.obj("replacement")
+    if (
+        sent.int("v") != 1 ||
+            received.int("v") != 1 ||
+            replacement.int("for_card_seq") !in 2 until target ||
+            target >= seq ||
+            sent.has("corrects_seq") == sent.has("corrects_event_id") ||
+            (sent.has("corrects_seq") && sent.int("corrects_seq") != target) ||
+            !sameObservation(replacement, received.obj("replacement"))
+    )
+        return false
+    if (!sent.has("expected_result_id")) return !received.has("expected_result_seq")
+    return expected in target until seq
+}
+
+private fun matchesEventPayload(kind: String, sent: Record, received: Record, seq: Int): Boolean {
+    when (kind) {
+        "note" -> if (sent.str("text").isBlank()) return false
+        "photo",
+        "audio" -> {
+            if (!confirmsUpload(sent.str("key"), received.str("key"))) return false
+            if (kind == "audio" && sent.int("duration_ms") !in 1..120000) return false
+        }
+        "answer", "reading", "skip", "feedback" -> {
+            if (sent.int("for_card_seq") !in 2 until seq) return false
+            if (kind == "reading" && !sent.has("quantity")) return false
+        }
+        "correction" -> return matchesCorrection(sent, received, seq)
+        "resumed" -> Unit
+        else -> return false
+    }
+    return sameObservation(sent, received)
 }
 
 /** A 2xx response is only a receipt for the same resource and operation. */
@@ -216,7 +254,7 @@ fun validReceipt(row: Record, body: Record, user: String? = null): Boolean {
             "events" ->
                 received.id == sent.id &&
                     received.str("kind") == sent.str("kind") &&
-                    matchesEventPayload(sent.str("kind"), sent.obj("payload"), payload) &&
+                    matchesEventPayload(sent.str("kind"), sent.obj("payload"), payload, received.int("seq")) &&
                     (!safetyStop(sent) || safetyStop(received))
             "conclusion" -> {
                 // Go resolves an omitted legacy target under the session lock.
@@ -296,6 +334,17 @@ private fun Workspace.rememberSession(row: Record, body: Record, action: String)
     val known = logs.firstOrNull { it.id == summary.id && it.str("job_id") == job.id }
     val event = body.obj("event")
     val events = old.rows("events").toMutableList()
+    if (event.str("kind") == "correction") {
+        val sent = row.obj("body").obj("payload")
+        val saved = event.obj("payload")
+        val references =
+            listOf("corrects_event_id" to "corrects_seq", "expected_result_id" to "expected_result_seq")
+        for ((key, sequence) in references) {
+            val id = sent.opt(key) as? String ?: continue
+            // The cache can be partial, but neither side of a known pair may change.
+            if (events.any { (it.id == id) != (it.int("seq") == saved.int(sequence)) }) return false
+        }
+    }
     if (event.id.isNotEmpty()) {
         if (events.any { (it.id == event.id) != (it.int("seq") == event.int("seq")) }) return false
         if (events.none { it.id == event.id }) events.add(event)

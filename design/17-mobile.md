@@ -71,9 +71,12 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   refusal is scoped to the requested words and assignment filter.
 - Each platform writes the draft and outbox changes for a local operation
   together. Stage media privately before referencing it in this journal.
-  Keep the original request ID until a matching receipt arrives. Retry
-  after reconnect and on return to the foreground. Keep unconfirmed work
-  visible in Sync, with explicit recovery for conflicts.
+  Keep the original request ID until a matching receipt arrives. Verify
+  the submitted event fields, including units, flags and the replacement
+  in a correction. Resolve provisional event references against the saved
+  visit. A mismatched success leaves the original waiting and the saved
+  log unchanged. Retry after reconnect and on return to the foreground.
+  Keep unconfirmed work visible in Sync, with explicit recovery for conflicts.
 - During a mandatory update verify the saved queue and drafts against the
   active account before displaying counts. Show the latest recorded change
   or reading save in the company time zone. Leave job names, draft text
