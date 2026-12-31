@@ -9,7 +9,7 @@ jobs:
   android-build:
     runs-on: ubuntu-24.04
     concurrency:
-      group: native-android-build-${{ github.ref }}
+      group: queue-android-build-${{ github.ref }}
       cancel-in-progress: false
     timeout-minutes: 25
     steps:
@@ -43,10 +43,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30]
+        api: [30, 34]
     runs-on: ubuntu-24.04
     concurrency:
-      group: native-android-${{ matrix.api }}-${{ github.ref }}
+      group: queue-android-${{ matrix.api }}-${{ github.ref }}
       cancel-in-progress: false
     timeout-minutes: 45
     steps:
@@ -66,7 +66,7 @@ jobs:
           arch: x86_64
           profile: pixel_4
           disable-animations: true
-          script: bash apps/native/checks/note_recovery.sh
+          script: bash apps/native/checks/batch_device.sh
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
