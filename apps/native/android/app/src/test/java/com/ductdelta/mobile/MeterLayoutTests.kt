@@ -5,6 +5,33 @@ import org.junit.Test
 
 class MeterLayoutTests {
     @Test
+    fun standardTextKeepsTheScaleAndSaveAboveThreeButtonNavigation() {
+        // A 568 dp screen with a 30 dp status bar and three buttons
+        // has 490 dp left. The short prompt can measure 18 dp at 100%.
+        for ((scale, line) in listOf(1f to 18, 1.15f to 20)) {
+            for (height in 490..519) {
+                val layout = MeterLayout(height.toFloat(), scale, 320f)
+                assertTrue(layout.showMarks)
+                val prompt = if (layout.toolsBesideKeys) layout.promptHeight else line
+                val panel = 4 + prompt + 34 + 21 + 2 * layout.rangeLine + 4 * layout.readoutGap
+                val tools = if (layout.toolsBesideKeys) 0 else 48 + layout.sectionGap
+                val bottom = 4 + panel + tools + layout.keypadHeight + 2 * layout.sectionGap + 60
+                assertTrue("Save ends at $bottom dp in $height dp at $scale", bottom + layout.bottom <= height)
+            }
+        }
+    }
+
+    @Test
+    fun largerRangeLabelsHaveRoomEvenBeforeTheNextFontPreset() {
+        // The two labels switch away from the 15 dp lines just above 115%.
+        for (scale in listOf(1.16f, 1.2f, 1.3f, 2f)) {
+            val layout = MeterLayout(496f, scale, 320f)
+            assertTrue("No room for a toolbar at $scale", layout.toolsBesideKeys)
+            assertEquals(2, layout.titleLines)
+        }
+    }
+
+    @Test
     fun enlargedMeterKeepsAllTargetsAboveBothAndroidNavigationModesOnSmallPhones() {
         // With a 30 dp status bar and three buttons, only 490 dp remain.
         // The enlarged two-line prompt, exact target and result took
