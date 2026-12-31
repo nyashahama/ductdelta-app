@@ -684,8 +684,17 @@ def compact_meter(offline=None):
 def compact_note_bounds(shot_name, landscape):
     # Hit testing alone can accept the edge of a clipped button. On these
     # 320 dpi phones the complete 48 dp target needs at least 96 pixels.
-    save = form_action("Save note", "Vent")
     close = form_action("Close note", "Vent")
+    # A gesture keyboard can leave room only for the editor and two buttons.
+    # Check after typing so an empty field's placeholder cannot pass this test.
+    nodes = app_nodes(find("Vent", snapshot=True))
+    labels = {n.get(key) for n in nodes for key in ("text", "content-desc")}
+    if "Save for team" in labels:
+        assert landscape, labels
+        save = form_action("Save for team", "Vent")
+    else:
+        assert "Team note" in labels, labels
+        save = form_action("Save note", "Vent")
     field = find("Vent")
     frame = re.search(
         r"type=ime frame=\[\d+,(\d+)\]\[(\d+),(\d+)\][^\n]* visible=true",
@@ -711,7 +720,7 @@ def start_visit_note():
             shell("settings put system font_scale 2.0")
             time.sleep(2)
         tap("Note")
-        find("Visit note")
+        find("Close note")
         wait_keyboard(True)
         shell("input text","Vent")
         if compact:
@@ -721,6 +730,7 @@ def start_visit_note():
         editor = find("Close note", snapshot=True)
         # The covered visit must be absent from the accessibility tree.
         labels = {n.get(key) for n in editor for key in ("text", "content-desc")}
+        assert "Team note" in labels, labels
         assert not {"Diagnosis", "More actions"} & labels, labels
         # A focused editor must leave the visit without a keyboard.
         tap("Close note")

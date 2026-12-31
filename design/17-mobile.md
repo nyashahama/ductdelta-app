@@ -396,6 +396,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   200% text. In landscape, put the controls beside the field when there
   is too little room below it. If gesture navigation leaves less than
   104 dp above the keyboard, put the field, action and Close on one row.
+  When the keyboard hides the explanation, show Team note above
+  the editor or beside it. In the single row use Save for team so the
+  audience stays visible after typing replaces the prompt.
   Keep the field label for TalkBack. Mark a failed write on the field
   and Retry draft, announce the storage warning and show the full message
   when the keyboard closes. Keep the cursor in place as the layout changes.
