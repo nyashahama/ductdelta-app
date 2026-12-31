@@ -84,7 +84,7 @@ func reconcile(_ queue: [Record], _ results: [Record]) -> [Record] {
         guard let matches = receipts[row.id], matches.count == 1, let receipt = matches.first else { return row }
         let status = receipt.int("status")
         switch status {
-        case 200...299: return validReceipt(row, receipt.obj("body")) ? nil : row
+        case 200...299: return validReceipt(row, receipt.obj("body"), status: status) ? nil : row
         case 503
         where row.obj("body").str("kind") == "audio" && row.str("method") == "POST"
             && row.str("path") == "/v1/sessions/" + row.str("resource_id") + "/events"

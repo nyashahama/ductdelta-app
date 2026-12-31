@@ -74,7 +74,8 @@ private fun matchesEditReceipt(row: Record, body: Record): Boolean {
             version - 1 != source.int("version") ||
             body.id != source.id ||
             body.str("job_id") != source.str("job_id") ||
-            body.str("asset_id") != source.str("asset_id")
+            body.str("asset_id") != source.str("asset_id") ||
+            !matchesReportFields(row.obj("body"), body)
     )
         return false
     if (source.isNull("session_id")) return body.isNull("session_id")
@@ -174,7 +175,7 @@ private fun matchesEventPayload(kind: String, sent: Record, received: Record, se
 }
 
 /** A 2xx response is only a receipt for the same resource and operation. */
-fun validReceipt(row: Record, body: Record, user: String? = null): Boolean {
+fun validReceipt(row: Record, body: Record, user: String? = null, status: Int = 200): Boolean {
     val path = row.str("path").split("/")
     if (path.size !in 3..5 || path[1] != "v1") return false
     val resource = path[2]
@@ -209,7 +210,7 @@ fun validReceipt(row: Record, body: Record, user: String? = null): Boolean {
             body.str("asset_id").isNotEmpty() &&
             body.int("version") > 0 &&
             body.str("root_cause").isNotBlank() &&
-            (action != "close" || sent.obj("fix_record").id == body.id) &&
+            (action != "close" || matchesCloseReceipt(sent.obj("fix_record"), body, user, status)) &&
             (!sent.has("expected_asset_id") ||
                 sent.str("expected_asset_id") == body.str("asset_id"))
     }

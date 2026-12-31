@@ -1387,7 +1387,12 @@ class Workspace(
             results.filter { receipt ->
                 if (receipt.int("status") !in 200..299) return@filter true
                 val row = sending.single { it.id == receipt.id }
-                validReceipt(row, receipt.obj("body"), profile.obj("user").id) &&
+                validReceipt(
+                    row,
+                    receipt.obj("body"),
+                    profile.obj("user").id,
+                    receipt.int("status"),
+                ) &&
                     confirmsReadingDraft(row, receipt.obj("body")) &&
                     rememberReceipt(row, receipt.obj("body"))
             }

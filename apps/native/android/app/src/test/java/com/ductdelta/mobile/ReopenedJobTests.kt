@@ -14,6 +14,7 @@ class ReopenedJobTests {
             "asset_id" to "unit",
             "session_id" to "old",
             "version" to 1,
+            "confirmed_by" to "tech",
             "root_cause" to "Worn contact",
             "action" to "Replaced contact",
             "confirmed_at" to "2026-06-01T12:00:00Z",
