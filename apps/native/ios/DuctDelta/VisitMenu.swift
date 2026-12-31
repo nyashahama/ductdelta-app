@@ -47,9 +47,7 @@ private struct VisitNoteSheet: View {
                             .accessibilityIdentifier("visit-note-heading")
                     }
                     if focused {
-                        Button {
-                            focused = false
-                        } label: {
+                        Button(action: dismissKeyboard) {
                             toolbarIcon("keyboard.chevron.compact.down")
                         }.accessibilityLabel(CommonStrings.hideKeyboard)
                     }
@@ -91,7 +89,6 @@ private struct VisitNoteSheet: View {
                         shortLabel: layout.compact ? VisitStrings.saveNote : nil
                     ) {
                         guard input.finish(.save, current: m.visitTarget, writeDraft: m.flush) else { return }
-                        focused = false
                         m.saveNote(input.target)
                         dismiss()
                     }
