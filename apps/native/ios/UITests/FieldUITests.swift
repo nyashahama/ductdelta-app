@@ -1068,6 +1068,60 @@ final class FieldUITests: XCTestCase {
     }
 
     @MainActor
+    func testFaultResults() throws {
+        continueAfterFailure = false
+        app.launch()
+        XCTAssertTrue(app.buttons["Send code"].firstMatch.waitForExistence(timeout: 30))
+        type("email", "alex@example.test")
+        tap("Send code")
+        let code = app.textFields["code"].firstMatch
+        focus(code, "Email code")
+        code.typeText("123456")
+        let day = app.staticTexts["Your day"].firstMatch
+        let query = app.textFields["q"].firstMatch
+        let second = NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "match-", "A1851")
+        let firstWords = String(repeating: "Fan cycles after a restart. ", count: 5)
+        let shouldFind = false
+        let expected = ["East probe reads FL-003.20.", "West probe reads FL-003.21."]
+        func run(_ tag: String) {
+            XCTAssertTrue(day.waitForExistence(timeout: 45))
+            touchTarget("Find a job").tap()
+            XCTAssertTrue(query.waitForExistence(timeout: 30))
+            XCTAssertTrue(keyboardDone.waitForExistence(timeout: 15))
+            query.typeText("fl-003.")
+            XCTAssertTrue(app.staticTexts["2 matches"].waitForExistence(timeout: 30))
+            XCTAssertTrue(keyboardDone.exists)
+            capture(tag + "-editing")
+            keyboardDone.tap()
+            XCTAssertTrue(keyboardDone.waitForNonExistence(timeout: 15))
+            let first = app.buttons[bakeryMatchButton].firstMatch
+            XCTAssertTrue(first.waitForExistence(timeout: 15))
+            capture(tag + "-top")
+            let east = first.label
+            let other = app.buttons.matching(second).firstMatch
+            for _ in 0..<6 {
+                if other.exists && other.frame.maxY <= app.frame.maxY - 35 { break }
+                app.swipeUp(velocity: .slow)
+            }
+            XCTAssertTrue(other.exists)
+            let west = other.label
+            capture(tag + "-bottom")
+            print("DDPanel \(tag) first \(east)")
+            print("DDPanel \(tag) second \(west)")
+            XCTAssertTrue(east.contains("Serial number A1850") && west.contains("Serial number A1851"))
+            XCTAssertFalse(east.contains(expected[1]) || west.contains(expected[0]))
+            XCTAssertEqual(east.contains(expected[0]), shouldFind)
+            XCTAssertEqual(west.contains(expected[1]), shouldFind)
+            XCTAssertEqual(east.contains(firstWords.trimmingCharacters(in: .whitespaces)), !shouldFind)
+            XCTAssertEqual(west.contains(firstWords.trimmingCharacters(in: .whitespaces)), !shouldFind)
+        }
+        run("01-regular")
+        app.terminate()
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityLarge.rawValue]
+        app.launch()
+        run("02-large")
+    }
+
     func testContinueLongNote() async throws {
         continueAfterFailure = false
         app.launch()
