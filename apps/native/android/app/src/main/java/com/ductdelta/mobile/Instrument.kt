@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -297,10 +298,9 @@ private fun MeterRange(
 }
 
 @Composable
-internal fun meterLayout(): MeterLayout {
+internal fun meterLayout(size: IntSize): MeterLayout {
     val density = LocalDensity.current
     val bars = WindowInsets.safeDrawing
-    val size = LocalWindowInfo.current.containerSize
     val direction = LocalLayoutDirection.current
     val height = size.height - bars.getTop(density) - bars.getBottom(density)
     val width = size.width - bars.getLeft(density, direction) - bars.getRight(density, direction)
@@ -358,7 +358,7 @@ private fun MeterEditor(
 }
 
 @Composable
-fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
+internal fun FieldModel.Reading(card: Record, layout: MeterLayout, inlineSync: MeterStatus?) {
     val expected = card.obj("expected")
     val source = expected.str("unit")
     val preferred = preferredUnit(source, company.str("unit_system"))
@@ -376,7 +376,6 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
     val number = spec.parse(raw)
     val correction = spec.meterCorrection(raw, number)
     val density = LocalDensity.current
-    val layout = meterLayout()
     val compact = layout.compact
     val short = layout.shortDisplay && !layout.sideBySide
     val scale = meterScale(expected, unit, number)

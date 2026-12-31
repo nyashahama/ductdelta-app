@@ -382,6 +382,8 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   correction and save controls in reach. On Android at standard type,
   keep the full 60 dp Save reading button and all twelve 64 dp keys
   visible together for an ordinary reading at 320 × 568 and 360 × 640 dp.
+  Resize the window in both directions with a reading in progress. Fit
+  the header, keys and Save to the new space without tapping or scrolling.
   At both sizes, keep those targets fully visible at 200% text too,
   including offline and with three-button navigation. In short portrait
   windows, use the space beside the three columns of digits for the unit,
