@@ -267,6 +267,7 @@ fun FieldModel.Input(
     inlineWarning: String? = null,
     initialValue: String = "",
     accessory: (@Composable () -> Unit)? = null,
+    shortLabel: String? = null,
     onDone: (() -> Unit)? = null,
 ) {
     val focus = LocalFocusManager.current
@@ -366,15 +367,25 @@ fun FieldModel.Input(
         },
         verticalArrangement = Arrangement.spacedBy(if (tight) 2.dp else 6.dp),
     ) {
-        if (route.page != Page.FIND)
-            Copy(
-                label,
-                Ink,
-                15,
-                true,
-                Modifier.onSizeChanged { labelHeight = it.height },
-                lineHeight = if (tight) 17 else 21,
-            )
+        if (route.page != Page.FIND) {
+            val measureLabel = Modifier.onSizeChanged { labelHeight = it.height }
+            val line = if (tight) 17 else 21
+            if (shortLabel == null) Copy(label, Ink, 15, true, measureLabel, lineHeight = line)
+            else
+                BoxWithConstraints(measureLabel) {
+                    val labelStyle =
+                        TextStyle(
+                            fontFamily = Face,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                            letterSpacing = (-0.25).sp,
+                        )
+                    val width =
+                        rememberTextMeasurer().measure(label, labelStyle, softWrap = false).size.width
+                    val visible = if (width <= constraints.maxWidth) label else shortLabel
+                    Copy(visible, Ink, 15, true, lineHeight = line)
+                }
+        }
         OutlinedTextField(
             value,
             { input -> if (name == "code") enterCode(input) else set(name, input) },

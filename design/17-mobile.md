@@ -296,6 +296,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   the equipment. Keep the full explanation accessible and restore its
   visible text when the keyboard closes. Saving the draft must not shift
   the active field while the technician types.
+- Label Work performed with “Customer update” on new and edited reports.
+  Keep that audience visible when typing, even if the keyboard covers
+  the reminder about private notes. Where the full label would wrap,
+  show “Customer update” and keep the full field name for assistive
+  technology. Keep the name “Work performed” in report summaries.
 - Submitting a manuals search dismisses the keyboard, including after clearing and
   retyping a query on Android 8. Move focus to the results heading after
   an explicit search. Leave focus in the field while typing for local matches.

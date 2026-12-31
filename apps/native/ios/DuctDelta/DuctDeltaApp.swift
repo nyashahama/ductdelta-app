@@ -543,7 +543,8 @@ struct FieldScreen: View {
 
     func input(
         _ name: String, _ label: String, _ hint: String = "", lines: Int = 1,
-        next: String? = nil, inlineWarning: String? = nil, initialValue: String = "", done: (() -> Void)? = nil
+        next: String? = nil, inlineWarning: String? = nil, initialValue: String = "",
+        shortLabel: String? = nil, done: (() -> Void)? = nil
     ) -> some View {
         let value = Binding(
             get: { m.fields[name] ?? initialValue },
@@ -556,7 +557,16 @@ struct FieldScreen: View {
         let checkPosition = viewport > 0 && problem != nil && !reportScroll.movedByHand
         let rows = repairLines(lines, viewport, fieldSize * 1.3, correction)
         return VStack(alignment: .leading, spacing: 6) {
-            if route.page != .find { copy(label, .ink, 15, true) }
+            if route.page != .find {
+                if let shortLabel {
+                    ViewThatFits(in: .horizontal) {
+                        copy(label, .ink, 15, true).fixedSize(horizontal: true, vertical: false)
+                        copy(shortLabel, .ink, 15, true)
+                    }
+                } else {
+                    copy(label, .ink, 15, true)
+                }
+            }
             HStack(spacing: 0) {
                 TextField(
                     label, text: value, prompt: Text(hint).foregroundColor(.muted),
