@@ -19,10 +19,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 
@@ -286,7 +288,13 @@ fun FieldModel.Repair() {
     }
     ReportSection("01", ReportStrings.repairWork)
     Input("root_cause", ReportStrings.cause, ReportStrings.causeHint, 2)
-    Input("action", ReportStrings.work, ReportStrings.workHint, 3)
+    Input(
+        "action",
+        ReportStrings.workEntry,
+        ReportStrings.workHint,
+        3,
+        shortLabel = PlanStrings.customerUpdate,
+    )
     Copy(ReportStrings.workWarning, size = 15)
     ReportSection("02", ReportStrings.service)
     val source = evidence
@@ -322,8 +330,35 @@ fun FieldModel.Repair() {
     if (!edit && repairPrompt.canKeepOpen) Action(ReportStrings.keepJobOpen, false) { back() }
 }
 
-// Place the confirmation outside the scroll view, including while the IME
-// resizes it. The dialog must survive the keyboard closing on the first tap.
+// A fixed weight can break one label even when the two buttons fit together.
+// Reserve each button's full label and padding before sharing the spare room.
+@Composable
+private fun ReportButtonLayout(modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier) { buttons, constraints ->
+        val width = constraints.maxWidth
+        val gap = 8.dp.roundToPx()
+        val primary = buttons.last()
+        val cancel = if (buttons.size == 2) buttons.first() else null
+        val available = width - gap
+        val minimum = cancel?.maxIntrinsicWidth(Constraints.Infinity) ?: 0
+        val maximum = if (cancel == null) 0 else available - primary.maxIntrinsicWidth(Constraints.Infinity)
+        val paired = cancel != null && minimum <= maximum
+        val cancelWidth = if (paired) (available * 0.42f).toInt().coerceIn(minimum, maximum) else width
+        val saveWidth = if (paired) available - cancelWidth else width
+        val save = primary.measure(constraints.copy(minWidth = saveWidth, maxWidth = saveWidth))
+        val back =
+            cancel?.measure(
+                constraints.copy(minWidth = cancelWidth, maxWidth = cancelWidth, minHeight = save.height)
+            )
+        val offset = if (back == null || paired) 0 else back.height + gap
+        layout(width, offset + save.height) {
+            back?.placeRelative(0, 0)
+            save.placeRelative(width - saveWidth, offset)
+        }
+    }
+}
+
+// Keep the same confirmation in composition as the IME closes and Cancel returns.
 @Composable
 fun FieldModel.ReportFooter(typing: Boolean, brief: Boolean, tight: Boolean) {
     val action = reportAction(route, record, repairReady, editProblem, editChanged, actionWait)
@@ -336,19 +371,19 @@ fun FieldModel.ReportFooter(typing: Boolean, brief: Boolean, tight: Boolean) {
     val confirmation =
         if (action == ReportAction.CLOSE) repairPrompt.confirmation
         else ReportStrings.checkBeforeSending
+    val showCancel = !typing && action in listOf(ReportAction.SAVE, ReportAction.WAITING)
     HorizontalDivider(color = Border)
-    Row(
+    ReportButtonLayout(
         Modifier.widthIn(max = 680.dp)
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = if (tight) 2.dp else 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = if (showCancel) 8.dp else 12.dp, vertical = if (tight) 2.dp else 6.dp),
     ) {
-        if (!typing && action in listOf(ReportAction.SAVE, ReportAction.WAITING)) {
-            Box(Modifier.weight(1f)) {
+        if (showCancel) {
+            Box(propagateMinConstraints = true) {
                 Action(CommonStrings.cancel, primary = false, enabled = !busy) { back() }
             }
         }
-        Box(Modifier.weight(1.45f)) {
+        Box {
             when {
                 action == ReportAction.DONE && !typing ->
                     Action(CommonStrings.done, enabled = !busy) { leaveEditor() }

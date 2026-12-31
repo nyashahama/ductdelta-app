@@ -1390,6 +1390,28 @@ def form_action(action, value):
     return target
 
 
+def check_report_actions():
+    nodes = find("Cancel", action=True, snapshot=True)
+    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1]) / 160
+
+    def target(label):
+        button, = [node for node in nodes if node.get("clickable") == "true"
+                   and any(child.get("text") == label for child in node.iter("node"))]
+        assert button.get("enabled") == "true"
+        text, = [child for child in button.iter("node") if child.get("text") == label]
+        left, top, right, bottom = map(int, re.findall(r"-?\d+", button.get("bounds")))
+        _, start, _, end = map(int, re.findall(r"-?\d+", text.get("bounds")))
+        assert min(right - left, bottom - top) >= 48 * density - 1
+        # Even at 200% a single line fits in 41 dp. Check the text as
+        # well as the button so a lone letter on line two fails this test.
+        assert top <= start < end <= bottom and end - start <= 41 * density, (label, start, end)
+        return left, top, right, bottom
+
+    cancel, save = target("Cancel"), target("Save edits")
+    assert cancel[3] - cancel[1] == save[3] - save[1], (cancel, save)
+    assert max(save[0] - cancel[2], save[1] - cancel[3]) >= 8 * density - 1, (cancel, save)
+
+
 def save_report_edit(suffix):
     tap("Edit report",True)
     find("Confirmed cause",True)
@@ -1415,10 +1437,21 @@ def save_report_edit(suffix):
             shot("45-typing-report")
             shell("input keyevent KEYCODE_BACK")
             wait_keyboard(False)
+            tap("input-action",True)
+            form_action("Save edits", "Replaced the return air filter.")
+            full = "Work performed · Customer update"
+            field = find("input-action",action=True)
+            assert field.get("focused") == "true"
+            assert full in [node.get("content-desc") for node in field.iter("node")]
+            cue = find("Customer update",contains=True)
+            assert cue.get("text") == ("Customer update" if compact else full)
+            shell("input keyevent KEYCODE_BACK")
+            wait_keyboard(False)
             tap("Cancel")
             find("Discard report edits?")
             tap("Keep editing")
             find("Save edits",action=True)
+            check_report_actions()
             shot("46-report-actions")
             tap("Save edits")
         else:
@@ -1973,6 +2006,36 @@ check_safety_stop()
 check_lead_reply()
 
 
+def inspect_matching_unit(*, enlarged):
+    shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
+    tap("4 need attention",True)
+    tap("Review latest job",True)
+    tap("Review matching unit",True)
+    find("310 Market Street",True)
+    find("312 Market Street",True)
+    find("Different model. Check the nameplate before continuing.",True)
+    if not enlarged:
+        shot("76-unit-match")
+    find("Repair to review".upper(),True)
+    find("Loose bracket",True,contains=True)
+    find("BR-10",True,contains=True)
+    find("Use existing unit",True,action=True)
+    if not enlarged:
+        shot("77-held-repair")
+    tap("Use existing unit")
+    find("Use existing unit?")
+    find("The site and model differ from your entry.",contains=True)
+    find("312 Market Street",contains=True)
+    find("S/N T-7021",contains=True)
+    # The technician can back out without scrolling past the warning.
+    find("Go back",action=True)
+    find("Use existing unit",action=True)
+    if not enlarged:
+        shot("79-confirm-equipment")
+    tap("Go back")
+    find("Use existing unit",action=True)
+
+
 # Exercise the actual earlier database schema after the normal clean-install tour.
 if int(shell("getprop ro.build.version.sdk").strip()) >= 36:
     import upgrade
@@ -2003,25 +2066,19 @@ if int(shell("getprop ro.build.version.sdk").strip()) >= 36:
         shell("input swipe",width//2,height//3,width//2,height*3//4,380)
     find("4 need attention")
     shell("am force-stop",package)
-    shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
-    tap("4 need attention",True)
-    tap("Review latest job",True)
-    tap("Review matching unit",True)
-    find("310 Market Street",True)
-    find("312 Market Street",True)
-    find("Different model. Check the nameplate before continuing.",True)
-    shot("76-unit-match")
-    find("Repair to review".upper(),True)
-    find("BR-10",True,contains=True)
-    find("Use existing unit",True,action=True)
-    shot("77-held-repair")
-    tap("Use existing unit")
-    find("Use existing unit?")
-    find("The site and model differ from your entry.",contains=True)
-    find("312 Market Street",contains=True)
-    find("S/N T-7021",contains=True)
-    shot("79-confirm-equipment")
-    tap("Go back")
+    try:
+        shell("wm size 640x1136")
+        shell("wm density 320")
+        shell("settings put system font_scale 2.0")
+        time.sleep(2)
+        inspect_matching_unit(enlarged=True)
+    finally:
+        shell("am force-stop",package)
+        shell("wm size reset")
+        shell("wm density reset")
+        shell("settings put system font_scale 1.0")
+    # The cancelled match must reopen with the same report and part.
+    inspect_matching_unit(enlarged=False)
     tap("Use existing unit")
     find("Use existing unit?")
     tap("Use existing unit")

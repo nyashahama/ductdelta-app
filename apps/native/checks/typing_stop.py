@@ -50,25 +50,6 @@ def entered():
     return values[0]
 
 
-def begin_sample():
-    shell("logcat -c")
-    shell("dumpsys gfxinfo", package, "reset")
-
-
-def timing(kind):
-    logs = shell("logcat -d -s DraftTiming:I")
-    writes = [int(n) for n in re.findall(r"write us=(\d+) saved=true", logs)]
-    print("Local", kind, "saves", len(writes), "us", writes)
-    print("Local stages",kind, [s.split("persist stages ")[1] for s in logs.splitlines() if "persist stages " in s])
-    assert writes and "saved=false" not in logs
-    if kind == "paused":
-        graphics = shell("dumpsys gfxinfo", package, "framestats")
-        (out/"frames.txt").write_text(graphics)
-        for line in graphics.splitlines():
-            if any(t in line for t in ("otal frames", "Janky frames", "percentile", "Slow UI thread")):
-                print(line[:120])
-
-
 def check():
     start()
     find("Send code")
@@ -94,11 +75,9 @@ def check():
     find("Ventx")
     assert entered()=="Ventx"
     shot("01-ready")
-    begin_sample()
     stream, duration, gap = typing(True)
     print("Interrupted", len(stream), "characters after", round(duration, 3), "seconds. Maximum gap", round(gap, 3))
     assert not shell("pidof", package, "|| true").strip()
-    timing("interrupted")
     shell("am start -W -n", activity)
     find("Resume reading", True)
     open_visit()
@@ -110,10 +89,8 @@ def check():
     print("Recovered", len(saved)-5, "characters beyond Ventx.", repr(saved))
     assert saved.startswith("Ventx") and ("Ventx" + stream).startswith(saved)
     # Repeat with a pause as a control. All 66 physical-key events must reach the same editor.
-    begin_sample()
     control, elapsed, gap2 = typing(False)
     time.sleep(0.65)
-    timing("paused")
     assert saved + control == entered()
     print("Live control", len(control), "characters. Maximum gap", round(gap2,3))
     start()

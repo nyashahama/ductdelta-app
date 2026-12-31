@@ -267,6 +267,7 @@ fun FieldModel.Input(
     inlineWarning: String? = null,
     initialValue: String = "",
     accessory: (@Composable () -> Unit)? = null,
+    shortLabel: String? = null,
     onDone: (() -> Unit)? = null,
 ) {
     val focus = LocalFocusManager.current
@@ -363,15 +364,25 @@ fun FieldModel.Input(
         },
         verticalArrangement = Arrangement.spacedBy(if (tight) 2.dp else 6.dp),
     ) {
-        if (route.page != Page.FIND)
-            Copy(
-                label,
-                Ink,
-                15,
-                true,
-                Modifier.onSizeChanged { labelHeight = it.height },
-                lineHeight = if (tight) 17 else 21,
-            )
+        if (route.page != Page.FIND) {
+            val measureLabel = Modifier.onSizeChanged { labelHeight = it.height }
+            val line = if (tight) 17 else 21
+            if (shortLabel == null) Copy(label, Ink, 15, true, measureLabel, lineHeight = line)
+            else
+                BoxWithConstraints(measureLabel) {
+                    val labelStyle =
+                        TextStyle(
+                            fontFamily = Face,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                            letterSpacing = (-0.25).sp,
+                        )
+                    val width =
+                        rememberTextMeasurer().measure(label, labelStyle, softWrap = false).size.width
+                    val visible = if (width <= constraints.maxWidth) label else shortLabel
+                    Copy(visible, Ink, 15, true, lineHeight = line)
+                }
+        }
         OutlinedTextField(
             value,
             inputEdits.onChange { input -> if (name == "code") enterCode(input) else set(name, input) },
@@ -547,6 +558,7 @@ fun Confirm(
     removalContext: String? = null,
     primary: Boolean = true,
     review: List<Pair<String, String>> = emptyList(),
+    pinActions: Boolean = false,
     confirm: () -> Unit,
 ) {
     var visible by remember { mutableStateOf(false) }
@@ -591,7 +603,7 @@ fun Confirm(
         FieldAlert(
             onDismissRequest = { visible = false },
             title = { Heading(label + "?") },
-            review = review.isNotEmpty(),
+            pinActions = pinActions || review.isNotEmpty(),
             text = {
                 Copy(if (removalContext != null) removalContext + "\n\n" + detail else detail)
                 for ((heading, value) in review) {
