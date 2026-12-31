@@ -1,6 +1,23 @@
 import AVFoundation
 import SwiftUI
 
+/// Reveal each change of controls once. Timer updates and a held finger
+/// must never pull the page away from the technician.
+struct VoiceReveal: PreferenceKey, Equatable {
+    enum Stage: Equatable {
+        case recording, review, permission
+        case failure(UUID)
+    }
+
+    let control: UUID
+    let stage: Stage
+    static let defaultValue: VoiceReveal? = nil
+
+    static func reduce(value: inout VoiceReveal?, nextValue: () -> VoiceReveal?) {
+        value = nextValue() ?? value
+    }
+}
+
 struct Voice: View {
     let purpose: VoicePurpose
     let send: (Data, Int) -> Void
@@ -12,7 +29,8 @@ struct Voice: View {
     @State private var timer: Task<Void, Never>?
     @State private var permission: Task<Void, Never>?
     @State private var denied = false
-    @State private var failure = ""
+    @State private var control = UUID()
+    @State private var failure: (take: UUID, message: String)?
     @State private var review: Data?
     @State private var duration = 0
     @State private var elapsed = 0
@@ -25,6 +43,14 @@ struct Voice: View {
         if audio != nil { return purpose.recording(held: gate.held) }
         if take != nil { return VoiceStrings.preparing }
         return VoiceStrings.record(purpose.name)
+    }
+
+    private var reveal: VoiceReveal? {
+        if let failure { return VoiceReveal(control: control, stage: .failure(failure.take)) }
+        if review != nil { return VoiceReveal(control: control, stage: .review) }
+        if denied { return VoiceReveal(control: control, stage: .permission) }
+        if audio != nil && !gate.held { return VoiceReveal(control: control, stage: .recording) }
+        return nil
     }
 
     var body: some View {
@@ -79,16 +105,19 @@ struct Voice: View {
                 }
                 if audio != nil {
                     copy(VoiceStrings.recording(purpose.name, elapsed, label), .ink, 16, true)
-                } else if take == nil {
+                } else if take == nil && failure == nil {
                     copy(purpose.hint, .muted, 15)
                 }
                 if take != nil { action(VoiceStrings.cancel, primary: false) { finish(.cancel) } }
             }
-            if !failure.isEmpty { warning(failure) }
+            if let failure { warning(failure.message) }
         }
+        // Keep the scroll target stable through retries and gesture changes.
+        .id(control)
+        .preference(key: VoiceReveal.self, value: reveal)
         .onChange(of: phase) { _, value in
             if value == .background || (value != .active && (audio != nil || isHolding)) {
-                finish(.cancel)
+                finish(audio == nil ? .cancel : .interrupt)
                 isHolding = false
             }
             if value == .active && denied && AVAudioApplication.shared.recordPermission == .granted {
@@ -137,7 +166,7 @@ struct Voice: View {
 
     private func begin(_ held: Bool) {
         guard phase == .active, take == nil else { return }
-        failure = ""
+        failure = nil
         let id = gate.begin(held: held)
         take = id
         permission = Task { @MainActor in
@@ -195,34 +224,39 @@ struct Voice: View {
             try? AVAudioSession.sharedInstance().setActive(false)
             try? FileManager.default.removeItem(at: url)
             finish(.cancel)
-            failure = VoiceStrings.noMicrophone
+            failure = (id, VoiceStrings.noMicrophone)
         }
     }
 
     private func interrupt() {
-        guard take != nil else { return }
-        finish(.cancel)
-        failure = VoiceStrings.interrupted
+        finish(.interrupt)
     }
 
     private func finish(_ reason: TakeEnd) {
         guard let id = take else { return }
         take = nil
-        if isHolding && reason == .cancel { suppressTap = Date().addingTimeInterval(0.4) }
+        if isHolding && (reason == .cancel || reason == .interrupt) {
+            suppressTap = Date().addingTimeInterval(0.4)
+        }
         timer?.cancel()
         permission?.cancel()
         let recording = audio?.isRecording == true
-        let result = gate.finish(id, reason: phase == .active ? reason : .cancel, recording: recording)
+        let result = gate.finish(id, reason: reason, recording: recording && phase == .active)
         guard let recorder = audio else { return }
         let seconds = recording ? recorder.currentTime : 0
         recorder.stop()
         audio = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         defer { try? FileManager.default.removeItem(at: recorder.url) }
-        if !recording && reason != .cancel { failure = VoiceStrings.interrupted }
-        guard result != .discard else { return }
+        switch result {
+        case .discard: return
+        case .interrupted:
+            failure = (id, VoiceStrings.interrupted)
+            return
+        case .review, .submit: break
+        }
         guard seconds >= 0.5, seconds <= 60, let bytes = try? Data(contentsOf: recorder.url), !bytes.isEmpty else {
-            failure = VoiceStrings.tooShort
+            failure = (id, VoiceStrings.tooShort)
             return
         }
         let ms = Int(seconds * 1000)

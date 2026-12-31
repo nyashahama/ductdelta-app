@@ -17,7 +17,7 @@ enum VoiceStrings {
     static let cancel = "Cancel recording"
     static let unavailable = "Recording unavailable."
     static let noMicrophone = "Microphone unavailable. You can type instead."
-    static let interrupted = "Recording interrupted. Try again or type instead."
+    static let interrupted = "Recording interrupted. No audio was sent. Try again or type instead."
     static let changed = "Recording wasn’t saved. Check the visit and record again."
     static let tooShort = "Recording too short or interrupted. Try again or type instead."
     static let answerLabel = "voice answer"

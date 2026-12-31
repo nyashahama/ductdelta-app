@@ -960,11 +960,15 @@ def check_microphone_denial():
     else:
         shot("failed")
         raise AssertionError("Missing system microphone permission prompt")
-    find("Microphone access is off. You can type instead.",True)
-    find("Open Settings",True,action=True)
-    find("Continue without voice",True,action=True)
+    # Check both choices in the same viewport before a swipe can expose them.
+    find("Microphone access is off. You can type instead.")
+    actions = ("Open Settings", "Continue without voice")
+    visible = find(actions[1], action=True, snapshot=True)
+    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
+    targets = touch_targets(visible, density, actions)
+    assert len(targets) == 2, targets
     shot("84-voice-denied")
-    tap("Continue without voice")
+    tap(actions[1])
     find("Record symptom")
     assert find("android.widget.EditText").get("text") == "Freezer temperature rising"
 
