@@ -36,14 +36,18 @@ if [[ $(uname -m) == x86_64 ]]; then
   walkthrough_seconds=2400
 fi
 echo "Simulator ready for the field walkthrough"
-TEST_REPORT_RETRY=1 python3 ../checks/ios_storage.py "$device" > ../fixture.log 2>&1 &
+python3 ../checks/ios_storage.py "$device" > ../fixture.log 2>&1 &
 server=$!
 trap 'kill "$server" || true; cat ../fixture.log' EXIT
 xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath build/DerivedData -resultBundlePath build/Field.xcresult \
   -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance "$walkthrough_seconds" \
-  -only-testing:FieldUITests/FieldUITests/testReportRetry test
+  -only-testing:FieldUITests/FieldUITests/testSlideOffVoice test
 grep -F "GET /v1/jobs" ../fixture.log
 if grep -F 'POST /v1/sync' ../fixture.log; then exit 1; fi
-test "$(grep -F 'PATCH /v1/fix-records' ../fixture.log | grep -c ' 429 ')" -eq 4
-echo "Verified four rejected edits on loopback."
+test "$(grep -c 'Voice temporary files 0' ../fixture.log)" = '8'
+test "$(grep -c 'DDPanel gesture' ../fixture.log)" = '7'
+test -s build/screens/pressed.png
+test -s build/screens/off-target.png
+if grep -E '(POST|PUT|PATCH) .*[/](events|transcrib|recordings|uploads|attac)' ../fixture.log; then exit 1; fi
+echo "Verified a held recording, sliding off and scrolling. No audio sent."
