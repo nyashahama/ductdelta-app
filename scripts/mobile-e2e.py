@@ -161,12 +161,26 @@ def check_delayed_speech(page, context, session_id):
     connection = page.get_by_test_id("visit-connection")
     job_url = f"{base}/v1/jobs/{session['job_id']}"
     interrupted = []
+    throttled = False
+
+    def reconnect_job(route):
+        nonlocal throttled
+        # Keep the handler installed while the first request is pending.
+        # Replacing it can release that request before the second reconnect.
+        if not interrupted:
+            interrupted.append(route)
+        elif not throttled:
+            throttled = True
+            route.fulfill(status=429, headers={"Retry-After": "1"}, json={"code": "rate_limited"})
+        else:
+            route.continue_()
+
     context.set_offline(True)
     try:
         expect(connection).to_contain_text("Offline", timeout=WAIT)
         # The first reconnect gets the saved recording, but the job
         # refresh is still in flight when the phone loses signal again.
-        page.route(job_url, lambda route: interrupted.append(route), times=1)
+        page.route(job_url, reconnect_job)
         api("POST", path + "/events", token, {
             "id": "01999724-7596-7707-8a20-fd53f31d5792", "kind": "audio",
             "payload": {"v": 1, "for_card_seq": card["seq"], "key": slot["key"], "duration_ms": 1000},
@@ -191,6 +205,16 @@ def check_delayed_speech(page, context, session_id):
     text = "Turns freely but makes a clicking sound"
     field = page.get_by_test_id("text-answer-input")
     expect(field).to_be_visible()
+    replies = []
+
+    def job_refreshed(response):
+        if response.url != job_url or response.request.method != "GET":
+            return False
+        replies.append((response.status, response.headers.get("retry-after")))
+        # Only a one-second refusal is retryable here. The client owns both
+        # retry attempts and the original deadline still bounds the whole read.
+        return replies[-1] != (429, "1") or len(replies) == 3
+
     context.set_offline(True)
     try:
         expect(connection).to_contain_text("Offline", timeout=WAIT)
@@ -200,10 +224,12 @@ def check_delayed_speech(page, context, session_id):
             "payload": {"v": 1, "for_card_seq": card["seq"], "choice": "Could not check"},
         })
     finally:
-        with page.expect_response(job_url, timeout=WAIT) as refreshed:
+        with page.expect_response(job_refreshed, timeout=WAIT) as refreshed:
             context.set_offline(False)
-    assert refreshed.value.status == 200
+    assert replies[0] == (429, "1") and refreshed.value.status == 200, replies
+    assert refreshed.value.json()["session"]["id"] == session_id
     interrupted[0].abort("internetdisconnected")
+    page.unroute(job_url, reconnect_job)
     review = page.get_by_test_id("previous-answer")
     expect(review).to_contain_text(text, timeout=WAIT)
     expect(review).to_contain_text("Could not check")
@@ -646,11 +672,24 @@ def review_report(page, context, job_id, token):
     expect(serial).to_be_visible(timeout=WAIT)
     expect(page.get_by_test_id("repair-evidence")).to_contain_text("Within range", timeout=WAIT)
 
-    # Opening a slow report should keep it readable. Wait for the live
-    # version and the technician's current access before offering edits.
+    # The outgoing page can refresh as the app resumes. Start the saved
+    # copy check with the new page's first read, and delay its retries too.
     pending = []
-    page.route(base + path, lambda route: pending.append(route), times=1)
-    with page.expect_request(base + path, timeout=WAIT):
+    checking_copy = False
+
+    def opening_report(frame):
+        nonlocal checking_copy
+        checking_copy = frame == page.main_frame and frame.url == report
+
+    def delay_report(route):
+        if checking_copy:
+            pending.append(route)
+        else:
+            route.continue_()
+
+    page.route(base + path, delay_report)
+    page.once("framenavigated", opening_report)
+    with page.expect_request(lambda req: checking_copy and req.url == base + path, timeout=WAIT):
         page.reload()
     copy = page.get_by_text(re.compile("^Showing the copy saved"))
     expect(copy).to_be_in_viewport(ratio=0.98, timeout=3500)
@@ -658,7 +697,12 @@ def review_report(page, context, job_id, token):
     edit = page.get_by_role("button", name="Edit report")
     expect(edit).to_have_count(0)
     shot(page, "16c-checking-report")
-    pending[0].continue_()
+    # Removing the handler first can release a paused request in Chromium.
+    checking_copy = False
+    with page.expect_response(lambda res: res.url == base + path and res.ok, timeout=WAIT):
+        for route in pending:
+            route.continue_()
+    page.unroute(base + path, delay_report)
     expect(copy).to_have_count(0, timeout=WAIT)
     edit.click()
     save = page.get_by_test_id("save-report")
@@ -2353,6 +2397,46 @@ def resume_local_reading(page, context):
     context.set_offline(False)
 
 
+def accept_pending(page, held):
+    # The phone can open the local draft after 1.5 seconds. The sync request
+    # may reach Playwright later. Measure both rectangles in one visible frame.
+    accept = page.get_by_test_id("accept-conclusion")
+    sample = accept.evaluate_handle("""button => {
+        const result = {};
+        function measure() {
+            const spinners = button.querySelectorAll('[role="progressbar"]');
+            const spinner = spinners[0];
+            if (spinners.length === 1 && !spinner.closest('[aria-hidden="true"]') &&
+                spinner.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) {
+                const a = button.getBoundingClientRect(), b = spinner.getBoundingClientRect();
+                if (b.width && b.height) {
+                    result.offset = Math.abs((a.left + a.right - b.left - b.right) / 2);
+                    return;
+                }
+            }
+            if (button.isConnected) result.frame = requestAnimationFrame(measure);
+        }
+        button.addEventListener("click", () => {
+            result.frame = requestAnimationFrame(measure);
+        }, {capture: true, once: true});
+        return result;
+    }""")
+    try:
+        with page.expect_request("**/v1/sync", timeout=WAIT) as sending:
+            accept.click()
+        page.wait_for_function("s => s.offset !== undefined", arg=sample, timeout=5000)
+        offset = sample.evaluate("s => s.offset")
+        assert offset < 2, f"Acceptance spinner off center by {offset} px"
+        assert len(held) == 1 and held[0].request == sending.value
+    except Exception:
+        if held:
+            held.pop().abort("aborted")
+        raise
+    finally:
+        sample.evaluate("s => cancelAnimationFrame(s.frame)")
+        sample.dispose()
+
+
 def field_day(page, context):
     """The technician's day, screen by screen."""
     step("sign in with an emailed code")
@@ -3275,13 +3359,22 @@ def field_day(page, context):
     upload_url = base + "/v1/uploads"
     held = []
     page.route(upload_url, lambda route: held.append(route), times=1)
-    with page.expect_request(upload_url, timeout=WAIT):
+    with page.expect_request(upload_url, timeout=WAIT) as sending:
         page.get_by_test_id("start-session").click()
     expect(page.get_by_text("Sending photo 1 of 2", exact=True)).to_be_visible()
     stop = page.get_by_role("button", name="Stop sending photos", exact=True)
     expect(stop).to_be_in_viewport(ratio=0.99)
     shot(page, "09a-sending")
-    stop.click()
+    assert len(held) == 1 and held[0].request == sending.value
+    try:
+        # Stop must cancel the real browser request before the test releases it.
+        with page.expect_event("requestfailed", predicate=lambda request: request == sending.value,
+                               timeout=WAIT) as stopped:
+            stop.click()
+        assert stopped.value.failure == "net::ERR_ABORTED", stopped.value.failure
+    finally:
+        # A canceled fetch still leaves Playwright waiting for a route decision.
+        held.pop().abort("aborted")
     expect(page.get_by_test_id("symptom")).to_have_value(confirmed_issue)
     expect(page.get_by_role("button", name=re.compile("^Remove photo"))).to_have_count(2)
     expect(page.get_by_test_id("start-session")).to_be_enabled()
@@ -3751,9 +3844,12 @@ def field_day(page, context):
     step("resume a manual draft without accepting the suggested cause")
     page.get_by_test_id("other-finding").click()
     page.get_by_role("button", name="Write what I found", exact=True).click()
-    cause = page.get_by_test_id("fix-root-cause")
+    # Loading the diagnosis can include a retry after reconnecting. Wait
+    # for this unit's form before checking the initial and restored values.
+    unit = page.get_by_text("S/N AC2291047", exact=True).filter(visible=True)
+    expect(unit).to_be_visible(timeout=WAIT)
+    cause = page.get_by_test_id("fix-root-cause").filter(visible=True)
     expect(cause).to_have_value("")
-    expect(page.get_by_text("S/N AC2291047", exact=True).filter(visible=True)).to_be_visible(timeout=WAIT)
     check_job_identity(page)
     cause.click()
     expect(cause).to_be_focused()
@@ -3762,6 +3858,7 @@ def field_day(page, context):
     page.go_back()
     context.set_offline(True)
     page.get_by_role("button", name="Resume repair draft", exact=True).filter(visible=True).click()
+    expect(unit).to_be_visible(timeout=WAIT)
     expect(cause).to_have_value("Found a loose terminal")
     page.go_back()
     context.set_offline(False)
@@ -3779,13 +3876,7 @@ def field_day(page, context):
     page.on("request", watch_draft)
     held = []
     page.route("**/v1/sync", lambda route: held.append(route), times=1)
-    accept = page.get_by_test_id("accept-conclusion")
-    with page.expect_request("**/v1/sync", timeout=WAIT):
-        accept.click()
-    spinner = accept.get_by_role("progressbar")
-    expect(spinner).to_be_visible()
-    a, b = accept.bounding_box(), spinner.bounding_box()
-    assert abs((a["x"] + a["width"] / 2) - (b["x"] + b["width"] / 2)) < 2
+    accept_pending(page, held)
     expect(page.get_by_text("Your repair draft is saved", exact=True)).to_be_visible(timeout=6000)
     expect(page.get_by_text("Found a loose terminal", exact=True)).to_be_visible()
     shot(page, "14a-manual-draft")
