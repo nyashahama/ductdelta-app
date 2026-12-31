@@ -481,7 +481,8 @@ struct FieldScreen: View {
 
     // Both the toolbar and the scrollable list use the same safe-area measurement.
     private func compactDay(_ size: CGSize) -> Bool {
-        route.page == .day && !nested && !data.isEmpty && size.width < size.height && size.height < 700
+        route.page == .day && !nested && !data.isEmpty
+            && (textSize.isAccessibilitySize || (size.width < size.height && size.height < 700))
     }
 
     @ViewBuilder func topBar(compactDay: Bool) -> some View {
@@ -509,7 +510,9 @@ struct FieldScreen: View {
                 }
                 if route.page == .job && !data.id.isEmpty && data.id == route.id { JobMenu(m: m) }
             } else if compactDay {
-                brandMark.padding(.leading, 10)
+                if !textSize.isAccessibilitySize || m.dayCheck == nil {
+                    brandMark.padding(.leading, 10)
+                }
                 dayTools(inToolbar: true)
             } else {
                 logo.padding(.leading, 10)

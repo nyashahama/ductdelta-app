@@ -151,13 +151,16 @@ private fun FieldModel.FieldScreen(window: IntSize) {
     val compact = window.width < with(LocalDensity.current) { 360.dp.roundToPx() }
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val bars = WindowInsets.systemBars
+    val usableHeight =
+        with(LocalDensity.current) {
+            (window.height - bars.getTop(this) - bars.getBottom(this)).toDp().value
+        }
+    val tightDay =
+        tabs && page == Page.DAY &&
+            tightDaySpacing(usableHeight, with(LocalDensity.current) { 35.sp.toDp().value })
     val inList =
-        tabs &&
-            !typing &&
-            with(LocalDensity.current) {
-                val available = window.height - bars.getTop(this) - bars.getBottom(this)
-                scrollDayShortcut(page, available.toDp().value, 17.sp.toDp().value)
-            }
+        tabs && !typing &&
+            scrollDayShortcut(page, usableHeight, with(LocalDensity.current) { 17.sp.toDp().value })
     val signIn =
         with(LocalDensity.current) {
             SignInInsets(
@@ -410,7 +413,12 @@ private fun FieldModel.FieldScreen(window: IntSize) {
                     .verticalScroll(scroll)
             ) {
                 if (scrollHeader) header()
-                val top = if (typing || page == Page.READING) 4.dp else 12.dp
+                val top =
+                    when {
+                        tightDay -> 2.dp
+                        typing || page == Page.READING -> 4.dp
+                        else -> 12.dp
+                    }
                 val bottom = meter?.bottom?.dp ?: 24.dp
                 val gap =
                     when {
@@ -522,7 +530,7 @@ private fun FieldModel.FieldScreen(window: IntSize) {
             } else if (report) ReportFooter(typing, brief, tight)
             else if (page == Page.START) StartFooter(brief, tight)
         }
-        if (tabs && !typing && !inList) DayDock()
+        if (tabs && !typing && !inList) DayDock(tight = tightDay)
     }
     if (writing != null) VisitNotePage(writing) { note = null }
 }

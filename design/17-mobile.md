@@ -315,7 +315,12 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   before a loss of connectivity so a new status cannot change how
   the list scrolls. On windows under 400 dp high abbreviate the weekday
   and month and trim padding around History and Choose job. Keep both
-  touch targets at least 48 dp tall. If the first card can fall below the
+  touch targets at least 48 dp tall. If the system bars leave too little
+  height, trim the space above the date and around the pinned action.
+  Keep the action at least 60 dp tall. On a 568 by
+  320 dp phone at 200% text, keep Your day, Choose job and Open profile
+  entirely above Continue visit with gestures or three buttons, including
+  when offline. If the first card can fall below the
   fold at that height, show the active site beside the app mark on Day.
   Use the same verified visit as Continue visit. Restore the wordmark when
   there is no active shortcut.
@@ -395,6 +400,15 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   the app mark, ahead of Search and Refresh. Give the active visit the
   extra row. Keep the full date available to screen readers when the
   displayed date needs to use an abbreviated month or omit the weekday.
+  On iPhone at accessibility text sizes, keep the date and a labelled
+  History icon beside Search and Refresh. While checking the saved list,
+  show Saved with a progress indicator in place of the mark and announce
+  Checking saved jobs. Keep the same header height when the date returns
+  so that a refresh with the same jobs leaves the active job in place.
+  If the complete title, job count and profile cannot share a line, move
+  the job picker below the title. Leave room to tap the active job above
+  Continue visit on a compact portrait phone. Scale the active site as a
+  heading at accessibility sizes and let long names wrap in full.
   Leave the existing active-site header on short landscape windows.
   Give the active work order and status a full line on Android, with the
   chevron beside the site. Keep the current step clear of Continue visit

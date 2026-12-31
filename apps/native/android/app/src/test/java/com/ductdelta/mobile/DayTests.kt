@@ -31,6 +31,18 @@ class DayTests {
     }
 
     @Test
+    fun daySpacingAccountsForTheGestureBarBelowTheVisit() {
+        // 568 × 320 dp at 200% text. Three buttons occupy the side. With
+        // gestures the 24 dp navigation bar is below the pinned action.
+        assertFalse(tightDaySpacing(296f, 50f))
+        assertTrue(tightDaySpacing(272f, 50f))
+        assertTrue(tightDaySpacing(283.5f, 35f))
+        assertFalse(tightDaySpacing(284f, 35f))
+        assertTrue(tightDaySpacing(284f, 50f))
+        assertFalse(tightDaySpacing(286f, 50f))
+    }
+
+    @Test
     fun dayHeaderScrollsBeforeAStopBecomesTallerThanTheList() {
         // Inside system bars. Keep the header fixed on the two 320 × 568 cases.
         assertFalse(scrollDayHeader(320f, 496f, 39f))
