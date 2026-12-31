@@ -3,6 +3,18 @@ import Foundation
 enum TakeEnd { case release, send, limit, cancel, interrupt }
 enum TakeResult { case review, submit, discard, interrupted }
 
+/// Anchor every tick to the start of the take. Adding a delay to each
+/// redraw can let the recorder's 60-second cutoff beat the review screen.
+struct VoiceTimer {
+    let start: ContinuousClock.Instant
+
+    func tick(at now: ContinuousClock.Instant) -> (elapsed: Int, next: ContinuousClock.Instant?) {
+        let elapsed = Int(start.duration(to: now).components.seconds)
+        guard elapsed < 59 else { return (59, nil) }
+        return (elapsed, start + .seconds(elapsed + 1))
+    }
+}
+
 /// A permission dialog can outlive the touch, screen or microphone request.
 final class VoiceGate {
     private var current: UUID?

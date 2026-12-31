@@ -482,7 +482,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 - Offer hands-free and held recording. Explain whether the take will be
   transcribed as a symptom, submitted as an answer or saved as a visit note.
   Slide-away, interruption and a cancelled permission request must discard
-  the attempt. Reaching the time limit offers a separate choice.
+  the attempt. At 59 seconds, let the technician review or discard
+  the recording. Measure elapsed time from the start of the take
+  so a delayed screen update cannot push that choice past the cutoff.
   Name temporary voice clips for their launch and take. When reopening,
   remove only abandoned native clips from previous launches. Never sweep
   saved evidence or the current recording. Protect the file on iPhone
@@ -877,7 +879,10 @@ src/app/
     stop action and Cancel into view together. Keep the button still
     during a hold. Never scroll on each timer tick.
     At the limit, show both the matching action and Discard before
-    sending anything. Leaving the step, backgrounding the app or an
+    sending anything. If review or a permission warning replaces Record
+    during a hold, releasing must leave that choice intact. After Discard
+    or Continue without voice, respond to the next tap on Record.
+    Leaving the step, backgrounding the app or an
     interruption stops recording without sending. When the app loses
     focus during a recording or the microphone stops, tell the technician
     beside the record button that no audio was sent. Offer another take
