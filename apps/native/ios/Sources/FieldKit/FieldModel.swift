@@ -117,7 +117,7 @@ final class FieldModel {
     var transferProgress = ""
     private var operation: Task<Void, Never>?
     var devices = DevicePrompt()
-    private var actionRetryUntil = 0
+    private var actionDelay: ActionDelay?
     private(set) var actionWait = 0
     var showLeaveIssue = false
     func stopTransfer() {
@@ -306,9 +306,11 @@ final class FieldModel {
             do { try await action() } catch is CancellationError { return } catch let issue as ServiceError {
                 if issue.retryAfter > 0 && [.start, .edit, .identify].contains(route.page) {
                     actionWait = issue.retryAfter
-                    actionRetryUntil = Int(Date().timeIntervalSince1970) + actionWait
+                    actionDelay = ActionDelay(seconds: actionWait, start: .now)
+                    error = CommonStrings.actionPaused
+                } else {
+                    error = issue.message
                 }
-                error = issue.message
             } catch is URLError { error = CommonStrings.connection } catch {
                 self.error = CommonStrings.actionFailed
             }
@@ -342,7 +344,7 @@ final class FieldModel {
         editFailure = ""
         editDeadline = nil
         actionWait = 0
-        actionRetryUntil = 0
+        actionDelay = nil
         devices = DevicePrompt()
         stopTransfer()
         preparing?.cancel()
@@ -574,7 +576,13 @@ final class FieldModel {
             revision += 1
         }
         if devices.wait > 0 { devices.tick() }
-        if actionWait > 0 { actionWait = max(0, actionRetryUntil - Int(Date().timeIntervalSince1970)) }
+        if let actionDelay {
+            actionWait = actionDelay.remaining(at: .now)
+            if actionWait == 0 {
+                self.actionDelay = nil
+                if error == CommonStrings.actionPaused { error = "" }
+            }
+        }
         retrySeconds = workspace.retryIn()
     }
 

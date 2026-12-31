@@ -307,6 +307,12 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   Android. Keep the countdown readable when the server asks the phone
   to wait. Reserve enough width for the entire countdown on Android so
   changing digits cannot move Cancel between rows.
+- For a server wait on starting a diagnosis, identifying a unit or
+  editing a report, count full elapsed seconds from the response.
+  Keep the remaining time on the action. Do not repeat the initial
+  duration in a warning that stays on screen as the time changes.
+  Clear the wait message at expiry without clearing a later error.
+  Require a new tap before retrying.
 - Submitting a manuals search dismisses the keyboard, including after clearing and
   retyping a query on Android 8. Move focus to the results heading after
   an explicit search. Leave focus in the field while typing for local matches.
