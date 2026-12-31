@@ -59,6 +59,7 @@ def timing(kind):
     logs = shell("logcat -d -s DraftTiming:I")
     writes = [int(n) for n in re.findall(r"write us=(\d+) saved=true", logs)]
     print("Local", kind, "saves", len(writes), "us", writes)
+    print("Local stages",kind, [s.split("persist stages ")[1] for s in logs.splitlines() if "persist stages " in s])
     assert writes and "saved=false" not in logs
     if kind == "paused":
         graphics = shell("dumpsys gfxinfo", package, "framestats")

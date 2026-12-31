@@ -308,12 +308,15 @@ class PrivateStorage(context: Context) : Storage {
 
     @Synchronized
     override fun write(key: String, bytes: ByteArray?) {
+        val start = System.nanoTime()
         val target = AtomicFile(file(key))
+        val located = System.nanoTime()
         if (bytes == null) return target.delete()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, secret)
         cipher.updateAAD(key.toByteArray())
         val encrypted = cipher.iv + cipher.doFinal(bytes)
+        val prepared = System.nanoTime()
         val stream = target.startWrite()
         try {
             stream.write(encrypted)
@@ -321,6 +324,10 @@ class PrivateStorage(context: Context) : Storage {
         } catch (error: Exception) {
             target.failWrite(stream)
             throw error
+        }
+        if (BuildConfig.DEBUG && key.endsWith("\nwork")) {
+            val elapsed = listOf(start, located, prepared, System.nanoTime()).zipWithNext { a,b -> (b-a)/1000 }
+            android.util.Log.i("DraftTiming", "persist stages $elapsed")
         }
     }
 
