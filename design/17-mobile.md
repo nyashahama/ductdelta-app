@@ -341,6 +341,12 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   the app mark, ahead of Search and Refresh. Give the active visit the
   extra row. Keep the full date available to screen readers when the
   displayed date needs to use an abbreviated month or omit the weekday.
+  On iPhone at accessibility text sizes, keep the date and a labelled
+  History icon beside Search and Refresh. While checking the saved list,
+  show Saved with a progress indicator and announce Checking saved jobs.
+  If the complete title, job count and profile cannot share a line, move
+  the job picker below the title. Leave room to tap the active job above
+  Continue visit on a compact portrait phone.
   Leave the existing active-site header on short landscape windows.
   Give the active work order and status a full line on Android, with the
   chevron beside the site. Keep the current step clear of Continue visit
