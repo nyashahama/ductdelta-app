@@ -13,10 +13,10 @@ overrides:
   # minimatch versions. test-exclude 6 still needs the old callback API.
   'babel-plugin-istanbul@6.1.1>test-exclude': 7.0.2
   'test-exclude@7.0.2>minimatch': 11.0.30
-  'test-exclude@7.0.2>glob': 14.0.6
-  '@jest/reporters@30.5.2>glob': 14.0.6
-  'jest-config@30.5.2>glob': 14.0.6
-  'jest-runtime@30.5.2>glob': 14.0.6
+  'test-exclude@7.0.2>glob': 15.0.19
+  '@jest/reporters@30.5.2>glob': 15.0.19
+  'jest-config@30.5.2>glob': 15.0.19
+  'jest-runtime@30.5.2>glob': 15.0.19
 
   # Keep Jest's DOM parser and its types on the same patched release.
   'jsdom@26.1.0>parse5': 8.1.1
