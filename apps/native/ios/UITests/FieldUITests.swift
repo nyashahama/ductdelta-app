@@ -269,10 +269,20 @@ final class FieldUITests: XCTestCase {
     }
 
     private func checkMicrophoneDenial(_ symptom: XCUIElement) {
-        tap("Record symptom")
-        // Go through the system prompt on a fresh simulator and only tap the denial.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let prompt = springboard.alerts.firstMatch
+        // A slow scroll can finish over another control. Neither lifting
+        // nor pausing there should count as a tap or ask for access.
+        let record = touchTarget("Record symptom")
+        let start = record.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = start.withOffset(CGVector(dx: 0, dy: 100))
+        XCTAssertTrue(app.frame.insetBy(dx: 10, dy: 30).contains(end.screenPoint))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.35)
+        XCTAssertFalse(prompt.waitForExistence(timeout: 2), "Scrolling requested microphone access")
+        XCTAssertTrue(record.exists)
+
+        // Go through the system prompt on a fresh simulator and only tap the denial.
+        tap("Record symptom")
         XCTAssertTrue(prompt.waitForExistence(timeout: 20))
         let message = ([prompt.label] + prompt.staticTexts.allElementsBoundByIndex.map(\.label))
             .joined(separator: " ").lowercased()
