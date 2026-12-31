@@ -1693,7 +1693,7 @@ assert not any(n.get("text") == fahrenheit_limits for n in corrected)
 assert find("4", action=True).get("bounds") == key_bounds
 find("Save reading",True)
 shot("05-reading")
-if int(shell("getprop ro.build.version.sdk").strip()) == 35:
+if int(shell("getprop ro.build.version.sdk").strip()) in (35, 37):
     online = compact_meter()
     check_control("disconnect", connected=False)
     shell("input keyevent 4")

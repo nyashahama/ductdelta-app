@@ -1,190 +1,146 @@
-"""Exercise a real emulator transport change with a loopback-only HTTPS endpoint."""
+"""Accumulate and replay 20 notes from a fresh preview on an ephemeral emulator."""
 from pathlib import Path
 import os
-import re
-import subprocess
 import threading
 
-from batch_fixture import HandoffLab
+from batch_fixture import QueueLab
 
 assert os.getenv("GITHUB_ACTIONS") == "true"
-assert re.fullmatch("emulator-[0-9]+", subprocess.check_output(["adb","get-serialno"]).decode().strip())
 prior = Path(__file__).with_name("note_recovery.py").read_text()
-setup = prior[:prior.index("def run():")]
-tunnel = 'adb("reverse", "tcp:8787", "tcp:8787")'
-assert setup.count(tunnel) == 1
-exec(compile(setup.replace(tunnel, ""), "note_recovery.py", "exec"))
-assert "1" in {shell("getprop "+k).strip() for k in ("ro.kernel.qemu", "ro.boot.qemu")}
-assert "8787" not in adb("reverse","--list").decode()
-shell("svc power stayon true")
-print("Transport check",system,flush=True)
+exec(compile(prior[:prior.index("def run():")], "note_recovery.py", "exec"))
+assert re.fullmatch("emulator-[0-9]+", adb("get-serialno").decode().strip())
+assert "1" in {shell("getprop " + k).strip() for k in ("ro.kernel.qemu", "ro.boot.qemu")}
+assert shell("wm density").strip().endswith("320")
 
 
-def describe(route, system_info):
-    link = re.search(r"\bdev ([A-Za-z0-9_.-]+)", route)
-    interface = link[1] if link else ""
-    active = re.search(r"Active default network:\s*(\S+)", system_info, re.I)
-    key = active[1] if active else "unknown"
-    lines = [line for line in system_info.splitlines()
-             if "NetworkAgentInfo" in line and key.isdigit()
-             and re.search(r"\b"+key+r"\b",line)]
-    def transports(line):
-        found = re.search(r"Transports:\s*(.*?)\s+Capabilities:", line)
-        return set(re.findall("[A-Z_]+",found[1])) if found else set()
-    tags = sorted(set().union(*(transports(line) for line in lines)))
-    if not interface and key.lower() in {"none", "null", "-1"}:
-        mode = "none"
-    elif interface and tags == ["WIFI"]:
-        mode = "wifi"
-    elif interface and tags == ["CELLULAR"]:
-        mode = "cell"
+def capture(name):
+    shot(name)
+    tree = screen()
+    ET.ElementTree(tree).write(out / (name + ".xml"), encoding="utf-8")
+    return list(tree.iter("node"))
+
+
+def boot_id():
+    value = shell("cat /proc/sys/kernel/random/boot_id 2>/dev/null || true").strip()
+    if re.fullmatch("[a-f0-9-]{36}", value):
+        return value
+    return shell("settings get global boot_count").strip()
+
+
+def reboot_trial():
+    before = boot_id()
+    assert before and before != "null"
+    verify_process(shell("pidof",package).strip())
+    shell("am force-stop", package)
+    assert not shell("pidof " + package + " || true").strip()
+    adb("reboot")
+    time.sleep(5)
+    subprocess.run(["adb","wait-for-device"], timeout=220, check=True)
+    for _ in range(240):
+        try:
+            if shell("getprop sys.boot_completed").strip() == "1" and boot_id() != before:
+                break
+        except subprocess.CalledProcessError:
+            pass
+        time.sleep(1)
     else:
-        mode = "other"
-    return dict(mode=mode, device=interface, network=key, transports=tags,
-                validated=any("VALIDATED" in line for line in lines))
+        raise AssertionError("Emulator did not complete a new boot")
+    adb("reverse","tcp:8787","tcp:8787")
+    shell("input keyevent KEYCODE_WAKEUP")
+    shell("wm dismiss-keyguard")
+    # Android 11 discards the WindowManager override at reboot.
+    print("After boot", shell("wm size").strip(), shell("wm density").strip())
+    shell("wm size 720x1280")
+    shell("wm density 320")
+    shell("settings put secure show_ime_with_hard_keyboard 1")
+    time.sleep(5)
+    assert shell("wm density").strip().endswith("320")
+    assert shell("wm size").strip().endswith("720x1280")
+    print("Verified reboot", system, flush=True)
 
 
-def connection():
-    route = shell("ip route get 10.0.2.2 2>/dev/null || true")
-    return describe(route, shell("dumpsys connectivity"))
+def open_after_boot(tag):
+    # The system can recreate the first Activity during boot. Record
+    # every draw for this launch. The ordinary cold starts before and
+    # after this round still require a single unambiguous ready time.
+    shell("am force-stop", package)
+    started = shell("am start -W -n", activity)
+    assert "Status: ok" in started and "LaunchState: COLD" in started, started
+    find("Your day")
+    find("Civic Center", action=True)
+    pid = shell("pidof", package).strip()
+    assert pid.isdigit()
+    raw = shell("logcat", "-d", "-b", "main", "-v", "raw", "--pid=" + pid, "-s", "DuctDeltaStart:I")
+    clocks = [int(s.strip().split("=")[1])for s in raw.splitlines()if s.startswith("ready-ms=")]
+    assert clocks and min(clocks)>0
+    print(tag, "first app launch after reboot", clocks)
+    (out / (tag+"-after-boot.txt")).write_text(started + raw)
 
 
-def wait_route(target):
-    previous = None
-    for _ in range(50):
-        row = connection()
-        if row != previous:
-            print("Route",target,row)
-            previous = row
-        if row["mode"] == target:
-            return row
-        time.sleep(1)
-    raise AssertionError((target,previous))
-
-
-def airplane(on):
-    shell("cmd connectivity airplane-mode", "enable" if on else "disable")
-    if on:
-        shell("svc wifi disable")
-    for _ in range(15):
-        if shell("settings get global airplane_mode_on").strip() == str(int(on)):
-            return
-        time.sleep(1)
-    raise AssertionError("Airplane mode did not change")
-
-
-def reconnect(target):
-    # Allow only one radio so a delayed Wi-Fi association cannot race mobile.
-    shell("svc data", "disable" if target=="wifi" else "enable")
-    shell("svc wifi disable")
-    start_at = time.monotonic()
-    airplane(False)
-    if target == "wifi":
-        shell("svc wifi enable")
-    return start_at, wait_route(target)
-
-
-def save(text):
+def enter(text, index):
     tap("Note")
     find("Close note")
     wait_keyboard(True)
     shell("input text",text)
-    visible = find("Save note",action=True,snapshot=True)
-    field, = [n for n in visible if n.get("class") == "android.widget.EditText"]
-    assert field.get("text") == text
-    tap_node(next(n for n in visible if "Save note" in (n.get("text"), n.get("content-desc"))))
+    save = find("Save note",action=True,snapshot=True)
+    field, = [n for n in save if n.get("class") == "android.widget.EditText"]
+    assert field.get("text") == text, field.attrib
+    tap_node(next(n for n in save if "Save note" in (n.get("text"), n.get("content-desc"))))
+    banner = "Offline · " + str(index) + " waiting"
+    find(banner)
+    print("Queued", index, text, banner, flush=True)
 
 
-def names(tree):
-    nodes = app_nodes(tree.iter("node"))
-    return [label for n in nodes for label in (n.get("text"), n.get("content-desc")) if label]
-
-
-def capture(tag):
-    xml = screen()
-    (out/(tag+".xml")).write_bytes(ET.tostring(xml))
-    shot(tag)
-    return names(xml)
-
-
-def confirm(lab, text):
-    for _ in range(180):
-        with lab.lock:
-            assert not lab.failures,lab.failures
-            matches = [a for a in lab.attempts if a["text"]==text and not a["held"]]
-        if matches:
-            return matches[0]
-        time.sleep(.5)
-    raise AssertionError(("No receipt", text))
-
-
-def handoff(lab, pid, n, before, after, inflight):
-    original = wait_route(before)
-    text = lab.expected[n]
-    lab.hold = text if inflight else None
-    lab.drop.clear()
-    lab.waiting.clear()
-    assert len(lab.attempts) >= n
-    if inflight:
-        save(text)
-        assert lab.waiting.wait(18)
-    airplane(True)
-    try:
-        wait_route("none")
-        assert shell("settings get global airplane_mode_on").strip()=="1"
-        offline = time.monotonic()
-    finally:
-        lab.drop.set()
-    if not inflight:
-        save(text)
-    banner = "Offline · 1 waiting"
-    find(banner, attempts=35)
-    tag = str(n)+"-"+before
-    assert banner in capture(tag+"-offline")
-    polls = 0
-    while True:
-        assert connection()["mode"] == "none"
-        assert not any(a["text"]==text and not a["held"] for a in lab.attempts)
-        polls += 1
-        if time.monotonic()-offline >= 60:
-            break
-        time.sleep(4)
-    verify_process(pid)
-    downtime = time.monotonic()-offline
-    started, restored = reconnect(after)
-    receipt = confirm(lab, text)
-    assert receipt["when"]>=started
-    sent = receipt["when"]-started
+def round_trip(lab, tag, lose):
+    terms = [tag + str(i).zfill(2) for i in range(1,21)]
+    cold_day(tag+"-online")
+    tap("Continue visit", True)
     find("Diagnosis")
-    for _ in range(24):
-        labels = names(screen())
-        if "Diagnosis" in labels and not any("waiting" in t.lower() or t.startswith("Offline") for t in labels):
-            break
-        time.sleep(.4)
-    else:
-        raise AssertionError(("Still waiting",labels[:24]))
-    active = wait_route(after)
-    assert active["network"]!=original["network"] or active["device"]!=original["device"]
-    capture(tag+"-confirmed")
-    with lab.lock:
-        accepted = lab.log[lab.initial_size:]
-        assert len(accepted)==n+1==len(lab.batch)==len(lab.active_keys)
-        assert [x["payload"]["text"] for x in accepted]==lab.expected[:n+1]
-        transfers = [a for a in lab.attempts if a["text"]==text]
-        assert transfers[0]["held"] == inflight and not receipt["held"]
-        assert receipt["replayed"] == inflight
-        if inflight:
-            assert transfers[0]["socket"]!=receipt["socket"]
+    pid = shell("pidof", package).strip()
+    lab.begin(terms, lose)
+    for index, text in enumerate(terms,1):
+        enter(text,index)
+        assert len(lab.log) == lab.start_count
+        verify_process(pid)
+        if index in (1,20):
+            capture(tag+f"-queued-{index:02}")
+    reboot_trial()
+    assert lab.offline
+    open_after_boot(tag)
+    banner = "Offline · 20 waiting"
+    find(banner)
+    capture(tag+"-restored")
+    tap("Profile")
+    find("SYNC",True,True)
+    find(banner)
+    capture(tag+"-profile")
+    tap("SYNC",True)
+    find("20 waiting")
+    find("Sync now",action=True)
+    find(terms[0])
+    capture(tag+"-review")
+    assert len(lab.log)==lab.start_count and lab.offline_poll.wait(timeout=15)
+    pid = shell("pidof", package).strip()
+    sync = find("Sync now",action=True)
+    released = lab.reconnect()
+    tap_node(sync)
+    shown = find("All changes sent", snapshot=True, attempts=42)
+    complete = time.monotonic()
+    record = lab.verify()
+    record.update(confirmed=round(complete-released,3), rebooted=True)
+    print("Result",system,tag,record,flush=True)
+    (out/"queue.json").write_text(json.dumps(dict(api=system, rows=lab.history),indent=2))
+    assert not any("waiting" in n.get("text","").lower() for n in shown)
+    capture(tag+"-sent")
     verify_process(pid)
-    row = dict(before=original,after=active,interrupted=inflight,seconds_offline=round(downtime,2),
-               polls=polls,accepted_after=round(sent,3),receipts=len(accepted),requests=transfers)
-    lab.history.append(row)
-    print("Handoff", row, flush=True)
-    (out/"handoffs.json").write_text(json.dumps(dict(api=system,reused=lab.reused,rows=lab.history)))
+    cold_day(tag+"-confirmed")
+    check=find("Your day",snapshot=True)
+    assert not any("waiting" in n.get("text","").lower() for n in check)
+    assert len(lab.log)==lab.start_count+20 and not lab.failures
+    return record
 
 
 def trial(lab):
-    reconnect("wifi")
     start()
     find("Send code")
     type_field("alex@example.test")
@@ -193,40 +149,23 @@ def trial(lab):
     tap("android.widget.EditText", True)
     shell("input text","123456")
     find("Your day")
-    tap("Continue visit", True)
-    find("Diagnosis")
-    pid = shell("pidof",package).strip()
-    save(lab.expected[0])
-    confirm(lab,lab.expected[0])
-    find("Diagnosis")
-    print("Baseline",len(lab.attempts),lab.reused)
-    for i,(src,dst,held) in enumerate([
-        ("wifi","cell",False), ("cell","wifi",True),
-        ("wifi","cell",True), ("cell","wifi",False)
-    ], 1):
-        handoff(lab,pid,i,src,dst,held)
-    tap("Back")
-    find("Your day")
-    tap("Profile")
-    tap("SYNC",True)
-    find("All changes sent")
-    capture("05-sent")
-    assert not lab.failures and len(lab.batch)==5
-    assert sum(a["held"] for a in lab.attempts)==2
-    assert lab.reused>0
-    verify_process(pid)
-    print("Verified both directions with queued and interrupted notes",system)
+    find("Continue visit",True,True)
+    records = [round_trip(lab,"Normal",False),round_trip(lab,"Resent",True)]
+    assert all(r["accepted"] <= 10 for r in records), records
+    print("40 notes persisted across two reboots and sent in order", system, flush=True)
 
 
-identity=Path(os.environ["RUNNER_TEMP"])/"handoff"
-with HandoffLab(identity) as server:
+with QueueLab(8787) as server:
     threading.Thread(target=server.serve_forever,daemon=True).start()
     try:
         trial(server)
     except Exception:
-        print("Failure state",server.failures,len(server.attempts),connection())
-        print("Labels",capture("handoff-failed")[:18])
+        print("Lab state",server.offline,server.failures,len(server.log)-server.initial_size,getattr(server,"attempts",None))
+        try:
+            nodes=capture("batch-failed")
+            print("Final labels",[n.get("text") for n in app_nodes(nodes) if n.get("text")][:27])
+        except Exception as exc:
+            print("Could not capture the interrupted test",repr(exc))
         raise
     finally:
-        server.drop.set()
         server.shutdown()
