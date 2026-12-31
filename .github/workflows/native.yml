@@ -2,7 +2,7 @@ name: Native mobile
 on:
   workflow_dispatch:
   push:
-    branches: [v2/native-mobile, rewrite, main]
+    branches: [main]
     paths: ['apps/native/**', 'cmd/server/native_live_test.go', '.github/workflows/native.yml']
   pull_request:
     paths: ['apps/native/**', 'cmd/server/native_live_test.go', '.github/workflows/native.yml']

@@ -69,4 +69,4 @@ Put every variable in `.env.example` with a comment and no value. Real values go
 4. Scaffold the tree in [repo-layout.md](repo-layout.md): `go.mod`, empty packages,
    `cmd/*/main.go`, `justfile`, `sqlc.yaml`, `.golangci.yml`, `.env.example`,
    `scripts/dev-db.sh`, CI workflow.
-5. Turn on branch protection for `main` and `rewrite` (PR required, CI must pass).
+5. Turn on branch protection for `main` (PR required, CI must pass).

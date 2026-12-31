@@ -1,11 +1,11 @@
 # DuctDelta engineering
 
-- Read [the design](design/README.md) before changing behaviour. It is the product
-  contract: use cases in `design/02-use-cases.md`, rules in `design/07-rules.md`,
-  interfaces in `design/08-interfaces.md`. Change the design in the same pull request
-  when behaviour changes.
-- v2 work happens on `v2/<topic>` branches merged into `rewrite`. `rewrite` merges
-  into `main` only when v2 is complete. Keep pull requests small (one thing, about
+- Start with the [active contracts](design/README.md#active-contracts).
+  Update affected contracts in the same pull request as the implementation.
+  Consult background chapters for context and update them when the change
+  invalidates a documented decision or procedure.
+- Branch from `main` as `v2/<topic>` and open a pull request back to `main`.
+  Keep pull requests small (one thing, about
   400 changed lines excluding generated code) and commit each coherent increment
   with a plain, meaningful message.
 - Go: follow [Effective Go](https://go.dev/doc/effective_go) and the

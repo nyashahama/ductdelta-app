@@ -12,7 +12,7 @@ on:
       - .github/workflows/schema.yml
       - scripts/install-postgres-ci.sh
   push:
-    branches: [main, rewrite]
+    branches: [main]
 
 permissions:
   contents: read

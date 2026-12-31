@@ -121,7 +121,7 @@ testkit: imported only from _test.go files and cmd/bench
   like code.
 - The native apps keep navigation in `FieldModel`. Pair contract changes and
   tests across Swift and Kotlin.
-- Branches: `v2/<topic>` off `rewrite`.
+- Branches: `v2/<topic>` off `main`.
 
 ## Commands (justfile)
 
@@ -138,6 +138,7 @@ just native-ios-ui       XCUITest on a disposable simulator
 just native-android-ui   Android walkthrough on a disposable emulator
 just site                Astro marketing site dev server (apps/site)
 just site-check          marketing site tests and production build
+just site-privacy-check  verify the public privacy notice for native releases
 just seed                load synthetic data
 just loadtest            k6 against staging
 just restore-drill       scripts/restore-drill.sh

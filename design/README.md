@@ -8,33 +8,24 @@ separate the work and service check from any later callback decision.
 See the [field pilot guide](../ops/field-pilot.md) for the file exchange
 and acceptance checks.
 
-## Status
+## Active contracts
 
-**Design v2.6 covers the M1–M13 implementation contract.**
-The export API includes the SHA-256 of the compressed archive. Final offboarding
-requires a verified handoff or the owner’s documented decision to decline.
-Offline diagnostic replay saves the batch before generating the next card.
-Uploaded photos and audio can finish verification after an offline client disconnects.
-An accepted voice transcription can also finish and generate the next diagnostic card after disconnection.
-The mobile contract covers field work through sign-out, including private offline
-records, repair drafts and recovery when an unclaimed upload expires.
+Use these four sources of truth when reviewing a change. Update only the
+contracts it affects in the same pull request as the implementation.
 
-Everything below is the agreed, zero-ambiguity contract that implementation builds on
-without guesswork. Code that disagrees with the design is a bug in one of them; fix
-whichever is wrong, in the same pull request.
+| If the change affects | Check or update |
+|---|---|
+| HTTP routes, payloads or responses | [openapi.yaml](openapi.yaml) |
+| PostgreSQL tables, constraints or access policies | [schema.sql](schema.sql), generated from migrations |
+| Product behaviour, safety limits or recovery | [07-rules.md](07-rules.md) |
+| Package boundaries, dependencies or development commands | [repo-layout.md](repo-layout.md) |
 
-*v2.0 build-ready expansion:* adds implementation-level contracts for every package in
-[repo-layout.md](repo-layout.md) — [14-domain.md](14-domain.md) (ID types, unit algebra,
-physical bounds, verbatim 5-category safety matrix, bypass rules, FSM summary format),
-expanded [brain.md](brain.md) (exact tool & structured-output schemas, loop caps,
-prompt-cache breakpoints, search regex/RRF math, labeller SQL, 10-case eval matrix),
-[15-jobs.md](15-jobs.md) (all 17 River jobs, queues, concurrency, unique keys, PDFium/EXIF
-pipelines, CSV import, streaming export archive, email templates), [16-web.md](16-web.md)
-(middleware stack, CSP, proxy IP, rate limits, `/app/*` and `/admin/*` route maps),
-[17-mobile.md](17-mobile.md) (on-device SQLite DDL, 250 MB cache cap, sync state machine,
-sunlight ≥ 7:1 tokens), and [18-runtime.md](18-runtime.md) (env catalog, PG pool budget,
-single-connection `LISTEN` multiplexer, `cmd/admin` CLI, Dockerfile, k6 load tests, OEM
-seed catalogue).
+The other chapters and supporting notes explain use cases, decisions and
+implementation details. Read the relevant ones for context. Update them
+when a decision or procedure changes. There is no chapter-by-chapter
+review requirement for routine changes.
+
+### Verification
 
 Machine-checked parts:
 
@@ -42,6 +33,8 @@ Machine-checked parts:
 |---|---|
 | [schema.sql](schema.sql) | Regenerated from the migrations and applied to disposable PostgreSQL 18 with pgvector. [schema_test.sql](schema_test.sql) checks the resulting database (`design/tools/check-schema.sh`, CI workflow `schema`) |
 | [openapi.yaml](openapi.yaml) | Linted with Redocly (`design/tools/redocly.yaml`, CI workflow `schema`) |
+
+## Background and planning
 
 ### Open inputs (need the real world, not more design)
 
@@ -58,13 +51,9 @@ These do not block implementation of M1–M7; each has an owner and a slot in th
 
 ### Changing the design
 
-- Any behaviour change updates the relevant doc (and `schema.sql` / `openapi.yaml` /
-  `12-events.md` if affected) in the same pull request as the code.
 - Expensive-to-reverse choices get a new decision record in 05 §Decision records.
 - Update `internal/store/migrations` to change the application schema. Run
   `design/tools/generate-schema.sh` to regenerate `schema.sql`.
-- The design version in this section is bumped on any change to scope (01), use cases
-  (02) or the contracts (schema, API, events).
 
 ## Documents
 
@@ -92,6 +81,7 @@ These do not block implementation of M1–M7; each has an owner and a slot in th
 | — | [schema_test.sql](schema_test.sql) | Assertions about the schema, run as the runtime role |
 | — | [openapi.yaml](openapi.yaml) | The complete HTTP API contract (OpenAPI 3.1) |
 | — | [brain.md](brain.md) | Manual ingestion, retrieval, the diagnostic engine, evals |
+| — | [mobile-studio.md](mobile-studio.md) | Prototype screen index for design review |
 | — | [repo-layout.md](repo-layout.md) | Folder and file structure, naming, dependency rules, commands |
 | — | [setup.md](setup.md) | Accounts, tools, data to gather, repo housekeeping |
 
@@ -118,8 +108,7 @@ These do not block implementation of M1–M7; each has an owner and a slot in th
 
 ## Branching
 
-- `rewrite` is the v2 integration branch. It merges into `main` only when v2 is complete.
-- Work happens on `v2/<topic>` branches cut from `rewrite` and merged back by pull request.
+Branch from `main` as `v2/<topic>` and open a pull request back to `main`.
 
 ## Glossary
 
