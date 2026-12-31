@@ -774,11 +774,23 @@ final class FieldUITests: XCTestCase {
         if suffix == "at filter" {
             capture("45-typing-report")
             tap("dismiss-keyboard")
+            let work = app.descendants(matching: .any).matching(identifier: "action").firstMatch
+            let label = "Work performed · Customer update"
+            focus(reveal(work), label)
+            XCTAssertEqual(work.label, label)
+            XCTAssertTrue(app.staticTexts[label].firstMatch.isHittable)
+            XCTAssertTrue(save.isHittable)
+            tap("dismiss-keyboard")
             tap("Cancel")
             let discard = app.alerts["Discard report edits?"]
             XCTAssertTrue(discard.waitForExistence(timeout: 10))
             discard.buttons["Keep editing"].tap()
             XCTAssertTrue(save.isHittable)
+            let cancel = app.buttons["Cancel"].firstMatch
+            XCTAssertTrue(cancel.isHittable)
+            XCTAssertEqual(cancel.frame.height, save.frame.height, accuracy: 1)
+            let gap = max(save.frame.minX - cancel.frame.maxX, save.frame.minY - cancel.frame.maxY)
+            XCTAssertGreaterThanOrEqual(gap, 7.5)
             capture("46-report-actions")
         }
         // The second edit opens the confirmation while the field is focused.

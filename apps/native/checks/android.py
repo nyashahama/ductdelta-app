@@ -1390,6 +1390,28 @@ def form_action(action, value):
     return target
 
 
+def check_report_actions():
+    nodes = find("Cancel", action=True, snapshot=True)
+    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1]) / 160
+
+    def target(label):
+        button, = [node for node in nodes if node.get("clickable") == "true"
+                   and any(child.get("text") == label for child in node.iter("node"))]
+        assert button.get("enabled") == "true"
+        text, = [child for child in button.iter("node") if child.get("text") == label]
+        left, top, right, bottom = map(int, re.findall(r"-?\d+", button.get("bounds")))
+        _, start, _, end = map(int, re.findall(r"-?\d+", text.get("bounds")))
+        assert min(right - left, bottom - top) >= 48 * density - 1
+        # Even at 200% a single line fits in 41 dp. Check the text as
+        # well as the button so a lone letter on line two fails this test.
+        assert top <= start < end <= bottom and end - start <= 41 * density, (label, start, end)
+        return left, top, right, bottom
+
+    cancel, save = target("Cancel"), target("Save edits")
+    assert cancel[3] - cancel[1] == save[3] - save[1], (cancel, save)
+    assert max(save[0] - cancel[2], save[1] - cancel[3]) >= 8 * density - 1, (cancel, save)
+
+
 def save_report_edit(suffix):
     tap("Edit report",True)
     find("Confirmed cause",True)
@@ -1415,10 +1437,21 @@ def save_report_edit(suffix):
             shot("45-typing-report")
             shell("input keyevent KEYCODE_BACK")
             wait_keyboard(False)
+            tap("input-action",True)
+            form_action("Save edits", "Replaced the return air filter.")
+            full = "Work performed · Customer update"
+            field = find("input-action",action=True)
+            assert field.get("focused") == "true"
+            assert full in [node.get("content-desc") for node in field.iter("node")]
+            cue = find("Customer update",contains=True)
+            assert cue.get("text") == ("Customer update" if compact else full)
+            shell("input keyevent KEYCODE_BACK")
+            wait_keyboard(False)
             tap("Cancel")
             find("Discard report edits?")
             tap("Keep editing")
             find("Save edits",action=True)
+            check_report_actions()
             shot("46-report-actions")
             tap("Save edits")
         else:
