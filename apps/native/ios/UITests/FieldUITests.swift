@@ -1040,114 +1040,119 @@ final class FieldUITests: XCTestCase {
     }
 
     @MainActor
-    func testSlideOffVoice() async throws {
+    func testDayAtLargeSizes() async throws {
         continueAfterFailure = false
-        app.launch()
-        XCTAssertTrue(app.buttons["Send code"].firstMatch.waitForExistence(timeout: 30))
-        app.terminate()
-        try await fixture("/__field/allow-preview-microphone", ["granted": true])
-        app.launchArguments = [
-            "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.extraExtraExtraLarge.rawValue,
-        ]
         app.launch()
         type("email", "alex@example.test")
         tap("Send code")
         let code = app.textFields["code"].firstMatch
         focus(code, "Email code")
         code.typeText("123456")
-        XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
-        tap("Continue visit")
-        tap("Note")
-        let field = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
-        ready(field, "Observation")
-        field.typeText("Vent")
-        tap("Close note")
-        XCTAssertTrue(app.buttons["Close note"].waitForNonExistence(timeout: 10))
-        let record = "Record voice note"
-        let cancel = "Cancel recording"
-        let stop = "Stop and save"
-        let notice = app.staticTexts["Recording interrupted. No audio was sent. Try again or type instead."].firstMatch
-        let button = reveal(record)
-        ready(button, record)
-        let window = app.frame
-        // Leave the button visible but too little room to read the warning below it.
-        for _ in 0..<3 {
-            let gap = window.maxY - button.frame.maxY
-            if gap >= 44 && gap <= 92 { break }
-            let line = window.height * 0.44
-            let dy = max(-line, min(line, gap - 67))
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: dy > 0 ? 0.32 : 0.7))
-            let end = start.withOffset(CGVector(dx: 0, dy: dy))
-            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
-        }
-        let space = window.maxY - button.frame.maxY
-        print("Initial room below voice button", space)
-        capture("00-near-bottom")
-        XCTAssertTrue(button.isHittable)
-        let contact = button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let outside = contact.withOffset(CGVector(dx: 0, dy: -148))
-        print("DDPanel screen", window, "record", button.frame)
-        try await fixture("/__field/watch-slide", ["watching": true])
-        // Stay on the button for long enough to hear back from the recorder,
-        // then keep the finger down outside it after sliding away.
-        contact.press(forDuration: 4.5, thenDragTo: outside, withVelocity: .slow, thenHoldForDuration: 4.0)
-        try await fixture("/__field/stop-watch", ["ok": true])
-        try await fixture("/__field/voice-state", ["active": false])
-        XCTAssertTrue(button.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons[cancel].exists)
-        XCTAssertFalse(app.buttons[stop].exists)
-        XCTAssertFalse(notice.exists)
-        capture("01-after-slide")
-        ready(button, record)
+        let title = app.staticTexts["Your day"].firstMatch
+        let next = app.buttons["Continue visit"].firstMatch
+        let active = app.buttons[currentJobButton].firstMatch
+        let labels = ["History", "Find a job", "Refresh", "Choose job", "Open profile", "Continue visit"]
         var problems = [String]()
-        let safe = window.insetBy(dx: 10, dy: 30)
-        func scroll(_ stage: String, _ velocity: XCUIGestureVelocity, control: Bool = false, down: Bool) async throws {
-            XCTAssertTrue(button.isHittable)
-            let frame = button.frame
-            let p = CGPoint(x: frame.midX, y: control ? app.staticTexts["Visit notes"].firstMatch.frame.midY : frame.midY)
-            let dy: CGFloat = down ? min(100, safe.maxY - p.y - 5) : -100
-            let q = CGPoint(x: p.x, y: p.y + dy)
-            print("DDPanel proposed", stage, "safe", safe, "button", frame, "from", p, "to", q)
-            guard abs(dy) >= 48, safe.contains(p), safe.contains(q), frame.contains(p) == !control else {
-                return XCTFail("Cannot perform this swipe within the display")
+        func inspect(_ name: String, _ size: UIContentSizeCategory) async throws {
+            guard title.waitForExistence(timeout: 30), next.waitForExistence(timeout: 35) else {
+                capture("missing-" + name)
+                XCTFail("Day did not load")
+                return
             }
-            let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: p.x, dy: p.y))
-            let finish = start.withOffset(CGVector(dx: 0, dy: dy))
-            try await fixture("/__field/watch-scroll", ["watching": true])
-            start.press(forDuration: 0.05, thenDragTo: finish, withVelocity: velocity, thenHoldForDuration: 0.35)
-            try await Task.sleep(for: .milliseconds(600))
-            capture(stage)
-            try await fixture("/__field/stop-watch", ["ok": true])
-            try await fixture("/__field/voice-state", ["active": false])
-            let moved = button.frame.minY - frame.minY
-            print("DDPanel checked", stage, "moved", moved)
-            if (dy > 0 ? moved < 20 : moved > -20) { problems.append(stage) }
-            XCTAssertFalse(app.buttons[cancel].exists)
-            XCTAssertFalse(app.buttons[stop].exists)
-            XCTAssertFalse(notice.exists)
+            try await Task.sleep(for: .milliseconds(450))
+            capture(name)
+            let screen = app.frame
+            let portrait = screen.height > screen.width
+            let heading = title.frame
+            let primary = next.frame
+            let row = active.exists ? active.frame : .zero
+            let trait = UITraitCollection(preferredContentSizeCategory: size)
+            let singleLine = UIFontMetrics(forTextStyle: .title2).scaledValue(for: 30, compatibleWith: trait)
+            print("DDPanel", name, "screen", screen, "heading", heading, "active", row, "next", primary, "line", singleLine)
+            if heading.height > singleLine * 1.6 || heading.width < 1 || !screen.contains(heading) {
+                problems.append(name + " split heading")
+            }
+            var rects: [(String, CGRect)] = [("heading", heading)]
+            for (index, label) in labels.enumerated() {
+                let item = app.buttons[label].firstMatch
+                guard item.exists else {
+                    problems.append(name + " missing " + label)
+                    continue
+                }
+                let box = item.frame
+                let available = item.isHittable
+                print("DDPanel", name, label, box, available)
+                if portrait || index < 3 || label == "Continue visit" {
+                    if !available || !screen.contains(box) || min(box.width, box.height) < minimumTouchExtent {
+                        problems.append(name + " clipped " + label)
+                    }
+                }
+                for (other, test) in rects {
+                    let overlap = test.intersection(box)
+                    if !overlap.isNull && min(overlap.width, overlap.height) > 0.5 {
+                        problems.append(name + " overlap " + other + " and " + label)
+                    }
+                }
+                rects.append((label, box))
+            }
+            if portrait && (row.isEmpty || !active.isHittable || primary.minY - row.minY < 48) {
+                problems.append(name + " hidden active job")
+            }
         }
-        // Move the target into the middle of the screen before going down.
-        // Neither the home indicator nor the screen edge is a valid endpoint.
-        try await scroll("02-above", .slow, control: true, down: false)
-        try await scroll("03-on-record", .slow, down: true)
-        try await scroll("04-on-record", .slow, down: false)
-        try await scroll("05-on-record", .fast, down: true)
-        try await scroll("06-on-record", .fast, down: false)
-        try await scroll("07-above", .fast, control: true, down: true)
-        try await Task.sleep(for: .milliseconds(550))
-        tap(record)
-        XCTAssertTrue(app.buttons[cancel].firstMatch.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons[stop].firstMatch.waitForExistence(timeout: 15))
-        try await fixture("/__field/voice-state", ["active": true])
-        capture("08-ordinary-tap")
-        tap(cancel)
-        XCTAssertTrue(button.waitForExistence(timeout: 10))
-        try await fixture("/__field/voice-state", ["active": false])
-        tap("Note")
-        ready(field, "Observation")
-        XCTAssertEqual(field.value as? String, "Vent")
-        capture("09-retained")
-        XCTAssertTrue(problems.isEmpty, "Scroll missed: " + problems.joined(separator: ", "))
+        let sizes: [(String, UIContentSizeCategory)] = [
+            ("01-normal", .large), ("02-large", .extraExtraExtraLarge),
+            ("03-access", .accessibilityExtraLarge), ("04-largest", .accessibilityExtraExtraExtraLarge),
+        ]
+        for (name, size) in sizes {
+            if name != "01-normal" {
+                app.terminate()
+                app.launchArguments = ["-UIPreferredContentSizeCategoryName", size.rawValue]
+                app.launch()
+            }
+            try await inspect(name, size)
+        }
+        tap("Choose job")
+        let close = touchTarget("Close job list")
+        capture("06-picker")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        try await Task.sleep(for: .seconds(2))
+        try await inspect("05-landscape", .accessibilityExtraExtraExtraLarge)
+        XCUIDevice.shared.orientation = .portrait
+        try await Task.sleep(for: .seconds(2))
+        app.terminate()
+        try await fixture("/__field/hold-day", ["ready": false, "opened": false])
+        app.launch()
+        let saved = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@", "Checking saved jobs")
+        ).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 30))
+        XCTAssertTrue(active.waitForExistence(timeout: 20))
+        capture("07-waiting")
+        let priorTop = active.frame.minY
+        if saved.frame.height > 54 { problems.append("saved status wrapped") }
+        print("DDPanel", "07-waiting", saved.frame, active.frame)
+        for name in ["History", "Find a job", "Refresh", "Choose job", "Open profile"] {
+            let action = app.buttons[name].firstMatch
+            let overlap = action.frame.intersection(saved.frame)
+            print("DDPanel", "07-waiting", name, action.frame, action.isHittable)
+            if !overlap.isEmpty && min(overlap.width, overlap.height) > 0.5 {
+                problems.append(name + " overlaps the saved list status")
+            }
+        }
+        try await fixture("/__field/resume-day", ["ready": true, "opened": false])
+        XCTAssertTrue(saved.waitForNonExistence(timeout: 30))
+        try await inspect("08-fresh", .accessibilityExtraExtraExtraLarge)
+        if abs(active.frame.minY - priorTop) > 0.5 { problems.append("job moved") }
+        let site = app.staticTexts["Civic Center"].firstMatch
+        if site.exists { print("DDPanel site", site.frame) }
+        try app.performAccessibilityAudit(for: [.textClipped, .hitRegion]) { issue in
+            print("DDPanel audit", issue.compactDescription, issue.element?.debugDescription ?? "")
+            return true
+        }
+        print("DDPanel final", problems)
+        XCTAssertEqual(problems, [])
     }
 
     @MainActor

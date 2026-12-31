@@ -518,7 +518,9 @@ struct FieldScreen: View {
                 }
                 if route.page == .job && !data.id.isEmpty && data.id == route.id { JobMenu(m: m) }
             } else if compactDay {
-                brandMark.padding(.leading, 10)
+                if !textSize.isAccessibilitySize || m.dayCheck == nil {
+                    brandMark.padding(.leading, 10)
+                }
                 dayTools(inToolbar: true)
             } else {
                 logo.padding(.leading, 10)
