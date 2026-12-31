@@ -508,10 +508,15 @@ def check_saved_pages():
 
 
 def check_meter_targets(nodes, status=None):
-    # Both display profiles below use 320 dpi, two pixels per dp. A partially
+    # The display profiles below use 320 dpi, two pixels per dp. A partially
     # clipped Save button can still expose its complete label and accept taps.
     required = {key: 64 for key in "123456789±0."}
     required["Save reading"] = 60
+    return meter_bounds(nodes, required, status)
+
+
+def meter_bounds(nodes, required, status):
+    required = dict(required)
     if status:
         required[status] = 48
     bounds = {}
@@ -532,6 +537,35 @@ def check_meter_targets(nodes, status=None):
     return bounds
 
 
+def enlarged_meter(status):
+    # At 200% system text, the last row and Save may need scrolling.
+    # Check every complete row above them before the first swipe.
+    def capture(expected, name):
+        nodes = find(expected, snapshot=True)
+        assert any(n.get("text") == "54" for n in nodes)
+        shot(name)
+        return meter_bounds(nodes, {digit: 64 for digit in "123456789"}, status)
+
+    scale = shell("settings get system font_scale").strip()
+    try:
+        shell("settings put system font_scale 2.0")
+        time.sleep(2)
+        fahrenheit = "Expected 55 ± 3 °F"
+        keys = capture(fahrenheit, "121-enlarged-offline" if status else "120-enlarged-meter")
+        if status:
+            tap("°C")
+            converted = capture("Expected 12.778 ± 1.667 °C", "122-enlarged-celsius")
+            assert converted == keys, f"Switching units moved the enlarged keypad: {keys} to {converted}"
+            tap("°F")
+            find(fahrenheit)
+        return keys
+    finally:
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale", scale)
+
+
 def check_local_reading(connection, capture):
     nodes = find(connection, snapshot=True)
     labels = {node.get("text") for node in nodes}
@@ -541,7 +575,7 @@ def check_local_reading(connection, capture):
 
 
 def compact_meter(offline=None):
-    # 320 × 568 and 360 × 640 dp including the bars. Check the visible
+    # 320 × 568, 568 × 320 and 360 × 640 dp including the bars. Check the visible
     # accessibility tree before any swipe can hide the readout.
     def capture(name):
         find("54")
@@ -564,16 +598,31 @@ def compact_meter(offline=None):
         find("Expected 55 ± 3 °F")
         assert check_meter_targets(find("54", snapshot=True), offline) == small
 
+        rotation = shell("wm user-rotation").strip()
+        assert re.fullmatch(r"free|lock [0-3]", rotation), rotation
+        try:
+            shell("wm user-rotation lock 1")
+            time.sleep(2)
+            wide = capture("119-landscape-offline" if offline else "118-landscape-meter")
+            assert wide["Save reading"][2] < wide["1"][0], "Expected the keypad beside the reading"
+            tap(".")
+            find("54.")
+            tap("Delete last digit")
+            find("54")
+        finally:
+            shell("wm user-rotation", rotation)
+
         # This intermediate size used to restore the toolbar too soon.
         shell("wm size 720x1280")
         time.sleep(2)
         medium = capture("115-offline-360" if offline else "112-meter-360")
+        enlarged = enlarged_meter(offline)
     finally:
         shell("wm size reset")
         shell("wm density reset")
         time.sleep(2)
     find("54")
-    return small, medium
+    return small, wide, medium, enlarged
 
 
 def lost_note_receipt():

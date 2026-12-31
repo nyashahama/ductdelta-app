@@ -414,7 +414,12 @@ private fun FieldModel.FieldApp() {
                     Modifier.fillMaxWidth()
                         .padding(
                             horizontal =
-                                if (!signedIn) signIn.page.dp else if (compact) 14.dp else 20.dp
+                                when {
+                                    !signedIn -> signIn.page.dp
+                                    meter?.sideBySide == true -> meter.sideMargin.dp
+                                    compact -> 14.dp
+                                    else -> 20.dp
+                                }
                         )
                         .padding(top = top, bottom = bottom),
                     verticalArrangement = Arrangement.spacedBy(gap),

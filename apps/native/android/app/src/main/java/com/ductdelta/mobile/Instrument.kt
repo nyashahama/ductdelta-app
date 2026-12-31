@@ -5,6 +5,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -19,12 +20,15 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
@@ -185,6 +189,26 @@ private fun MeterUnits(choices: Map<String, UnitSpec>, unit: String, select: (St
     }
 }
 
+// Fit the labels within the readout before moving any keys. A long quantity
+// or queue count must still wrap at the minimum size instead of losing digits.
+private data class MeterLabelSize(
+    val maxSp: Int,
+    val lines: Int,
+    val maxHeightPx: Int = Int.MAX_VALUE,
+) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(
+        constraints: Constraints,
+        text: AnnotatedString,
+    ): TextUnit {
+        for (size in maxSp downTo 10) {
+            val result = performLayout(constraints, text, size.sp)
+            if (result.lineCount <= lines && result.size.height <= maxHeightPx && !result.hasVisualOverflow)
+                return size.sp
+        }
+        return 9.sp
+    }
+}
+
 @Composable
 internal fun FieldModel.MeterSync(status: MeterStatus, besideScale: Boolean = false) {
     val width = if (besideScale) Modifier.width(84.dp) else Modifier.fillMaxWidth()
@@ -197,15 +221,23 @@ internal fun FieldModel.MeterSync(status: MeterStatus, besideScale: Boolean = fa
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Copy(
-            if (besideScale) status.compact else status.full,
-            if (besideScale) OnSecondary else White,
-            if (besideScale) 12 else 15,
-            true,
-            Modifier.clearAndSetSemantics { contentDescription = status.full },
-            textAlign = TextAlign.Center,
-            lineHeight = if (besideScale) 15 else 21,
-        )
+        val label = Modifier.clearAndSetSemantics { contentDescription = status.full }
+        if (besideScale) {
+            BasicText(
+                status.compact,
+                label,
+                style =
+                    TextStyle(
+                        fontFamily = Face,
+                        fontWeight = FontWeight.SemiBold,
+                        color = OnSecondary,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 15.sp,
+                        letterSpacing = (-0.25).sp,
+                    ),
+                autoSize = MeterLabelSize(maxSp = 12, lines = 3),
+            )
+        } else Copy(status.full, White, 15, true, label, textAlign = TextAlign.Center)
     }
 }
 
@@ -238,14 +270,20 @@ private fun MeterRange(
     val brief = if (above) ReadingStrings.high else ReadingStrings.low
     val size = if (tight) 12.sp else 16.sp
     val style = TextStyle(fontFamily = Face, fontSize = size, fontWeight = FontWeight.SemiBold, color = color)
-    if (tight || (besideSync && density.fontScale <= 1.15f)) {
+    if (tight || besideSync || density.fontScale > 1.15f) {
         val line = if (tight) layout.rangeLine.dp else with(density) { 21.sp.toDp() }
         BasicText(
             range,
-            Modifier.fillMaxWidth().height(line),
+            Modifier.fillMaxWidth().heightIn(min = line).wrapContentHeight(),
             style.copy(color = Sky),
-            maxLines = 1,
-            autoSize = TextAutoSize.StepBased(9.sp, if (tight) size else 15.sp),
+            // With nonlinear font scaling two single-line labels can have
+            // different heights. Fit the reserved row in both dimensions.
+            autoSize =
+                MeterLabelSize(
+                    maxSp = if (tight) 12 else 15,
+                    lines = 1,
+                    maxHeightPx = with(density) { line.roundToPx() },
+                ),
         )
     } else Copy(range, Sky, 15)
     val measure = rememberTextMeasurer()
@@ -276,11 +314,39 @@ private fun MeterRange(
 internal fun meterLayout(): MeterLayout {
     val density = LocalDensity.current
     val bars = WindowInsets.safeDrawing
-    val available =
-        LocalWindowInfo.current.containerSize.height -
-            bars.getTop(density) -
-            bars.getBottom(density)
-    return MeterLayout(available / density.density, density.fontScale)
+    val size = LocalWindowInfo.current.containerSize
+    val direction = LocalLayoutDirection.current
+    val height = size.height - bars.getTop(density) - bars.getBottom(density)
+    val width = size.width - bars.getLeft(density, direction) - bars.getRight(density, direction)
+    return MeterLayout(height / density.density, density.fontScale, width / density.density)
+}
+
+@Composable
+private fun MeterEditor(
+    layout: MeterLayout,
+    controls: Density,
+    display: @Composable () -> Unit,
+    digits: @Composable () -> Unit,
+    action: @Composable () -> Unit,
+) {
+    if (layout.sideBySide) {
+        Row(horizontalArrangement = Arrangement.spacedBy(layout.columnGap.dp)) {
+            Column(
+                Modifier.widthIn(min = layout.minDisplay.dp).fillMaxWidth(0.5f),
+                verticalArrangement = Arrangement.spacedBy(layout.sectionGap.dp),
+            ) {
+                CompositionLocalProvider(LocalDensity provides controls, content = display)
+                action()
+            }
+            CompositionLocalProvider(LocalDensity provides controls, content = digits)
+        }
+    } else {
+        CompositionLocalProvider(LocalDensity provides controls) {
+            display()
+            digits()
+        }
+        action()
+    }
 }
 
 @Composable
@@ -289,7 +355,8 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
     val source = expected.str("unit")
     val preferred = preferredUnit(source, company.str("unit_system"))
     val compatible = meterUnits(source, specs)
-    val unit = field("unit").ifBlank { preferred }
+    val selectedUnit = field("unit")
+    val unit = selectedUnit.ifBlank { preferred }
     val spec = compatible[unit]
     if (spec == null) {
         if (inlineSync != null) MeterSync(inlineSync)
@@ -303,8 +370,7 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
     val density = LocalDensity.current
     val layout = meterLayout()
     val compact = layout.compact
-    val short = layout.shortDisplay
-    val unusual = number != null && number !in spec.normal
+    val short = layout.shortDisplay && !layout.sideBySide
     val scale = meterScale(expected, unit, number)
     var help by remember(route) { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
@@ -315,7 +381,7 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
     val controls = Density(density.density, density.fontScale.coerceAtMost(1.5f))
-    CompositionLocalProvider(LocalDensity provides controls) {
+    val display: @Composable () -> Unit = panel@{
         Column(
             Modifier.fillMaxWidth()
                 .background(Navy, rounded)
@@ -408,7 +474,7 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
                 }
             } else if (inlineSync != null) MeterSync(inlineSync, besideScale = true)
         }
-        if (help) return@CompositionLocalProvider
+        if (help) return@panel
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { MeterUnits(compatible, unit) { set("unit", it) } }
             for (direction in listOf(-1, 1)) {
@@ -443,9 +509,11 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
                 )
             }
         }
+    }
+    val digits: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(layout.keyGap.dp)) {
             for (keys in listOf("123", "456", "789", "±0.")) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(layout.keySpacing.dp)) {
                     keys.forEach { digit ->
                         Box(
                             Modifier.weight(1f)
@@ -469,6 +537,7 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
         }
     }
     if (help) {
+        CompositionLocalProvider(LocalDensity provides controls, content = display)
         BackHandler { help = false }
         Action(ReadingStrings.keypad, false) { help = false }
         card.strings("safety").forEach { Alert(it) }
@@ -483,6 +552,24 @@ fun FieldModel.Reading(card: Record, inlineSync: MeterStatus?) {
         }
         return
     }
+
+    MeterEditor(layout, controls, display, digits) {
+        ReadingAction(card, selectedUnit, raw, spec, number, correction)
+    }
+}
+
+@Composable
+private fun FieldModel.ReadingAction(
+    card: Record,
+    selectedUnit: String,
+    raw: String,
+    spec: UnitSpec,
+    number: Double?,
+    correction: MeterCorrection?,
+) {
+    val preferred = preferredUnit(card.obj("expected").str("unit"), company.str("unit_system"))
+    val unit = selectedUnit.ifBlank { preferred }
+    val unusual = number != null && number !in spec.normal
     when {
         unusual -> Alert(ReadingStrings.unusual)
         correction != null -> Alert(correction.explanation, true)
