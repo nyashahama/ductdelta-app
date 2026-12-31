@@ -15,7 +15,7 @@ jobs:
             artifact: ios-compact-screens
     runs-on: ${{ matrix.runner }}
     concurrency:
-      group: native-ios-note-control-${{ matrix.device }}-${{ github.ref }}
+      group: native-ios-report-pair-${{ matrix.device }}-${{ github.ref }}
       cancel-in-progress: false
     timeout-minutes: 75
     steps:
@@ -51,7 +51,7 @@ jobs:
           echo 'a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  xcodegen.zip' | shasum -a 256 -c -
           unzip -q xcodegen.zip
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Interrupt a voice note close to the bottom at enlarged text
+      - name: Inspect both report choices and the audience at four text sizes
         timeout-minutes: 61
         env:
           PACKAGE_SIMULATOR_PREVIEW: '0'
