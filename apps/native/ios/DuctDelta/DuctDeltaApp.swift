@@ -98,10 +98,12 @@ struct FieldScreen: View {
     @State private var formHeight: CGFloat = 0
     @State private var editorScroll = EditorScroll()
     @State private var warningHeights = [String: CGFloat]()
-    private var isReport: Bool { route.page == .repair || route.page == .edit }
+    private var tracksEditor: Bool {
+        route.page == .repair || route.page == .edit || route.page == .visit
+    }
     private var focusTarget: String {
         guard let focus else { return "" }
-        guard isReport else { return focus }
+        guard tracksEditor else { return focus }
         return [route.draft, focus, String(Int(formHeight)), String(Int(warningHeights[focus] ?? 0))].joined(
             separator: "|")
     }
@@ -180,8 +182,8 @@ struct FieldScreen: View {
             .coordinateSpace(.named("field-form"))
             .scrollDismissesKeyboard(.interactively)
             .modifier(
-                UserScrollObserver(enabled: isReport || route.page == .library) {
-                    if isReport { editorScroll.movedByHand = true } else { m.stopManualReturn() }
+                UserScrollObserver(enabled: tracksEditor || route.page == .library) {
+                    if tracksEditor { editorScroll.movedByHand = true } else { m.stopManualReturn() }
                 }
             )
             .onChange(of: focus) { _, _ in editorScroll.movedByHand = false }
@@ -255,12 +257,12 @@ struct FieldScreen: View {
     }
 
     private func focusedForm(_ size: CGSize, inList: Bool, proxy: ScrollViewProxy) -> some View {
-        let adjustment = isReport ? editorScroll.adjustment(for: focus) : nil
+        let adjustment = tracksEditor ? editorScroll.adjustment(for: focus) : nil
         return fieldScroll(size, inList: inList, proxy: proxy)
             .task(id: focusTarget) {
                 guard let value = focus else { return }
                 try? await Task.sleep(for: .milliseconds(280))
-                guard !Task.isCancelled, focus == value, !isReport || !editorScroll.movedByHand else { return }
+                guard !Task.isCancelled, focus == value, !tracksEditor || !editorScroll.movedByHand else { return }
                 proxy.scrollTo(value, anchor: .center)
             }
             .task(id: adjustment) {
@@ -302,7 +304,7 @@ struct FieldScreen: View {
                     let group =
                         ["result", "parts", "gas"].contains(request)
                         || (request == "after" && m.evidence == nil)
-                    if isReport { editorScroll.movedByHand = false }
+                    if tracksEditor { editorScroll.movedByHand = false }
                     focus = group ? nil : request
                     m.focusRequest = ""
                     proxy.scrollTo(request, anchor: .center)
@@ -552,9 +554,11 @@ struct FieldScreen: View {
                 if name == "code" { m.enterCode(text) } else { set(name, text) }
             })
         let problem = inlineWarning ?? m.reportWarnings.first(where: { $0.field == name })?.message
-        let viewport = isReport && focus == name ? formHeight : 0
+        let viewport = tracksEditor && focus == name ? formHeight : 0
         let correction = problem == nil ? 0 : warningHeights[name, default: 0]
-        let checkPosition = viewport > 0 && problem != nil && !editorScroll.movedByHand
+        // Showing the caret can leave the field outline behind the controls
+        // above the keyboard, even before there is a validation error.
+        let checkPosition = viewport > 0 && !editorScroll.movedByHand
         let rows = editorLines(lines, viewport, fieldSize * 1.3, correction)
         return VStack(alignment: .leading, spacing: 6) {
             if route.page != .find {

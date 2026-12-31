@@ -76,6 +76,23 @@ final class ReportActionTests: XCTestCase {
         XCTAssertEqual(editorLines(3, 155, 24, 60), 1)
     }
 
+    func testVisitNoteOutlineCanBeHiddenEvenWithAVisibleCaret() throws {
+        // iPhone SE at XXXL. The field ended at 391 pt with another
+        // 14 pt of padding. Done started at 359 pt, above suggestions.
+        let label = 288.0
+        let toolbar = 359.0
+        let height = 391 + 14 - label
+        let clipped = try XCTUnwrap(
+            EditorScroll.Adjustment("note", top: label, height: height, viewport: toolbar))
+        var scroll = EditorScroll()
+        scroll.measure(clipped, for: "note", focus: "note")
+        XCTAssertEqual(scroll.adjustment(for: "note"), clipped)
+        scroll.movedByHand = true
+        XCTAssertNil(scroll.adjustment(for: "note"))
+        let centered = (toolbar - height) / 2
+        XCTAssertNil(EditorScroll.Adjustment("note", top: centered, height: height, viewport: toolbar))
+    }
+
     func testReportCorrectionVisibilityIncludesTheWholeGroup() {
         // The SE keyboard can leave the caret visible with the warning
         // underneath the action. Values are points in the scrolling form.
