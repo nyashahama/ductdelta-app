@@ -591,31 +591,14 @@ struct FieldScreen: View {
                     }
             }
             HStack(spacing: 0) {
-                TextField(
-                    label, text: value, prompt: Text(hint).foregroundColor(.muted),
-                    axis: lines > 1 ? .vertical : .horizontal
-                )
-                .lineLimit(min(lines, rows)...rows)
-                .keyboardType(
-                    name == "email"
-                        ? .emailAddress
-                        : name == "code" || name == "update_by"
-                            ? .numberPad
-                            : name.hasPrefix("qty") || name.hasPrefix("charged") || name.hasPrefix("recovered")
-                                ? .decimalPad : .default
-                )
-                .textContentType(name == "email" ? .emailAddress : name == "code" ? .oneTimeCode : nil)
-                .textInputAutocapitalization(lines > 1 ? .sentences : .never)
-                .autocorrectionDisabled(lines == 1).focused($focus, equals: name)
-                .submitLabel(route.searchInput(name) ? .search : next == nil ? .done : .next)
-                .onSubmit {
+                FormTextField(
+                    name: name, label: label, hint: hint, value: value, problem: problem,
+                    lines: lines, rows: rows, focus: $focus,
+                    returnKey: route.searchInput(name) ? .search : next == nil ? .done : .next
+                ) {
                     if name != "pendingCode" || value.wrappedValue.isEmpty { focus = next }
                     done?()
                 }
-                .font(.custom("Geist-Regular", size: 17)).foregroundStyle(Color.ink)
-                .padding(14)
-                .accessibilityLabel(label).accessibilityIdentifier(name)
-                .accessibilityHint(problem ?? hint)
                 if name == "update_by" {
                     PlanCalendarButton(value: value) {
                         PlanCalendar(value.wrappedValue, data.obj("pending"), m.companyDay())
@@ -761,6 +744,46 @@ struct FieldScreen: View {
             case .repair, .report, .edit: repair
             }
         }
+    }
+}
+
+// Keep the editor's modifier chain behind a concrete view. Expanding it for
+// every form in the page switch can exhaust the Swift release compiler.
+private struct FormTextField: View {
+    let name: String
+    let label: String
+    let hint: String
+    let value: Binding<String>
+    let problem: String?
+    let lines: Int
+    let rows: Int
+    let focus: FocusState<String?>.Binding
+    let returnKey: SubmitLabel
+    let submit: () -> Void
+
+    var body: some View {
+        TextField(
+            label, text: value, prompt: Text(hint).foregroundColor(.muted),
+            axis: lines > 1 ? .vertical : .horizontal
+        )
+        .lineLimit(min(lines, rows)...rows)
+        .keyboardType(
+            name == "email"
+                ? .emailAddress
+                : name == "code" || name == "update_by"
+                    ? .numberPad
+                    : name.hasPrefix("qty") || name.hasPrefix("charged") || name.hasPrefix("recovered")
+                        ? .decimalPad : .default
+        )
+        .textContentType(name == "email" ? .emailAddress : name == "code" ? .oneTimeCode : nil)
+        .textInputAutocapitalization(lines > 1 ? .sentences : .never)
+        .autocorrectionDisabled(lines == 1).focused(focus, equals: name)
+        .submitLabel(returnKey)
+        .onSubmit { submit() }
+        .font(.custom("Geist-Regular", size: 17)).foregroundStyle(Color.ink)
+        .padding(14)
+        .accessibilityLabel(label).accessibilityIdentifier(name)
+        .accessibilityHint(problem ?? hint)
     }
 }
 
