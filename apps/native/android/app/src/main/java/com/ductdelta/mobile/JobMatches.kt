@@ -112,7 +112,7 @@ fun FieldModel.JobMatches(modifier: Modifier, compact: Boolean) {
                         )
                 }
                 items(rows, key = { it.id }) { job ->
-                    JobMatch(job, dates[job.id].orEmpty(), opened[job.id].orEmpty())
+                    JobMatch(job, dates[job.id].orEmpty(), opened[job.id].orEmpty(), key.term)
                 }
                 if (more && !checkingJobs)
                     item { Action(CommonStrings.showMore, false) { moreJobs() } }
@@ -124,7 +124,7 @@ fun FieldModel.JobMatches(modifier: Modifier, compact: Boolean) {
 }
 
 @Composable
-private fun FieldModel.JobMatch(job: Record, date: String, opened: String) {
+private fun FieldModel.JobMatch(job: Record, date: String, opened: String, term: String) {
     val history = route.page == Page.HISTORY
     val status = jobStatus(job, workspace.offline)
     val simple = history && date.startsWith(status + " ")
@@ -175,7 +175,7 @@ private fun FieldModel.JobMatch(job: Record, date: String, opened: String) {
                 if (opened.isNotEmpty() && date != opened) Copy(opened, Muted, 15)
                 Copy(order, Ink, 15, true)
             }
-            Copy(job.str("reported_fault").take(140), Ink, 16)
+            Copy(searchPreview(job.str("reported_fault"), term), Ink, 16)
         }
         if (correction != null)
             Box(Modifier.padding(horizontal = 14.dp).padding(bottom = 14.dp)) {
