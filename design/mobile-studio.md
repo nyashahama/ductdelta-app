@@ -7,7 +7,7 @@ corrections and different outcomes of the same visit. Components render those
 states from the current user, job, readings, permissions and queued changes.
 The nine prototype review menus are navigation aids for the design file.
 
-This is a source map. Browser coverage is defined in [the field-day test](../scripts/mobile-e2e.py).
+See the [native checks](../apps/native/README.md) for automated coverage.
 Camera, speech, the system photo picker, device permissions and physical
 safe areas also need checks on iOS and Android.
 

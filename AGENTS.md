@@ -26,5 +26,5 @@
   research material. Evals in the repo use synthetic or public material only.
 - Checks before declaring work done:
   - Go changes: `just check` (gofmt, go vet, golangci-lint, go test, govulncheck).
-  - Mobile changes: `just mobile-check`, and follow `apps/mobile/AGENTS.md`.
+  - Native changes: `just native-check`.
   - Database changes: the relevant integration tests against disposable clusters.

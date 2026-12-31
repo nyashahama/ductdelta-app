@@ -15,7 +15,6 @@ and [mobile release checks](ops/mobile-acceptance.md).
 - `cmd/` — binaries (HTTP server, River worker and owner-only admin CLI)
 - `internal/` — Go packages, one domain idea each (see [repo layout](design/repo-layout.md))
 - [`apps/native/`](apps/native/README.md) — the SwiftUI and Jetpack Compose field apps
-- `apps/mobile/` — the earlier Expo client and web acceptance build
 - `design/` — the design and decisions
 - `scripts/` — development scripts
 
@@ -40,7 +39,4 @@ just native-check   # native host tests, Android debug build and lint
 just native-live    # Swift and Kotlin field scenarios with the API and PostgreSQL 18
 just native-ios-ui  # disposable iPhone simulator on macOS
 just native-android-ui  # one disposable Android emulator
-just mobile         # Expo dev server
-just mobile-check   # mobile typecheck, lint and tests
-just mobile-e2e     # synthetic field day in Chromium with the API and PostgreSQL 18
 ```

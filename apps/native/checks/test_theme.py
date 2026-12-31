@@ -9,7 +9,7 @@ NATIVE = Path(__file__).resolve().parents[1]
 IOS = NATIVE / "ios/DuctDelta"
 ANDROID = NATIVE / "android/app/src/main/java/com/ductdelta/mobile"
 
-# Swift name, Kotlin name and sRGB value from design/17-mobile.md §6 and mobile/src/ui/tokens.ts.
+# Swift name, Kotlin name and sRGB value from design/17-mobile.md §6.
 TOKENS = (
     ("ink", "Ink", "101318"),
     ("muted", "Muted", "404957"),
@@ -129,7 +129,7 @@ class NativeThemeTests(unittest.TestCase):
 
     def test_android_icon_supplies_both_launcher_styles(self):
         from xml.etree import ElementTree
-        sources = NATIVE.parent / "mobile/assets"
+        sources = NATIVE / "shared/assets"
         resources = NATIVE / "android/app/src/main/res"
         attr = "{http://schemas.android.com/apk/res/android}drawable"
         # Android 8 ignores the monochrome layer. Check the default icon too so

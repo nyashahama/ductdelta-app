@@ -3,7 +3,7 @@
 ## Principles for the field
 
 (See [16-web.md](16-web.md) for the exact `/app/*` and `/admin/*` HTML/HTMX route
-contracts and [17-mobile.md](17-mobile.md) for the Expo Router tree, on-device SQLite
+contracts and [17-mobile.md](17-mobile.md) for the native field apps, on-device SQLite
 schema, offline sync state machine, and sunlight ≥ 7:1 design tokens.)
 
 - One thing at a time: the current step card fills the screen; history scrolls above it.

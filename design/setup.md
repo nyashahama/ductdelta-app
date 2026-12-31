@@ -25,7 +25,6 @@ Everything you need before and during the build. The milestone plan is in
 | Container host (Fly.io or similar) | Staging, production | — | M7 |
 | Managed PostgreSQL 18 | Staging, production | `DATABASE_URL`, `DATABASE_OWNER_URL` | M7 |
 | Uptime monitor | External checks, phone alerts | — | M13 |
-| Expo (EAS) | Mobile builds and updates | `EXPO_TOKEN` (CI) | M9 |
 | Apple Developer ($99/yr), Google Play ($25) | TestFlight / internal testing | — | before pilot |
 
 Put every variable in `.env.example` with a comment and no value. Real values go in
@@ -40,7 +39,7 @@ Put every variable in `.env.example` with a comment and no value. Real values go
 - The worker embeds the PDFium WebAssembly module from the pinned Go dependency
 - MinIO (local object storage only)
 - k6 (load tests)
-- Node 24 LTS + pnpm 11; Expo Go on your phone (a development build later, for audio)
+- Node 24 LTS + pnpm 11 for site development
 
 ## 4. Data to gather (keep it out of the repo)
 
@@ -64,10 +63,10 @@ Put every variable in `.env.example` with a comment and no value. Real values go
      non-owner runtime roles; never point tests at another database; failing test
      first; small commits; no customer records or credentials in the repo;
    - checks: `just check` (gofmt, go vet, golangci-lint, go test, govulncheck),
-     `just mobile-check` for app changes, `just bench` for prompt or retrieval changes;
+     `just native-check` for app changes, `just bench` for prompt or retrieval changes;
    - drop the v1 review items.
 3. Rewrite `README.md` (one paragraph + `just` commands).
 4. Scaffold the tree in [repo-layout.md](repo-layout.md): `go.mod`, empty packages,
    `cmd/*/main.go`, `justfile`, `sqlc.yaml`, `.golangci.yml`, `.env.example`,
-   `scripts/dev-db.sh`, CI workflow, `pnpm create expo-app apps/mobile`.
+   `scripts/dev-db.sh`, CI workflow.
 5. Turn on branch protection for `main` and `rewrite` (PR required, CI must pass).

@@ -6,8 +6,7 @@ The release targets in [`apps/native`](../apps/native/README.md) use SwiftUI
 on iPhone and Kotlin with Jetpack Compose on Android. Each target owns its
 screens, device integrations, validation and transport. The apps share the
 unit catalog, data use explanation and branded artwork. The [API contract](openapi.yaml), safety
-rules and field workflows below apply to both targets. The Expo-specific
-source paths, schema and web checks describe the earlier client.
+rules and field workflows below apply to both targets. The legacy schema and route names document upgrade compatibility and earlier behavior.
 
 Use the same rounded mark and visual size in the phone headers. Keep the
 system launcher artwork separate. On sign-in explain that a six-digit code
@@ -772,20 +771,9 @@ server with disposable PostgreSQL. Simulator and emulator walkthroughs check
 the screens and a seeded upgrade. The [phone walkthrough](../ops/mobile-acceptance.md#phone-walkthrough)
 covers device-only behavior.
 
-## Earlier Expo client
+## 1. Earlier navigation and offline behavior
 
-The earlier field app is built with **Expo (React Native, TypeScript)** under `apps/mobile/`,
-following Continuous Native Generation (CNG — never hand-editing `ios/` or `android/`)
-and `apps/mobile/AGENTS.md`. All API types and runtime validation schemas are derived
-from [openapi.yaml](openapi.yaml) (`zod`).
-
-The English message catalogue lives in `apps/mobile/src/messages`. Screens
-import named sections from `@/messages`. Keep visible labels, screen reader
-prompts, errors and wait messages together there. Format complete messages
-with typed functions when values vary. Keep server content, stored values,
-route names and API codes independent of the words shown on screen.
-
-## 1. Navigation tree (`apps/mobile/src/app/`)
+The following reference describes the retired Expo client. For current builds and verification, see the [native guide](../apps/native/README.md).
 
 ```text
 src/app/
@@ -832,7 +820,7 @@ src/app/
     └── attention.tsx            "Needs attention" rejected offline mutations
 ```
 
-## 2. Authentication, headers and Expo configuration
+## 2. Authentication, headers
 
 - **Token storage:** bearer token stored exclusively in OS hardware-backed keystore via
   `expo-secure-store` (never `AsyncStorage`, never SQLite). On `401 unauthenticated` or
@@ -1054,9 +1042,6 @@ src/app/
   Reject a missing origin, HTTP, localhost, embedded credentials, API paths
   and a prefilled preview email in release builds. On web, ignore the phone
   origin even when a local build environment defines one.
-  No cloud build or submission is needed to check the release configuration.
-  From `apps/mobile`, set the intended public origin and run
-  `DUCTDELTA_RELEASE=1 pnpm exec expo config --type public`.
   Disable Android Auto Backup of the app's private data. Unsent work must
   sync before moving phones or reinstalling.
 
@@ -3088,73 +3073,6 @@ pending requests, recipients, new replies, sending or cancellation. Do not
 save a directory or a lead's inbox. Remove the copy on refusal of the job,
 session or request history, or when the account's read cache is cleared.
 
-## 7. Web verification build
-
-`npx expo export --platform web` produces a single-page build that exercises the same
-screens against a real server in Chromium. It is a verification target, not a product.
-
-- One bundle: `expo-router` `asyncRoutes.web` is off, so every screen is in the first
-  download and works offline after it loads, as on a phone.
-- Serve the verification build's route HTML with `Cache-Control: no-store`.
-  Replacing a bundle on the same origin must preserve saved work and load
-  the chosen build on every route, even if the new export has an older timestamp.
-- `expo-sqlite` runs as WebAssembly, which needs cross-origin isolation:
-  `metro.config.js` sends `Cross-Origin-Opener-Policy: same-origin` and
-  `Cross-Origin-Embedder-Policy: credentialless`, and a server hosting the build must too.
-  A web dialog must own focus and respond to Escape from its first
-  visible frame. In a photo detail, return to the same entry in the log.
-  Dismiss dialogs immediately on close so a menu cannot take focus back
-  from the next screen’s first field. Respect reduced motion on native
-  dialogs, including the reading keypad and service summary.
-  Use a profile with persistent site storage. A browser may handle
-  asynchronous SQLite reads but lack synchronous worker calls. Record
-  pending access removals immediately in a separate localStorage key per
-  removal. Carry over any pending SQLite markers before opening saved
-  work. Keep the old marker until the new one is stored.
-  If the browser cannot open the database,
-  offer retry and explain how to check site storage without clearing unsent work.
-- The bearer token is kept in `localStorage` (`src/auth/credentials.web.ts`), page images are
-  not saved for offline use, and hold-to-talk is hidden because browsers record WebM,
-  which the API does not accept.
-- The same Expo Router tab bar serves Day, Library and Profile on web and phones.
-
-## 8. How to verify
-
-- `just mobile-check`: frozen install, `tsc --noEmit`, `expo lint` with no warnings, and
-  the Jest suites (offline cache and outbox against SQLite, sync engine, SSE parsing,
-  step model, units, formatting, OpenAPI contract).
-- `TestFieldToOfficeFlow` covers CSV preview, rejected rows, assignment,
-  signed-out deep links, an unsupported part, offline help, lost receipt,
-  a second signed-in phone, a copied customer update, a return visit,
-  parts used, the exported work order and same-fault reopening. A second
-  company starts with an administrator alone. Invite a lead and technician,
-  link a model to a PDF rendered locally with scripted analysis, import
-  sites, equipment and jobs, read the page offline, save an unverified
-  report without signal and reconcile it to the original reference.
-- `just mobile-e2e` and the mobile browser job in CI export the web build
-  and run both journeys in `cmd/server/mobile_e2e_test.go`.
-  `TestMobileFieldFlow` starts a disposable PostgreSQL 18 cluster and the
-  real server with a scripted model provider and an in-memory object store, seeds one
-  synthetic tenant, then `scripts/mobile-e2e.py` drives Chromium through a field day:
-  sign in with an emailed code; identify a unit from a fake-camera nameplate; diagnose
-  with a reading resumed after reload, correct it offline and again with the next
-  check open. Require an answer to that check and use the latest reading in the
-  conclusion, handoff and saved report. Drop a successful conclusion reply,
-  reopen Day with the replay held and confirm the same event ID appears
-  exactly once before and after the phone reports it synced. Reopen the
-  edited repair draft offline. Add a follow-up reading
-  and copy the FSM summary; look up a fault code and zoom its page; read the unit's
-  history; create a job and cancel another with no signal; settle the resulting conflict
-  under Needs attention; check Profile and sign out. The scripted checkpoints are checked with axe
-  (WCAG 2.2 A/AA). Fail on page exceptions and console errors. Exclude
-  Chromium’s resource errors for the interrupted requests and refused writes
-  the flow deliberately exercises. It needs Chromium
-  (`google-chrome` or `CHROME_BIN`), Playwright, Pillow, `AXE_CORE_JS` and `PG_BINDIR`;
-  set `MOBILE_E2E_SHOTS` to keep a screenshot of each step and `MOBILE_E2E_WIDTH` /
-  `MOBILE_E2E_HEIGHT` to choose the viewport. CI runs it on every pull
-  request and keeps the screenshots as an artifact.
-- Native builds are checked on devices with `npx expo run:ios` / `run:android`; the
-  e2e run does not cover the camera, haptics, secure storage or hold-to-talk on phones.
 
 ### Review decisions on the phone
 

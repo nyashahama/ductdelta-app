@@ -5,7 +5,6 @@ import shutil
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -31,7 +30,7 @@ def client(origin):
     day = json.load(sys.stdin)
     # The Go harness supplies page records but its empty object store needs a
     # test PNG for each key. Never import customer documents.
-    image = (repo / "apps/mobile/assets/icon.png").read_bytes()
+    image = (native / "shared/assets/icon.png").read_bytes()
     for page in day["pages"]:
         req = urllib.request.Request(f"{origin}/fixture/{page['key']}", data=image, method="PUT",
                                      headers={"Content-Type": "image/png"})
@@ -71,24 +70,10 @@ def client(origin):
 
 def harness(case):
     platform, _, scenario = case.partition("-")
-    # Substitute only the browser driver using Go's source overlay. The actual
-    # HTTP server, scripted provider, database roles and migrations are unchanged.
-    source = repo / "cmd/server/mobile_e2e_test.go"
-    old = 'exec.CommandContext(ctx, "python3", script, front.URL)'
-    new = 'exec.CommandContext(ctx, "python3", "../../apps/native/checks/live.py", front.URL)'
-    original = source.read_text()
-    assert original.count(old) == 1, "Review the mobile fixture driver"
-    with tempfile.TemporaryDirectory(prefix="ductdelta-native-") as root:
-        directory = Path(root)
-        modified = directory / source.name
-        modified.write_text(original.replace(old, new))
-        overlay = directory / "overlay.json"
-        overlay.write_text(json.dumps({"Replace": {str(source): str(modified)}}))
-        (directory / "index.html").touch()
-        subprocess.run(["go", "test", "-overlay=" + str(overlay), "-tags", "browser", "./cmd/server",
-                        "-run", "^TestMobileFieldFlow$", "-count=1", "-v", "-timeout", "15m"],
-                       cwd=repo, check=True, env=dict(os.environ, FIELD_CLIENT=platform, FIELD_SCENARIO=scenario,
-                       MOBILE_WEB_DIST=str(directory), DUCTDELTA_REQUIRE_POSTGRES="1"))
+    subprocess.run(["go", "test", "-tags", "browser", "./cmd/server",
+                    "-run", "^TestNativeFieldFlow$", "-count=1", "-v", "-timeout", "15m"],
+                   cwd=repo, check=True, env=dict(os.environ, FIELD_CLIENT=platform,
+                   FIELD_SCENARIO=scenario, DUCTDELTA_REQUIRE_POSTGRES="1"))
 
 
 if __name__ == "__main__":

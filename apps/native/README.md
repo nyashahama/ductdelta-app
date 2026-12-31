@@ -3,7 +3,7 @@
 Run commands from the repository root. Both apps bundle
 [`shared/units.json`](shared/units.json), the offline
 [Data & privacy explanation](shared/data-use.txt) and resources from
-[`apps/mobile/assets`](../mobile/assets).
+[`shared/assets`](shared/assets).
 
 | Client | Tools |
 | --- | --- |
@@ -111,7 +111,6 @@ titles and reason codes, and flag English literals in common UI controls. SwiftP
 macOS 14+ or Linux (Swift tools 5.9+, plus `pkg-config` and `libsqlite3-dev`
 on Linux). Linux excludes SwiftUI and the Apple event stream implementation.
 Android unit tests run on the JVM. Both suites skip live cases outside the harness.
-`just mobile-check` covers the separate Expo app.
 
 **API integration** — Run `python3 apps/native/checks/live.py` for all sixteen
 cases or append any of `ios`, `android`, `ios-help`, `android-help`,

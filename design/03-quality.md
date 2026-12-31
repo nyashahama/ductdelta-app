@@ -100,7 +100,7 @@ systemd-run --user --pipe --wait --collect --working-directory="$PWD/internal/st
 
 ## Supported devices
 
-- Mobile: iOS and Android at the minimum versions supported by the Expo SDK we ship on; phones only for R1. Reference low-end device: an Android phone with ≤ 3 GB RAM.
+- Mobile: iOS 17+ and Android 8.0+; phones only for R1. Reference low-end device: an Android phone with ≤ 3 GB RAM.
 - Web: latest two versions of Chrome, Edge, Safari and Firefox, desktop and mobile (I1 runs in the phone browser).
 
 ## Recovery and data loss

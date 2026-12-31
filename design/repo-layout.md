@@ -14,7 +14,7 @@ ductdelta/
 ├── .golangci.yml                  linters incl. depguard package rules, gosec
 ├── .env.example                   every env var, documented, no values
 ├── .github/
-│   ├── workflows/ci.yml           Go checks, mobile checks, site checks, axe
+│   ├── workflows/ci.yml           Go checks, site checks, axe
 │   ├── workflows/schema.yml       disposable PG 18 + pgvector schema checks, Redocly OpenAPI lint
 │   └── dependabot.yml
 │
@@ -82,20 +82,7 @@ ductdelta/
 │   │   ├── ios/                   SwiftUI, FieldKit, XCTest and XcodeGen spec
 │   │   ├── android/               Kotlin, Compose and Gradle wrapper
 │   │   ├── checks/                Synthetic UI, database upgrade and API exercises
-│   │   └── shared/                Unit catalog
-│   ├── mobile/                    Earlier Expo app and shared artwork
-│   │   ├── src/app/               expo-router screens (Expo convention: routes under src/app)
-│   │   │   ├── (auth)/sign-in.tsx
-│   │   │   ├── (tabs)/jobs.tsx  (tabs)/library.tsx  (tabs)/me.tsx
-│   │   │   ├── job/[id].tsx  job/[id]/identify.tsx
-│   │   │   └── session/[id].tsx   the step-card screen
-│   │   ├── src/
-│   │   │   ├── api/               typed client + zod schemas
-│   │   │   ├── offline/           SQLite outbox, sync loop, page cache
-│   │   │   ├── features/          step-card/ camera/ voice/ readings/ citations/
-│   │   │   ├── ui/                design system: Button, Card, Sheet, tokens.ts
-│   │   │   └── lib/
-│   │   └── app.json  package.json  tsconfig.json
+│   │   └── shared/                Unit catalog, data use text, artwork and fonts
 │   └── site/                      Astro marketing site and pilot inquiry form
 │
 └── scripts/
@@ -133,7 +120,7 @@ testkit: imported only from _test.go files and cmd/bench
 - Prompts: Markdown in `internal/brain/prompts/`, embedded with `go:embed`, reviewed
   like code.
 - The native apps keep navigation in `FieldModel`. Pair contract changes and
-  tests across Swift and Kotlin. The earlier client uses Expo Router in `src/app/`.
+  tests across Swift and Kotlin.
 - Branches: `v2/<topic>` off `rewrite`.
 
 ## Commands (justfile)
@@ -149,8 +136,6 @@ just native-check        Swift and Android tests, Android assemble and lint
 just native-live         native clients against a disposable API and database
 just native-ios-ui       XCUITest on a disposable simulator
 just native-android-ui   Android walkthrough on a disposable emulator
-just mobile              expo start (apps/mobile)
-just mobile-check        pnpm typecheck && pnpm lint
 just site                Astro marketing site dev server (apps/site)
 just site-check          marketing site tests and production build
 just seed                load synthetic data

@@ -61,7 +61,7 @@ Expensive-to-reverse choices. New ones are appended with a date.
 | 3 | PostgreSQL 18 for records, vectors and queue | Separate vector DB; Redis/SQS | One stateful system; transactional enqueue; pgvector is enough at the design point | M |
 | 4 | River for background jobs | Own queue table; Temporal | Retries, leases, unique jobs, periodic jobs and a UI, already on Postgres | L |
 | 5 | Server-rendered back office and I1 pages (templ + htmx) | React SPA | No second frontend stack; works in phone browsers | M |
-| 6 | Expo (React Native) for the field app | Native Swift/Kotlin; Flutter; PWA only | Camera, audio, SQLite and background tasks on both platforms from one TypeScript codebase; PWAs are weak at offline audio/camera on iOS | H |
+| 6 | Expo (React Native) for the field app (superseded by decision 16) | Native Swift/Kotlin; Flutter; PWA only | Camera, audio, SQLite and background tasks on both platforms from one TypeScript codebase; PWAs are weak at offline audio/camera on iOS | H |
 | 7 | Hosted Claude through the official SDK, wrapped in `internal/llm` | Self-hosted models; a multi-provider abstraction | Best vision and long-document quality; a thin wrapper keeps a future switch contained | M |
 | 8 | Retrieval over pages plus page images (provisional) | Whole manual in context | Decided by spike S1 | M |
 | 9 | Email-code sign-in built in | Passwords; Clerk/Auth0 | No passwords to manage; techs have email; few moving parts | L |
@@ -93,7 +93,6 @@ Expensive-to-reverse choices. New ones are appended with a date.
 | IDs | google/uuid (`NewV7`) | BSD-3 |
 | Lint | golangci-lint (incl. staticcheck, govet, depguard for package rules) | GPL-3 tool, not shipped |
 | Native mobile | SwiftUI, Foundation, Security, AndroidX, Jetpack Compose, Kotlin coroutines and SQLite migration readers | Platform SDKs and open source |
-| Earlier mobile client | Expo SDK, expo-router, expo-camera, expo-audio, expo-sqlite, TanStack Query, zod | MIT |
 | Local object store | MinIO | AGPL-3, local development only, never shipped |
 
 Dependency policy: add one only for a concrete capability; prefer the standard
