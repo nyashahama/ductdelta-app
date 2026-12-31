@@ -339,7 +339,10 @@ struct FieldScreen: View {
                 Button {
                     focus = nil
                 } label: {
-                    Text(CommonStrings.done).frame(minWidth: 70, minHeight: 48).contentShape(Rectangle())
+                    Text(CommonStrings.done)
+                        .frame(minWidth: 70, minHeight: 48, alignment: .trailing)
+                        .padding(.trailing, 18)
+                        .contentShape(Rectangle())
                 }.accessibilityIdentifier("dismiss-keyboard")
             }.background(Color.mist)
         } else if m.signedIn && !nested && !workspace.updateRequired {
