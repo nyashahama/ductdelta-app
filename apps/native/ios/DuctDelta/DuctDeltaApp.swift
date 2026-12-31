@@ -663,7 +663,8 @@ struct FieldScreen: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 14).stroke(
                     problem != nil ? Color.danger : focus == name ? Color.cobalt : .strongBorder,
-                    lineWidth: focus == name ? 2 : 1).allowsHitTesting(false))
+                    lineWidth: focus == name ? 2 : 1
+                ).allowsHitTesting(false))
             if let problem {
                 copy(problem, .danger, 15, true)
                     .onGeometryChange(for: CGFloat.self) {
