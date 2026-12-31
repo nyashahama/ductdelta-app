@@ -73,6 +73,28 @@ extension LiveTests {
         XCTAssertNil(fields["accepted"])
         XCTAssertNil(fields["result"])
         XCTAssertTrue(tech.queue.isEmpty)
+        // The plan response has no diagnosis. A queued end on its visit must
+        // still prevent a stale form from changing the office commitment.
+        let activePlan = try await tech.followUp(job, local: current)
+        let editing = try XCTUnwrap(tech.planRoute(activePlan.obj("job"), job))
+        let edited = plan.adding(["summary": "Call the customer first"])
+        let retry = uuid7()
+        try tech.saveDraft(editing.draft, fields: edited.adding(["_key": retry]))
+        try tech.enqueue([change(visit, "/sessions/" + visit + "/abandon", ["reason": "wrong_asset"])])
+        do {
+            try await tech.submitPlan(editing, edited, retry)
+            XCTFail("Saved a customer follow-up while ending the visit")
+        } catch let error as ServiceError {
+            XCTAssertEqual(error.message, PlanStrings.checkJob)
+        }
+        let unchanged = try await tech.get(path, save: false)
+        XCTAssertEqual(unchanged.obj("pending").str("summary"), plan.str("summary"))
+        XCTAssertEqual(unchanged.obj("job").int("version"), editing.version)
+        XCTAssertEqual(tech.drafts.obj(editing.draft).str("_key"), retry)
+        XCTAssertEqual(tech.drafts[report.draft] as? [String: String], fields)
+        try tech.discard(visit)
+        try tech.saveDraft(editing.draft, fields: nil)
+
         let help = "/sessions/" + visit + "/help"
         let directory = try await tech.get(help, save: false)
         XCTAssertTrue(directory.flag("active"))

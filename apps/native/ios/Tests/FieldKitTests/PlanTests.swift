@@ -5,7 +5,7 @@ import XCTest
 final class PlanTests: XCTestCase {
     let job: Record = ["id": "j", "asset_id": "a", "version": 2, "assigned_to": "tech", "status": "open"]
     let plan: Record = [
-        "owner_id": "owner", "owner_active": true, "owner_name": "Alex", "job_id": "j",
+        "owner_id": "owner", "owner_active": true, "overdue": false, "owner_name": "Alex", "job_id": "j",
         "result": "awaiting_part", "summary": "Part ordered", "next_action": "Check delivery",
         "update_by": "2032-02-29",
     ]
@@ -24,6 +24,18 @@ final class PlanTests: XCTestCase {
         XCTAssertEqual(corrected.selection, corrected.minimum)
         let later = try XCTUnwrap(PlanCalendar("", expired, "2032-03-08"))
         XCTAssertEqual(PlanCalendar.text(later.minimum), "2032-03-08")
+    }
+
+    func testOfficeMustConfirmTheUpdateIsStillCurrent() {
+        let state: Record = ["job": job, "pending": plan]
+        for invalid: Any? in [nil, NSNull(), "true", "false", 1, 0] {
+            var unverified = plan
+            unverified["overdue"] = invalid
+            let fresh = state.adding(["pending": unverified])
+            XCTAssertEqual(savedDateWarning(unverified, "2032-02-29"), PlanStrings.unverifiedDate)
+            XCTAssertNil(customerPlanText(fresh, "j", "a", "2032-02-29"))
+            XCTAssertFalse(samePlan(state, fresh))
+        }
     }
 
     func testNeverCopyUnconfirmedOrExpiredPlan() {
@@ -61,6 +73,11 @@ final class PlanTests: XCTestCase {
             count += 1
             return true
         }
+        let malformed = state.obj("pending").adding(["overdue": "true"])
+        service.request = { _, _ in state.adding(["pending": malformed]) }
+        m.recheckPlan(state, copy: copy)
+        while m.busy { await Task.yield() }
+        XCTAssertEqual(count, 0)
         service.request = { _, _ in changed }
         m.recheckPlan(state, copy: copy)
         while m.busy { await Task.yield() }

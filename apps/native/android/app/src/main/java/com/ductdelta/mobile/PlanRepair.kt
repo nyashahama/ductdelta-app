@@ -75,28 +75,50 @@ private fun Workspace.planStamp(source: Route, job: Record, form: Record, plan: 
     return localStamp(input.toString().toByteArray())
 }
 
+// A separate journal write can reorder the JSON keys without editing the
+// form. Snapshot all values, including the retry key, before suspending.
+private fun Record.planSnapshot(): Map<String, String>? {
+    val result = mutableMapOf<String, String>()
+    for (key in keys()) result[key] = opt(key) as? String ?: return null
+    return result
+}
+
+// The form accepts compact dates and preserves outer whitespace in drafts.
+private fun matchesPlanDraft(fields: Map<String, String>, body: Record): Boolean {
+    if (body.length() != planFields.size) return false
+    return planFields.all { key ->
+        val typed = fields[key].orEmpty().trim()
+        val value = if (key == "update_by") planDate(typed) else typed
+        typed.isNotEmpty() && value == body.str(key)
+    }
+}
+
 suspend fun Workspace.submitPlan(route: Route, body: Record, key: String) {
-    val submitted = drafts.obj(route.draft)
+    val submitted = drafts.obj(route.draft).planSnapshot()
     if (
         route.page != Page.PLAN ||
+            route.version !in 1 until Int.MAX_VALUE ||
             key.isEmpty() ||
-            submitted.str("_key") != key ||
-            body.keys().asSequence().toSet() != planFields.toSet()
+            submitted == null ||
+            submitted["_key"] != key ||
+            !matchesPlanDraft(submitted, body)
     )
         throw ServiceError(0, PlanStrings.review)
     val source = route.copy(page = Page.REPAIR)
+    val job = cached(source.path)
+    if (!planStillCurrent(route, job)) throw ServiceError(0, PlanStrings.checkJob)
     val form = drafts.obj(source.draft)
-    if (form.length() > 0) {
-        val job = cached(source.path)
-        if (job.int("version") == source.version)
-            planStamp(source, job, form, body)?.let { stamp ->
-                saveDraft(source.draft, form.adding(obj(planMarker to stamp)))
-            }
+    if (form.length() > 0 && job.int("version") == route.version) {
+        planStamp(source, job, form, body)?.let { stamp ->
+            saveDraft(source.draft, form.adding(obj(planMarker to stamp)))
+        }
     }
     val receipt = request(route.path, "POST", body, key, route.version)
+    // A save and a replay both return the job from the original one-version update.
+    val expected = route.copy(version = route.version + 1)
     if (
-        !planReceipt(receipt, route.id, route.context, route.version) ||
-            drafts.obj(route.draft).toString() != submitted.toString()
+        planRoute(receipt, route.id) != expected ||
+            drafts.obj(route.draft).planSnapshot() != submitted
     )
         throw ServiceError(0, PlanStrings.unconfirmed)
     saveDraft(route.draft, null)

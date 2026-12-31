@@ -31,7 +31,9 @@ class UnitlessPlanTests {
         val api = ServiceStub()
         val work = api.restore()
         val pending =
-            body.adding(obj("job_id" to id, "owner_active" to true, "owner_name" to "Alex"))
+            body.adding(
+                obj("job_id" to id, "owner_active" to true, "overdue" to false, "owner_name" to "Alex")
+            )
         var current = job
         api.request = { path, _ ->
             if (path == route.path) obj("job" to current, "pending" to pending) else current
@@ -88,7 +90,6 @@ class UnitlessPlanTests {
     fun onlyNewerMatchingReceiptClearsTheRetry() = runBlocking {
         val api = ServiceStub()
         val work = api.restore()
-        work.saveDraft(route.draft, body.adding(obj("_key" to key)))
         api.inspect = { method, retry, version ->
             assertEquals("POST", method)
             assertEquals(key, retry)
@@ -103,12 +104,21 @@ class UnitlessPlanTests {
                 receipt.adding(obj("id" to uuid7())),
                 json(receipt.toString()).apply { remove("asset_id") },
                 receipt.adding(obj("asset_id" to "")),
+                receipt.adding(obj("version" to 4)),
+                receipt.adding(obj("assigned_to" to "other")),
+                receipt.adding(obj("refused" to true)),
+                receipt.adding(obj("tenant_id" to "other")),
+                receipt.adding(obj("status" to "closed")),
+                receipt.adding(obj("version" to 3.5)),
             )) {
+            work.saveDraft(route.draft, body.adding(obj("_key" to key)))
             api.request = { _, _ -> response }
             try {
                 work.submitPlan(route, body, key)
-                fail("Cleared an unverified draft")
-            } catch (_: ServiceError) {}
+                fail("Cleared an unverified draft for $response")
+            } catch (error: ServiceError) {
+                assertEquals(PlanStrings.unconfirmed, error.message)
+            }
             assertEquals(key, work.drafts.obj(route.draft).str("_key"))
         }
         assertEquals(0, api.restore("other").drafts.length())
@@ -116,6 +126,94 @@ class UnitlessPlanTests {
         api.request = { _, _ -> receipt }
         restored.submitPlan(route, body, key)
         assertFalse(api.restore().drafts.has(route.draft))
+    }
+
+    @Test
+    fun submitRechecksTheSavedJob() = runBlocking {
+        for (change in
+            listOf(
+                obj("version" to 3),
+                obj("assigned_to" to "other"),
+                obj("asset_id" to uuid7()),
+                obj("refused" to true),
+                obj("tenant_id" to "other"),
+                obj("status" to "closed"),
+            )) {
+            val api = ServiceStub()
+            val work = api.restore()
+            api.request = { _, _ -> error("Sent against changed work") }
+            work.store("/jobs/$id", job.adding(change))
+            work.saveDraft(route.draft, body.adding(obj("_key" to key)))
+            try {
+                work.submitPlan(route, body, key)
+                fail("Cleared the follow-up")
+            } catch (error: ServiceError) {
+                assertEquals(PlanStrings.checkJob, error.message)
+            }
+            assertEquals(key, api.restore().drafts.obj(route.draft).str("_key"))
+        }
+    }
+
+    @Test
+    fun submitRechecksEveryEditedField() = runBlocking {
+        val api = ServiceStub()
+        val work = api.restore()
+        val path = "/jobs/$id"
+        val edited =
+            body.adding(obj("_key" to key, "summary" to " Access needed ", "update_by" to "20990101"))
+        val receipt = job.adding(obj("version" to 3))
+        var sent = 0
+        api.request = { _, _ ->
+            sent++
+            receipt
+        }
+        work.store(path, job)
+        for (field in planFields) {
+            work.saveDraft(route.draft, edited.adding(obj(field to "changed")))
+            try {
+                work.submitPlan(route, body, key)
+                fail("Sent an earlier value for $field")
+            } catch (error: ServiceError) {
+                assertEquals(PlanStrings.review, error.message)
+            }
+            assertEquals("changed", work.drafts.obj(route.draft).str(field))
+        }
+        assertEquals(0, sent)
+        work.saveDraft(route.draft, edited)
+        work.submitPlan(route, body, key)
+        assertEquals(1, sent)
+        assertFalse(api.restore().drafts.has(route.draft))
+    }
+
+    @Test
+    fun confirmationSurvivesJournalWritesButKeepsNewEdits() = runBlocking {
+        val api = ServiceStub()
+        val work = api.restore()
+        val receipt = job.adding(obj("version" to 3))
+        val draft = planFields.associateWith { body.str(it) } + mapOf("_key" to key)
+        // FieldModel.flush builds the record from a map. A journal write can
+        // reorder its keys even when the technician changed nothing.
+        work.saveDraft(route.draft, Record(draft))
+        api.request = { _, _ ->
+            work.saveDraft("another", obj("notes" to "Local only"))
+            receipt
+        }
+        work.submitPlan(route, body, key)
+        assertFalse(work.drafts.has(route.draft))
+        assertEquals("Local only", work.drafts.obj("another").str("notes"))
+
+        work.saveDraft(route.draft, Record(draft))
+        api.request = { _, _ ->
+            work.saveDraft(route.draft, Record(draft + ("summary" to "Newer edit")))
+            receipt
+        }
+        try {
+            work.submitPlan(route, body, key)
+            fail("Cleared a newer follow-up")
+        } catch (error: ServiceError) {
+            assertEquals(PlanStrings.unconfirmed, error.message)
+        }
+        assertEquals("Newer edit", api.restore().drafts.obj(route.draft).str("summary"))
     }
 
     @Test

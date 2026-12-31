@@ -668,6 +668,15 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   value, count or correction on each closed section. Leave private notes
   visible. Open an unfinished code with a restored draft, and reveal all
   sections that need corrections when the technician tries to save.
+- Recheck the saved work order when submitting a follow-up. A change of
+  assignment, equipment or revision requires review. A queued close or
+  end of the linked diagnosis blocks a new customer commitment even if
+  the form was opened earlier. Keep both the follow-up and repair drafts.
+  Match all five submitted fields to the draft, including the company
+  date. Retire the unchanged draft and retry key only when the server
+  returns the same assigned job and equipment at the next revision.
+  A retry can return that original receipt.
+
 - Keep customer commitments separate from internal service notes. Recheck
   the current job and plan before copying. An authorized technician can
   copy a clearly marked pending office report in Sync. A refused change
@@ -2915,7 +2924,10 @@ submission of impossible dates. Check for a past date in company time on
 the phone and on the server. A date is still valid today. Flag an overdue
 update on both the job and plan if either clock says the date has passed.
 Keep the old date and action for correction. Do not offer the customer
-message until an active owner and a current date are confirmed.
+message until an active owner and a current date are confirmed. On both native
+apps the office must explicitly report that the plan is not overdue. If the
+date or its status is missing or malformed, keep the plan visible with a
+warning, withhold the customer preview and leave the clipboard untouched.
 
 Show the current owner and customer update first. While the phone checks
 the office plan, identify the check and keep any previous customer promise

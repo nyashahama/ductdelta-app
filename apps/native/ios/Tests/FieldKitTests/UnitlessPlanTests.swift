@@ -17,7 +17,7 @@ final class UnitlessPlanTests: XCTestCase {
         let api = ServiceStub()
         let work = try api.restore()
         let model = FieldModel(workspace: work, specs: [:])
-        let pending = body.adding(["job_id": id, "owner_active": true, "owner_name": "Alex"])
+        let pending = body.adding(["job_id": id, "owner_active": true, "overdue": false, "owner_name": "Alex"])
         var current = job
         api.request = { [self] path, _ in path == route.path ? ["job": current, "pending": pending] : current }
         let link = "ductdelta://job/" + id + "/follow-up"
@@ -71,7 +71,6 @@ final class UnitlessPlanTests: XCTestCase {
     @MainActor func testOnlyNewerMatchingReceiptClearsTheRetry() async throws {
         let api = ServiceStub()
         let work = try api.restore()
-        try work.saveDraft(route.draft, fields: body.adding(["_key": key]))
         api.inspect = { [self] method, retry, version in
             XCTAssertEqual(method, "POST")
             XCTAssertEqual(retry, key)
@@ -82,18 +81,76 @@ final class UnitlessPlanTests: XCTestCase {
         for response in [
             job, receipt.adding(["asset_id": uuid7()]), receipt.adding(["id": uuid7()]),
             receipt.filter { $0.key != "asset_id" }, receipt.adding(["asset_id": ""]),
+            receipt.adding(["assigned_to": "other"]), receipt.adding(["refused": true]),
+            receipt.adding(["tenant_id": "other"]), receipt.adding(["version": 4]),
+            receipt.adding(["status": "closed"]), receipt.adding(["version": 3.5]),
         ] {
+            try work.saveDraft(route.draft, fields: body.adding(["_key": key]))
             api.request = { _, _ in response }
             do {
                 try await work.submitPlan(route, body, key)
-                XCTFail("Cleared an unverified draft")
-            } catch is ServiceError {}
+                XCTFail("Cleared an unverified draft for \(response)")
+            } catch let error as ServiceError {
+                XCTAssertEqual(error.message, PlanStrings.unconfirmed)
+            }
             XCTAssertEqual(work.drafts.obj(route.draft).str("_key"), key)
         }
         XCTAssertTrue(try api.restore("other").drafts.isEmpty)
         let restored = try api.restore()
         api.request = { _, _ in receipt }
         try await restored.submitPlan(route, body, key)
+        XCTAssertNil(try api.restore().drafts[route.draft])
+    }
+
+    @MainActor func testSubmitRechecksTheSavedJob() async throws {
+        for change: Record in [
+            ["version": 3], ["assigned_to": "other"], ["asset_id": uuid7()], ["refused": true],
+            ["tenant_id": "other"], ["status": "closed"],
+        ] {
+            let api = ServiceStub()
+            let work = try api.restore()
+            api.request = { _, _ in
+                XCTFail("Sent against changed work")
+                return [:]
+            }
+            try work.store("/jobs/" + id, job.adding(change))
+            try work.saveDraft(route.draft, fields: body.adding(["_key": key]))
+            do {
+                try await work.submitPlan(route, body, key)
+                XCTFail("Cleared the follow-up")
+            } catch let error as ServiceError {
+                XCTAssertEqual(error.message, PlanStrings.checkJob)
+            }
+            XCTAssertEqual(try api.restore().drafts.obj(route.draft).str("_key"), key)
+        }
+    }
+
+    @MainActor func testSubmitRechecksEveryEditedField() async throws {
+        let api = ServiceStub()
+        let work = try api.restore()
+        let path = "/jobs/" + id
+        let edited = body.adding(["_key": key, "summary": " Access needed ", "update_by": "20990101"])
+        let receipt = job.adding(["version": 3])
+        var sent = 0
+        api.request = { _, _ in
+            sent += 1
+            return receipt
+        }
+        try work.store(path, job)
+        for field in planFields {
+            try work.saveDraft(route.draft, fields: edited.adding([field: "changed"]))
+            do {
+                try await work.submitPlan(route, body, key)
+                XCTFail("Sent an earlier value for \(field)")
+            } catch let error as ServiceError {
+                XCTAssertEqual(error.message, PlanStrings.review)
+            }
+            XCTAssertEqual(work.drafts.obj(route.draft).str(field), "changed")
+        }
+        XCTAssertEqual(sent, 0)
+        try work.saveDraft(route.draft, fields: edited)
+        try await work.submitPlan(route, body, key)
+        XCTAssertEqual(sent, 1)
         XCTAssertNil(try api.restore().drafts[route.draft])
     }
 
