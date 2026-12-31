@@ -43,8 +43,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: audio36, api: '36', target: default, mode: audio }
-          - { id: audio35, api: '35', target: default, mode: audio }
+          - { id: keyboard36, api: '36', target: default, mode: audio }
+          - { id: keyboard35, api: '35', target: default, mode: audio }
     runs-on: ubuntu-24.04
     concurrency:
       group: native-android-${{ matrix.id }}-${{ github.ref }}

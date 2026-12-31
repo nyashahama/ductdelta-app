@@ -303,8 +303,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-        if self.path in ("/v1/auth/email/start", "/v1/auth/email/verify") and getattr(self.server, "check_entry", False):
-            self.server.accept_entry(self.path, body)
         if self.path == "/v1/auth/email/start":
             return self.respond({}, 202)
         if self.path == "/v1/auth/email/verify":
