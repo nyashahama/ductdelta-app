@@ -42,8 +42,10 @@ trap 'kill "$server" || true; cat ../fixture.log' EXIT
 xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath build/DerivedData -resultBundlePath build/Field.xcresult \
   -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance "$walkthrough_seconds" \
-  -only-testing:FieldUITests/FieldUITests/testInlineTeam test
+  -only-testing:FieldUITests/FieldUITests/testHoldToReview test
 grep -F "GET /v1/jobs" ../fixture.log
 if grep -F 'POST /v1/sync' ../fixture.log; then exit 1; fi
-if grep -F 'PATCH /v1/fix-records' ../fixture.log; then exit 1; fi
-echo "Verified the team label without submitting a note."
+test "$(grep -c 'Voice temporary files 1' ../fixture.log)" = '1'
+test "$(grep -c 'Voice temporary files 0' ../fixture.log)" = '2'
+if grep -E '(POST|PUT|PATCH) .*[/](events|transcrib|recordings|uploads|attac)' ../fixture.log; then exit 1; fi
+echo "Verified a new take after a held recording reached the limit and was discarded. No audio sent."

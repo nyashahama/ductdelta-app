@@ -91,6 +91,12 @@ struct Voice: View {
                     targetSize = $0
                 }
                 .simultaneousGesture(hold(targetSize))
+                .onDisappear {
+                    // Review or a permission denial can replace this button
+                    // while the finger is still down. Its gesture can then
+                    // disappear without an end or cancellation callback.
+                    isHolding = false
+                }
                 .onChange(of: pressing) { _, down in
                     guard !down, isHolding else { return }
                     // A scroll or a system interruption can cancel a gesture
