@@ -70,18 +70,18 @@ private let targetLimits: [String: ClosedRange<Double>] = [
 ]
 let measurementUnits = Set(targetLimits.keys)
 
-private extension String {
-    func validCardText(_ limit: Int, allowEmpty: Bool = false) -> Bool {
+extension String {
+    fileprivate func validCardText(_ limit: Int, allowEmpty: Bool = false) -> Bool {
         (allowEmpty || !trimmed.isEmpty) && !contains("\0") && unicodeScalars.count <= limit
     }
 }
 
-private extension Dictionary where Key == String, Value == Any {
-    func validText(_ key: String, _ limit: Int, allowEmpty: Bool = false) -> Bool {
+extension Dictionary where Key == String, Value == Any {
+    fileprivate func validText(_ key: String, _ limit: Int, allowEmpty: Bool = false) -> Bool {
         (self[key] as? String)?.validCardText(limit, allowEmpty: allowEmpty) == true
     }
 
-    func validParts(_ refs: [Record]) -> Bool {
+    fileprivate func validParts(_ refs: [Record]) -> Bool {
         guard let raw = self["parts"] else { return true }
         guard let parts = raw as? [Record], parts.count <= 10 else { return false }
         return parts.allSatisfy { part in
