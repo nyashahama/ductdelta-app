@@ -10,9 +10,9 @@ if [[ $1 == large ]]; then
     test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 16384
 fi
 if [[ $1 == stock ]]; then
-    test "$(adb shell getconf PAGE_SIZE | tr -d '')" = 4096
+    test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 4096
 fi
-test "$(adb shell getprop ro.build.version.sdk | tr -d '')" = 37
+test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 37
 # Check for a healthy system compositor before launching the preview.
 adb logcat -b crash -d -t 80 | grep -E "Abort message|Cmdline" || true
 adb shell df -h /data

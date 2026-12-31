@@ -121,7 +121,7 @@ private fun FieldModel.CompareReading(review: EarlierReading) {
 }
 
 @Composable
-fun FieldModel.Visit(inlineSync: MeterStatus?) {
+internal fun FieldModel.Visit(meter: MeterLayout?, inlineSync: MeterStatus?) {
     val readOnly = route.page in listOf(Page.EVIDENCE, Page.LOG)
     val view = workspace.displayVisit(record, readOnly = readOnly)
     val card = currentCard(view)
@@ -139,6 +139,7 @@ fun FieldModel.Visit(inlineSync: MeterStatus?) {
     val matches = view.id == id && view.str("job_id") == route.context
     if (
         route.page == Page.READING &&
+            meter != null &&
             matches &&
             active &&
             !stopped &&
@@ -146,7 +147,7 @@ fun FieldModel.Visit(inlineSync: MeterStatus?) {
             card.str("kind") == "test" &&
             card.int("seq") == route.version
     ) {
-        Reading(card, inlineSync)
+        Reading(card, meter, inlineSync)
         return
     }
     // A step can change while the meter is open. Keep Sync available on its replacement.
