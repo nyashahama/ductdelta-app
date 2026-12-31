@@ -10,12 +10,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15-intel
-            device: compact
-            artifact: ios-compact-screens
+          - runner: macos-26
+            device: apple
+            artifact: ios-screens
     runs-on: ${{ matrix.runner }}
     concurrency:
-      group: native-ios-wrapped-label-${{ matrix.device }}-${{ github.ref }}
+      group: native-ios-viewport-review-${{ matrix.device }}-${{ github.ref }}
       cancel-in-progress: false
     timeout-minutes: 75
     steps:
@@ -51,14 +51,14 @@ jobs:
           echo 'a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  xcodegen.zip' | shasum -a 256 -c -
           unzip -q xcodegen.zip
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Measure all four editing viewports and the width left for warnings
+      - name: Collect the visible iPhone controls and UIKit audit findings
         timeout-minutes: 61
         env:
           PACKAGE_SIMULATOR_PREVIEW: '0'
         shell: bash
         run: |
           mkdir -p apps/native/ios/build/screens
-          apps/native/checks/ios_storage.sh 2>&1 | tee "$RUNNER_TEMP/ios.log"
+          apps/native/checks/ios.sh 2>&1 | tee "$RUNNER_TEMP/ios.log"
       - name: Collect synthetic simulator screens
         if: always()
         working-directory: apps/native/ios
@@ -70,7 +70,7 @@ jobs:
           for report in "$HOME"/Library/Logs/DiagnosticReports/DuctDelta*.ips; do
             if [ -f "$report" ]; then cp "$report" build/screens/; fi
           done
-          grep -E 'DDPanel|DuctDelta captured' "$RUNNER_TEMP/ios.log" >build/screens/input.log || true
+          grep -E 'DDTree|DDAudit|DuctDelta captured' "$RUNNER_TEMP/ios.log" >build/screens/input.log || true
           tail -n 80 "$RUNNER_TEMP/ios.log" | cut -c 1-500 >build/screens/latest.log || true
           grep -Ei 'error:|warning:|failure|test case|test suite|driver exited|destination|Xcode [0-9]' "$RUNNER_TEMP/ios.log" \
             | cut -c 1-500 >build/screens/diagnostics.log || true

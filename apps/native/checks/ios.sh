@@ -29,7 +29,8 @@ except subprocess.TimeoutExpired:
 PY
 # The compact Intel simulator has reached the offline restart at the
 # 30-minute mark. Give the full tour more time without relaxing any UI wait.
-walkthrough_seconds=1800
+# The extra XCTest accessibility inventories run inside the tour.
+walkthrough_seconds=3000
 if [[ $(uname -m) == x86_64 ]]; then
   walkthrough_seconds=2400
 fi
