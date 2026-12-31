@@ -568,7 +568,10 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
                 viewModelScope.launch {
                     delay(due - now)
                     pendingSave = null
-                    flush()
+                    val start = SystemClock.elapsedRealtimeNanos()
+                    val ok = flush()
+                    val elapsed = (SystemClock.elapsedRealtimeNanos() - start) / 1_000
+                    if (BuildConfig.DEBUG) android.util.Log.i("DraftTiming", "write us=$elapsed saved=$ok")
                 }
         }
     }
