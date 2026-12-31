@@ -20,7 +20,7 @@ func checkVisitSymbol(_ button: XCUIElement) {
     else { return XCTFail("Cannot inspect " + label) }
     defer { withExtendedLifetime(context) {} }
     let pixels = bytes.assumingMemoryBound(to: UInt8.self)
-    let margin = min(image.width, image.height) / 24  // 2 pt in a 48 pt button
+    let margin = min(image.width, image.height) / 24 // 2 pt in a 48 pt button
     var visible = 0
     var edge = 0
     for y in 0..<image.height {
