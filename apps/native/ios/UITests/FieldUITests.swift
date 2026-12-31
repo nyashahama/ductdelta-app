@@ -588,6 +588,13 @@ final class FieldUITests: XCTestCase {
         if suffix == "at filter" {
             capture("45-typing-report")
             tap("dismiss-keyboard")
+            let work = app.descendants(matching: .any).matching(identifier: "action").firstMatch
+            let label = "Work performed · Customer update"
+            focus(reveal(work), label)
+            XCTAssertEqual(work.label, label)
+            XCTAssertTrue(app.staticTexts[label].firstMatch.isHittable)
+            XCTAssertTrue(save.isHittable)
+            tap("dismiss-keyboard")
             tap("Cancel")
             let discard = app.alerts["Discard report edits?"]
             XCTAssertTrue(discard.waitForExistence(timeout: 10))

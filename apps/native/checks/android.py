@@ -1010,6 +1010,16 @@ def save_report_edit(suffix):
             shot("45-typing-report")
             shell("input keyevent KEYCODE_BACK")
             wait_keyboard(False)
+            tap("input-action",True)
+            form_action("Save edits", "Replaced the return air filter.")
+            full = "Work performed · Customer update"
+            field = find("input-action",action=True)
+            assert field.get("focused") == "true"
+            assert full in [node.get("content-desc") for node in field.iter("node")]
+            cue = find("Customer update",contains=True)
+            assert cue.get("text") == ("Customer update" if compact else full)
+            shell("input keyevent KEYCODE_BACK")
+            wait_keyboard(False)
             tap("Cancel")
             find("Discard report edits?")
             tap("Keep editing")
