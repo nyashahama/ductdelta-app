@@ -1,5 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.ductdelta.inspect">
-    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
-    <application android:label="DuctDelta UI test" android:allowBackup="false" android:testOnly="true"/>
-    <instrumentation android:name=".Scroll" android:targetPackage="com.ductdelta.inspect" />
-</manifest>

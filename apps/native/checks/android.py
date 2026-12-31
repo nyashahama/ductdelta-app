@@ -249,65 +249,6 @@ def shot(name):
     data=adb("exec-out","screencap","-p")
     assert data.startswith(b"\x89PNG") and len(data)>5000
     (out/(name+".png")).write_bytes(data)
-    # On the lab branch, ask the platform to scroll without injecting a touch.
-    # Record each viewport, including a return trip before the normal tour.
-    if name.split("-")[0] not in {
-        "04", "06", "14", "22", "33", "48", "52", "53", "54", "56",
-        "68", "71", "72", "90", "91", "94", "99", "100", "107", "126",
-    }:
-        return
-
-    capture_window(name)
-    forward, reverse = ("next", "previous")
-    if name.startswith(("68-", "91-")):
-        forward, reverse = reverse, forward
-    steps = []
-    for direction in (forward, reverse):
-        result = scroll_window(direction)
-        steps.append((direction, result))
-        if result != "boundary":
-            break
-    if result == "scrolled":
-        capture_window(name + "-moved", True)
-        back = "previous" if direction == "next" else "next"
-        steps.append((back, scroll_window(back)))
-        capture_window(name + "-returned", True)
-    print(name, steps, flush=True)
-    (out / (name + ".json")).write_text(json.dumps(steps))
-
-
-def scroll_window(direction):
-    response = shell("am", "instrument", "-w", "-r", "-e", "direction", direction,
-                     "com.ductdelta.inspect/.Scroll")
-    state = re.search(r"^INSTRUMENTATION_RESULT: state=([a-zA-Z-]+)", response, re.M)
-    if not state:
-        raise AssertionError(response[-180:])
-    return state.group(1)
-
-
-def capture_window(name, snapshot=False):
-    if snapshot:
-        time.sleep(1.0)
-        data = adb("exec-out", "screencap", "-p")
-        assert data.startswith(b"\x89PNG") and len(data) > 5000
-        (out / (name + ".png")).write_bytes(data)
-    stamp = time.monotonic()
-    try:
-        nodes = screen()
-        # Drop system controls, e.g. accounts offered by a keyboard.
-        if not any(node.get("package") == package for node in nodes.iter("node")):
-            print("No field controls", name, flush=True)
-            return
-        for parent in list(nodes.iter()):
-            for node in list(parent):
-                if node.get("package") != package:
-                    parent.remove(node)
-        nodes.set("density", shell("wm density").strip().split()[-1])
-        nodes.set("font", shell("settings get system font_scale").strip())
-        nodes.set("elapsed", str(round(time.monotonic() - stamp, 3)))
-        ET.ElementTree(nodes).write(out / (name + ".xml"), encoding="utf-8")
-    except (ET.ParseError, subprocess.CalledProcessError) as error:
-        print("No hierarchy", name, type(error).__name__, flush=True)
 
 
 def type_field(value, *, append=False):
