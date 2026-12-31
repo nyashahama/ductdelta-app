@@ -42,7 +42,7 @@ trap 'kill "$server" || true; cat ../fixture.log' EXIT
 xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath build/DerivedData -resultBundlePath build/Field.xcresult \
   -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance "$walkthrough_seconds" \
-  -only-testing:FieldUITests/FieldUITests/testContinueLongNote test
+  -only-testing:FieldUITests/FieldUITests/testDayAtLargeSizes test
 grep -F "GET /v1/jobs" ../fixture.log
 if grep -F 'POST /v1/sync' ../fixture.log; then exit 1; fi
-echo "Verified exact continuation of a long note at the largest text size."
+echo "Checked Day actions at four text sizes and after rotating the phone."

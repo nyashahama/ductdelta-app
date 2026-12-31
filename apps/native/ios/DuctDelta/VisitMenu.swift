@@ -1,24 +1,5 @@
 import SwiftUI
 
-// Diagnostic only. Compare restoration in three layouts without touching
-// the draft or copying it to a different visit.
-@available(iOS 18.0, *)
-private struct AnchoredEditor: View {
-    @Binding var text: String
-    @State private var selection: TextSelection?
-    let height: CGFloat
-
-    var body: some View {
-        TextEditor(text: $text, selection: $selection)
-            .scrollContentBackground(.hidden)
-            .frame(height: height)
-            .accessibilityLabel(VisitStrings.observation)
-            .onAppear {
-                selection = TextSelection(insertionPoint: text.endIndex)
-            }
-    }
-}
-
 /// Both entry points edit the same visit draft. Focus belongs only to this sheet.
 private struct VisitNoteSheet: View {
     let m: FieldModel
@@ -26,7 +7,6 @@ private struct VisitNoteSheet: View {
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
     @ScaledMetric(relativeTo: .body) private var line: CGFloat = 23
-    @State private var opening = true
 
     init(m: FieldModel, target: VisitTools) {
         self.m = m
@@ -79,26 +59,12 @@ private struct VisitNoteSheet: View {
                         toolbarIcon("xmark")
                     }.accessibilityLabel(VisitStrings.closeNote)
                 }
-                Group {
-                    if #available(iOS 18.0, *),
-                        ProcessInfo.processInfo.arguments.contains("-DDSelection")
-                    {
-                        AnchoredEditor(text: text, height: line * CGFloat(layout.lines.upperBound))
-                    } else {
-                        let anchor = ProcessInfo.processInfo.arguments.contains("-DDBottom")
-                        let small = ProcessInfo.processInfo.arguments.contains("-DDCompact")
-                        TextField(
-                            VisitStrings.observation, text: text,
-                            prompt: Text(VisitStrings.noteHint).foregroundColor(.muted),
-                            axis: .vertical
-                        )
-                        .lineLimit(small && opening ? 1...1 : layout.lines)
-                        .defaultScrollAnchor(anchor ? .bottom : nil)
-                        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-                            opening = false
-                        }
-                    }
-                }
+                TextField(
+                    VisitStrings.observation, text: text,
+                    prompt: Text(VisitStrings.noteHint).foregroundColor(.muted),
+                    axis: .vertical
+                )
+                .lineLimit(layout.lines)
                 .focused($focused)
                 .font(.custom("Geist-Regular", size: 17))
                 .foregroundStyle(Color.ink)
