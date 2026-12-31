@@ -42,12 +42,11 @@ trap 'kill "$server" || true; cat ../fixture.log' EXIT
 xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath build/DerivedData -resultBundlePath build/Field.xcresult \
   -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance "$walkthrough_seconds" \
-  -only-testing:FieldUITests/FieldUITests/testSlideOffVoice test
+  -only-testing:FieldUITests/FieldUITests/testHoldToReview test
 grep -F "GET /v1/jobs" ../fixture.log
-if grep -F 'POST /v1/sync' ../fixture.log; then exit 1; fi
-test "$(grep -c 'Voice temporary files 0' ../fixture.log)" = '8'
-test "$(grep -c 'DDPanel gesture' ../fixture.log)" = '7'
-test -s build/screens/pressed.png
-test -s build/screens/off-target.png
-if grep -E '(POST|PUT|PATCH) .*[/](events|transcrib|recordings|uploads|attac)' ../fixture.log; then exit 1; fi
-echo "Verified a held recording, sliding off and scrolling. No audio sent."
+test "$(grep -c 'Voice temporary files 0' ../fixture.log)" = '3'
+test "$(grep -c 'Voice temporary files 1' ../fixture.log)" = '1'
+test "$(grep -c 'DDPanel gesture' ../fixture.log)" = '3'
+test -s build/screens/new-take.png
+if grep -E '(POST|PUT|PATCH) .*[/](sync|events|transcrib|recordings|attac)|PUT .+' ../fixture.log; then exit 1; fi
+echo "Verified hold, review, discard, fresh tap, cancellation and an offline release. No audio uploaded."

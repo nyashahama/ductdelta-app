@@ -184,29 +184,29 @@ struct FieldScreen: View {
         ScrollView {
             fieldPage(size, inList: inList)
         }
-            .coordinateSpace(.named("field-form"))
-            .scrollDismissesKeyboard(.interactively)
-            .modifier(
-                UserScrollObserver(enabled: tracksEditor || route.page == .library) {
-                    if tracksEditor { editorScroll.movedByHand = true } else { m.stopManualReturn() }
-                }
-            )
-            .onChange(of: focus) { _, _ in editorScroll.movedByHand = false }
-            .onGeometryChange(for: CGFloat.self) {
-                $0.size.height
-            } action: { height in
-                formHeight = height
+        .coordinateSpace(.named("field-form"))
+        .scrollDismissesKeyboard(.interactively)
+        .modifier(
+            UserScrollObserver(enabled: tracksEditor || route.page == .library) {
+                if tracksEditor { editorScroll.movedByHand = true } else { m.stopManualReturn() }
             }
-            .onChange(of: route.page == .start ? issuePhotos(m.fields).count : 0) { old, count in
-                guard count > old else { return }
-                issueImage = count - 1
-                proxy.scrollTo("issue-photos", anchor: .center)
-            }
-            .onChange(of: route.page == .new && field("siteMode") == "find") { _, searching in
-                guard route.page == .new else { return }
-                focus = nil
-                if searching { proxy.scrollTo("start", anchor: .top) }
-            }
+        )
+        .onChange(of: focus) { _, _ in editorScroll.movedByHand = false }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+        } action: { height in
+            formHeight = height
+        }
+        .onChange(of: route.page == .start ? issuePhotos(m.fields).count : 0) { old, count in
+            guard count > old else { return }
+            issueImage = count - 1
+            proxy.scrollTo("issue-photos", anchor: .center)
+        }
+        .onChange(of: route.page == .new && field("siteMode") == "find") { _, searching in
+            guard route.page == .new else { return }
+            focus = nil
+            if searching { proxy.scrollTo("start", anchor: .top) }
+        }
     }
 
     private func feedbackScroll(_ size: CGSize, inList: Bool, proxy: ScrollViewProxy) -> some View {
@@ -351,7 +351,10 @@ struct FieldScreen: View {
                 Button {
                     focus = nil
                 } label: {
-                    Text(CommonStrings.done).frame(minWidth: 70, minHeight: 48).contentShape(Rectangle())
+                    Text(CommonStrings.done)
+                        .frame(minWidth: 70, minHeight: 48, alignment: .trailing)
+                        .padding(.trailing, 18)
+                        .contentShape(Rectangle())
                 }.accessibilityIdentifier("dismiss-keyboard")
             }.background(Color.mist)
         } else if m.signedIn && !nested && !workspace.updateRequired {
@@ -518,7 +521,9 @@ struct FieldScreen: View {
                 }
                 if route.page == .job && !data.id.isEmpty && data.id == route.id { JobMenu(m: m) }
             } else if compactDay {
-                brandMark.padding(.leading, 10)
+                if !textSize.isAccessibilitySize || m.dayCheck == nil {
+                    brandMark.padding(.leading, 10)
+                }
                 dayTools(inToolbar: true)
             } else {
                 logo.padding(.leading, 10)
@@ -648,7 +653,8 @@ struct FieldScreen: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 14).stroke(
                     problem != nil ? Color.danger : focus == name ? Color.cobalt : .strongBorder,
-                    lineWidth: focus == name ? 2 : 1).allowsHitTesting(false))
+                    lineWidth: focus == name ? 2 : 1
+                ).allowsHitTesting(false))
             if let problem {
                 copy(problem, .danger, 15, true)
                     .onGeometryChange(for: CGFloat.self) {

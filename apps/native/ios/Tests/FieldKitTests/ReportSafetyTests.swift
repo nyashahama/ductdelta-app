@@ -71,7 +71,9 @@ final class ReportSafetyTests: XCTestCase {
     }
 
     func testReportOnlyComparesAnOrderedReadingAndItsLaterCorrection() {
-        let specs = ["degF": UnitSpec(label: "°F", dimension: "temperature", normal: [0, 130], hard: [-459, 2000])]
+        let specs = [
+            "degF": UnitSpec(label: "°F", dimension: "temperature", normal: [0, 130], hard: [-459, 2000])
+        ]
         var events = proposal.rows("events")
         var payload = events[1].obj("payload")
         var card = payload.obj("card")

@@ -13,10 +13,13 @@ extension FieldScreen {
         return HStack(spacing: 8) {
             if m.dayCheck != nil {
                 if icons {
-                    HStack(spacing: 6) {
-                        ProgressView().controlSize(.small)
+                    // Use the mark's space for progress. A wrapped status
+                    // moves the saved job when the live list arrives.
+                    HStack(spacing: 5) {
+                        ProgressView().controlSize(.small).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                         kicker(CommonStrings.saved)
                     }
+                    .padding(.leading, 6)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(DayStrings.checkingSaved)
                 } else {
@@ -98,7 +101,9 @@ extension FieldScreen {
         }
     }
 
-    @ViewBuilder private func jobGroup(_ label: String, _ jobs: [Record], _ labels: [String: WorkLabel]) -> some View {
+    @ViewBuilder private func jobGroup(_ label: String, _ jobs: [Record], _ labels: [String: WorkLabel])
+        -> some View
+    {
         if !jobs.isEmpty && !label.isEmpty { kicker(DayStrings.group(label, jobs.count), .muted) }
         if !jobs.isEmpty {
             VStack(spacing: 0) {
@@ -116,8 +121,9 @@ extension FieldScreen {
                     } label: {
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 4) {
-                                kicker([job.str("external_ref"), jobStatus(job, offline: workspace.offline)]
-                                    .joinedNonEmpty(), .onSecondary)
+                                kicker(
+                                    [job.str("external_ref"), jobStatus(job, offline: workspace.offline)]
+                                        .joinedNonEmpty(), .onSecondary)
                                 heading(unit.title, 20)
                                 let issue = singleLine(job.str("reported_fault"))
                                 if !issue.isEmpty {
@@ -130,7 +136,9 @@ extension FieldScreen {
                                 }
                                 if !extra.isEmpty { copy(extra, .muted, 15) }
                             }
-                            Image(systemName: "chevron.right").foregroundStyle(Color.muted).accessibilityHidden(true)
+                            Image(systemName: "chevron.right")
+                                .foregroundStyle(Color.muted)
+                                .accessibilityHidden(true)
                         }.padding(.vertical, 14).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityIdentifier("job-" + job.id)
                     if let item = workspace.corrections(for: job.id).first {
