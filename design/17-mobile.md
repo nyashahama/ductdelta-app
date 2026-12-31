@@ -359,7 +359,10 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   editing. Close removes the keyboard and restores the open step and
   scroll position on the same visit.
   On iPhone, fit the active line and the whole action above the keyboard,
-  including at the largest Dynamic Type setting. Keep Hide keyboard and
+  including at the largest Dynamic Type setting. When either entry point
+  opens an existing note, keep the insertion line visible as the keyboard
+  arrives, even after a restart. Let the technician move the cursor without
+  resetting the selection when the keyboard changes. Keep Hide keyboard and
   Close in reach. Show storage guidance beside those controls when a
   draft write fails. Keep the full explanation and action name for
   VoiceOver. When the keyboard leaves too little room for the draft
