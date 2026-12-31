@@ -449,7 +449,11 @@ final class FieldUITests: XCTestCase {
         expectText(inline, "Vent")
         XCTAssertEqual(inline.label, team)
         checkFocusedEditor(inline, team)
-        tap("dismiss-keyboard")
+        let done = touchTarget("dismiss-keyboard")
+        // The form margin belongs inside the hit area, right up to the edge.
+        XCTAssertEqual(done.frame.maxX, app.frame.maxX, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(done.frame.width, 88 - 0.5)
+        done.tap()
         tap("More actions")
         XCTAssertTrue(app.buttons["Close actions"].waitForExistence(timeout: 10))
         ready(app.buttons["Add note"].firstMatch, "Add note")

@@ -175,6 +175,10 @@ switch between equipment fields with Next, then edit the last field of a
 report. Check the primary action sits above the keyboard with no second
 gap. Scroll to the last job search result while typing.
 
+On the smallest iPhone, focus the team note in the visit. From normal
+through the largest text size, check that Done stays aligned with the
+field’s right edge and still responds to a tap in the trailing margin.
+
 On the smallest iPhone at the largest text size, edit Work performed.
 Check that the Customer update label and the entire field fit between
 the heading and Save. Verify the full page name with VoiceOver. In the
