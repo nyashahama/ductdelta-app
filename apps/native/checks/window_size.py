@@ -72,48 +72,59 @@ def check_layout(frames, safe):
         assert min(a[2],b[2]) <= max(a[0],b[0]) or min(a[3],b[3]) <= max(a[1],b[1]), (t,u,a,b)
 
 
-def snapshot(key, turn, dims, number):
-    w, h = dims
-    expected = (h, w) if turn else (w, h)
-    title = f"Issue photo {number} of 2"
-    find(title, snapshot=True)
+def screen_at(key):
+    image = adb("exec-out", "screencap", "-p")
+    assert image.startswith(b"\x89PNG") and len(image) > 5000
+    (out / (key + ".png")).write_bytes(image)
+    return struct.unpack(">II", image[16:24])
+
+
+def read_window(key, number):
+    find(f"Issue photo {number} of 2", snapshot=True)
     data = adb("exec-out", "cat", "/sdcard/field.xml")
     (out / (key + ".xml")).write_bytes(data)
     xml = ET.fromstring(data)
     nodes = list(xml.iter("node"))
-    frames = rects(nodes, number)
-    safe = bounds(nodes[0])
-    print(key, xml.get("rotation"), safe, frames["Previous photo"])
-    shot(key)
-    assert struct.unpack(">II", (out / (key+".png")).read_bytes()[16:24]) == expected, key
-    assert xml.get("rotation") == str(turn), (key, xml.get("rotation"))
-    assert 0 <= safe[0] < safe[2] <= expected[0] and 0 <= safe[1] < safe[3] <= expected[1], safe
-    check_layout(frames, safe)
+    return xml.get("rotation"), bounds(nodes[0]), rects(nodes, number)
+
+
+def record(key, turn, dims, number=2):
+    # Sample each live change twice, without sending input in between.
+    # Preserve both windows and pixels so a stale tree isn't lost.
+    expected = dims[::-1] if turn else dims
+    start = time.monotonic()
+
+    def elapsed():
+        return round(time.monotonic() - start, 3)
+
+    def sample(name):
+        before = screen_at(name + "-before")
+        t0 = elapsed()
+        actual, safe, frames = read_window(name, number)
+        t1 = elapsed()
+        after = screen_at(name)
+        print(name, t0, t1, before, after, actual, safe, frames["Previous photo"])
+        evidence[name] = [t0, t1, before, after, actual, safe, frames]
+        (out / "windows.json").write_text(json.dumps(evidence))
+        assert before == after == expected, name
+        assert actual == str(turn), (name, actual)
+        assert 0 <= safe[0] < safe[2] <= expected[0] and 0 <= safe[1] < safe[3] <= expected[1], safe
+        check_layout(frames, safe)
+        return frames
+
+    time.sleep(1.8)
+    try:
+        sample(key + "-early")
+    except AssertionError as problem:
+        print("Early reading", key, repr(problem))
+    time.sleep(max(0, 5 - elapsed()))
+    frames = sample(key)
     report[key] = frames
     (out / "photo.json").write_text(json.dumps(report))
 
 
-def record(key, turn, dims, number=2):
-    time.sleep(2)
-    try:
-        snapshot(key, turn, dims, number)
-    except (AssertionError, subprocess.CalledProcessError, ET.ParseError) as problem:
-        print("Transition error", key, repr(problem))
-        issues.append((key, str(problem)))
-        if not (out / (key+".png")).exists():
-            shot(key)
-        time.sleep(4)
-        try:
-            snapshot(key+"-again", turn, dims, number)
-        except (AssertionError, subprocess.CalledProcessError, ET.ParseError) as repeat:
-            print("Persistent error", key, repr(repeat))
-            issues.append((key+"-again", str(repeat)))
-            if not (out / (key+"-again.png")).exists():
-                shot(key+"-again")
-
-
+evidence = {}
 report = {}
-issues = []
 pid = shell("pidof", package).strip()
 check_control("disconnect", connected=False)
 try:
@@ -138,9 +149,36 @@ record("backward", 0, (720,1280), 1)
 tap("Next photo")
 find("Zoom in")
 record("forward", 0, (720,1280), 2)
+# A new protected page requires a connection. Keep the failed page
+# open through resizing and check Try again after reconnecting.
+check_control("disconnect", connected=False)
+try:
+    tap("Previous photo")
+    check_issue_photo(1, 2)
+    find("Try again")
+    for scale in (1.0, 1.3, 1.75, 2.0):
+        shell("settings put system font_scale", scale)
+        assert float(shell("settings get system font_scale")) == scale
+        for w, h in ((640, 1136), (720, 1280)):
+            shell("wm size", f"{w}x{h}")
+            for turn in (1, 0):
+                shell(rotate + " lock", turn)
+                key = f"retry-{scale}-{w}-{turn}"
+                time.sleep(5)
+                before = screen_at(key+"-before")
+                find("Issue photo 1 of 2")
+                data = adb("exec-out", "cat", "/sdcard/field.xml")
+                (out / (key + ".xml")).write_bytes(data)
+                print(key, before, bounds(ET.fromstring(data)[0]), screen_at(key))
+finally:
+    check_control("reconnect", connected=True)
+tap("Try again")
+find("Zoom in")
+check_issue_photo(1, 2)
+shot("restored")
 tap("Done")
 find("Diagnosis")
 verify_process(pid)
-assert not issues, issues
+assert len(evidence) == 52, len(evidence)
 assert len(report) == 26, len(report)
 print("Verified all six actions, caption and image over 24 offline views, then both directions online")
