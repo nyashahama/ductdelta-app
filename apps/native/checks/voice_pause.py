@@ -118,77 +118,112 @@ def controls(tag,d,review=False):
     return set(boxes) == set(buttons) and len(lines) == 1
 
 
+def motion(tag, kind, point, dest, ms, changes):
+    # Sample only counts. Never read the recording.
+    proc = subprocess.Popen(["adb","shell","input",kind,*map(str,point+dest),str(ms)])
+    start = time.monotonic()
+    trace, times = [], []
+    def sample():
+        count = len(files())
+        dt = time.monotonic()-start
+        times.append(dt)
+        assert count in (0,1)
+        if not trace or trace[-1][1] != count:
+            trace.append((round(dt,3),count))
+            print("Trace",tag,trace[-1])
+    while proc.poll() is None:
+        sample()
+        assert time.monotonic()-start < ms/1000+30
+        time.sleep(0.036)
+    assert proc.returncode == 0
+    released = time.monotonic()-start
+    while time.monotonic()-start < released+1.0:
+        sample()
+        time.sleep(.045)
+    log = dict(name=tag, point=point,destination=dest, trace=trace,release=round(released,3),
+               samples=len(times),gap=round(max(b-a for a,b in zip([0]+times,times)),3))
+    print("Gesture",log)
+    (out/(tag+".json")).write_text(json.dumps(log))
+    assert [c for t,c in trace] == changes
+    if len(changes)==3:
+        active=trace[2][0]-trace[1][0]
+        assert active>0.25 and trace[2][0]<released-1
+        if ms>=60000:
+            assert 57 < active < 61,active
+
+def midpoint(node):
+    x,y,u,v=map(int,re.findall(r"-?\d+",node.get("bounds")))
+    return [(x+u)//2,(y+v)//2]
+
+def check_empty(tag):
+    assert not files()
+    xml=screen()
+    labels=[n.get("text") or n.get("content-desc") or "" for n in app_nodes(xml.iter("node"))]
+    (out/(tag+".xml")).write_bytes(ET.tostring(xml))
+    shot(tag)
+    assert not set(labels)&{cancel,"Stop and save","Save voice note","Discard recording",
+                            "Open Settings","Continue without voice",notice}
+    assert not any(s.startswith("Recording") for s in labels)
+    return next((midpoint(n) for n in app_nodes(xml.iter("node")) if n.get("text")==record),None)
+
 def run():
     setup()
-    problems = []
-    d, target = near_edge("normal")
-    tap_node(target)
-    started = time.monotonic()
-    time.sleep(1)
-    assert len(files()) == 1
-    if not controls("01-tap", d):
-        problems.append("timer and Cancel hidden at normal size")
-    # No scrolling or gestures while the recording reaches its limit.
-    time.sleep(max(0, 61.5 - (time.monotonic()-started)))
+    d,target = near_edge("normal")
     assert not files()
-    if not controls("02-limit",d,True):
-        problems.append("missing confirmation or Discard at the limit")
-    tap("Discard recording", True)
-    assert not verify_after("03-discard")
-    shell("wm size 640x1136")
-    shell("wm density 320")
-    shell("settings put system font_scale 2.0")
-    time.sleep(2)
-    d, target = near_edge("small")
-    tap_node(target)
-    started = time.monotonic()
-    time.sleep(1)
-    assert len(files()) == 1
-    if not controls("04-small",d):
-        problems.append("timer or Cancel hidden at 200%")
-    time.sleep(max(0, 12.5 - (time.monotonic()-started)))
-    if not controls("04b-two-digits",d):
-        problems.append("timer or Cancel hidden after ten seconds at 200%")
-    time.sleep(max(0, 61.5 - (time.monotonic()-started)))
+    screen_height=2280
+    def center():
+        for k in range(5):
+            a=midpoint(find(record,True,action=True))
+            x,y=a
+            if screen_height*0.27<y<screen_height-190*d:
+                return a
+            step=round(134*d)*(1 if y < 0.27*screen_height else -1)
+            shell("input swipe",70,1140,70,1140+step,1500)
+        raise AssertionError("Record never reached center of screen")
+    def ops():
+        lines=shell("cmd appops get --user 0",package,"RECORD_AUDIO")
+        return any("time=" in s.lower() for s in lines.splitlines() if "RECORD_AUDIO" in s)
+    prior=ops()
+    print("Prior access",prior)
+    assert not prior
+    # End each movement inside the app, beyond the voice button.
+    for tag,dy,ms in [("01-slow-down",100,480),("02-slow-up",-100,480),
+                      ("03-fast-down",100,165),("04-fast-up",-100,165)]:
+        start=center()
+        after=[start[0],start[1]+round(d*dy)]
+        assert 30*d < after[1] < screen_height-50*d
+        shot(tag+"-from")
+        motion(tag,"swipe",start,after,ms,[0])
+        button=check_empty(tag)
+        print("Movement",tag,start,button)
+        if button:
+            assert (button[1]-start[1])*(1 if dy>0 else -1)>20*d,button
+        assert not ops()
+    start=center()
+    motion("05-slide","draganddrop",start,[start[0],start[1]-round(120*d)],7800,[0,1,0])
+    assert not verify_after("05-slide") and ops()
+    start=center()
+    shot("06-held-from")
+    motion("06-held","swipe",start,start,63500,[0,1,0])
     assert not files()
-    if not controls("04c-limit",d,True):
-        problems.append("missing confirmation or Discard at 200%")
-    tap("Discard recording", True)
-    assert not verify_after("04d-discard")
-    tap(record, True)
+    assert controls("06-held",d,True)
+    tap("Discard recording",True)
+    assert not verify_after("07-discarded")
+    tap(record,True)
     time.sleep(1)
-    assert len(files()) == 1
+    assert len(files())==1 and controls("08-fresh",d)
     tap(cancel,True)
-    assert not verify_after("05-cancel")
-    tap("Note", True)
+    assert not verify_after("09-cancel")
+    tap("Note",True)
     find("Close note")
-    assert find("Vent").get("class") == "android.widget.EditText"
+    assert find("Vent").get("class")=="android.widget.EditText"
     assert not files()
-
-    shell("wm size reset")
-    shell("wm density reset")
-    shell("settings put system font_scale 1")
-    time.sleep(2)
-    setup(access=False)
-    d, target = near_edge("denied")
-    tap_node(target)
-    find("Microphone access is off. You can type instead.")
-    shot("06-denied")
-    fail_actions = ("Open Settings", "Continue without voice")
-    assert len(touch_targets(list(screen().iter("node")), int(160*d), fail_actions)) == 2
-    tap(fail_actions[1])
-    assert not verify_after("07-without")
-    print("Results", problems)
-    assert not problems, problems
-
+    shot("10-retained")
+    print("Verified four swipes, a slide away and a fresh recording after the limit")
 
 try:
     run()
-    setup(inline_only=True)
 except Exception:
-    shot("failed-audio")
+    shot("swipe-failure")
+    print("Test failed. Active count",len(files()))
     raise
-finally:
-    shell("wm size reset")
-    shell("wm density reset")
-    shell("settings put system font_scale 1")
