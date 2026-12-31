@@ -98,10 +98,12 @@ struct FieldScreen: View {
     @State private var reportHeight: CGFloat = 0
     @State private var reportScroll = ReportScroll()
     @State private var warningHeights = [String: CGFloat]()
-    private var isReport: Bool { route.page == .repair || route.page == .edit }
+    private var tracksEditor: Bool {
+        route.page == .repair || route.page == .edit || route.page == .visit
+    }
     private var focusTarget: String {
         guard let focus else { return "" }
-        guard isReport else { return focus }
+        guard tracksEditor else { return focus }
         return [route.draft, focus, String(Int(reportHeight)), String(Int(warningHeights[focus] ?? 0))].joined(
             separator: "|")
     }
@@ -185,8 +187,8 @@ struct FieldScreen: View {
             .coordinateSpace(.named("field-form"))
             .scrollDismissesKeyboard(.interactively)
             .modifier(
-                UserScrollObserver(enabled: isReport || route.page == .library) {
-                    if isReport { reportScroll.movedByHand = true } else { m.stopManualReturn() }
+                UserScrollObserver(enabled: tracksEditor || route.page == .library) {
+                    if tracksEditor { reportScroll.movedByHand = true } else { m.stopManualReturn() }
                 }
             )
             .onChange(of: focus) { _, _ in reportScroll.movedByHand = false }
@@ -267,12 +269,12 @@ struct FieldScreen: View {
     }
 
     private func focusedForm(_ size: CGSize, inList: Bool, proxy: ScrollViewProxy) -> some View {
-        let adjustment = isReport ? reportScroll.adjustment(for: focus) : nil
+        let adjustment = tracksEditor ? reportScroll.adjustment(for: focus) : nil
         return fieldScroll(size, inList: inList, proxy: proxy)
             .task(id: focusTarget) {
                 guard let value = focus else { return }
                 try? await Task.sleep(for: .milliseconds(280))
-                guard !Task.isCancelled, focus == value, !isReport || !reportScroll.movedByHand else { return }
+                guard !Task.isCancelled, focus == value, !tracksEditor || !reportScroll.movedByHand else { return }
                 proxy.scrollTo(value, anchor: .center)
             }
             .task(id: adjustment) {
@@ -314,7 +316,7 @@ struct FieldScreen: View {
                     let group =
                         ["result", "parts", "gas"].contains(request)
                         || (request == "after" && m.evidence == nil)
-                    if isReport { reportScroll.movedByHand = false }
+                    if tracksEditor { reportScroll.movedByHand = false }
                     focus = group ? nil : request
                     m.focusRequest = ""
                     proxy.scrollTo(request, anchor: .center)
@@ -481,8 +483,7 @@ struct FieldScreen: View {
 
     // Both the toolbar and the scrollable list use the same safe-area measurement.
     private func compactDay(_ size: CGSize) -> Bool {
-        route.page == .day && !nested && !data.isEmpty
-            && (textSize.isAccessibilitySize || (size.width < size.height && size.height < 700))
+        route.page == .day && !nested && !data.isEmpty && size.width < size.height && size.height < 700
     }
 
     @ViewBuilder func topBar(compactDay: Bool) -> some View {
@@ -578,10 +579,10 @@ struct FieldScreen: View {
     ) -> some View {
         let value = Binding(get: { m.fields[name] ?? initialValue }, set: m.inputChange(name))
         let problem = inlineWarning ?? m.reportWarnings.first(where: { $0.field == name })?.message
-        let viewport = isReport && focus == name ? reportHeight : 0
+        let viewport = tracksEditor && focus == name ? reportHeight : 0
         let correction = problem == nil ? 0 : warningHeights[name, default: 0]
-        // The keyboard can reveal the caret but leave the field outline
-        // behind Save, even before the form reports a validation error.
+        // Showing the caret can leave the field outline behind the controls
+        // above the keyboard, even before there is a validation error.
         let checkPosition = viewport > 0 && !reportScroll.movedByHand
         let rows = repairLines(lines, viewport, fieldSize * 1.3, correction)
         return VStack(alignment: .leading, spacing: 6) {
