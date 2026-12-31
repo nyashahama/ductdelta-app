@@ -15,7 +15,8 @@ final class ReportHandoffTests: XCTestCase {
                 XCTAssertEqual(result.announcement, result.message(for: target))
                 if copied {
                     XCTAssertEqual(
-                        result.announcement, target == .office ? ReportStrings.copied : OfficeStrings.customerCopied)
+                        result.announcement, target == .office ? ReportStrings.copied : OfficeStrings.customerCopied
+                    )
                 }
                 for section in [CopyTarget.office, .customer, .followUp] {
                     XCTAssertEqual(result.message(for: section) != nil, target == section)
@@ -197,10 +198,12 @@ final class ReportHandoffTests: XCTestCase {
         let service = ServiceStub()
         let work = try service.restore()
         let model = FieldModel(workspace: work, specs: [:])
-        try work.store("/jobs/job", [
-            "id": "job", "assigned_to": "tech", "asset_id": "unit", "version": 3,
-            "status": "open", "fix_record_id": "fix",
-        ])
+        try work.store(
+            "/jobs/job",
+            [
+                "id": "job", "assigned_to": "tech", "asset_id": "unit", "version": 3,
+                "status": "open", "fix_record_id": "fix",
+            ])
         // The stored report still says current while the job shows it was reopened.
         service.request = { [report] _, _ in report }
         try await model.open(Route(.report, "fix", "job"))
