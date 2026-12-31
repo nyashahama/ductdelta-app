@@ -23,6 +23,7 @@ class UnitReplacementTests {
                 )
             work.enqueue(listOf(s.refused.adding(obj("existing_unit" to existing)), s.selection))
             val review = requireNotNull(work.unitReplacement(s.job))
+            assertEquals("Use existing unit", review.actionLabel)
             assertEquals(
                 listOfNotNull(warning, review.destination, UnitStrings.replaceLocal)
                     .joinToString("\n\n"),

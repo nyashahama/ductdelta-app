@@ -1,5 +1,6 @@
 package com.ductdelta.mobile
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -13,8 +14,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -30,18 +35,18 @@ internal fun FieldAlert(
     text: @Composable () -> Unit,
     confirmButton: @Composable () -> Unit,
     dismissButton: (@Composable () -> Unit)? = null,
-    review: Boolean = false,
+    pinActions: Boolean = false,
 ) {
     BasicAlertDialog(onDismissRequest = onDismissRequest) {
         DimWorkspace()
         BoxWithConstraints(Modifier.fillMaxWidth().clip(AlertDialogDefaults.shape).background(White)) {
-            // Reserve room for the two wrapping report choices and several lines
+            // Reserve room for two wrapping choices and several lines
             // of detail. In a very short window the whole decision scrolls.
             val line = with(LocalDensity.current) { 22.sp.toDp() }
-            val pin = review && maxWidth >= 240.dp && maxHeight >= 112.dp + line * 8
+            val pin = pinActions && maxWidth >= 240.dp && maxHeight >= 112.dp + line * 8
             val scroll = rememberScrollState()
-            Column(if (pin) Modifier else Modifier.verticalScroll(scroll)) {
-                val body = if (pin) Modifier.weight(1f, fill = false).verticalScroll(scroll) else Modifier
+            Column(if (pin) Modifier else Modifier.alertScroll(scroll)) {
+                val body = if (pin) Modifier.weight(1f, fill = false).alertScroll(scroll) else Modifier
                 Column(body.fillMaxWidth().padding(20.dp)) {
                     title()
                     Spacer(Modifier.height(12.dp))
@@ -63,6 +68,32 @@ internal fun FieldAlert(
         }
     }
 }
+
+// A paragraph break can align with the divider and hide the fact that more
+// detail follows. Draw in the side padding without taking space from the text.
+private fun Modifier.alertScroll(scroll: ScrollState) =
+    this
+        .drawWithContent {
+            drawContent()
+            val distance = scroll.maxValue
+            val inset = 20.dp.toPx()
+            val track = size.height - 2 * inset
+            if (distance <= 0 || distance == Int.MAX_VALUE || track <= 0f) return@drawWithContent
+            val length =
+                (track * size.height / (size.height + distance))
+                    .coerceIn(minOf(24.dp.toPx(), track), track)
+            val top = inset + (track - length) * scroll.value / distance
+            val edge = 7.dp.toPx()
+            val x = if (layoutDirection == LayoutDirection.Ltr) size.width - edge else edge
+            drawLine(
+                StrongBorder,
+                Offset(x, top),
+                Offset(x, top + length),
+                3.dp.toPx(),
+                StrokeCap.Round,
+            )
+        }
+        .verticalScroll(scroll)
 
 @Composable
 internal fun AlertChoice(
