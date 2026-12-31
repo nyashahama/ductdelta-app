@@ -505,6 +505,10 @@ final class FieldUITests: XCTestCase {
         let dismissed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
         XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 10), .completed)
+        // A hardware keyboard can leave the software keyboard absent throughout.
+        // Check that the editor itself resigned and still contains the draft.
+        XCTAssertFalse(app.buttons["Hide keyboard"].firstMatch.exists)
+        expectText(observation, "Vent checked")
         capture("39-visit-note")
         let directSave = app.buttons["visit-note-save"]
         ready(directSave, "Save note")
