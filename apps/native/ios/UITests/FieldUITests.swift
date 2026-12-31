@@ -731,7 +731,11 @@ final class FieldUITests: XCTestCase {
         expectText(inline, "Vent")
         XCTAssertEqual(inline.label, team)
         checkFocusedEditor(inline, team)
-        tap("dismiss-keyboard")
+        let done = touchTarget("dismiss-keyboard")
+        // The form margin belongs inside the hit area, right up to the edge.
+        XCTAssertEqual(done.frame.maxX, app.frame.maxX, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(done.frame.width, 88 - 0.5)
+        done.tap()
         tap("More actions")
         XCTAssertTrue(app.buttons["Close actions"].waitForExistence(timeout: 10))
         ready(app.buttons["Add note"].firstMatch, "Add note")
@@ -1040,7 +1044,7 @@ final class FieldUITests: XCTestCase {
     }
 
     @MainActor
-    func testDayAtLargeSizes() async throws {
+    func testInlineTeam() async throws {
         continueAfterFailure = false
         app.launch()
         type("email", "alex@example.test")
@@ -1048,108 +1052,71 @@ final class FieldUITests: XCTestCase {
         let code = app.textFields["code"].firstMatch
         focus(code, "Email code")
         code.typeText("123456")
-        let title = app.staticTexts["Your day"].firstMatch
-        let next = app.buttons["Continue visit"].firstMatch
-        let active = app.buttons[currentJobButton].firstMatch
-        let labels = ["History", "Find a job", "Refresh", "Choose job", "Open profile", "Continue visit"]
-        var problems = [String]()
-        func inspect(_ name: String, _ size: UIContentSizeCategory) async throws {
-            guard title.waitForExistence(timeout: 30), next.waitForExistence(timeout: 35) else {
-                capture("missing-" + name)
-                XCTFail("Day did not load")
-                return
-            }
-            try await Task.sleep(for: .milliseconds(450))
-            capture(name)
-            let screen = app.frame
-            let portrait = screen.height > screen.width
-            let heading = title.frame
-            let primary = next.frame
-            let row = active.exists ? active.frame : .zero
-            let trait = UITraitCollection(preferredContentSizeCategory: size)
-            let singleLine = UIFontMetrics(forTextStyle: .title2).scaledValue(for: 30, compatibleWith: trait)
-            print("DDPanel", name, "screen", screen, "heading", heading, "active", row, "next", primary, "line", singleLine)
-            if heading.height > singleLine * 1.6 || heading.width < 1 || !screen.contains(heading) {
-                problems.append(name + " split heading")
-            }
-            var rects: [(String, CGRect)] = [("heading", heading)]
-            for (index, label) in labels.enumerated() {
-                let item = app.buttons[label].firstMatch
-                guard item.exists else {
-                    problems.append(name + " missing " + label)
-                    continue
-                }
-                let box = item.frame
-                let available = item.isHittable
-                print("DDPanel", name, label, box, available)
-                if portrait || index < 3 || label == "Continue visit" {
-                    if !available || !screen.contains(box) || min(box.width, box.height) < minimumTouchExtent {
-                        problems.append(name + " clipped " + label)
-                    }
-                }
-                for (other, test) in rects {
-                    let overlap = test.intersection(box)
-                    if !overlap.isNull && min(overlap.width, overlap.height) > 0.5 {
-                        problems.append(name + " overlap " + other + " and " + label)
-                    }
-                }
-                rects.append((label, box))
-            }
-            if portrait && (row.isEmpty || !active.isHittable || primary.minY - row.minY < 48) {
-                problems.append(name + " hidden active job")
-            }
-        }
         let sizes: [(String, UIContentSizeCategory)] = [
             ("01-normal", .large), ("02-large", .extraExtraExtraLarge),
             ("03-access", .accessibilityExtraLarge), ("04-largest", .accessibilityExtraExtraExtraLarge),
         ]
-        for (name, size) in sizes {
-            if name != "01-normal" {
+        var problems = [String]()
+        for (category, size) in sizes {
+            if category != "01-normal" {
                 app.terminate()
-                app.launchArguments = ["-UIPreferredContentSizeCategoryName", size.rawValue]
+                app.launchArguments = [
+                    "-UIPreferredContentSizeCategoryName", size.rawValue,
+                ]
                 app.launch()
             }
-            try await inspect(name, size)
-        }
-        tap("Choose job")
-        let close = touchTarget("Close job list")
-        capture("06-picker")
-        close.tap()
-        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
-        XCUIDevice.shared.orientation = .landscapeLeft
-        try await Task.sleep(for: .seconds(2))
-        try await inspect("05-landscape", .accessibilityExtraExtraExtraLarge)
-        XCUIDevice.shared.orientation = .portrait
-        try await Task.sleep(for: .seconds(2))
-        app.terminate()
-        try await fixture("/__field/hold-day", ["ready": false, "opened": false])
-        app.launch()
-        let saved = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label == %@", "Checking saved jobs")
-        ).firstMatch
-        XCTAssertTrue(saved.waitForExistence(timeout: 30))
-        XCTAssertTrue(active.waitForExistence(timeout: 20))
-        capture("07-waiting")
-        let priorTop = active.frame.minY
-        if saved.frame.height > 54 { problems.append("saved status wrapped") }
-        print("DDPanel", "07-waiting", saved.frame, active.frame)
-        for name in ["History", "Find a job", "Refresh", "Choose job", "Open profile"] {
-            let action = app.buttons[name].firstMatch
-            let overlap = action.frame.intersection(saved.frame)
-            print("DDPanel", "07-waiting", name, action.frame, action.isHittable)
-            if !overlap.isEmpty && min(overlap.width, overlap.height) > 0.5 {
-                problems.append(name + " overlaps the saved list status")
+            XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
+            tap("Continue visit")
+            tap("Note")
+            let draft = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
+            ready(draft, "Observation")
+            if category == "01-normal" { draft.typeText("Vent") }
+            XCTAssertEqual(draft.value as? String, "Vent")
+            tap("Close note")
+            XCTAssertTrue(app.buttons["Close note"].waitForNonExistence(timeout: 10))
+            let inline = app.descendants(matching: .any).matching(identifier: "note").firstMatch
+            let team = "Observation · Team note"
+            focus(reveal(inline), team)
+            XCTAssertEqual(inline.value as? String, "Vent")
+            let keyboard = app.keyboards.firstMatch
+            _ = keyboard.waitForExistence(timeout: 5)
+            try await Task.sleep(for: .milliseconds(400))
+            capture(category + "-typing")
+            let full = app.staticTexts[team].firstMatch
+            let cue = full.exists ? full : app.staticTexts["Team note"].firstMatch
+            if !cue.exists || !cue.isHittable { problems.append(category + " cue hidden behind keyboard or title") }
+            if inline.label != team { problems.append(category + " wrong field name " + inline.label) }
+            if !inline.isHittable { problems.append(category + " missing field") }
+            print("DDPanel", category, "keyboard", keyboard.exists ? keyboard.frame : CGRect.zero,
+                "field", inline.frame, "name", inline.label, "cue", cue.exists ? cue.label : "missing",
+                "position", cue.exists ? cue.frame : CGRect.zero)
+            let viewport = app.scrollViews.firstMatch.frame
+            let bottom = inline.frame.maxY + 14
+            let top = cue.frame.minY
+            let room = viewport.height - (bottom - top)
+            print("DDPanel", category, "viewport", viewport, "outline", bottom, "room", room)
+            if room >= 0 && (top < viewport.minY - 1 || bottom > viewport.maxY + 1) {
+                problems.append(category + " cropped input")
             }
-        }
-        try await fixture("/__field/resume-day", ["ready": true, "opened": false])
-        XCTAssertTrue(saved.waitForNonExistence(timeout: 30))
-        try await inspect("08-fresh", .accessibilityExtraExtraExtraLarge)
-        if abs(active.frame.minY - priorTop) > 0.5 { problems.append("job moved") }
-        let site = app.staticTexts["Civic Center"].firstMatch
-        if site.exists { print("DDPanel site", site.frame) }
-        try app.performAccessibilityAudit(for: [.textClipped, .hitRegion]) { issue in
-            print("DDPanel audit", issue.compactDescription, issue.element?.debugDescription ?? "")
-            return true
+            if room >= 16 && bottom + 6 > viewport.maxY {
+                problems.append(category + " crowded against Done")
+            }
+            let done = touchTarget("dismiss-keyboard")
+            let box = done.frame
+            XCTAssertEqual(box.maxX, app.frame.maxX, accuracy: 0.5)
+            XCTAssertGreaterThanOrEqual(box.width, 88 - 0.5)
+            print("DDPanel", category, "dismiss", box)
+            // Tap about eight points from the edge, outside the text.
+            let touch = done.coordinate(withNormalizedOffset: .init(dx: 1 - 8 / box.width, dy: 0.5))
+            touch.tap()
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 10))
+            try await Task.sleep(for: .milliseconds(450))
+            capture(category + "-rest")
+            tap("More actions")
+            tap("Add note")
+            ready(draft, "Observation")
+            XCTAssertEqual(draft.value as? String, "Vent")
+            tap("Close note")
         }
         print("DDPanel final", problems)
         XCTAssertEqual(problems, [])

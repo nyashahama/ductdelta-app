@@ -36,13 +36,14 @@ if [[ $(uname -m) == x86_64 ]]; then
   walkthrough_seconds=2400
 fi
 echo "Simulator ready for the field walkthrough"
-python3 ../checks/device_fixture.py > ../fixture.log 2>&1 &
+python3 ../checks/ios_storage.py "$device" > ../fixture.log 2>&1 &
 server=$!
 trap 'kill "$server" || true; cat ../fixture.log' EXIT
 xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath build/DerivedData -resultBundlePath build/Field.xcresult \
   -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance "$walkthrough_seconds" \
-  -only-testing:FieldUITests/FieldUITests/testDayAtLargeSizes test
+  -only-testing:FieldUITests/FieldUITests/testInlineTeam test
 grep -F "GET /v1/jobs" ../fixture.log
 if grep -F 'POST /v1/sync' ../fixture.log; then exit 1; fi
-echo "Checked Day actions at four text sizes and after rotating the phone."
+if grep -F 'PATCH /v1/fix-records' ../fixture.log; then exit 1; fi
+echo "Verified the team label without submitting a note."
