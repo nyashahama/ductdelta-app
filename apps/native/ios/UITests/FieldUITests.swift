@@ -9,7 +9,6 @@ final class FieldUITests: XCTestCase {
     private let currentJobButton = "job-0199d809-a273-7d9d-84f7-110e64672001"
     private let previousVisitButton = "match-0199d809-a273-7d9d-84f7-110e64672004"
     private let bakeryMatchButton = "match-0199d809-a273-7d9d-84f7-110e64672010"
-    private let pendingNoteBanner = "Offline · 1 waiting"
 
     // Some controls wait for the next scheduled poll. Keep XCTest responsive
     // while the app talks to the server and read a fresh response every time.
@@ -25,53 +24,6 @@ final class FieldUITests: XCTestCase {
         XCTAssertEqual(actual, expected, path, file: file, line: line)
     }
 
-    // Capture one hierarchy for the same synthetic state as the attachment.
-    // Empty labels on a container and elements outside the viewport are
-    // reviewed against their children, ancestors and the matching image.
-    private func recordControls(_ name: String) throws {
-        struct Item: Encodable {
-            let parent: Int
-            let kind: String
-            let rect: [Double]
-            let label: String
-            let enabled: Bool
-            let selected: Bool
-        }
-        let snap = try app.snapshot()
-        var pending = [(snap, -1)]
-        var nodes: [Item] = []
-        while let (view, container) = pending.popLast() {
-            let kind: String
-            switch view.elementType {
-            case .keyboard, .key:
-                continue
-            case .application: kind = "app"
-            case .button: kind = "button"
-            case .link: kind = "link"
-            case .textField, .textView, .searchField, .secureTextField: kind = "input"
-            case .scrollView, .collectionView, .table: kind = "scroller"
-            case .switch: kind = "switch"
-            case .staticText: kind = "text"
-            case .image: kind = "image"
-            default: kind = String(view.elementType.rawValue)
-            }
-            let rect = view.frame
-            let bounds = [rect.minX, rect.minY, rect.maxX, rect.maxY].map { $0.isFinite ? Double($0) : -1 }
-            let index = nodes.count
-            nodes.append(
-                Item(parent: container, kind: kind, rect: bounds, label: String(view.label.prefix(120)),
-                     enabled: view.isEnabled, selected: view.isSelected))
-            for child in view.children.reversed() {
-                pending.append((child, index))
-            }
-        }
-        let data = try JSONEncoder().encode(nodes)
-        for i in stride(from: 0, to: data.count, by: 600) {
-            let packet = data.subdata(in: i..<min(i + 600, data.count))
-            print("DDTree", name, i, data.count, packet.base64EncodedString())
-        }
-    }
-
     private func capture(_ name: String) {
         let shot = XCUIScreen.main.screenshot()
         let image = XCTAttachment(data: shot.pngRepresentation, uniformTypeIdentifier: "public.png")
@@ -79,32 +31,6 @@ final class FieldUITests: XCTestCase {
         image.lifetime = .keepAlways
         add(image)
         print("DuctDelta captured", name)
-        if let code = name.split(separator: "-").first, !["82", "86", "89", "92", "103", "104"].contains(String(code)),
-            Int(code) != nil
-        {
-            do {
-                try recordControls(name)
-            } catch {
-                XCTFail("Could not inspect \(name) \(error)")
-            }
-        }
-        let audit = """
-        01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 21 23 24 28 32 33 35 36 37 39 40 45 46 47 48 49 50 51 53 57 58 59 60 61 65 67 71 80 84 88 90 91 93 95 96 97 98 99 101 107 108 110 113 116 117 118 120 121 122 123 124 125 126 127 128 129 130
-        """
-        if let code = name.split(separator: "-").first, audit.split(separator: " ").contains(code) {
-            do {
-                try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .sufficientElementDescription, .textClipped]) { issue in
-                    // Inventory every issue for triage without ending the discovery pass on the first finding.
-                    // The product tests and their accessibility assertions run unchanged.
-                    let item = issue.element?.debugDescription ?? "(none)"
-                    print("DDAudit", name, issue.compactDescription, String(item.prefix(280)).replacingOccurrences(of: "\n", with: " "))
-                    return true
-                }
-                print("DDAudited", name)
-            } catch {
-                XCTFail("Accessibility inventory could not run on \(name) \(error)")
-            }
-        }
         if ["03-job", "23-zoom", "24-evidence"].contains(name) {
             checkPhotoStatusBar(shot, overPhoto: name != "03-job", screen: name)
         }
@@ -801,6 +727,8 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["54 °F"].firstMatch.waitForExistence(timeout: 10))
     }
 
+    private let pendingNoteBanner = "Offline · 1 waiting"
+
     private func lostNoteReceipt() throws {
         // On a busy SE simulator, resolving the field and then asking for
         // its value can keep returning a stale prefix. Find both together
@@ -1137,6 +1065,243 @@ final class FieldUITests: XCTestCase {
         start()
         review("Safety report recorded on this visit.", "102-recorded-stop")
         try await fixture("/__field/safety-result", ["recorded": true])
+    }
+
+    @MainActor
+    func testContinueLongNote() async throws {
+        continueAfterFailure = false
+        app.launch()
+        XCTAssertTrue(app.buttons["Send code"].firstMatch.waitForExistence(timeout: 30))
+        type("email", "alex@example.test")
+        tap("Send code")
+        let code = app.textFields["code"].firstMatch
+        focus(code, "Email code")
+        code.typeText("123456")
+        XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
+        let field = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
+        let hide = app.buttons["Hide keyboard"].firstMatch
+        let close = app.buttons["Close note"].firstMatch
+        let save = app.buttons["visit-note-save"].firstMatch
+        let keyboard = app.keyboards.firstMatch
+        let info = app.staticTexts["Closing keeps this draft on your phone. Saved notes go in your team’s visit log."].firstMatch
+        var problems = [String]()
+        func expectNote(_ text: String, _ stage: String, line: UInt = #line) {
+            let match = NSPredicate(format: "identifier == %@ AND value == %@", "visit-note-input", text)
+            if !app.descendants(matching: .any).matching(match).firstMatch.waitForExistence(timeout: 20) {
+                capture("08-wrong-" + stage)
+                print("DDPanel unexpected value", stage, field.value as? String ?? "none", "expected", text)
+                XCTFail("Expected draft " + text, line: line)
+            }
+        }
+        func keyboardUp() {
+            XCTAssertTrue(hide.waitForExistence(timeout: 15))
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 15))
+        }
+        func inspect(_ stage: String) {
+            keyboardUp()
+            XCTAssertTrue(save.waitForExistence(timeout: 10))
+            capture(stage)
+            let edge = keyboard.frame.minY
+            print("DDPanel", stage, field.frame, "save", save.frame, "keyboard", edge)
+            print("DDPanel", stage, "caret", field.elementType.rawValue, hide.value as? String ?? "n/a")
+            for item in [hide, close, save] {
+                if !item.isHittable || item.frame.height < 44 || item.frame.maxY > edge + 0.5 {
+                    problems.append(stage + " " + item.label + " clipped")
+                }
+            }
+            if stage != "01-typed" && stage != "11-before" {
+                let heading = app.descendants(matching: .any).matching(identifier: "visit-note-heading").firstMatch
+                if heading.exists {
+                    print("DDPanel", stage, "heading", heading.label, heading.frame, "window", app.frame)
+                } else {
+                    print("DDPanel", stage, "fallback label", app.staticTexts["Team note"].firstMatch.exists)
+                }
+                if !heading.exists || heading.label != "Team note" || heading.frame.minY < 0
+                    || heading.frame.maxY > field.frame.minY || heading.frame.minX < 0 || heading.frame.maxX > app.frame.maxX
+                {
+                    problems.append(stage + " missing audience")
+                }
+                if info.exists { problems.append(stage + " expected the short heading only") }
+            }
+            if info.exists {
+                let area = info.frame
+                print("DDPanel", stage, "guidance", area)
+                if area.minY < edge && area.maxY > edge + 0.5 {
+                    problems.append(stage + " incomplete draft guidance")
+                }
+            }
+        }
+        func hideAndReview(_ expected: String, _ key: String) {
+            keyboardUp()
+            let before = Date()
+            tap("Hide keyboard")
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 10))
+            XCTAssertFalse(hide.exists)
+            expectNote(expected, key)
+            XCTAssertTrue(close.isHittable)
+            XCTAssertTrue(save.isEnabled)
+            XCTAssertTrue(save.isHittable)
+            let ms = Int(-before.timeIntervalSinceNow * 1000)
+            print("DDPanel closed", key, ms, "ms including test queries", field.frame)
+            capture(key)
+        }
+        tap("Continue visit")
+        tap("Note")
+        keyboardUp()
+        field.typeText("Vent")
+        expectNote("Vent", "first")
+        tap("Close note")
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        tap("More actions")
+        tap("Add note")
+        keyboardUp()
+        expectNote("Vent","restored")
+        field.typeText(" checked")
+        expectNote("Vent checked","appended")
+        inspect("11-before")
+        hideAndReview("Vent checked", "12-after")
+        for index in 1...3 {
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.11)).tap()
+            keyboardUp()
+            app.typeText("Z")
+            expectNote("Vent checkedZ","append")
+            app.typeText(XCUIKeyboardKey.delete.rawValue)
+            expectNote("Vent checked","unchanged")
+            hideAndReview("Vent checked", "13-again-\(index)")
+        }
+        tap("Close note")
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        tap("Continue visit")
+        tap("Note")
+        keyboardUp()
+        expectNote("Vent checked", "cold-start")
+        hideAndReview("Vent checked", "14-restored")
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.11)).tap()
+        keyboardUp()
+        app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Vent checked".count))
+        let gone = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                field.exists && (field.value as? String ?? "").isEmpty && save.exists && !save.isEnabled
+            }, object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 15), .completed)
+        tap("Close note")
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
+        let note = "Vent clear with guards in place and fan checked in zone "
+        tap("Continue visit")
+        tap("Note")
+        keyboardUp()
+        app.typeText(note)
+        expectNote(note, "typed")
+        inspect("01-typed")
+        tap("Close note")
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        app.terminate()
+        app.launchArguments = [
+            "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
+        ]
+        app.launch()
+        tap("Continue visit")
+        tap("Note")
+        keyboardUp()
+        expectNote(note, "first")
+        try await Task.sleep(for: .milliseconds(450))
+        inspect("02-restored")
+        // Type into the current responder. Tapping the field would place the caret.
+        app.typeText("42")
+        expectNote(note + "42", "continued")
+        inspect("03-continued")
+        tap("Close note")
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        tap("More actions")
+        tap("Add note")
+        keyboardUp()
+        expectNote(note + "42", "again")
+        try await Task.sleep(for: .milliseconds(450))
+        inspect("04-reopened")
+        app.typeText("A")
+        expectNote(note + "42A", "appended")
+        inspect("05-appended")
+        for index in 1...4 {
+            tap("Close note")
+            XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+            if !index.isMultiple(of: 2) {
+                app.terminate()
+                app.launchArguments = [
+                    "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
+                ]
+                app.launch()
+                tap("Continue visit")
+            }
+            if index.isMultiple(of: 2) {
+                tap("More actions")
+                tap("Add note")
+            } else {
+                tap("Note")
+            }
+            keyboardUp()
+            expectNote(note + "42A", "repeat-\(index)")
+            try await Task.sleep(for: .milliseconds(450))
+            inspect("07-repeat-\(index)")
+            if index.isMultiple(of: 2) {
+                app.typeText("Z")
+                expectNote(note + "42AZ", "append-\(index)")
+                app.typeText(XCUIKeyboardKey.delete.rawValue)
+                expectNote(note + "42A", "undo-\(index)")
+            }
+        }
+        tap("Hide keyboard")
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 10))
+        expectNote(note + "42A", "review")
+        XCTAssertTrue(info.waitForExistence(timeout: 10))
+        capture("06-review")
+        print("DDPanel sample", problems)
+        tap("Close note")
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        tap("Note")
+        keyboardUp()
+        expectNote(note + "42A", "before cleanup")
+        app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: note.count + 3))
+        func empty() {
+            let cleared = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in
+                    field.exists && (field.value as? String ?? "").isEmpty && save.exists && !save.isEnabled
+                }, object: field)
+            if XCTWaiter.wait(for: [cleared], timeout: 15) != .completed {
+                print("DDPanel remaining", field.value as? String ?? "nil", save.isEnabled)
+                capture("09-leftover")
+                XCTFail("Expected an empty editor and disabled Save")
+            }
+        }
+        empty()
+        app.typeText("42")
+        expectNote("42", "short")
+        tap("Hide keyboard")
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 10))
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.10)).tap()
+        keyboardUp()
+        app.typeText("1")
+        expectNote("142", "prefix")
+        capture("08-before-number")
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.10)).tap()
+        app.typeText("3")
+        expectNote("1423", "suffix")
+        capture("09-after-number")
+        app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
+        empty()
+        tap("Close note")
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
+        checkRestoredNote()
+        print("DDPanel final", problems)
+        XCTAssertTrue(problems.isEmpty, problems.joined(separator: ", "))
     }
 
     @MainActor
