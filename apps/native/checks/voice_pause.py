@@ -48,8 +48,19 @@ def setup(access=True, inline_only=False):
         turn_issue_photo(2,2)
         retry_private_photo()
         check_issue_photo(2,2)
+        tap("Previous photo")
+        check_issue_photo(1,2)
+        find("Zoom in")
+        shot("130-recovered")
         tap("Done")
         find("Diagnosis")
+        # The photo strip ends below the inline note. Match the device
+        # walkthrough by reopening the visit from the saved job first.
+        tap("Back")
+        tap("Civic Center",True)
+        tap("Continue diagnosis",True)
+        find("Enter reading",action=True)
+        shot("131-returned")
     if inline_only:
         shell("wm size 640x1136")
         shell("wm density 320")
