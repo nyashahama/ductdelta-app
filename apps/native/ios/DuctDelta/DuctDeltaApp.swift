@@ -458,6 +458,13 @@ struct FieldScreen: View {
         }
     }
 
+    private func pageTitle(short: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            copy(route.page.title, .ink, 18, true).fixedSize(horizontal: true, vertical: true)
+            copy(short, .ink, 18, true)
+        }.frame(maxWidth: .infinity, alignment: .leading).accessibilityLabel(route.page.title)
+    }
+
     @ViewBuilder var formKeyboardButton: some View {
         if focus != nil {
             Button {
@@ -503,10 +510,9 @@ struct FieldScreen: View {
                     SyncStrip(status: workspace.counts.status(workspace.offline), saved: "") { m.go(.sync) }
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                 } else if m.visitTarget != nil {
-                    ViewThatFits(in: .horizontal) {
-                        copy(Page.visit.title, .ink, 18, true).fixedSize(horizontal: true, vertical: true)
-                        copy(CommonStrings.visit, .ink, 18, true)
-                    }.frame(maxWidth: .infinity, alignment: .leading).accessibilityLabel(Page.visit.title)
+                    pageTitle(short: CommonStrings.visit)
+                } else if route.page == .repair || route.page == .edit {
+                    pageTitle(short: ReportStrings.shortTitle)
                 } else {
                     copy(route.page.title, .ink, 18, true)
                 }
