@@ -343,10 +343,13 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   displayed date needs to use an abbreviated month or omit the weekday.
   On iPhone at accessibility text sizes, keep the date and a labelled
   History icon beside Search and Refresh. While checking the saved list,
-  show Saved with a progress indicator and announce Checking saved jobs.
+  show Saved with a progress indicator in place of the mark and announce
+  Checking saved jobs. Keep the same header height when the date returns
+  so that a refresh with the same jobs leaves the active job in place.
   If the complete title, job count and profile cannot share a line, move
   the job picker below the title. Leave room to tap the active job above
-  Continue visit on a compact portrait phone.
+  Continue visit on a compact portrait phone. Scale the active site as a
+  heading at accessibility sizes and let long names wrap in full.
   Leave the existing active-site header on short landscape windows.
   Give the active work order and status a full line on Android, with the
   chevron beside the site. Keep the current step clear of Continue visit
