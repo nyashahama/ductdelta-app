@@ -933,6 +933,11 @@ final class FieldUITests: XCTestCase {
             print("DDPanel", category, "editor", editor.frame, "keyboard", keyboard.exists ? keyboard.frame : CGRect.zero,
                 "action", save.frame, "warning", note)
             capture(category + "-typing")
+            let audience = app.staticTexts["Work performed · Customer update"].firstMatch
+            XCTAssertTrue(audience.waitForExistence(timeout: 5))
+            XCTAssertTrue(audience.isHittable)
+            XCTAssertEqual(editor.label, "Work performed · Customer update")
+            print("DDPanel", category, "audience", audience.frame, "label", editor.label)
             tap("dismiss-keyboard")
             capture(category + "-done")
         }
