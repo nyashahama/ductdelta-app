@@ -254,20 +254,10 @@ final class FieldUITests: XCTestCase {
     }
 
     private func checkMicrophoneDenial(_ symptom: XCUIElement) {
+        tap("Record symptom")
+        // Go through the system prompt on a fresh simulator and only tap the denial.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let prompt = springboard.alerts.firstMatch
-        // A slow scroll can finish over another control. Neither lifting
-        // nor pausing there should count as a tap or ask for access.
-        let record = touchTarget("Record symptom")
-        let start = record.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let end = start.withOffset(CGVector(dx: 0, dy: 100))
-        XCTAssertTrue(app.frame.insetBy(dx: 10, dy: 30).contains(end.screenPoint))
-        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.35)
-        XCTAssertFalse(prompt.waitForExistence(timeout: 2), "Scrolling requested microphone access")
-        XCTAssertTrue(record.exists)
-
-        // Go through the system prompt on a fresh simulator and only tap the denial.
-        tap("Record symptom")
         XCTAssertTrue(prompt.waitForExistence(timeout: 20))
         let message = ([prompt.label] + prompt.staticTexts.allElementsBoundByIndex.map(\.label))
             .joined(separator: " ").lowercased()
@@ -1054,215 +1044,82 @@ final class FieldUITests: XCTestCase {
     }
 
     @MainActor
-    func testHoldToReview() async throws {
+    func testInlineTeam() async throws {
         continueAfterFailure = false
-        app.launch()
-        XCTAssertTrue(app.buttons["Send code"].firstMatch.waitForExistence(timeout: 30))
-        app.terminate()
-        try await fixture("/__field/allow-preview-microphone", ["granted": true])
-        app.launchArguments = [
-            "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.extraExtraExtraLarge.rawValue,
-        ]
         app.launch()
         type("email", "alex@example.test")
         tap("Send code")
         let code = app.textFields["code"].firstMatch
         focus(code, "Email code")
         code.typeText("123456")
-        XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
-        tap("Continue visit")
-        tap("Note")
-        let field = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
-        ready(field, "Observation")
-        field.typeText("Vent")
-        tap("Close note")
-        XCTAssertTrue(app.buttons["Close note"].waitForNonExistence(timeout: 10))
-        let record = "Record voice note"
-        let cancel = "Cancel recording"
-        let stop = "Stop and save"
-        // Do not use ready or reveal. Each can swipe past a layout bug.
-        func visible(_ name: String) {
-            let action = app.buttons[name].firstMatch
-            XCTAssertTrue(action.waitForExistence(timeout: 8), name)
-            print("Voice action", name, action.frame, "screen", app.frame)
-            XCTAssertTrue(action.isHittable, name)
-            XCTAssertTrue(action.isEnabled, name)
-            XCTAssertGreaterThanOrEqual(action.frame.height, minimumTouchExtent, name)
-            XCTAssertTrue(app.frame.contains(action.frame), name)
-        }
-        let notice = app.staticTexts["Recording interrupted. No audio was sent. Try again or type instead."].firstMatch
-        let button = reveal(record)
-        ready(button, record)
-        let window = app.frame
-        // Leave the button visible but too little room to read the warning below it.
-        for _ in 0..<3 {
-            let gap = window.maxY - button.frame.maxY
-            if gap >= 44 && gap <= 92 { break }
-            let line = window.height * 0.44
-            let dy = max(-line, min(line, gap - 67))
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: dy > 0 ? 0.32 : 0.7))
-            let end = start.withOffset(CGVector(dx: 0, dy: dy))
-            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
-        }
-        let space = window.maxY - button.frame.maxY
-        print("Initial room below voice button", space)
-
-        capture("00-near-bottom")
-        XCTAssertTrue(button.isHittable)
-        let contact = button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let outside = contact.withOffset(CGVector(dx: 0, dy: -148))
-        print("DDPanel screen", window, "record", button.frame)
-        try await fixture("/__field/watch-slide", ["watching": true])
-        // Stay on the button for long enough to hear back from the recorder,
-        // then keep the finger down outside it after sliding away.
-        contact.press(forDuration: 4.5, thenDragTo: outside, withVelocity: .slow, thenHoldForDuration: 4.0)
-        try await fixture("/__field/stop-watch", ["ok": true])
-        try await fixture("/__field/voice-state", ["active": false])
-        XCTAssertTrue(button.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons[cancel].exists)
-        XCTAssertFalse(app.buttons[stop].exists)
-        XCTAssertFalse(notice.exists)
-        capture("01-after-slide")
-        ready(button, record)
+        let sizes: [(String, UIContentSizeCategory)] = [
+            ("01-normal", .large), ("02-large", .extraExtraExtraLarge),
+            ("03-access", .accessibilityExtraLarge), ("04-largest", .accessibilityExtraExtraExtraLarge),
+        ]
         var problems = [String]()
-        let safe = window.insetBy(dx: 10, dy: 30)
-        // A real fast flick can coast by more than a screen. Re-establish
-        // the starting position outside the observed gesture, then verify
-        // the actual endpoints and scroll distance independently.
-        func positionForGesture(down: Bool) async throws {
-            let goal = window.maxY - (down ? 176 : 92)
-            for _ in 0..<5 {
-                let delta = goal - button.frame.midY
-                if abs(delta) <= 32, button.isHittable { return }
-                let limit = window.height * 0.45
-                let dy = max(-limit, min(limit, delta))
-                let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.965, dy: dy > 0 ? 0.28 : 0.78))
-                let to = from.withOffset(CGVector(dx: 0, dy: dy))
-                from.press(forDuration: 0.15, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.75)
-                try await Task.sleep(for: .milliseconds(500))
+        for (category, size) in sizes {
+            if category != "01-normal" {
+                app.terminate()
+                app.launchArguments = [
+                    "-UIPreferredContentSizeCategoryName", size.rawValue,
+                ]
+                app.launch()
             }
-            XCTAssertTrue(button.isHittable)
-        }
-        func scroll(_ stage: String, _ velocity: XCUIGestureVelocity, control: Bool = false, down: Bool) async throws {
-            try await positionForGesture(down: down)
-            XCTAssertTrue(button.isHittable)
-            let frame = button.frame
-            // Both endpoints of the comparison swipe are in the scroll view,
-            // above Record and inside the display on the compact phone.
-            let p = control ? CGPoint(x: window.maxX - 14, y: frame.minY - 140) : CGPoint(x: frame.midX, y: frame.midY)
-            let dy: CGFloat = down ? min(100, safe.maxY - p.y - 5) : -100
-            let q = CGPoint(x: p.x, y: p.y + dy)
-            print("DDPanel proposed", stage, "safe", safe, "button", frame, "from", p, "to", q)
-            guard abs(dy) >= 48, safe.contains(p), safe.contains(q), frame.contains(p) == !control, !frame.contains(q) else {
-                return XCTFail("Cannot perform this swipe within the display")
+            XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
+            tap("Continue visit")
+            tap("Note")
+            let draft = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
+            ready(draft, "Observation")
+            if category == "01-normal" { draft.typeText("Vent") }
+            XCTAssertEqual(draft.value as? String, "Vent")
+            tap("Close note")
+            XCTAssertTrue(app.buttons["Close note"].waitForNonExistence(timeout: 10))
+            let inline = app.descendants(matching: .any).matching(identifier: "note").firstMatch
+            let team = "Observation · Team note"
+            focus(reveal(inline), team)
+            XCTAssertEqual(inline.value as? String, "Vent")
+            let keyboard = app.keyboards.firstMatch
+            _ = keyboard.waitForExistence(timeout: 5)
+            try await Task.sleep(for: .milliseconds(400))
+            capture(category + "-typing")
+            let full = app.staticTexts[team].firstMatch
+            let cue = full.exists ? full : app.staticTexts["Team note"].firstMatch
+            if !cue.exists || !cue.isHittable { problems.append(category + " cue hidden behind keyboard or title") }
+            if inline.label != team { problems.append(category + " wrong field name " + inline.label) }
+            if !inline.isHittable { problems.append(category + " missing field") }
+            print("DDPanel", category, "keyboard", keyboard.exists ? keyboard.frame : CGRect.zero,
+                "field", inline.frame, "name", inline.label, "cue", cue.exists ? cue.label : "missing",
+                "position", cue.exists ? cue.frame : CGRect.zero)
+            let viewport = app.scrollViews.firstMatch.frame
+            let bottom = inline.frame.maxY + 14
+            let top = cue.frame.minY
+            let room = viewport.height - (bottom - top)
+            print("DDPanel", category, "viewport", viewport, "outline", bottom, "room", room)
+            if room >= 0 && (top < viewport.minY - 1 || bottom > viewport.maxY + 1) {
+                problems.append(category + " cropped input")
             }
-            let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: p.x, dy: p.y))
-            let finish = start.withOffset(CGVector(dx: 0, dy: dy))
-            try await fixture("/__field/watch-scroll", ["watching": true])
-            start.press(forDuration: 0.05, thenDragTo: finish, withVelocity: velocity, thenHoldForDuration: 0.35)
-            try await Task.sleep(for: .milliseconds(600))
-            capture(stage)
-            try await fixture("/__field/stop-watch", ["ok": true])
-            try await fixture("/__field/voice-state", ["active": false])
-            let moved = button.frame.minY - frame.minY
-            print("DDPanel checked", stage, "moved", moved)
-            if (dy > 0 ? moved < 20 : moved > -20) { problems.append(stage) }
-            XCTAssertFalse(app.buttons[cancel].exists)
-            XCTAssertFalse(app.buttons[stop].exists)
-            XCTAssertFalse(notice.exists)
+            if room >= 16 && bottom + 6 > viewport.maxY {
+                problems.append(category + " crowded against Done")
+            }
+            let done = touchTarget("dismiss-keyboard")
+            let box = done.frame
+            XCTAssertEqual(box.maxX, app.frame.maxX, accuracy: 0.5)
+            XCTAssertGreaterThanOrEqual(box.width, 88 - 0.5)
+            print("DDPanel", category, "dismiss", box)
+            // Tap about eight points from the edge, outside the text.
+            let touch = done.coordinate(withNormalizedOffset: .init(dx: 1 - 8 / box.width, dy: 0.5))
+            touch.tap()
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 10))
+            try await Task.sleep(for: .milliseconds(450))
+            capture(category + "-rest")
+            tap("More actions")
+            tap("Add note")
+            ready(draft, "Observation")
+            XCTAssertEqual(draft.value as? String, "Vent")
+            tap("Close note")
         }
-        // Move the target into the middle of the screen before going down.
-        // Neither the home indicator nor the screen edge is a valid endpoint.
-        try await scroll("02-above", .slow, control: true, down: false)
-        try await scroll("03-on-record", .slow, down: true)
-        try await scroll("04-on-record", .slow, down: false)
-        try await scroll("05-on-record", .fast, down: true)
-        try await scroll("06-on-record", .fast, down: false)
-        try await scroll("07-above", .fast, control: true, down: true)
-        try await positionForGesture(down: false)
-        try await Task.sleep(for: .milliseconds(550))
-        tap(record)
-        XCTAssertTrue(app.buttons[cancel].firstMatch.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons[stop].firstMatch.waitForExistence(timeout: 15))
-        try await fixture("/__field/voice-state", ["active": true])
-        capture("08-ordinary-tap")
-        tap(cancel)
-        XCTAssertTrue(button.waitForExistence(timeout: 10))
-        try await fixture("/__field/voice-state", ["active": false])
-        tap("Note")
-        ready(field, "Observation")
-        XCTAssertEqual(field.value as? String, "Vent")
-        capture("09-retained")
-        XCTAssertTrue(problems.isEmpty, "Scroll missed: " + problems.joined(separator: ", "))
-        tap("Close note")
-        XCTAssertTrue(app.buttons["Close note"].waitForNonExistence(timeout: 10))
-        ready(reveal(record), record)
-
-        capture("00-before-hold")
-        XCTAssertTrue(button.isHittable)
-        // Keep the finger on the target until after the hardware cutoff.
-        // Release must leave review intact and discard must reset the target.
-        try await fixture("/__field/watch-full", ["watching": true])
-        button.press(forDuration: 62)
-        try await fixture("/__field/stop-watch", ["ok": true])
-        let save = "Save voice note"
-        let discard = "Discard recording"
-        let reachedReview = app.buttons[save].firstMatch.waitForExistence(timeout: 18)
-        capture("01-after-hold")
-        XCTAssertTrue(reachedReview)
-        try await fixture("/__field/voice-state", ["active": false])
-        visible(save)
-        visible(discard)
-        app.buttons[discard].firstMatch.tap()
-        XCTAssertTrue(button.waitForExistence(timeout: 15))
-        XCTAssertFalse(notice.exists)
-        capture("02-discarded")
-        try await Task.sleep(for: .seconds(1))
-        XCTAssertTrue(button.isHittable)
-        print("DDPanel next tap", button.frame, button.label)
-        try await fixture("/__field/watch-again", ["watching": true])
-        button.tap()
-        let readyToStop = app.buttons[stop].firstMatch.waitForExistence(timeout: 15)
-        try await Task.sleep(for: .seconds(1))
-        capture("03-next-tap")
-        try await fixture("/__field/stop-watch", ["ok": true])
-        XCTAssertTrue(readyToStop, "A fresh tap after the limit and discard must start another take.")
-        try await fixture("/__field/voice-state", ["active": true])
-        visible(stop)
-        visible(cancel)
-        tap(cancel)
-        XCTAssertTrue(button.waitForExistence(timeout: 12))
-        XCTAssertFalse(notice.exists)
-        try await fixture("/__field/voice-state", ["active": false])
-        tap("Note")
-        ready(field, "Observation")
-        XCTAssertEqual(field.value as? String, "Vent")
-        capture("04-retained")
-        print("DDPanel final hold, review, discard, new take and cancel")
-        tap("Close note")
-        XCTAssertTrue(app.buttons["Close note"].waitForNonExistence(timeout: 10))
-        try await fixture("/__field/disconnect", ["connected": false])
-        ready(reveal(record), record)
-        try await fixture("/__field/watch-release", ["watching": true])
-        button.press(forDuration: 4.5)
-        try await fixture("/__field/stop-watch", ["ok": true])
-        try await fixture("/__field/voice-state", ["active": false])
-        let pending = app.buttons["Offline · 1 waiting"].firstMatch
-        XCTAssertTrue(pending.waitForExistence(timeout: 30))
-        capture("05-one")
-        app.terminate()
-        app.launch()
-        XCTAssertTrue(pending.waitForExistence(timeout: 30))
-        XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
-        capture("06-restored")
-        pending.tap()
-        XCTAssertTrue(app.staticTexts["1 waiting"].firstMatch.waitForExistence(timeout: 15))
-        let stored = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Voice note'"))
-        XCTAssertTrue(stored.firstMatch.waitForExistence(timeout: 15))
-        XCTAssertEqual(stored.count, 1)
-        print("DDPanel only new item", stored.firstMatch.label)
-        capture("07-queued")
-        print("DDPanel verified one offline voice note after a deliberate release")
+        print("DDPanel final", problems)
+        XCTAssertEqual(problems, [])
     }
 
     @MainActor

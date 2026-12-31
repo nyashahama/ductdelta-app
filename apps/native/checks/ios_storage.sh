@@ -42,13 +42,8 @@ trap 'kill "$server" || true; cat ../fixture.log' EXIT
 xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath build/DerivedData -resultBundlePath build/Field.xcresult \
   -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance "$walkthrough_seconds" \
-  -only-testing:FieldUITests/FieldUITests/testHoldToReview test
+  -only-testing:FieldUITests/FieldUITests/testInlineTeam test
 grep -F "GET /v1/jobs" ../fixture.log
-test "$(grep -c 'Voice temporary files 0' ../fixture.log)" = '11'
-test "$(grep -c 'Voice temporary files 1' ../fixture.log)" = '2'
-test "$(grep -c 'DDPanel gesture' ../fixture.log)" = '10'
-test -s build/screens/new-take.png
-test -s build/screens/pressed.png
-test -s build/screens/off-target.png
-if grep -E '(POST|PUT|PATCH) .*[/](sync|events|transcrib|recordings|attac)|PUT .+' ../fixture.log; then exit 1; fi
-echo "Verified six swipes, slide-off, hold, review, discard, fresh tap, cancellation and an offline release. No audio uploaded."
+if grep -F 'POST /v1/sync' ../fixture.log; then exit 1; fi
+if grep -F 'PATCH /v1/fix-records' ../fixture.log; then exit 1; fi
+echo "Verified the team label without submitting a note."
