@@ -44,7 +44,7 @@ jobs:
         api: [26, 35, 36]
     runs-on: ubuntu-24.04
     concurrency:
-      group: native-android-${{ matrix.api }}-${{ github.ref }}
+      group: native-android-matches-${{ matrix.api }}-${{ github.ref }}
       cancel-in-progress: false
     timeout-minutes: 22
     steps:

@@ -71,7 +71,7 @@ def compare(tag, size, scale, saved=False):
     }
     print(tag, result, flush=True)
     (out / (tag + ".json")).write_text(json.dumps(result))
-    assert all(result["code"]) or result["old"] and not any(result["code"])
+    assert all(result["code"]) and not result["old"]
 
 
 def exercise():
