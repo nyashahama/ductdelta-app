@@ -115,15 +115,26 @@ for offline in (False, True):
             transition = (565,600,660,725) if scale <= 1.2 else (520,568,613,708)
             offset = {30:78,34:72}[int(shell("getprop ro.build.version.sdk").strip())]
             sizes = (small, large, *(f"720x{(h+offset)*2}" for h in transition))
+            more = {
+                1: [(320,h) for h in (600,660,725)],
+                1.15: [(320,h) for h in (490,496,500,504,565,600,612,672,737)]
+                    + [(360,h) for h in (612,672,737)],
+                1.2: [(320,h) for h in (568,613,708)],
+                2: [(320,h) for h in (520,568,613,708)],
+            }
+            sizes += tuple(f"{2*w}x{(h+offset)*2}" for w,h in more.get(scale,[]))
         for size in sizes:
             expected_views.add((size, scale))
+            plan = out / 'sequence.jsonl'
+            with plan.open('a') as f:
+                print(json.dumps([index, size, scale, offline]), file=f)
             shell("wm size", size)
             verify(f"{index:02d}", size, scale, offline)
             index += 1
     shell("wm size", large)
     time.sleep(2)
 assert set(seen)==expected_views and not issues, issues
-assert len(report)==76
+assert len(report)==120
 find("54.")
 check_control("reconnect", connected=True)
-print("Verified live resize, restored draft, 76 views, 9 font scales, online and offline")
+print("Verified live resize, restored draft, 120 views, 9 font scales, online and offline")
