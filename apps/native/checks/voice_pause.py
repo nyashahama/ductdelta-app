@@ -214,11 +214,71 @@ def run():
     assert len(files())==1 and controls("08-fresh",d)
     tap(cancel,True)
     assert not verify_after("09-cancel")
-    tap("Note",True)
-    find("Close note")
-    assert find("Vent").get("class")=="android.widget.EditText"
-    assert not files()
-    shot("10-retained")
+    strategy = shell("settings get secure show_ime_with_hard_keyboard").strip()
+    print("Hardware keyboard setting", strategy)
+    evidence = []
+    issues = []
+    text = "Vent"
+    pid = shell("pidof", package).strip()
+    for turn in range(8):
+        tag = f"editor-{turn}"
+        if turn in (2,3,5,6):
+            tap(record,True)
+            find(cancel,True,action=True)
+            tap(cancel,True)
+            find(record,action=True)
+        if turn in (3,4,6,7):
+            tap("More actions")
+            tap("Add note")
+            method = "more"
+        else:
+            tap("Note",True)
+            method = "toolbar"
+        opened = time.monotonic()
+        find("Close note")
+        initial = find(text)
+        assert initial.get("class")=="android.widget.EditText"
+        assert not files()
+        shot(tag+"-first")
+        shown = keyboard_shown()
+        first = shown
+        initial_focus = initial.get("focused")=="true"
+        deadline = time.monotonic()+8
+        while time.monotonic()<deadline and not shown:
+            time.sleep(.18)
+            shown=keyboard_shown()
+        settled = round(time.monotonic()-opened,2)
+        time.sleep(.5)
+        field=find(text)
+        focused=field.get("focused")=="true"
+        (out/(tag+".xml")).write_bytes(adb("exec-out","cat","/sdcard/field.xml"))
+        shot(tag+"-settled")
+        shown=keyboard_shown()
+        row=dict(tag=tag,first=first,initial_focus=initial_focus,settled=settled,shown=shown,
+                 focused=focused,method=method,hardware=strategy)
+        print("Editor",row)
+        evidence.append(row)
+        (out/"editors.json").write_text(json.dumps(evidence))
+        if not shown or not focused:
+            issues.append(tag)
+            tap_node(field)
+            wait_keyboard(True)
+        shell("input text",str(turn+1))
+        text += str(turn+1)
+        assert find(text).get("focused")=="true"
+        if turn%2:
+            shell("input keyevent KEYCODE_BACK")
+            wait_keyboard(False)
+            find("Close note")
+        tap("Close note")
+        wait_keyboard(False)
+        find("Diagnosis")
+        assert not files()
+        assert shell("pidof", package).strip()==pid
+    assert text=="Vent12345678"
+    assert not issues,issues
+    assert package not in adb("logcat","-b","crash","-d").decode(errors="replace")
+    print("Verified Note focus and software keyboard on eight reopens. All digits retained.")
     print("Verified four swipes, a slide away and a fresh recording after the limit")
 
 try:
