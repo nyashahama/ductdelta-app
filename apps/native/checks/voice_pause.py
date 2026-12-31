@@ -19,7 +19,7 @@ def files():
             if n.startswith("dd-voice.") and n.endswith(".m4a")]
 
 
-def setup(access=True):
+def setup(access=True, inline_only=False):
     adb("reverse", "tcp:8787", "tcp:8787")
     shell("input keyevent KEYCODE_WAKEUP")
     shell("wm dismiss-keyguard")
@@ -39,6 +39,11 @@ def setup(access=True):
     find("Your day")
     tap("Continue visit", True)
     find("Enter reading", True)
+    if inline_only:
+        shell("wm size 640x1136")
+        shell("wm density 320")
+        shell("settings put system font_scale 2.0")
+        time.sleep(2)
     tap("Note")
     find("Close note")
     wait_keyboard(True)
@@ -47,6 +52,26 @@ def setup(access=True):
     tap("Close note")
     wait_keyboard(False)
     find("Diagnosis")
+    if access:
+        tap("input-note", True)
+        wait_keyboard(True)
+        tag = "inline-large" if inline_only else "inline-regular"
+        field = find("input-note", action=True)
+        full = "Observation · Team note"
+        expected = (full, "Team note") if inline_only else (full,)
+        shot(tag)
+        xml = screen()
+        (out/(tag+".xml")).write_bytes(ET.tostring(xml))
+        print(tag, [(n.get("text"), n.get("content-desc"), n.get("bounds")) for n in app_nodes(xml.iter("node")) if n.get("text") or n.get("content-desc")])
+        assert field.get("focused") == "true" and field.get("text") == "Vent"
+        assert full in [n.get("content-desc") for n in field.iter("node")]
+        cue, = [n for n in app_nodes(xml.iter("node")) if n.get("text") in expected]
+        assert cue.get("bounds") != "[0,0][0,0]", cue.attrib
+        shell("input keyevent KEYCODE_BACK")
+        wait_keyboard(False)
+        shot(tag+"-rest")
+        if inline_only:
+            return
     find(record, True, action=True)
     assert not files()
 
@@ -159,6 +184,11 @@ def run():
 
 try:
     run()
+    setup(inline_only=True)
 except Exception:
     shot("failed-audio")
     raise
+finally:
+    shell("wm size reset")
+    shell("wm density reset")
+    shell("settings put system font_scale 1")
