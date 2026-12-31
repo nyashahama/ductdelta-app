@@ -1,6 +1,5 @@
 """Loopback-only synthetic server for rendering checks. Never packaged in either client."""
 import json
-import os
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -296,17 +295,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond({}, 400)
         if not valid_report_patch(body):
             return self.respond(dict(code="validation", status=422), 422)
-        if os.getenv("TEST_REPORT_RETRY") != "1":
-            return self.respond(*self.report.apply(key, int(match[1:-1]), body))
-        # This diagnostic only runs with the local fixture. Validate the
-        # entire action, but do not modify the stored synthetic report.
-        self.send_response(429)
-        self.send_header("Retry-After", "123")
-        self.send_header("Content-Type", "application/json")
-        body = b'{"code":"rate_limited","status":429}'
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        self.respond(*self.report.apply(key, int(match[1:-1]), body))
 
     def first_check(self, session, log, step):
         # A local preview can start without a separate walkthrough controller.
@@ -314,8 +303,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-        if self.path in ("/v1/auth/email/start", "/v1/auth/email/verify") and getattr(self.server, "check_entry", False):
-            self.server.accept_entry(self.path, body)
         if self.path == "/v1/auth/email/start":
             return self.respond({}, 202)
         if self.path == "/v1/auth/email/verify":

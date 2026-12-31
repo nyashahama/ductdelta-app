@@ -9,15 +9,9 @@ extension FieldScreen {
     func dayTools(inToolbar: Bool) -> some View {
         let now = Date()
         let full = m.format(now, "EEEE, d MMMM")
-        let icons = inToolbar && textSize.isAccessibilitySize
         return HStack(spacing: 8) {
             if m.dayCheck != nil {
-                if icons {
-                    ProgressView().accessibilityLabel(DayStrings.checkingSaved)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    kicker(DayStrings.checkingSaved)
-                }
+                kicker(DayStrings.checkingSaved)
             } else {
                 ViewThatFits(in: .horizontal) {
                     if !inToolbar { kicker(full).fixedSize() }
@@ -30,20 +24,18 @@ extension FieldScreen {
             Button {
                 m.go(.history, "", field("assigned"))
             } label: {
-                if icons {
-                    toolbarIcon("clock.arrow.circlepath")
-                } else {
-                    Text(Page.history.title).font(.custom("Geist-SemiBold", size: 16))
-                        .fixedSize().fieldTapTarget()
-                }
-            }.accessibilityLabel(Page.history.title)
+                Text(Page.history.title).font(.custom("Geist-SemiBold", size: 16))
+                    .fixedSize().fieldTapTarget()
+            }
         }
     }
 
     private func dayHeader(_ orders: [Record], _ more: Bool, compactDay: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if !compactDay { dayTools(inToolbar: false) }
-            DayHeading(m: m, orders: orders, more: more) {
+            HStack(spacing: 10) {
+                heading(DayStrings.title, 30)
+                if !orders.isEmpty { DayJobPicker(m: m, orders: orders, more: more) }
                 Button {
                     m.go(.profile)
                 } label: {
@@ -548,14 +540,13 @@ private struct SiteAddressRow: View {
     }
 }
 
-private struct DayHeading<Profile: View>: View {
+private struct DayJobPicker: View {
     let m: FieldModel
     let orders: [Record]
     let more: Bool
-    @ViewBuilder let profile: () -> Profile
     @State private var picking = false
 
-    private var picker: some View {
+    var body: some View {
         let count = more ? SearchStrings.allJobs : DayStrings.jobs(orders.count)
         Button {
             picking = true
@@ -566,30 +557,6 @@ private struct DayHeading<Profile: View>: View {
             }.padding(.horizontal, 10).frame(minHeight: 48)
                 .foregroundStyle(Color.onSecondary).background(Color.sky, in: Capsule())
         }.accessibilityLabel(DayStrings.chooseJob).accessibilityValue(count)
-    }
-
-    // Measure the complete row. A partially wrapped job count can push the
-    // active site behind Continue visit. Keep the sheet on the stable parent.
-    private var header: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
-                heading(DayStrings.title, 30).fixedSize()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if !orders.isEmpty { picker.fixedSize() }
-                profile()
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 10) {
-                    heading(DayStrings.title)
-                    profile()
-                }
-                if !orders.isEmpty { picker }
-            }
-        }
-    }
-
-    var body: some View {
-        header
             .sheet(isPresented: $picking) {
                 let labels = workLabels(orders.map { m.workspace.withJobSite($0) }, m.zone)
                 VStack(spacing: 8) {
