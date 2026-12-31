@@ -27,6 +27,23 @@ struct UnitReplacement {
     }
     var earlierCopy: Bool { approval.draft?.key.hasPrefix("earlier:") == true }
     var hasPhoto: Bool { creation.str("blob") == "photo" }
+    var actionLabel: String { hasPhoto ? UnitStrings.linkAndRemovePhoto : UnitStrings.useExisting }
+    var confirmation: String {
+        let difference: String
+        switch (siteChanged, modelChanged) {
+        case (true, true): difference = UnitStrings.confirmDifferentSiteAndModel
+        case (true, false): difference = UnitStrings.confirmDifferentSite
+        case (false, true): difference = UnitStrings.confirmDifferentModel
+        case (false, false): difference = ""
+        }
+        return [
+            difference,
+            destination,
+            UnitStrings.replaceLocal,
+            hasPhoto ? UnitStrings.removeLocalPhoto : "",
+            fields == nil ? "" : UnitStrings.keepReport,
+        ].joinedNonEmpty("\n\n")
+    }
 }
 
 private func heldManualFields(_ row: Record, _ job: String, _ unit: String) -> [String: String]? {

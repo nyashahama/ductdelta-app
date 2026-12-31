@@ -1752,6 +1752,36 @@ check_safety_stop()
 check_lead_reply()
 
 
+def inspect_matching_unit(*, enlarged):
+    shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
+    tap("4 need attention",True)
+    tap("Review latest job",True)
+    tap("Review matching unit",True)
+    find("310 Market Street",True)
+    find("312 Market Street",True)
+    find("Different model. Check the nameplate before continuing.",True)
+    if not enlarged:
+        shot("76-unit-match")
+    find("Repair to review".upper(),True)
+    find("Loose bracket",True,contains=True)
+    find("BR-10",True,contains=True)
+    find("Use existing unit",True,action=True)
+    if not enlarged:
+        shot("77-held-repair")
+    tap("Use existing unit")
+    find("Use existing unit?")
+    find("The site and model differ from your entry.",contains=True)
+    find("312 Market Street",contains=True)
+    find("S/N T-7021",contains=True)
+    # The technician can back out without scrolling past the warning.
+    find("Go back",action=True)
+    find("Use existing unit",action=True)
+    if not enlarged:
+        shot("79-confirm-equipment")
+    tap("Go back")
+    find("Use existing unit",action=True)
+
+
 # Exercise the actual earlier database schema after the normal clean-install tour.
 if int(shell("getprop ro.build.version.sdk").strip()) >= 36:
     import upgrade
@@ -1782,24 +1812,19 @@ if int(shell("getprop ro.build.version.sdk").strip()) >= 36:
         shell("input swipe",width//2,height//3,width//2,height*3//4,380)
     find("4 need attention")
     shell("am force-stop",package)
-    shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
-    tap("4 need attention",True)
-    tap("Review latest job",True)
-    tap("Review matching unit",True)
-    find("310 Market Street",True)
-    find("312 Market Street",True)
-    find("Different model. Check the nameplate before continuing.",True)
-    shot("76-unit-match")
-    find("Repair to review".upper(),True)
-    find("BR-10",True,contains=True)
-    find("Use existing unit",True,action=True)
-    shot("77-held-repair")
-    tap("Use existing unit")
-    find("Use existing unit?")
-    find("312 Market Street",contains=True)
-    find("S/N T-7021",contains=True)
-    shot("79-confirm-equipment")
-    tap("Go back")
+    try:
+        shell("wm size 640x1136")
+        shell("wm density 320")
+        shell("settings put system font_scale 2.0")
+        time.sleep(2)
+        inspect_matching_unit(enlarged=True)
+    finally:
+        shell("am force-stop",package)
+        shell("wm size reset")
+        shell("wm density reset")
+        shell("settings put system font_scale 1.0")
+    # The cancelled match must reopen with the same report and part.
+    inspect_matching_unit(enlarged=False)
     tap("Use existing unit")
     find("Use existing unit?")
     tap("Use existing unit")
