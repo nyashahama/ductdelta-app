@@ -518,8 +518,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   correction and save controls in reach. On Android at standard type,
   keep the full 60 dp Save reading button and all twelve 64 dp keys
   visible together for an ordinary reading at 320 × 568 and 360 × 640 dp.
-  At both sizes, keep those targets fully visible at 200% text too,
-  including offline and with three-button navigation. In short portrait
+  Resize the window in both directions with a reading in progress. Fit
+  the header, keys and Save to the new space without tapping or scrolling.
+  At both sizes, keep those targets fully visible through 200% text,
+  including offline and with three-button navigation. With 490 dp of
+  usable height, keep the scale at standard text size. In short portrait
   windows, use the space beside the three columns of digits for the unit,
   adjustments, Help and Delete. Keep each control at least 48 dp wide and
   tall. Keep the unit beside the value and give the prompt its own two
@@ -535,7 +538,10 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   Allow scrolling for warnings and enlarged text. Keep Help full width.
   Bring back the full readout and spacing before the separate toolbar.
   Keep the number keys in place when the connection drops or changes
-  start waiting. On Android, keep the visible keys steady while switching
+  start waiting. On Android, reserve the same space for the expected value
+  online and offline. Fit the status inside the toolbar when it returns.
+  Check intermediate text sizes, including 115%, as well as both ends
+  of the range. Keep the visible keys steady while switching
   between Fahrenheit and Celsius even with 200% system text. Fit the
   adjacent labels first. Allow long quantities and counts to wrap if
   necessary to show every digit. Use the meter toolbar for the Sync button.

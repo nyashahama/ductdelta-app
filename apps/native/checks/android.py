@@ -589,7 +589,25 @@ def enlarged_meter(status):
             tap("°C")
             tap("°F")
             find(fahrenheit)
-        return keys, small
+        # With a 24 dp status bar, remove another 6 dp to match the
+        # 490 dp left by a taller bar and three-button navigation.
+        # Exercise both sides of the transition to larger range labels,
+        # a wrapping prompt and a full-size toolbar with an offline label.
+        transitions = []
+        for dimensions, setting in (
+            ("640x1124", "1.0"),
+            ("640x1124", "1.15"),
+            ("640x1124", "1.2"),
+            ("720x1344", "1.15"),
+            ("720x1560", "2.0"),
+        ):
+            shell("wm size", dimensions)
+            shell("settings put system font_scale", setting)
+            time.sleep(2)
+            nodes = find(fahrenheit, snapshot=True)
+            assert any(n.get("text") == "54" for n in nodes)
+            transitions.append(check_meter_targets(nodes, status))
+        return keys, small, transitions
     finally:
         if scale == "null":
             shell("settings delete system font_scale")
@@ -656,6 +674,13 @@ def compact_meter(offline=None):
         shell("wm size 720x1280")
         time.sleep(2)
         medium = capture("115-offline-360" if offline else "112-meter-360")
+        # After rotation the editor may still use the larger window's
+        # spacing. Check all the targets before any tap or scroll can help.
+        for dimensions, expected in (("640x1136", small), ("720x1280", medium)):
+            shell("wm size", dimensions)
+            time.sleep(2)
+            resized = check_meter_targets(find("54", snapshot=True), offline)
+            assert resized == expected, f"Meter did not refit after resizing to {dimensions}"
         enlarged = enlarged_meter(offline)
     finally:
         shell("wm size reset")
