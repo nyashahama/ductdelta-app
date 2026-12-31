@@ -27,6 +27,24 @@ def app_nodes(nodes):
     return [node for node in nodes if node.get("package") == package]
 
 
+def reveal_copy_action(find, shell, label, height_dp):
+    """A report action can expose its label while still clipped by the scroll edge."""
+    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
+    minimum = int(height_dp * density / 160 + 0.5)
+
+    def visible(nodes):
+        bounds = touch_targets(nodes, density, (label,)).get(label)
+        return bounds is not None and bounds[3] - bounds[1] >= minimum
+
+    nodes = find(label, True, action=True, snapshot=True)
+    if not visible(nodes):
+        width, height = map(int, re.findall(r"(\d+)x(\d+)", shell("wm size"))[-1])
+        shell("input swipe", width // 2, height * 3 // 4, width // 2, height // 2, 650)
+        nodes = find(label, action=True, snapshot=True)
+        assert visible(nodes), f"{label} must show its full {height_dp} dp target"
+    return nodes
+
+
 def wait_for_clipboard(shell, pause):
     """Wait for the Android 13+ clipboard preview to leave the next tap target."""
     if int(shell("getprop ro.build.version.sdk").strip()) < 33:
