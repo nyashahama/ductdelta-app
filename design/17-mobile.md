@@ -305,6 +305,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   focused field above Done or Save, including its bottom border. Allow for
   the suggestion bar. Include the correction when one appears. If the group
   cannot fit, let the technician scroll. Stop centering as soon as they drag.
+  Use “Report” when the repair or edit heading would need a second line.
+  Keep the full title for VoiceOver. Let warning text grow to the selected
+  size while limiting the decorative triangle to XXXL.
 - Keep Cancel and Save edits the same height. Leave 8 pt between the
   targets on iPhone and 8 dp on Android. Stack the actions at accessibility
   text sizes on iPhone or when the two labels cannot fit side by side on

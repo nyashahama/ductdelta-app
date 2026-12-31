@@ -446,6 +446,13 @@ struct FieldScreen: View {
         }
     }
 
+    private func pageTitle(short: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            copy(route.page.title, .ink, 18, true).fixedSize(horizontal: true, vertical: true)
+            copy(short, .ink, 18, true)
+        }.frame(maxWidth: .infinity, alignment: .leading).accessibilityLabel(route.page.title)
+    }
+
     @ViewBuilder var formKeyboardButton: some View {
         if focus != nil {
             Button {
@@ -476,10 +483,9 @@ struct FieldScreen: View {
                 if route.page == .find {
                     input("q", Page.find.title, Page.find.title, done: m.retryLookup).padding(.vertical, 4)
                 } else if m.visitTarget != nil {
-                    ViewThatFits(in: .horizontal) {
-                        copy(Page.visit.title, .ink, 18, true).fixedSize(horizontal: true, vertical: true)
-                        copy(CommonStrings.visit, .ink, 18, true)
-                    }.frame(maxWidth: .infinity, alignment: .leading).accessibilityLabel(Page.visit.title)
+                    pageTitle(short: CommonStrings.visit)
+                } else if route.page == .repair || route.page == .edit {
+                    pageTitle(short: ReportStrings.shortTitle)
                 } else {
                     copy(route.page.title, .ink, 18, true)
                 }
