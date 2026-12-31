@@ -12,6 +12,38 @@ final class VisitNoteTests: XCTestCase {
         ]
     }
 
+    func testVisitNoteMakesRoomForSaveAndRetryAtTheLargestTextSize() {
+        let review = VisitNoteLayout(typing: false, height: 400, line: 72, retry: true)
+        XCTAssertFalse(review.compact)
+        XCTAssertEqual(review.lines, 3...7)
+        let roomy = VisitNoteLayout(typing: true, height: 500, line: 23, retry: false)
+        XCTAssertFalse(roomy.compact)
+        XCTAssertEqual(roomy.lines, 3...7)
+
+        // Leave the active row visible below the title or two lines of
+        // storage guidance. Hiding the keyboard restores the full editor.
+        let large = VisitNoteLayout(typing: true, height: 370, line: 72, retry: false)
+        XCTAssertTrue(large.compact)
+        XCTAssertEqual(large.lines, 2...2)
+        let retry = VisitNoteLayout(typing: true, height: 370, line: 72, retry: true)
+        XCTAssertEqual(retry.lines, 1...1)
+        let opening = VisitNoteLayout(typing: true, height: 0, line: 72, retry: false)
+        XCTAssertEqual(opening.lines, 1...1)
+    }
+
+    func testVisitNoteExplainsTheAudienceWithoutLeavingHalfALineAboveTheKeyboard() {
+        let large = VisitNoteLayout(typing: true, height: 510, line: 72, retry: false)
+        XCTAssertFalse(large.showsNoteInfo)
+        XCTAssertEqual(large.title, "Team note")
+        let short = VisitNoteLayout(typing: true, height: 390, line: 23, retry: false)
+        XCTAssertFalse(short.compact)
+        XCTAssertFalse(short.showsNoteInfo)
+        XCTAssertTrue(VisitNoteLayout(typing: true, height: 500, line: 23, retry: false).showsNoteInfo)
+        let review = VisitNoteLayout(typing: false, height: 390, line: 72, retry: false)
+        XCTAssertTrue(review.showsNoteInfo)
+        XCTAssertEqual(review.title, "Visit note")
+    }
+
     @MainActor func testFullStorageKeepsTheLastNoteAndRetryOnlyWritesTheVisitDraft() async throws {
         let service = ServiceStub()
         let first: Record = ["id": "issue", "seq": 1, "kind": "symptom", "payload": ["text": "Noise"]]

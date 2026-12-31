@@ -521,6 +521,17 @@ final class FieldUITests: XCTestCase {
         tap("Add note")
         let observation = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
         ready(observation, "Observation")
+        // On reopening a draft, check Save before scrolling or hiding
+        // the keyboard. Hardware keyboards leave the whole screen free.
+        let keyboard = app.keyboards.firstMatch
+        let window = app.frame
+        let panel = keyboard.waitForExistence(timeout: 5) ? window.intersection(keyboard.frame) : .null
+        let save = app.buttons["visit-note-save"].firstMatch
+        let frame = save.frame
+        XCTAssertTrue(save.isHittable)
+        XCTAssertGreaterThanOrEqual(frame.height, minimumTouchExtent)
+        XCTAssertLessThanOrEqual(observation.frame.maxY, frame.minY + 0.5)
+        XCTAssertLessThanOrEqual(frame.maxY, (panel.isEmpty ? window.maxY : panel.minY) + 0.5)
         XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 10))
         expectText(observation, "Vent")
         observation.typeText(" checked")

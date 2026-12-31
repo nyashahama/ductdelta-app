@@ -18,6 +18,19 @@ class VisitNoteTests {
         )
 
     @Test
+    fun landscapeUsesOneRowWhenCloseAndSaveCannotStackAboveTheKeyboard() {
+        // 568 x 320 dp, 200% text. Gestures put the navigation area
+        // below the keyboard, while three buttons occupy the right edge.
+        assertEquals(NoteLayout.ROW, noteLayout(true, 568f, 64f))
+        assertEquals(NoteLayout.COLUMNS, noteLayout(true, 520f, 110f))
+        assertEquals(NoteLayout.ROW, noteLayout(true, 480f, 103.5f))
+        assertEquals(NoteLayout.COLUMNS, noteLayout(true, 480f, 104f))
+        assertEquals(NoteLayout.STACK, noteLayout(false, 568f, 103f))
+        assertEquals(NoteLayout.STACK, noteLayout(true, 320f, 260f))
+        assertEquals(NoteLayout.STACK, noteLayout(true, 568f, 224f))
+    }
+
+    @Test
     fun failedWriteBlocksSaveButCloseCanReturnToTheVisit() {
         val target = VisitTools("visit", "job", "unit", 7)
         val editor = VisitNoteEditor(target)
