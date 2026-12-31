@@ -420,10 +420,21 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   correction and save controls in reach. On Android at standard type,
   keep the full 60 dp Save reading button and all twelve 64 dp keys
   visible together for an ordinary reading at 320 × 568 and 360 × 640 dp.
+  At both sizes, keep those targets fully visible at 200% text too,
+  including offline and with three-button navigation. In short portrait
+  windows, use the space beside the three columns of digits for the unit,
+  adjustments, Help and Delete. Keep each control at least 48 dp wide and
+  tall. Keep the unit beside the value and give the prompt its own two
+  lines so switching units cannot change the position of the keypad.
+  If the scale would push Save below the screen, keep the exact
+  target and result in its place and show the scale in Help. Leave room for
+  two lines of step text before restoring the taller readout or toolbar.
   On a short, wide Android screen, put the reading, controls and Save
   beside the keypad. At 568 × 320 dp show the digits, all twelve keys
-  and Save together at standard text size, online and offline. Allow
-  scrolling for warnings and enlarged text. Keep Help full width.
+  and the full Save button at standard text size, online and offline.
+  With gesture navigation the bottom bar takes space below both columns.
+  Tighten the gaps inside the readout before cutting into a target.
+  Allow scrolling for warnings and enlarged text. Keep Help full width.
   Bring back the full readout and spacing before the separate toolbar.
   Keep the number keys in place when the connection drops or changes
   start waiting. On Android, keep the visible keys steady while switching

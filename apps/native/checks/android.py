@@ -507,16 +507,14 @@ def check_saved_pages():
             time.sleep(2)
 
 
-def check_meter_targets(nodes, status=None):
+def check_meter_targets(nodes, status=None, *, beside=None):
     # The display profiles below use 320 dpi, two pixels per dp. A partially
     # clipped Save button can still expose its complete label and accept taps.
     required = {key: 64 for key in "123456789±0."}
     required["Save reading"] = 60
-    return meter_bounds(nodes, required, status)
-
-
-def meter_bounds(nodes, required, status):
-    required = dict(required)
+    if beside:
+        tools = (beside, "Increase reading", "Decrease reading", "Step help", "Delete last digit")
+        required.update(dict.fromkeys(tools, 48))
     if status:
         required[status] = 48
     bounds = {}
@@ -530,21 +528,32 @@ def meter_bounds(nodes, required, status):
                 left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
                 visible = min(right - left, bottom - top)
                 assert visible >= 2 * required[label], f"{label}: only {visible / 2} dp visible"
+                if beside and label == "Save reading":
+                    # A tall label can leave a 60 dp target even after part
+                    # of the 12 dp button padding has been cut off.
+                    _, start, _, end = map(int, re.findall(r"-?\d+", child.get("bounds")))
+                    assert min(start - top, bottom - end) >= 24, (label, start - top, bottom - end)
                 if label != status:
                     bounds[label] = left, top, right, bottom
                 del required[label]
     assert not required, f"Missing meter controls: {list(required)}"
+    if beside:
+        bottom = bounds["3"][1]
+        for tool in tools:
+            left, top, _, end = bounds[tool]
+            assert left >= bounds["3"][2] and top >= bottom and end <= bounds["."][3], tool
+            bottom = end
+        del bounds[beside]  # The selected unit can change width.
     return bounds
 
 
 def enlarged_meter(status):
-    # At 200% system text, the last row and Save may need scrolling.
-    # Check every complete row above them before the first swipe.
+    # At 360 × 640 dp even the enlarged Save label must clear the navigation bar.
     def capture(expected, name):
         nodes = find(expected, snapshot=True)
         assert any(n.get("text") == "54" for n in nodes)
         shot(name)
-        return meter_bounds(nodes, {digit: 64 for digit in "123456789"}, status)
+        return check_meter_targets(nodes, status)
 
     scale = shell("settings get system font_scale").strip()
     try:
@@ -558,7 +567,20 @@ def enlarged_meter(status):
             assert converted == keys, f"Switching units moved the enlarged keypad: {keys} to {converted}"
             tap("°F")
             find(fahrenheit)
-        return keys
+        # Check the smaller phone before scrolling. The same Save label used
+        # to pass even when the bottom of its target was under the system bar.
+        shell("wm size 640x1136")
+        time.sleep(2)
+        small = check_meter_targets(find(fahrenheit, snapshot=True), status, beside="°F")
+        if status:
+            tap("°F")
+            tap("°C")
+            nodes = find("Expected 12.778 ± 1.667 °C", snapshot=True)
+            assert check_meter_targets(nodes, status, beside="°C") == small
+            tap("°C")
+            tap("°F")
+            find(fahrenheit)
+        return keys, small
     finally:
         if scale == "null":
             shell("settings delete system font_scale")
@@ -609,6 +631,15 @@ def compact_meter(offline=None):
             find("54.")
             tap("Delete last digit")
             find("54")
+            short = None
+            if shell("settings get secure navigation_mode").strip() in ("0", "null"):
+                # Three buttons sit at the side. Remove 24 dp of height
+                # to give both columns the space left by a gesture bar.
+                shell("wm size 592x1136")
+                time.sleep(2)
+                short = check_meter_targets(find("54", snapshot=True), offline)
+                assert short["Save reading"][2] < short["1"][0]
+                assert max(bottom for _, _, _, bottom in short.values()) <= 592
         finally:
             shell("wm user-rotation", rotation)
 
@@ -622,7 +653,7 @@ def compact_meter(offline=None):
         shell("wm density reset")
         time.sleep(2)
     find("54")
-    return small, wide, medium, enlarged
+    return small, wide, short, medium, enlarged
 
 
 def lost_note_receipt():

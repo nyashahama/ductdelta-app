@@ -18,13 +18,42 @@ internal class MeterLayout(height: Float, fontScale: Float, width: Float = 0f) {
 
     // Restore the full readout before opening up the gaps. The separate
     // 56 dp toolbar is the last thing to return, once Save still fits.
-    val shortDisplay = height < 565f
-    val inlineBack = height < 660f
-    private val narrowGaps = height < 600f || (inlineBack && fontScale > 1.2f)
-    val compact = height < 725f || fontScale > 1.2f
-    val titleLines = if (narrowGaps && fontScale <= 1.2f) 1 else 2
-    val sectionGap = if (spread) 8 else if (narrowGaps) 3 else 7
+    // With a wrapping title and enlarged labels, the full linear display
+    // grows from 168 to 216 dp. Reserve that space at both transitions.
+    private val enlarged = fontScale > 1.2f
+    private val extra = if (enlarged) 48f else 0f
+    val shortDisplay = height < 565f + extra
+    val inlineBack = height < 660f + extra
+    private val narrowGaps = height < 600f || (inlineBack && enlarged)
+    val compact = height < 725f || enlarged
+    val titleLines = if (narrowGaps && !enlarged) 1 else 2
+    val toolsBesideKeys = enlarged && width >= 320 && width < height && height < 568
+    private val lowClearance = toolsBesideKeys && height < 496
+    // The status bar can be 30 dp high on a 568 dp screen. Recover five
+    // dp from leading and the two gaps around the keypad before cutting
+    // into the label, key sizes or bottom clearance.
+    val promptHeight = 50
+    val sectionGap = if (spread) 8 else if (lowClearance) 2 else if (narrowGaps) 3 else 7
     val bottom = if (inlineBack) 3 else 24
     val rangeLine = 15
+    // The full landscape column needs 286 dp at normal type. The panel
+    // takes 155, units 48, Save 60, the two gaps 16 and the outer insets 7.
+    // Tighten its four internal gaps without shrinking the digits or buttons.
+    val readoutGap =
+        when {
+            sideBySide && height < 286f -> 2
+            !sideBySide && shortDisplay -> 1
+            else -> 5
+        }
     val keyGap = if (spread) keySpacing else if (narrowGaps) 2 else 5
+    val keypadHeight = 4 * keyHeight + 3 * keyGap
+
+    // At 320 dp wide we have 292 dp after page padding. Three 64 dp keys,
+    // their gaps and the gutter need 212. Put the five 48 dp controls in
+    // the remaining width to free a whole row above Save.
+    val toolWidth = 76
+
+    // A 178 dp readout, 262 dp grid, 64 dp action and 13 dp of spacing
+    // need 517 dp. Keep the exact values and move the 21 dp scale to Help.
+    val showMarks = !toolsBesideKeys || height >= 520
 }

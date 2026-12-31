@@ -5,6 +5,61 @@ import org.junit.Test
 
 class MeterLayoutTests {
     @Test
+    fun enlargedMeterKeepsAllTargetsAboveBothAndroidNavigationModesOnSmallPhones() {
+        // With a 30 dp status bar and three buttons, only 490 dp remain.
+        // The enlarged two-line prompt, exact target and result took
+        // 177.5 dp offline on Android 11, including a 21 dp scale and its gap.
+        for (height in 490..568) {
+            val layout = MeterLayout(height.toFloat(), 2f, 320f)
+            // Reserve the same heading for both a long and a short unit.
+            // The rest of the measured readout takes 103 dp plus the scale.
+            val title = if (layout.toolsBesideKeys) layout.promptHeight else 53
+            val display = title + 103 + if (layout.showMarks) 22 else 0
+            assertTrue(title >= 48)
+            val tools = if (layout.toolsBesideKeys) 0 else 48 + layout.sectionGap
+            val grid = 4 * layout.keyHeight + 3 * layout.keyGap
+            val saveBottom = 4 + display + tools + grid + 2 * layout.sectionGap + 64
+            assertTrue("Save ends at $saveBottom dp in $height dp", saveBottom + layout.bottom <= height)
+            assertEquals(64, layout.keyHeight)
+            assertEquals(2, layout.titleLines)
+            if (layout.toolsBesideKeys) {
+                val keys = 320 - 2 * 14 - layout.toolWidth - layout.columnGap
+                assertTrue(keys >= 3 * 64 + 2 * layout.keySpacing)
+                assertEquals(grid, layout.keypadHeight)
+                assertTrue(grid >= 5 * 48 && layout.toolWidth >= 48)
+            }
+        }
+    }
+
+    @Test
+    fun shortPortraitOnlyMovesToolsWhenEnlargedLabelsNeedTheRoom() {
+        assertTrue(MeterLayout(544f, 2f, 320f).toolsBesideKeys)
+        assertTrue(MeterLayout(544f, 2f, 320f).showMarks)
+        assertFalse(MeterLayout(496f, 1f, 320f).toolsBesideKeys)
+        assertFalse(MeterLayout(568f, 2f, 360f).toolsBesideKeys)
+        assertFalse(MeterLayout(296f, 2f, 520f).toolsBesideKeys)
+        assertFalse(MeterLayout(496f, 2f, 300f).toolsBesideKeys)
+    }
+
+    @Test
+    fun saveStaysVisibleAsEnlargedPhonesRestoreTheReadoutAndToolbar() {
+        // 360 × 640 dp leaves 568 dp above three-button navigation. At 200%
+        // text, allow 170 dp for the short display and 216 for the full one.
+        for (height in 568..725) {
+            val layout = MeterLayout(height.toFloat(), 2f, 360f)
+            val toolbar = if (layout.inlineBack) 0 else 56
+            val display = if (layout.shortDisplay) 170 else 216
+            val keypad = 4 * layout.keyHeight + 3 * layout.keyGap
+            val saveBottom = toolbar + 4 + display + 48 + keypad + 3 * layout.sectionGap + 64
+            assertTrue("Save ends at $saveBottom dp in $height dp", saveBottom <= height)
+            assertEquals(64, layout.keyHeight)
+            assertEquals(2, layout.titleLines)
+        }
+        assertFalse(MeterLayout(616f, 2f).shortDisplay)
+        assertFalse(MeterLayout(725f, 2f).inlineBack)
+    }
+
+    @Test
     fun enlargedControlsUseTheShortGapsBeforePushingSaveBelowTheScreen() {
         val short = MeterLayout(568f, 2f, 360f)
         val taller = MeterLayout(616f, 2f, 360f)
@@ -28,12 +83,18 @@ class MeterLayoutTests {
                 assertTrue(pad >= 3 * 64 + 2 * 6)
                 val keys = 4 * layout.keyHeight + 3 * layout.keyGap
                 assertTrue(4 + keys + layout.bottom <= height)
+                // Check the taller of the two columns. At 320 dp, gesture
+                // navigation leaves only 272 dp after both system bars.
+                val panelHeight = 2 * 6 + 22 + 50 + 21 + 2 * layout.rangeLine + 4 * layout.readoutGap
+                val saveBottom = 4 + panelHeight + 48 + 60 + 2 * layout.sectionGap
+                assertTrue("Save ends at $saveBottom dp in $height dp", saveBottom + layout.bottom <= height)
             }
         }
     }
 
     @Test
     fun aNarrowWindowOrEnoughHeightKeepsTheStackedKeypad() {
+        assertEquals(5, MeterLayout(296f, 1f, 520f).readoutGap)
         assertFalse(MeterLayout(296f, 1f, 519f).sideBySide)
         assertFalse(MeterLayout(496f, 1f, 720f).sideBySide)
         assertTrue(MeterLayout(296f, 2f, 520f).sideBySide)
