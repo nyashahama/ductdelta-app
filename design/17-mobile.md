@@ -1543,6 +1543,8 @@ viewer closes, the selected photo changes or the login ends. A longer
 limit counts down on the retry button. Leave navigation and closing
 available and wait for a new tap before retrying. On failure, clear the previous image,
 explain when a connection is needed and offer retry.
+On a short screen, keep Done, the photo arrows and the full retry label
+in view. Let a longer explanation scroll above the action.
 Unit details offer View nameplate beside the serial when the unit has a
 confirmed scan. Retrieve it only on request, by unit ID, with the same zoom,
 retry and cache rules. A saved unit can still show its serial offline.
@@ -2346,6 +2348,9 @@ A late shot counts if the technician waits. Cancelling restarts the camera
 with the torch off and keeps earlier photos. Remove late files from the
 cancelled shot without applying them to another capture. Until the shot
 finishes or is cancelled, disable the shutter and photo picker.
+Keep Take photo before Choose photo. When the two labels need more room,
+give each button its own full row. Allow the words to wrap at the largest
+text sizes without splitting a word or shrinking the type.
 For a fault photo, explain that the technician can take or choose a picture
 of the problem. Reserve the equipment label explanation for a nameplate.
 Open any fault thumbnail to inspect the full photo before sending it. Use

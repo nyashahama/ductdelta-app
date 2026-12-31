@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.ActivityResultRegistry
@@ -234,16 +235,24 @@ fun FieldModel.PhotoHost(content: @Composable () -> Unit) {
     key(token) { PhotoDialog(review, token, scope) }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FieldModel.Photo(purpose: PhotoPurpose) {
     val launchers = LocalPhotoLaunchers.current
     val scope = PhotoScope(workspace.epoch, route, purpose)
     val ready = !busy && !photo.pending
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.weight(1f)) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // Reserve the whole label when deciding whether to wrap. Weight
+        // then shares the line evenly, or fills it for a single button.
+        val button = Modifier.weight(1f).width(IntrinsicSize.Max)
+        Box(button) {
             Action(MediaStrings.capture, false, enabled = ready) { launchers.open(scope, true) }
         }
-        Box(Modifier.weight(1f)) {
+        Box(button) {
             Action(MediaStrings.choose, false, enabled = ready) { launchers.open(scope, false) }
         }
     }
@@ -457,7 +466,7 @@ private fun PhotoViewer(picture: ImageBitmap, close: () -> Unit) {
         offset = Offset(shifted.x.coerceIn(-x, x), shifted.y.coerceIn(-y, y))
         scale = zoom
     }
-    Column(Modifier.fillMaxSize().background(Navy)) {
+    Column(Modifier.fillMaxSize().background(Navy).safeDrawingPadding()) {
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -520,7 +529,14 @@ private fun PhotoViewer(picture: ImageBitmap, close: () -> Unit) {
     }
 }
 
-private val viewerProperties = DialogProperties(usePlatformDefaultWidth = false)
+// On Android 11 and 12 the system window metrics used for wrap-content
+// dialogs can still describe the old orientation. Match the window on those
+// releases and apply the current system bar insets in the viewer instead.
+private val viewerProperties =
+    DialogProperties(
+        usePlatformDefaultWidth = false,
+        decorFitsSystemWindows = Build.VERSION.SDK_INT !in Build.VERSION_CODES.R..Build.VERSION_CODES.S,
+    )
 
 @Composable
 fun FieldModel.EvidenceViewer(source: PhotoGallery, close: () -> Unit) {
@@ -641,26 +657,35 @@ private fun FieldModel.rememberEvidence(entry: PhotoEntry): EvidencePreview {
 @Composable
 private fun EvidencePage(page: EvidencePreview, close: () -> Unit) {
     val picture = page.image
-    if (picture != null) PhotoViewer(picture, close)
-    else
-        Column(
-            Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            TextButton(close, Modifier.align(androidx.compose.ui.Alignment.End)) {
-                Copy(CommonStrings.done, White, 16, true)
-            }
-            Spacer(Modifier.weight(1f))
-            if (page.failure.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else {
-                Copy(page.failure, White)
-                Action(
-                    if (page.wait > 0) CommonStrings.retryIn(page.wait) else CommonStrings.tryAgain,
-                    false,
-                    enabled = page.wait == 0,
-                    onClick = page.retry,
-                )
-            }
-            Spacer(Modifier.weight(1f))
+    if (picture != null) {
+        PhotoViewer(picture, close)
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        TextButton(close, Modifier.align(Alignment.End)) {
+            Copy(CommonStrings.done, White, 16, true)
         }
+        Box(
+            Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (page.failure.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Reserve the whole action before measuring the message. On a
+                    // short display the explanation can scroll without moving Retry.
+                    Copy(
+                        page.failure,
+                        White,
+                        modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    )
+                    Action(
+                        if (page.wait > 0) CommonStrings.retryIn(page.wait) else CommonStrings.tryAgain,
+                        false,
+                        enabled = page.wait == 0,
+                        onClick = page.retry,
+                    )
+                }
+        }
+    }
 }

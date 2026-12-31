@@ -1233,6 +1233,52 @@ def turn_issue_photo(number, count):
     check_issue_photo(number, count)
 
 
+def retry_private_photo():
+    """Navigate offline, then recover the selected page with one tap in landscape."""
+    from android_controls import photo_retry_fits
+    if shell("getprop ro.build.version.sdk").strip() != "35":
+        return
+    rotation = shell("wm user-rotation").strip()
+    assert re.fullmatch(r"free|lock [0-3]", rotation), rotation
+    scale = shell("settings get system font_scale").strip()
+    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
+    assert "Override" not in shell("wm size")
+    try:
+        check_control("disconnect", connected=False)
+        try:
+            tap("Previous photo")
+            find("Try again")
+            # Keep the current density. Changing it can recreate the whole activity.
+            shell("settings put system font_scale 2.0")
+            shell("wm size", f"{round(320*density/160)}x{round(568*density/160)}")
+            time.sleep(2)
+            find("Try again")
+            shell("wm user-rotation lock 1")
+            time.sleep(2)
+            find("Connect to the internet to open this photo.")
+            check_issue_photo(1, 2)
+            frame = screen()
+            shot("129-photo-retry")
+            assert frame.get("rotation") == "1"
+            assert photo_retry_fits(frame.iter("node"), density), "Clipped landscape photo controls"
+        finally:
+            check_control("reconnect", connected=True)
+        tap("Try again")
+        find("Zoom in", action=True)
+        check_issue_photo(1, 2)
+        tap("Next photo")
+        find("Zoom in", action=True)
+        check_issue_photo(2, 2)
+    finally:
+        shell("wm user-rotation", rotation)
+        shell("wm size reset")
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale", scale)
+        time.sleep(2)
+
+
 def enlarge_issue_photo(number, count):
     """A draft can open on a different thumbnail from the page under review."""
     scale = shell("settings get system font_scale").strip()
@@ -1258,6 +1304,44 @@ def enlarge_issue_photo(number, count):
     check_issue_photo(number, count)
 
 
+def enlarged_photo_actions():
+    """Both ways to add a photo should fit above Start diagnosis at 200%."""
+    scale = shell("settings get system font_scale").strip()
+    try:
+        shell("settings put system font_scale 2.0")
+        time.sleep(2)
+        names = ("Take photo", "Choose photo")
+        boxes = {}
+        for attempt in range(10):
+            try:
+                nodes = app_nodes(screen().iter("node"))
+            except (ET.ParseError, subprocess.CalledProcessError):
+                time.sleep(0.5)
+                continue
+            boxes = touch_targets(nodes, 320, names)
+            # A clipped two-line button can still be taller than 48 dp.
+            # Leave room below both controls for three-button navigation.
+            if len(boxes) == len(names) and boxes[names[1]][3] <= 1136 - 96:
+                break
+            if nodes and attempt < 9:
+                # Use the page margin, clear of Record symptom and the editor.
+                shell("input swipe 24 756 24 510 380")
+                time.sleep(0.5)
+        shot("126-photo-sources")
+        assert set(boxes) == set(names), boxes
+        first, second = (boxes[name] for name in names)
+        assert second[1] >= first[3] + 14, boxes
+        assert first[0::2] == second[0::2], boxes
+        assert first[2] - first[0] >= 480, boxes
+        assert second[3] <= 1136 - 96, boxes
+    finally:
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale", scale)
+        time.sleep(2)
+
+
 def compact_issue_photos():
     import picker
     picker.album(adb,shell)
@@ -1265,6 +1349,7 @@ def compact_issue_photos():
         shell("wm size 640x1136")
         shell("wm density 320")
         time.sleep(2)
+        enlarged_photo_actions()
         # Verify the preview before any subsequent swipe for Choose photo.
         for number,index in enumerate((0,1,0),start=1):
             tap("Choose photo",True)
@@ -1550,6 +1635,7 @@ check_issue_photo(2, 2)
 find("Zoom in")
 shot("24-evidence")
 turn_issue_photo(2, 2)
+retry_private_photo()
 tap("Previous photo")
 check_issue_photo(1, 2)
 find("Zoom in")
