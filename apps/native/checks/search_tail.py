@@ -74,86 +74,20 @@ def compare(tag, size, scale, saved=False):
     assert all(result["code"]) and not result["old"]
 
 
-def trace(tag):
-    import re
-    # This is a new, disposable emulator. Only collect our own app's diagnostics.
-    def sanitize(s):
-        return re.sub(r"(?i)(authorization|token|bearer)\S*.+", "[redacted]", s)[:1000]
-    crash = shell("logcat -b crash -d -t 180")
-    lines = crash.splitlines()
-    if package in crash:
-        (out / (tag + "-crash.log")).write_text("\n".join(sanitize(s) for s in lines))
-        for s in lines:
-            if any(x in s for x in ("Exception", "Error", package, "FATAL", "Caused by:")):
-                print(tag, sanitize(s), flush=True)
-    events = shell("logcat -b events -d -t 450")
-    our_events = [sanitize(s) for s in events.splitlines() if package in s]
-    state = shell("dumpsys activity exit-info " + package)
-    report = [sanitize(s) for s in state.splitlines() if any(k in s for k in ("exit-info", "reason", "status=", "description=", "timestamp="))]
-    resumed = [sanitize(s) for s in shell("dumpsys activity activities").splitlines()
-               if "ResumedActivity" in s or "topResumedActivity" in s]
-    print(tag, resumed[:2], report[:6], flush=True)
-    (out / (tag + "-process.log")).write_text("\n".join(resumed + report + our_events))
-    return package not in crash and not any("am_crash" in s for s in our_events)
-
-
 def exercise():
     adb("reverse", "tcp:8787", "tcp:8787")
     shell("input keyevent KEYCODE_WAKEUP")
     shell("wm dismiss-keyguard")
     shell("settings put secure show_ime_with_hard_keyboard 1")
-    results = []
-    for cycle in range(10):
-        tag = f"start-{cycle:02d}"
-        dismiss = cycle % 2 == 0
-        info = {"cycle": cycle, "dismiss": dismiss}
-        shell("pm clear", package)
-        shell("logcat -b crash -b events -c")
-        shell("am start -W -n", package + "/com.ductdelta.mobile.MainActivity")
-        launched = shell("pidof", package).strip()
-        assert launched
-        find("Send code")
-        type_field("alex@example.test")
-        tap("Send code", True)
-        find("Verify & sign in")
-        editor = find("android.widget.EditText", action=True)
-        tap_node(editor)
-        wait_keyboard(True)
-        # Test the effect of an actual Back, independent of how fast the
-        # keyboard hides on this runner. Both arms observe the same state.
-        sent_at = time.monotonic()
-        shell("input text", "123456")
-        typed = time.monotonic()
-        info["input_s"] = round(typed - sent_at, 3)
-        info["first"] = keyboard_shown()
-        info["delay"] = (0.12, 0.35, 0.6, 0.6, 1.1)[cycle // 2]
-        time.sleep(max(0, typed + info["delay"] - time.monotonic()))
-        info["ime"] = keyboard_shown()
-        info["sent"] = dismiss
-        info["elapsed_s"] = round(time.monotonic() - typed, 3)
-        if info["sent"]:
-            shell("input keyevent KEYCODE_BACK")
-        wait_keyboard(False)
-        time.sleep(1.5)
-        top = [s for s in shell("dumpsys activity activities").splitlines()
-               if "ResumedActivity" in s or "topResumedActivity" in s]
-        info["launcher"] = any("launcher" in s.lower() and package not in s for s in top)
-        info["sameProcess"] = shell("pidof", package).strip() == launched
-        print(tag, info, flush=True)
-        assert trace(tag)
-        assert info["sameProcess"]
-        if info["launcher"]:
-            shot(tag + "-away")
-            assert info["sent"]
-            shell("am start -W -n", package + "/com.ductdelta.mobile.MainActivity")
-        find("Your day")
-        find("Civic Center")
-        find("Find a job", action=True)
-        capture(tag)
-        assert shell("pidof", package).strip() == launched
-        results.append(info)
-        (out / "compare-back.json").write_text(json.dumps(results))
-    assert len(results) == 10
+    shell("pm clear", package)
+    shell("am start -W -n", package + "/com.ductdelta.mobile.MainActivity")
+    find("Send code")
+    type_field("alex@example.test")
+    tap("Send code", True)
+    find("Verify & sign in")
+    type_field("123456")
+    find("Your day")
+    find("Civic Center")
     compare("regular", "840x1780", "1.0")
     compare("narrow", "640x1136", "1.5")
     adb("reverse", "--remove", "tcp:8787")
@@ -165,7 +99,6 @@ with ThreadingHTTPServer(("127.0.0.1", 8787), Handler) as host:
     try:
         exercise()
     except Exception:
-        trace("end")
         shot("failed")
         raise
     finally:

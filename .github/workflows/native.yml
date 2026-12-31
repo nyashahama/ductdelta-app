@@ -41,12 +41,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [36]
+        api: [26, 35, 36]
     runs-on: ubuntu-24.04
     concurrency:
-      group: native-android-back-timing-${{ matrix.api }}-${{ github.ref }}
+      group: native-android-tab-${{ matrix.api }}-${{ github.ref }}
       cancel-in-progress: false
-    timeout-minutes: 40
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -64,7 +64,7 @@ jobs:
           arch: x86_64
           profile: pixel_4
           disable-animations: true
-          script: bash apps/native/checks/search_tail.sh
+          script: bash apps/native/checks/key_access.sh
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
