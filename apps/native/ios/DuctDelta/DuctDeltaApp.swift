@@ -351,10 +351,7 @@ struct FieldScreen: View {
                 Button {
                     focus = nil
                 } label: {
-                    Text(CommonStrings.done)
-                        .frame(minWidth: 70, minHeight: 48, alignment: .trailing)
-                        .padding(.trailing, 18)
-                        .contentShape(Rectangle())
+                    Text(CommonStrings.done).frame(minWidth: 70, minHeight: 48).contentShape(Rectangle())
                 }.accessibilityIdentifier("dismiss-keyboard")
             }.background(Color.mist)
         } else if m.signedIn && !nested && !workspace.updateRequired {
@@ -521,9 +518,7 @@ struct FieldScreen: View {
                 }
                 if route.page == .job && !data.id.isEmpty && data.id == route.id { JobMenu(m: m) }
             } else if compactDay {
-                if !textSize.isAccessibilitySize || m.dayCheck == nil {
-                    brandMark.padding(.leading, 10)
-                }
+                brandMark.padding(.leading, 10)
                 dayTools(inToolbar: true)
             } else {
                 logo.padding(.leading, 10)

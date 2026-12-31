@@ -13,13 +13,10 @@ extension FieldScreen {
         return HStack(spacing: 8) {
             if m.dayCheck != nil {
                 if icons {
-                    // Use the mark's space for progress. A wrapped status
-                    // moves the saved job when the live list arrives.
-                    HStack(spacing: 5) {
-                        ProgressView().controlSize(.small).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
                         kicker(CommonStrings.saved)
                     }
-                    .padding(.leading, 6)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(DayStrings.checkingSaved)
                 } else {

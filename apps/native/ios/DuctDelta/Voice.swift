@@ -34,10 +34,6 @@ struct Voice: View {
     @State private var review: Data?
     @State private var duration = 0
     @State private var elapsed = 0
-    @State private var isHolding = false
-    @State private var targetSize = CGSize.zero
-    @GestureState private var pressing = false
-    @State private var suppressTap = Date.distantPast
 
     private var label: String {
         if audio != nil { return purpose.recording(held: gate.held) }
@@ -70,45 +66,23 @@ struct Voice: View {
                 }
                 action(VoiceStrings.continueWithout, primary: false) { denied = false }
             } else {
-                Button {
-                    guard Date() > suppressTap, !isHolding else { return }
-                    if audio != nil { finish(.send) } else if take == nil { begin(false) }
-                } label: {
-                    Label(label, systemImage: audio == nil ? "mic" : "stop.circle.fill")
-                        .font(.custom("Geist-SemiBold", size: 17))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, minHeight: 64)
-                        .foregroundStyle(audio == nil ? Color.onSecondary : .white)
-                        .background(audio == nil ? Color.sky : .cobalt, in: RoundedRectangle(cornerRadius: 16))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint(audio == nil ? purpose.hint : label)
-                .onGeometryChange(for: CGSize.self) {
-                    $0.size
-                } action: {
-                    targetSize = $0
-                }
-                .simultaneousGesture(hold(targetSize))
-                .onDisappear {
-                    // Review or a permission denial can replace this button
-                    // while the finger is still down. Its gesture can then
-                    // disappear without an end or cancellation callback.
-                    isHolding = false
-                }
-                .onChange(of: pressing) { _, down in
-                    guard !down, isHolding else { return }
-                    // A scroll or a system interruption can cancel a gesture
-                    // without delivering its successful onEnded callback.
-                    let previous = take
-                    Task { @MainActor in
-                        await Task.yield()
-                        guard !pressing, isHolding, take == previous else { return }
-                        finish(.cancel)
-                        isHolding = false
+                Label(label, systemImage: audio == nil ? "mic" : "stop.circle.fill")
+                    .font(.custom("Geist-SemiBold", size: 17))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, minHeight: 64)
+                    .foregroundStyle(audio == nil ? Color.onSecondary : .white)
+                    .background(audio == nil ? Color.sky : .cobalt, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay {
+                        VoiceContact(tap: tap, hold: { begin(true) }) { id, reason in
+                            if take == id { finish(reason) }
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
                     }
-                }
+                    .accessibilityRepresentation {
+                        Button(label, action: tap)
+                            .accessibilityHint(audio == nil ? purpose.hint : label)
+                    }
                 if audio != nil {
                     copy(VoiceStrings.recording(purpose.name, elapsed, label), .ink, 16, true)
                 } else if take == nil && failure == nil {
@@ -122,9 +96,8 @@ struct Voice: View {
         .id(control)
         .preference(key: VoiceReveal.self, value: reveal)
         .onChange(of: phase) { _, value in
-            if value == .background || (value != .active && (audio != nil || isHolding)) {
+            if value == .background || (value != .active && (audio != nil || gate.held)) {
                 finish(audio == nil ? .cancel : .interrupt)
-                isHolding = false
             }
             if value == .active && denied && AVAudioApplication.shared.recordPermission == .granted {
                 denied = false
@@ -148,30 +121,13 @@ struct Voice: View {
         }
     }
 
-    private func hold(_ size: CGSize) -> some Gesture {
-        LongPressGesture(minimumDuration: 0.42, maximumDistance: 12)
-            .sequenced(before: DragGesture(minimumDistance: 0))
-            .updating($pressing) { _, active, _ in active = true }
-            .onChanged { value in
-                guard case .second(true, let drag) = value else { return }
-                if !isHolding && take == nil {
-                    isHolding = true
-                    begin(true)
-                }
-                if isHolding, let drag, !CGRect(origin: .zero, size: size).contains(drag.location) {
-                    finish(.cancel)
-                }
-            }
-            .onEnded { _ in
-                guard isHolding else { return }
-                isHolding = false
-                suppressTap = Date().addingTimeInterval(0.4)
-                if gate.held { finish(.release) }
-            }
+    private func tap() {
+        guard !gate.held else { return }
+        if audio != nil { finish(.send) } else { _ = begin(false) }
     }
 
-    private func begin(_ held: Bool) {
-        guard phase == .active, take == nil else { return }
+    private func begin(_ held: Bool) -> UUID? {
+        guard phase == .active, take == nil else { return nil }
         failure = nil
         let id = gate.begin(held: held)
         take = id
@@ -188,12 +144,13 @@ struct Voice: View {
                 try? await Task.sleep(for: .milliseconds(50))
             }
             guard take == id, !Task.isCancelled else { return }
-            guard gate.canStart(id, active: phase == .active), !held || isHolding else {
+            guard gate.canStart(id, active: phase == .active) else {
                 finish(.cancel)
                 return
             }
             start(id)
         }
+        return id
     }
 
     private func start(_ id: UUID) {
@@ -245,9 +202,6 @@ struct Voice: View {
     private func finish(_ reason: TakeEnd) {
         guard let id = take else { return }
         take = nil
-        if isHolding && (reason == .cancel || reason == .interrupt) {
-            suppressTap = Date().addingTimeInterval(0.4)
-        }
         timer?.cancel()
         permission?.cancel()
         let recording = audio?.isRecording == true

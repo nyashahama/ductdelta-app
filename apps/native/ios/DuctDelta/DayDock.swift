@@ -48,12 +48,6 @@ extension FieldScreen {
         let unit = job.obj("asset")
         let identity = visitUnit(unit)
         let overview = m.dayAction
-        // Scale the site as a heading so its first line can share a
-        // compact screen with the complete work order and Continue.
-        let siteFont: Font =
-            textSize.isAccessibilitySize
-            ? .custom("Geist-SemiBold", size: 21, relativeTo: .title2)
-            : .custom("Geist-SemiBold", size: identity.title.count > 32 ? 21 : 26)
         panel(.navy) {
             Button {
                 m.go(.job, job.id)
@@ -63,8 +57,8 @@ extension FieldScreen {
                         kicker([job.str("external_ref"), DayStrings.inProgress].joinedNonEmpty(), .accentMint)
                         Image(systemName: "chevron.right").foregroundStyle(.white)
                     }
-                    Text(identity.title).font(siteFont).tracking(-0.8).foregroundStyle(.white)
-                        .lineLimit(textSize.isAccessibilitySize ? nil : 2)
+                    Text(identity.title).font(.custom("Geist-SemiBold", size: identity.title.count > 32 ? 21 : 26))
+                        .tracking(-0.8).foregroundStyle(.white).lineLimit(2)
                     let context = dayContext(job, label, includeAddress: false)
                     if !context.isEmpty {
                         copy(context, .sky, 15, true)
