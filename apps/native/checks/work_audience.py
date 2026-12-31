@@ -59,7 +59,13 @@ def type_work(label, size=None, scale=1):
     snap(label+"-start")
     tap("input-action", True)
     wait_keyboard(True)
-    move_to_end(lambda: find("input-action",action=True), shell, original)
+    snap(label+"-focused")
+    # End by itself can stop at a soft wrap. Move to the end of the whole field.
+    def send(command):
+        if command == "input keyevent KEYCODE_MOVE_END":
+            return shell("input keycombination -t 100 KEYCODE_CTRL_LEFT KEYCODE_MOVE_END")
+        return shell(command)
+    move_to_end(lambda: find("input-action", action=True), send, original)
     shell("input text %sClean")
     assert find(original+" Clean").get("focused") == "true"
     wait_keyboard(True)
