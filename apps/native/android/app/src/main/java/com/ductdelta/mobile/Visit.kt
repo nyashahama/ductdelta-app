@@ -255,7 +255,7 @@ fun FieldModel.Visit(inlineSync: MeterStatus?) {
                 visitDestination(Page.REPAIR, target)
             }
             Heading(VisitStrings.notes, 21)
-            Input("note", VisitStrings.observation, VisitStrings.noteHint, 2)
+            Input("note", VisitStrings.noteEntry, lines = 2, shortLabel = VisitStrings.noteHint)
             val note = VisitText(field("note"))
             if (note.problem.isNotEmpty()) Alert(note.problem, true)
             Action(VisitStrings.saveNote, false, enabled = note.enabled) { saveNote(target) }

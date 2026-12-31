@@ -751,6 +751,17 @@ def lost_note_receipt():
     try:
         shell("settings put secure show_ime_with_hard_keyboard 1")
         start_visit_note()
+        # The same draft can be edited directly on the visit. A placeholder
+        # alone can no longer tell the technician where this text will go.
+        tap("input-note", True)
+        wait_keyboard(True)
+        field = find("input-note", action=True)
+        assert field.get("focused") == "true" and field.get("text") == "Vent"
+        label = "Observation · Team note"
+        assert label in [n.get("content-desc") for n in field.iter("node")]
+        assert find(label).get("text") == label
+        shell("input keyevent KEYCODE_BACK")
+        wait_keyboard(False)
         tap("More actions")
         tap("Add note")
         wait_keyboard(True)

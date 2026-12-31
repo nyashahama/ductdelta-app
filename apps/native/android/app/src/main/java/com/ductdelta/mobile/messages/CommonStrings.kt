@@ -61,6 +61,7 @@ object CommonStrings {
     const val tooLarge = "This response is too large to open on the phone."
     const val invalidUpload = "Invalid upload details."
     const val retrySecond = "Try again in 1 second."
+    const val actionPaused = "Try again when the countdown ends."
     const val mediaAddress = "Invalid media address."
 
     fun position(index: Int, total: Int) = "$index of $total"
