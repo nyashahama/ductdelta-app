@@ -86,11 +86,16 @@ def save(text):
     tap_node(next(n for n in visible if "Save note" in (n.get("text"), n.get("content-desc"))))
 
 
+def names(tree):
+    nodes = app_nodes(tree.iter("node"))
+    return [label for n in nodes for label in (n.get("text"), n.get("content-desc")) if label]
+
+
 def capture(tag):
     xml = screen()
     (out/(tag+".xml")).write_bytes(ET.tostring(xml))
     shot(tag)
-    return [n.get("text") for n in app_nodes(xml.iter("node")) if n.get("text")]
+    return names(xml)
 
 
 def confirm(lab, text):
@@ -143,12 +148,12 @@ def handoff(lab, pid, n, before, after, inflight):
     sent = receipt["when"]-started
     find("Diagnosis")
     for _ in range(24):
-        labels = [n.get("text","") for n in app_nodes(screen().iter("node"))]
+        labels = names(screen())
         if "Diagnosis" in labels and not any("waiting" in t.lower() or t.startswith("Offline") for t in labels):
             break
         time.sleep(.4)
     else:
-        raise AssertionError(("Still waiting",labels[:16]))
+        raise AssertionError(("Still waiting",labels[:24]))
     active = wait_route(after)
     assert active["network"]!=original["network"] or active["device"]!=original["device"]
     capture(tag+"-confirmed")
