@@ -40,6 +40,9 @@ fi
 if [[ $1 == audio ]]; then
     script=apps/native/checks/voice_pause.sh
 fi
+if [[ $1 == work ]]; then
+    script=apps/native/checks/work_audience.sh
+fi
 if [[ $1 == gesture ]]; then
     test "$(adb shell settings get secure navigation_mode | tr -d '\r')" = 2
     script=apps/native/checks/gesture.sh
