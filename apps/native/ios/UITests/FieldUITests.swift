@@ -9,6 +9,7 @@ final class FieldUITests: XCTestCase {
     private let currentJobButton = "job-0199d809-a273-7d9d-84f7-110e64672001"
     private let previousVisitButton = "match-0199d809-a273-7d9d-84f7-110e64672004"
     private let bakeryMatchButton = "match-0199d809-a273-7d9d-84f7-110e64672010"
+    private let pendingNoteBanner = "Offline · 1 waiting"
 
     // Some controls wait for the next scheduled poll. Keep XCTest responsive
     // while the app talks to the server and read a fresh response every time.
@@ -44,6 +45,64 @@ final class FieldUITests: XCTestCase {
         super.tearDown()
     }
 
+    private func checkRestoredNote() {
+        // Only the last line extends into the middle of the field.
+        let note = "1\n2\n3\n4\n5\n6\n7\n8\nZone 4"
+        let field = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
+        let hide = app.buttons["Hide keyboard"].firstMatch
+        let close = app.buttons["Close note"].firstMatch
+        let save = app.buttons["visit-note-save"].firstMatch
+        func keepDraft() {
+            tap("Close note")
+            let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
+            XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 10), .completed)
+        }
+        func checkLine(_ name: String) {
+            XCTAssertTrue(hide.waitForExistence(timeout: 15))
+            expectText(field, note)
+            // A tap to focus would move the caret and mask a stale scroll offset.
+            XCTAssertTrue(save.isHittable)
+            XCTAssertLessThanOrEqual(field.frame.maxY, save.frame.minY)
+            capture(name)
+            checkLastNoteLine(field)
+        }
+
+        tap("Continue visit")
+        tap("Note")
+        XCTAssertTrue(hide.waitForExistence(timeout: 15))
+        app.typeText(note)
+        expectText(field, note)
+        keepDraft()
+
+        let previous = app.launchArguments
+        app.terminate()
+        let category = UIContentSizeCategory.accessibilityExtraExtraExtraLarge
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", category.rawValue]
+        app.launch()
+        tap("Continue visit")
+        // The direct path presents a new sheet. More actions reuses one.
+        tap("Note")
+        checkLine("128-note-direct")
+        keepDraft()
+        tap("More actions")
+        tap("Add note")
+        checkLine("128-note-resumed")
+        app.typeText("2")
+        expectText(field, note + "2")
+        app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: note.count + 1))
+        let cleared = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                field.exists && (field.value as? String ?? "").isEmpty && save.exists && !save.isEnabled
+            }, object: field)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [cleared], timeout: 15), .completed, "Clearing the note must disable Save")
+        keepDraft()
+        app.terminate()
+        app.launchArguments = previous
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
+    }
+
     // A LazyVStack only publishes nearby rows to the accessibility tree.
     // Start from the visible screen and reveal them like a technician would.
     private func reveal(_ label: String) -> XCUIElement {
@@ -71,6 +130,50 @@ final class FieldUITests: XCTestCase {
         let button = lazyRow ? reveal(label) : app.buttons[label].firstMatch
         ready(button, label)
         button.tap()
+    }
+
+    private func checkLargestDay() {
+        let previous = app.launchArguments
+        let size = UIContentSizeCategory.accessibilityExtraExtraExtraLarge
+        app.terminate()
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", size.rawValue]
+        app.launch()
+
+        let title = app.staticTexts["Your day"].firstMatch
+        let visit = app.buttons["Continue visit"].firstMatch
+        let active = app.buttons[currentJobButton].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 30))
+        XCTAssertTrue(visit.waitForExistence(timeout: 30))
+        XCTAssertTrue(active.waitForExistence(timeout: 10))
+        capture("127-largest-day")
+
+        // Inspect the original viewport. Scrolling to a button hides overlap
+        // with the pinned action and lets a broken layout pass.
+        let screen = app.frame
+        let font = UIFontMetrics(forTextStyle: .title2)
+        let traits = UITraitCollection(preferredContentSizeCategory: size)
+        XCTAssertLessThan(title.frame.height, font.scaledValue(for: 30, compatibleWith: traits) * 1.6)
+        var seen = ["Your day": title.frame]
+        for label in ["History", "Find a job", "Refresh", "Choose job", "Open profile", "Continue visit"] {
+            let button = app.buttons[label].firstMatch
+            XCTAssertTrue(button.isHittable, label)
+            let frame = button.frame
+            XCTAssertTrue(screen.contains(frame), label)
+            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), minimumTouchExtent, label)
+            for (name, other) in seen {
+                let overlap = frame.intersection(other)
+                XCTAssertTrue(
+                    overlap.isEmpty || min(overlap.width, overlap.height) < 0.5, label + " overlaps " + name)
+            }
+            seen[label] = frame
+        }
+        XCTAssertTrue(active.isHittable)
+        XCTAssertGreaterThanOrEqual(visit.frame.minY - active.frame.minY, minimumTouchExtent)
+
+        app.terminate()
+        app.launchArguments = previous
+        app.launch()
+        XCTAssertTrue(visit.waitForExistence(timeout: 30))
     }
 
     private func touchTarget(_ label: String) -> XCUIElement {
@@ -166,10 +269,20 @@ final class FieldUITests: XCTestCase {
     }
 
     private func checkMicrophoneDenial(_ symptom: XCUIElement) {
-        tap("Record symptom")
-        // Go through the system prompt on a fresh simulator and only tap the denial.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let prompt = springboard.alerts.firstMatch
+        // A slow scroll can finish over another control. Neither lifting
+        // nor pausing there should count as a tap or ask for access.
+        let record = touchTarget("Record symptom")
+        let start = record.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = start.withOffset(CGVector(dx: 0, dy: 100))
+        XCTAssertTrue(app.frame.insetBy(dx: 10, dy: 30).contains(end.screenPoint))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.35)
+        XCTAssertFalse(prompt.waitForExistence(timeout: 2), "Scrolling requested microphone access")
+        XCTAssertTrue(record.exists)
+
+        // Go through the system prompt on a fresh simulator and only tap the denial.
+        tap("Record symptom")
         XCTAssertTrue(prompt.waitForExistence(timeout: 20))
         let message = ([prompt.label] + prompt.staticTexts.allElementsBoundByIndex.map(\.label))
             .joined(separator: " ").lowercased()
@@ -190,6 +303,17 @@ final class FieldUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(button.frame.height, minimumTouchExtent, label)
         }
         capture("84-voice-denied")
+        tap("Continue without voice")
+        // With permission already denied, the warning replaces the button
+        // mid-hold, just as review replaces it at the recording limit.
+        // The next tap must still work after the original finger lifts.
+        XCTAssertTrue(warning.waitForNonExistence(timeout: 10))
+        touchTarget("Record symptom").press(forDuration: 1.5)
+        XCTAssertTrue(warning.waitForExistence(timeout: 10))
+        tap("Continue without voice")
+        XCTAssertTrue(warning.waitForNonExistence(timeout: 10))
+        tap("Record symptom")
+        XCTAssertTrue(warning.waitForExistence(timeout: 10))
         tap("Continue without voice")
         XCTAssertTrue(app.buttons["Record symptom"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertEqual(symptom.value as? String, "Freezer temperature rising")
@@ -232,6 +356,28 @@ final class FieldUITests: XCTestCase {
                     && abs(action.midY - dismiss.midY) <= 2
             }, object: input)
         XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 30), .completed, "Obscured correction for " + title)
+    }
+
+    private func checkFocusedEditor(_ input: XCUIElement, _ title: String) {
+        let label = app.staticTexts[title].firstMatch
+        let body = app.scrollViews.firstMatch
+        let settled = ProcessInfo.processInfo.systemUptime + 0.4
+        let visible = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                guard ProcessInfo.processInfo.systemUptime >= settled, label.isHittable, input.isHittable else {
+                    return false
+                }
+                let viewport = body.frame
+                let heading = label.frame
+                let entry = input.frame
+                // The field's accessibility frame excludes its padding.
+                // The keyboard frame can exclude the suggestions and Done.
+                let bottom = entry.maxY + 14
+                let clearance: CGFloat = viewport.height - (bottom - heading.minY) >= 16 ? 6 : 0
+                return heading.minY >= viewport.minY - 0.5 && heading.maxY <= entry.minY
+                    && bottom + clearance <= viewport.maxY + 0.5
+            }, object: input)
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 30), .completed, "Obscured editor for " + title)
     }
 
     private func checkFaultCodes() {
@@ -397,6 +543,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Open in Maps"].firstMatch.waitForExistence(timeout: 10))
         tap("Back")
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 15))
+        checkLargestDay()
     }
 
     private func checkEnlargedPhoto() {
@@ -581,8 +728,6 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["54 °F"].firstMatch.waitForExistence(timeout: 10))
     }
 
-    private let pendingNoteBanner = "Offline · 1 waiting"
-
     private func lostNoteReceipt() throws {
         // On a busy SE simulator, resolving the field and then asking for
         // its value can keep returning a stale prefix. Find both together
@@ -602,6 +747,18 @@ final class FieldUITests: XCTestCase {
         draft.typeText("Vent")
         expectNote("Vent")
         tap("Close note")
+        // Revisit the same draft inline, where the prompt is already gone.
+        let inline = app.descendants(matching: .any).matching(identifier: "note").firstMatch
+        let team = "Observation · Team note"
+        focus(reveal(inline), team)
+        expectText(inline, "Vent")
+        XCTAssertEqual(inline.label, team)
+        checkFocusedEditor(inline, team)
+        let done = touchTarget("dismiss-keyboard")
+        // The form margin belongs inside the hit area, right up to the edge.
+        XCTAssertEqual(done.frame.maxX, app.frame.maxX, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(done.frame.width, 88 - 0.5)
+        done.tap()
         tap("More actions")
         XCTAssertTrue(app.buttons["Close actions"].waitForExistence(timeout: 10))
         ready(app.buttons["Add note"].firstMatch, "Add note")
@@ -774,11 +931,23 @@ final class FieldUITests: XCTestCase {
         if suffix == "at filter" {
             capture("45-typing-report")
             tap("dismiss-keyboard")
+            let work = app.descendants(matching: .any).matching(identifier: "action").firstMatch
+            let label = "Work performed · Customer update"
+            focus(reveal(work), label)
+            XCTAssertEqual(work.label, label)
+            checkFocusedEditor(work, label)
+            XCTAssertTrue(save.isHittable)
+            tap("dismiss-keyboard")
             tap("Cancel")
             let discard = app.alerts["Discard report edits?"]
             XCTAssertTrue(discard.waitForExistence(timeout: 10))
             discard.buttons["Keep editing"].tap()
             XCTAssertTrue(save.isHittable)
+            let cancel = app.buttons["Cancel"].firstMatch
+            XCTAssertTrue(cancel.isHittable)
+            XCTAssertEqual(cancel.frame.height, save.frame.height, accuracy: 1)
+            let gap = max(save.frame.minX - cancel.frame.maxX, save.frame.minY - cancel.frame.maxY)
+            XCTAssertGreaterThanOrEqual(gap, 7.5)
             capture("46-report-actions")
         }
         // The second edit opens the confirmation while the field is focused.
@@ -958,6 +1127,7 @@ final class FieldUITests: XCTestCase {
         capture("02-day")
         try await checkRestoredDay()
         findJob()
+        checkRestoredNote()
         tap("Continue visit")
         XCTAssertTrue(app.staticTexts["Aero AR-48. Serial number A1452"].firstMatch.waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Enter reading"].waitForExistence(timeout: 30))
