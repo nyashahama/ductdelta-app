@@ -33,9 +33,11 @@ final class CardReviewTests: XCTestCase {
         }
         XCTAssertNotNil(check(["parts": [part.adding(["part_number": "FAN-440.1"])]]))
         let history: Record = ["source": "fix_record", "id": "f", "verified": true, "claim": "Use A1."]
-        XCTAssertNil(currentCard(visit([
-            "kind": "conclude", "conclusion": proposal.adding(["parts": [part]]), "citations": [history],
-        ])))
+        XCTAssertNil(
+            currentCard(
+                visit([
+                    "kind": "conclude", "conclusion": proposal.adding(["parts": [part]]), "citations": [history],
+                ])))
         for bad: Any in [
             "A1", [part, "missing"], [["part_number": "A1"]], [part.adding(["description": 1])],
             [part.adding(["part_number": " "])], [part.adding(["part_number": String(repeating: "A", count: 61)])],

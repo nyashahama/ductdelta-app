@@ -249,27 +249,6 @@ def shot(name):
     data=adb("exec-out","screencap","-p")
     assert data.startswith(b"\x89PNG") and len(data)>5000
     (out/(name+".png")).write_bytes(data)
-    # Diagnostic branch only. Capture the same device surface an assistive
-    # service can query. Keep this separate from the application build.
-    if name in {"failed", "82-starting", "89-saved-preview", "103-waiting-lead"}:
-        return
-    stamp = time.monotonic()
-    try:
-        nodes = screen()
-        # Drop system controls, e.g. accounts offered by a keyboard.
-        if not any(node.get("package") == package for node in nodes.iter("node")):
-            print("No field controls", name, flush=True)
-            return
-        for parent in list(nodes.iter()):
-            for node in list(parent):
-                if node.get("package") != package:
-                    parent.remove(node)
-        nodes.set("density", shell("wm density").strip().split()[-1])
-        nodes.set("font", shell("settings get system font_scale").strip())
-        nodes.set("elapsed", str(round(time.monotonic() - stamp, 3)))
-        ET.ElementTree(nodes).write(out / (name + ".xml"), encoding="utf-8")
-    except (ET.ParseError, subprocess.CalledProcessError) as error:
-        print("No hierarchy", name, type(error).__name__, flush=True)
 
 
 def type_field(value, *, append=False):

@@ -5,6 +5,7 @@ import XCTest
 private final class SignInAPI: Transport {
     var failure: Error?
     var codes = [String]()
+    var addresses = [String]()
     func send(_ path: String, method: String, token: String, body: Record?, key: String, version: Int) async throws
         -> Record
     {
@@ -12,6 +13,7 @@ private final class SignInAPI: Transport {
         let code = body?.str("code") ?? ""
         XCTAssertEqual(path, code.isEmpty ? "/auth/email/start" : "/auth/email/verify")
         codes.append(code)
+        addresses.append(body?.str("email") ?? "")
         if let failure { throw failure }
         return [:]
     }
@@ -46,6 +48,90 @@ final class SignInRetryTests: XCTestCase {
         let model = FieldModel(workspace: workspace, specs: [:])
         model.set("email", "tech@example.test")
         return model
+    }
+
+    @MainActor func testSubmissionUsesTheVisibleAddressAndLastDigit() async {
+        let api = SignInAPI()
+        let model = form(api)
+        let address = model.inputChange("email")
+        model.login()
+        address("late@example.test")
+        while model.busy { await Task.yield() }
+        XCTAssertEqual(api.addresses, ["tech@example.test"])
+        let code = model.inputChange("code")
+        api.failure = URLError(.notConnectedToInternet)
+        code("123456")
+        code("12345")
+        while model.busy { await Task.yield() }
+        XCTAssertEqual(api.codes, ["", "123456"])
+        XCTAssertEqual(model.field("code"), "123456")
+    }
+
+    @MainActor func testDelayedAddressCannotChangeWhereTheCodeWasSent() async {
+        let api = SignInAPI()
+        let model = form(api)
+        let address = model.inputChange("email")
+        let done = model.loginSubmit()
+        model.login()
+        while model.busy { await Task.yield() }
+        done()
+        while model.busy { await Task.yield() }
+        XCTAssertEqual(model.error, "")
+        address("old@example.test")
+        XCTAssertEqual(model.field("email"), "tech@example.test")
+        XCTAssertGreaterThan(model.resendSeconds, 0)
+        model.back()
+        address("old@example.test")
+        XCTAssertEqual(model.field("email"), "tech@example.test")
+        let current = model.inputChange("email")
+        current("n")
+        current("new@example.test")
+        XCTAssertEqual(model.field("email"), "new@example.test")
+        XCTAssertEqual(model.resendSeconds, 0)
+    }
+
+    @MainActor func testCodeFromPreviousAddressCannotSubmitForNextAddress() async {
+        let api = SignInAPI()
+        let model = form(api)
+        model.login()
+        while model.busy { await Task.yield() }
+        let old = model.inputChange("code")
+        model.back()
+        old("123")
+        XCTAssertEqual(model.field("code"), "")
+        model.inputChange("email")("other@example.test")
+        model.login()
+        while model.busy { await Task.yield() }
+        api.failure = ServiceError("Invalid code", status: 401)
+        old("123456")
+        while model.busy { await Task.yield() }
+        XCTAssertEqual(api.codes, ["", ""])
+        XCTAssertEqual(model.error, "")
+        let current = model.inputChange("code")
+        current("987")
+        current("987654")
+        while model.busy { await Task.yield() }
+        XCTAssertEqual(api.codes, ["", "", "987654"])
+    }
+
+    @MainActor func testDelayedAutofillCannotResubmitARejectedCode() async {
+        let api = SignInAPI()
+        let model = form(api)
+        model.login()
+        while model.busy { await Task.yield() }
+        api.failure = ServiceError("Invalid code", status: 401)
+        let fill = model.inputChange("code")
+        fill("123456")
+        while model.busy { await Task.yield() }
+        let message = model.error
+        fill("123456")
+        while model.busy { await Task.yield() }
+        XCTAssertEqual(api.codes, ["", "123456"])
+        XCTAssertEqual(model.field("code"), "")
+        XCTAssertEqual(model.error, message)
+        model.inputChange("code")("3")
+        XCTAssertEqual(model.field("code"), "3")
+        XCTAssertEqual(model.error, "")
     }
 
     @MainActor func testOnlyRejectedVerificationClearsAndRefocusesCode() async {

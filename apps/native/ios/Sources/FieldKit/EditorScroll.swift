@@ -1,8 +1,12 @@
-func editorLines(_ lines: Int, _ viewport: Double, _ line: Double, _ warning: Double) -> Int {
+func editorLines(_ lines: Int, _ viewport: Double, _ line: Double, _ warning: Double, labelHeight: Double = 0)
+    -> Int
+{
     if lines == 1 { return 1 }
     if viewport <= 0 { return 8 }
-    // One label, the vertical padding, and the gap before the correction.
-    return min(8, max(1, Int((viewport - line - 34 - warning - (warning > 0 ? 6 : 0)) / max(1, line))))
+    // Keep at least one line for the label until its actual height is
+    // known. Allow 14 pt on both sides of the text and 6 pt between rows.
+    let available = viewport - max(line, labelHeight) - 34 - (warning > 0 ? warning + 6 : 0)
+    return min(8, max(1, Int(available / max(1, line))))
 }
 
 // Coordinates in the visible form, above the keyboard and fixed actions.

@@ -4,6 +4,31 @@ import XCTest
 
 final class UnitReplacementTests: XCTestCase {
     let sample = UnitConflictTestsData()
+    @MainActor func testConfirmationRepeatsOnlyTheDifferencesEvenWhenTheSiteNamesMatch() async throws {
+        let s = sample
+        func checkMatch(_ site: String, _ model: String, _ warning: String?) async throws {
+            let work = try ServiceStub().restore()
+            try work.store("/jobs/" + s.job, s.order)
+            let existing = s.existing.adding([
+                "site_id": site, "site_name": "Market", "site_address": "15 Pond", "model_text": model,
+            ])
+            try work.enqueue([s.refused.adding(["existing_unit": existing]), s.selection])
+            let review = try XCTUnwrap(work.unitReplacement(s.job))
+            XCTAssertEqual(review.actionLabel, "Use existing unit")
+            XCTAssertEqual(
+                review.confirmation,
+                [warning, review.destination, UnitStrings.replaceLocal].compactMap { $0 }.joined(separator: "\n\n")
+            )
+        }
+
+        let same = s.entered.str("site_id")
+        let other = s.existing.str("site_id")
+        try await checkMatch(same, "a1", nil)
+        try await checkMatch(other, "A1", "The site differs from your entry.")
+        try await checkMatch(same, "B3", "The model differs from your entry.")
+        try await checkMatch(other, "B3", "The site and model differ from your entry.")
+    }
+
     @MainActor func testMissingPreviewUsesOnlyTheJobsExactSiteAndStampsTheAddress() async throws {
         let work = try ServiceStub().restore()
         let s = sample

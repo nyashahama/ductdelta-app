@@ -97,6 +97,7 @@ struct FieldScreen: View {
     @ScaledMetric(relativeTo: .body) private var fieldSize: CGFloat = 17
     @State private var formHeight: CGFloat = 0
     @State private var editorScroll = EditorScroll()
+    @State private var labelHeights = [String: CGFloat]()
     @State private var warningHeights = [String: CGFloat]()
     private var tracksEditor: Bool {
         route.page == .repair || route.page == .edit || route.page == .visit
@@ -584,6 +585,17 @@ struct FieldScreen: View {
         }.padding(7).overlay(alignment: .top) { Divider() }
     }
 
+    @ViewBuilder private func inputLabel(_ label: String, short: String?) -> some View {
+        if let short {
+            ViewThatFits(in: .horizontal) {
+                copy(label, .ink, 15, true).fixedSize(horizontal: true, vertical: false)
+                copy(short, .ink, 15, true)
+            }
+        } else {
+            copy(label, .ink, 15, true)
+        }
+    }
+
     func input(
         _ name: String, _ label: String, _ hint: String = "", lines: Int = 1,
         next: String? = nil, inlineWarning: String? = nil, initialValue: String = "",
@@ -596,17 +608,15 @@ struct FieldScreen: View {
         // Showing the caret can leave the field outline behind the controls
         // above the keyboard, even before there is a validation error.
         let checkPosition = viewport > 0 && !editorScroll.movedByHand
-        let rows = editorLines(lines, viewport, fieldSize * 1.3, correction)
+        let rows = editorLines(lines, viewport, fieldSize * 1.3, correction, labelHeight: labelHeights[name] ?? 0)
         return VStack(alignment: .leading, spacing: 6) {
             if route.page != .find {
-                if let shortLabel {
-                    ViewThatFits(in: .horizontal) {
-                        copy(label, .ink, 15, true).fixedSize(horizontal: true, vertical: false)
-                        copy(shortLabel, .ink, 15, true)
+                inputLabel(label, short: shortLabel)
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.size.height
+                    } action: { height in
+                        if tracksEditor && lines > 1 { labelHeights[name] = height }
                     }
-                } else {
-                    copy(label, .ink, 15, true)
-                }
             }
             HStack(spacing: 0) {
                 TextField(
