@@ -9,6 +9,7 @@ final class FieldUITests: XCTestCase {
     private let currentJobButton = "job-0199d809-a273-7d9d-84f7-110e64672001"
     private let previousVisitButton = "match-0199d809-a273-7d9d-84f7-110e64672004"
     private let bakeryMatchButton = "match-0199d809-a273-7d9d-84f7-110e64672010"
+    private let pendingNoteBanner = "Offline · 1 waiting"
 
     // Some controls wait for the next scheduled poll. Keep XCTest responsive
     // while the app talks to the server and read a fresh response every time.
@@ -716,8 +717,6 @@ final class FieldUITests: XCTestCase {
         tap("Back")
         XCTAssertTrue(app.staticTexts["54 °F"].firstMatch.waitForExistence(timeout: 10))
     }
-
-    private let pendingNoteBanner = "Offline · 1 waiting"
 
     private func lostNoteReceipt() throws {
         // On a busy SE simulator, resolving the field and then asking for

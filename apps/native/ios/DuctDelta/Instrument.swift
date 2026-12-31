@@ -79,10 +79,11 @@ struct ScaleMarks: View {
             }
             let target = point(scale.position(scale.target), 16)
             // At the target's inset, leave two points between its edge and the needle.
-            let clearOfNeedle = scale.reading.map { reading in
-                let marker = point(scale.position(reading), 16)
-                return hypot(marker.x - target.x, marker.y - target.y) >= (dial ? 8 : 10)
-            } ?? true
+            let clearOfNeedle =
+                scale.reading.map { reading in
+                    let marker = point(scale.position(reading), 16)
+                    return hypot(marker.x - target.x, marker.y - target.y) >= (dial ? 8 : 10)
+                } ?? true
             if clearOfNeedle { dot(target, 3, scale.tolerance == nil ? .meterBlue : .accentMint) }
             if let reading = scale.reading {
                 let index = scale.position(reading)
@@ -177,7 +178,8 @@ struct ReadingInstrument: View {
         -> some View
     {
         let range = ReadingStrings.expected(scale.expected(label))
-        let comparison = correction?.hint
+        let comparison =
+            correction?.hint
             ?? (scale.tolerance == nil && scale.reading != nil ? ReadingStrings.reference : scale.comparison(label))
         let color: Color = correction != nil ? .dangerOnNavy : scale.verdict.tint
         // The same target can be much longer after conversion. Reserve a separate
@@ -265,7 +267,8 @@ struct ReadingInstrument: View {
     }
 
     private func keypad(_ visibleUnit: String) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: compact ? 3 : 5) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: compact ? 3 : 5)
+        {
             ForEach(Array("123456789±0."), id: \.self) { digit in
                 Button {
                     changeValue(pressMeterKey(raw, digit), visibleUnit)
