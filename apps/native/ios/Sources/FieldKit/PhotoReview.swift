@@ -1,8 +1,13 @@
 import Foundation
 
 enum PhotoPurpose: Hashable {
-    case issue, nameplate, visitNote
-    case inspect(Int)
+    case issue, nameplate
+    case visit(VisitCapture)
+
+    var isVisitNote: Bool {
+        if case .visit(let source) = self { return source.seq == nil }
+        return false
+    }
 }
 
 struct PhotoScope: Hashable {
@@ -14,9 +19,27 @@ struct PhotoScope: Hashable {
         switch purpose {
         case .issue: return route.page == .start
         case .nameplate: return route.page == .identify
-        case .visitNote: return route.page == .visit
-        case .inspect(let seq): return route.page == .visit && seq > 0
+        case .visit(let source):
+            return route.page == .visit && epoch == source.visit.epoch && route.id == source.visit.id
+                && route.context == source.visit.job && (source.seq.map { $0 > 0 } ?? true)
         }
+    }
+}
+
+extension PhotoScope {
+    // The picker outlives its launching control. Rebuild its destination
+    // from current permissions, even for visits without a unit snapshot.
+    func currentDestination(_ job: Record, _ session: Record, _ user: String, _ queue: [Record]) -> VisitCapture? {
+        guard case .visit(let source) = purpose,
+            let target = visitTools(route, job, session, user, queue, epoch)
+        else { return nil }
+        if let seq = source.seq {
+            guard job.obj("session").str("status") == "active", session.str("status") == "active",
+                !missingStep(session), let card = currentCard(session),
+                card.int("seq") == seq, card.str("kind") == "inspect"
+            else { return nil }
+        }
+        return VisitCapture(target, session, source.seq)
     }
 }
 
@@ -57,11 +80,9 @@ struct PhotoReview: Equatable {
     }
 
     /// Check the current card again on every retry. Discard only after a successful local write.
-    func bytesForUse(_ token: UUID, _ scope: PhotoScope, _ card: Record? = nil) -> Data? {
+    func bytesForUse(_ token: UUID, _ scope: PhotoScope, _ current: VisitCapture? = nil) -> Data? {
         guard matches(token, scope) else { return nil }
-        if case .inspect(let seq) = scope.purpose {
-            guard card?.str("kind") == "inspect", card?.int("seq") == seq else { return nil }
-        }
+        if case .visit(let source) = scope.purpose, source != current { return nil }
         return preview
     }
 

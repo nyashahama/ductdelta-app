@@ -33,7 +33,7 @@ extension Workspace {
         let changed = ServiceError(MediaStrings.checkJob)
         guard let scope = photo.scope, let token = photo.token else { throw changed }
         if let caption {
-            guard scope.purpose == .visitNote, validVisitCaption(caption), caption == fields["note"]?.trimmed else {
+            guard scope.purpose.isVisitNote, validVisitCaption(caption), caption == fields["note"]?.trimmed else {
                 throw ServiceError(MediaStrings.reviewNote)
             }
         }
@@ -50,13 +50,12 @@ extension Workspace {
                 let bytes = photo.bytesForUse(token, scope)
             else { throw changed }
             return PhotoCommit(fields: try stageIssuePhoto(route, fields, bytes), row: nil)
-        case .inspect, .visitNote:
+        case .visit(let source):
             let visit = displayVisit(keepingSteps(try cached(route.path), job.obj("session")))
-            guard visit.id == route.id, visitWritable(job, visit, user, queue),
-                let bytes = photo.bytesForUse(token, scope, missingStep(visit) ? nil : currentCard(visit))
-            else { throw changed }
+            let current = scope.currentDestination(job, visit, user, queue)
+            guard let bytes = photo.bytesForUse(token, scope, current) else { throw changed }
             var details: Record = [:]
-            if case .inspect(let seq) = scope.purpose {
+            if let seq = source.seq {
                 details["for_card_seq"] = seq
             } else if let caption {
                 details["caption"] = caption

@@ -39,7 +39,7 @@ fun Workspace.commitPhoto(
     val token = photo.token ?: changed()
     if (
         caption != null &&
-            (scope.purpose != PhotoPurpose.VisitNote ||
+            (!scope.purpose.isVisitNote ||
                 !validVisitCaption(caption) ||
                 caption != fields["note"]?.trim())
     ) {
@@ -70,18 +70,13 @@ fun Workspace.commitPhoto(
                 stageIssuePhoto(route, fields, photo.bytesForUse(token, scope) ?: changed())
             )
         }
-        PhotoPurpose.VisitNote,
-        is PhotoPurpose.Inspect -> {
+        is PhotoPurpose.Visit -> {
             val visit = displayVisit(keepingSteps(cached(route.path), job.obj("session")))
-            if (visit.id != route.id || !visitWritable(job, visit, user, queue)) changed()
-            val bytes =
-                photo.bytesForUse(
-                    token,
-                    scope,
-                    if (missingStep(visit)) null else currentCard(visit),
-                ) ?: changed()
+            val current = scope.currentDestination(job, visit, user, queue)
+            val bytes = photo.bytesForUse(token, scope, current) ?: changed()
+            val seq = purpose.source.seq
             val details =
-                if (purpose is PhotoPurpose.Inspect) obj("for_card_seq" to purpose.seq)
+                if (seq != null) obj("for_card_seq" to seq)
                 else if (caption != null) obj("caption" to caption) else obj()
             val row = attach(route.id, bytes, "photo", details, route.draft, fields)
             PhotoCommit(emptyMap(), row)

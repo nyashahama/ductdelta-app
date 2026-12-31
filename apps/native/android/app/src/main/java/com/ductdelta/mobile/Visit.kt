@@ -30,7 +30,7 @@ private fun FieldModel.displayUnit(unit: String) = specs[unit]?.label ?: unit
 
 @Composable
 private fun FieldModel.VisitVoice(seq: Int? = null) {
-    val take = recording(visitTarget, record, seq) ?: return
+    val take = visitCapture(visitTarget, record, seq) ?: return
     key(take) {
         Voice(if (seq == null) VoicePurpose.NOTE else VoicePurpose.ANSWER) { bytes, duration ->
             saveRecording(take, bytes, duration)
@@ -267,8 +267,8 @@ internal fun FieldModel.Visit(meter: MeterLayout?, inlineSync: MeterStatus?) {
             val note = VisitText(field("note"))
             if (note.problem.isNotEmpty()) Alert(note.problem, true)
             Action(VisitStrings.saveNote, false, enabled = note.enabled) { saveNote(target) }
+            visitCapture(target, record)?.let { Photo(PhotoPurpose.Visit(it)) }
         }
-        Photo(PhotoPurpose.VisitNote)
         if (card?.str("kind") !in listOf("ask", "inspect")) VisitVoice()
     }
     if (active && !correcting) UnsentCorrections(latest?.field)
@@ -514,8 +514,10 @@ private fun FieldModel.Step(card: Record) {
             }
             if (!waiting) VisitVoice(seq)
             if (kind == "inspect") {
-                Copy(MediaStrings.answer, Ink, 16, true)
-                key(seq) { Photo(PhotoPurpose.Inspect(seq)) }
+                visitCapture(visitTarget, record, seq)?.let { source ->
+                    Copy(MediaStrings.answer, Ink, 16, true)
+                    key(source) { Photo(PhotoPurpose.Visit(source)) }
+                }
             }
         }
     }

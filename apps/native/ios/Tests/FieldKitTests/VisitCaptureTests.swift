@@ -2,7 +2,7 @@ import XCTest
 
 @testable import FieldKit
 
-final class RecordingTests: XCTestCase {
+final class VisitCaptureTests: XCTestCase {
     let route = Route(.visit, "v", "job")
     let bytes = Data([1, 3, 5])
     let fields = ["note": "Check again", "answer-2": "Typed separately"]
@@ -14,11 +14,16 @@ final class RecordingTests: XCTestCase {
         ]
     }
 
-    func visit(_ id: String = "step") -> Record {
-        let card: Record = [
+    func visit(_ id: String = "step", inspection: Bool = false) -> Record {
+        var card: Record = [
             "kind": "ask", "title": "Fan running?", "instruction": "Check the display.",
             "choices": ["Yes", "No"], "citations": [Record](),
         ]
+        if inspection {
+            card["kind"] = "inspect"
+            card["choices"] = nil
+            card["citations"] = [["source": "page", "id": "manual", "claim": "Fan control", "verified": true]]
+        }
         let checks: Record = ["evidence_reviewed": true, "unverified_claims": false, "escalation": false]
         let payload: Record = ["for_seq": 1, "step_number": 1, "card": card, "validation": checks]
         let events: [Record] = [
@@ -28,16 +33,16 @@ final class RecordingTests: XCTestCase {
         return active.adding(["events": events])
     }
 
-    @MainActor func ready(_ api: ServiceStub, _ id: String = "step") throws -> Workspace {
+    @MainActor func ready(_ api: ServiceStub, _ id: String = "step", inspection: Bool = false) throws -> Workspace {
         let work = try api.restore()
-        try work.store(route.path, visit(id))
+        try work.store(route.path, visit(id, inspection: inspection))
         try work.store("/jobs/job", job)
         try work.saveDraft(route.draft, fields: fields)
         return work
     }
 
-    func take(_ epoch: Int, _ seq: Int? = 2) throws -> VisitRecording {
-        try XCTUnwrap(VisitRecording(visitTools(route, job, visit(), "tech", [], epoch), visit(), seq))
+    func take(_ epoch: Int, _ seq: Int? = 2) throws -> VisitCapture {
+        try XCTUnwrap(VisitCapture(visitTools(route, job, visit(), "tech", [], epoch), visit(), seq))
     }
 
     func testPendingStepCannotAuthorizeAReplyAfterRefresh() {
@@ -45,7 +50,7 @@ final class RecordingTests: XCTestCase {
         events[1]["pending"] = true
         let shown = visit().adding(["events": events])
         let target = visitTools(route, job, shown, "tech", [], 1)
-        XCTAssertNil(VisitRecording(target, shown, 2))
+        XCTAssertNil(VisitCapture(target, shown, 2))
         XCTAssertNil(StepEntry(route, 1, shown, 2).response(.choice("Yes"), visit(), fields, [:]))
     }
 
@@ -122,5 +127,53 @@ final class RecordingTests: XCTestCase {
             XCTAssertEqual(work.drafts.obj(route.draft).str(name), value)
             XCTAssertEqual(model.field(name), value)
         }
+    }
+
+    func testInspectionRequiresTheSameDeliveredStepAndAValidCheck() throws {
+        let tools = VisitTools(id: route.id, job: route.context, unit: "unit", epoch: 1)
+        let source = try XCTUnwrap(VisitCapture(tools, visit(inspection: true), 2))
+        let scope = PhotoScope(epoch: 1, route: route, purpose: .visit(source))
+        XCTAssertEqual(scope.currentDestination(job, visit(inspection: true), "tech", []), source)
+        XCTAssertNotEqual(scope.currentDestination(job, visit("different", inspection: true), "tech", []), source)
+        XCTAssertNil(scope.currentDestination(job, visit(inspection: true), "other", []))
+        var events = visit(inspection: true).rows("events")
+        events[1]["pending"] = true
+        XCTAssertNil(scope.currentDestination(job, visit(inspection: true).adding(["events": events]), "tech", []))
+        XCTAssertNil(scope.currentDestination(job, visit(), "tech", []))
+    }
+
+    @MainActor func testPhotoCannotFollowTheVisitToADifferentUnit() async throws {
+        let api = ServiceStub()
+        let work = try ready(api)
+        let source = try take(work.epoch, nil)
+        let scope = PhotoScope(epoch: work.epoch, route: route, purpose: .visit(source))
+        let capture = PhotoReview().begin(scope)
+        let review = capture.complete(try XCTUnwrap(capture.token), scope, bytes)
+        XCTAssertEqual(scope.currentDestination(job, visit("next"), "tech", []), source)
+        let replacement = job.adding(["asset_id": "other", "asset": ["id": "other"], "version": 2])
+        try work.store("/jobs/job", replacement)
+        XCTAssertThrowsError(try work.commitPhoto(review, route, fields, caption: fields["note"]))
+        XCTAssertTrue(work.queue.isEmpty)
+        XCTAssertFalse(api.storage.records.keys.contains { $0.contains("\nfiles\n") })
+        XCTAssertEqual(work.drafts.obj(route.draft).str("note"), fields["note"])
+        XCTAssertEqual(review.preview, bytes)
+    }
+
+    @MainActor func testInspectionCannotAnswerAfterTheVisitConcludes() async throws {
+        let work = try ready(ServiceStub(), inspection: true)
+        let tools = VisitTools(id: route.id, job: route.context, unit: "unit", epoch: work.epoch)
+        let source = try XCTUnwrap(VisitCapture(tools, visit(inspection: true), 2))
+        let scope = PhotoScope(epoch: work.epoch, route: route, purpose: .visit(source))
+        let capture = PhotoReview().begin(scope)
+        XCTAssertEqual(currentCard(visit(inspection: true))?.str("kind"), "inspect")
+        let review = capture.complete(try XCTUnwrap(capture.token), scope, bytes)
+        try work.store(route.path, visit(inspection: true).adding(["status": "concluded"]))
+        XCTAssertThrowsError(try work.commitPhoto(review, route, fields))
+        XCTAssertTrue(work.queue.isEmpty)
+        XCTAssertEqual(work.drafts.obj(route.draft).str("answer-2"), fields["answer-2"])
+        try work.store(route.path, visit(inspection: true))
+        let row = try XCTUnwrap(work.commitPhoto(review, route, fields).row)
+        XCTAssertEqual(row.obj("body").obj("payload").int("for_card_seq"), 2)
+        XCTAssertEqual(try work.capture(row), bytes)
     }
 }
