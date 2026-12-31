@@ -32,6 +32,30 @@ class FieldSelectorTests(unittest.TestCase):
                 wait_for_clipboard(lambda cmd: "36" if cmd.startswith("getprop") else blocked, lambda _: None)
         wait_for_clipboard(lambda cmd: "26" if cmd.startswith("getprop") else self.fail(cmd), self.fail)
 
+    def test_enlarged_photo_error_needs_a_readable_retry_label(self):
+        from android_controls import photo_retry_fits
+        root = fromstring(f"""<node>
+            <node package="{package}" clickable="true" enabled="true" bounds="[822,92][1008,201]">
+                <node package="{package}" text="Done" bounds="[846,108][984,185]"/>
+            </node>
+            <node package="{package}" clickable="true" enabled="true" bounds="[32,399][1008,526]">
+                <node package="{package}" text="Try again" bounds="[396,423][644,502]"/>
+            </node>
+        </node>""")
+
+        def fits():
+            return photo_retry_fits(root.iter("node"), 320)
+
+        self.assertTrue(fits())
+        # On Android 11 the action remained tappable with just 2.5 dp of label.
+        root[1].set("bounds", "[32,399][1008,495]")
+        root[1][0].set("bounds", "[396,444][644,449]")
+        self.assertFalse(fits())
+        root[1].set("bounds", "[32,399][1008,526]")
+        root[1][0].set("bounds", "[396,423][644,502]")
+        root[0].set("bounds", "[0,0][0,0]")
+        self.assertFalse(fits())
+
     def test_issue_dialog_keeps_both_safe_choices_before_discard(self):
         from android_controls import issue_choices
         root = fromstring("<node/>")

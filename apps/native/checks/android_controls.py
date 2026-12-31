@@ -155,6 +155,26 @@ def touch_targets(nodes, density, names):
     return buttons
 
 
+def photo_retry_fits(nodes, density):
+    """At 200% text a clipped label can still have a full 48 dp button."""
+    nodes = app_nodes(nodes)
+    buttons = touch_targets(nodes, density, ("Done", "Try again"))
+    if len(buttons) != 2 or buttons["Done"][3] > buttons["Try again"][1]:
+        return False
+    for label, (left, top, right, bottom) in buttons.items():
+        texts = [node for node in nodes if node.get("text") == label]
+        if len(texts) != 1:
+            return False
+        coords = list(map(int, re.findall(r"-?\d+", texts[0].get("bounds", ""))))
+        if len(coords) != 4:
+            return False
+        x, y, r, b = coords
+        # Both labels exceed 24 dp at this size, including with nonlinear scaling.
+        if not (left <= x < r <= right and top <= y < b <= bottom and b - y >= round(24 * density / 160)):
+            return False
+    return True
+
+
 def issue_choices(nodes, density):
     """All three choices must fit at the bottom of the enlarged issue dialog."""
     names = ("Save for later", "Keep editing", "Discard changes")
