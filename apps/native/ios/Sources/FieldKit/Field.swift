@@ -50,13 +50,53 @@ func safetyStop(_ event: Record) -> Bool {
         || p.obj("validation").flag("technician_stopped")
 }
 
-// Re-check the server verdict and the fields used by the UI, including when offline.
-let measurementUnits: Set<String> = [
-    "VAC", "VDC", "A", "ohm", "uF", "psig", "kPa", "inWC", "Pa", "degF", "degC", "RPM", "percent", "Hz",
+// Card review also runs during recovery, before a field model exists.
+// CardReviewTests checks the endpoints against every entry in shared/units.json.
+private let targetLimits: [String: ClosedRange<Double>] = [
+    "VAC": 0...15000,
+    "VDC": -1500...1500,
+    "A": 0...5000,
+    "ohm": 0...1_000_000_000_000.0,
+    "uF": 0...100000,
+    "psig": -14.7...3000,
+    "kPa": -101.3...20700,
+    "inWC": -400...1000,
+    "Pa": -100000...250000,
+    "degF": -459.67...2500,
+    "degC": -273.15...1370,
+    "RPM": 0...50000,
+    "percent": -10...150,
+    "Hz": 0...10000,
 ]
-extension Dictionary where Key == String, Value == Any {
-    fileprivate func validText(_ key: String, _ limit: Int) -> Bool {
-        !str(key).trimmed.isEmpty && str(key).count <= limit
+let measurementUnits = Set(targetLimits.keys)
+
+private extension String {
+    func validCardText(_ limit: Int, allowEmpty: Bool = false) -> Bool {
+        (allowEmpty || !trimmed.isEmpty) && !contains("\0") && unicodeScalars.count <= limit
+    }
+}
+
+private extension Dictionary where Key == String, Value == Any {
+    func validText(_ key: String, _ limit: Int, allowEmpty: Bool = false) -> Bool {
+        (self[key] as? String)?.validCardText(limit, allowEmpty: allowEmpty) == true
+    }
+
+    func validParts(_ refs: [Record]) -> Bool {
+        guard let raw = self["parts"] else { return true }
+        guard let parts = raw as? [Record], parts.count <= 10 else { return false }
+        return parts.allSatisfy { part in
+            guard part.validText("part_number", 60), part.validText("description", 200, allowEmpty: true)
+            else { return false }
+            // Match domain.citesPart. A past repair or a different revision
+            // in the same manual cannot support this part number.
+            let number = part.str("part_number")
+            guard number == number.trimmed else { return false }
+            let literal = NSRegularExpression.escapedPattern(for: number)
+            let pattern = #"(?:\A|[\s(\[,;:"'])"# + literal + #"(?:\z|[\s)\],;:"'!?]|\.(?: |\z))"#
+            return refs.contains {
+                $0.str("source") == "page" && $0.str("claim").range(of: pattern, options: .regularExpression) != nil
+            }
+        }
     }
 }
 
@@ -66,7 +106,8 @@ func reviewedCard(_ event: Record) -> Record? {
     let step = p.int("step_number")
     let card = p.obj("card")
     let v = p.obj("validation")
-    guard event.str("kind") == "step_card", p.int("for_seq") > 0, p.int("for_seq") < seq,
+    guard event.str("kind") == "step_card", p["v"] == nil || p.int("v") == 1,
+        p.int("for_seq") > 0, p.int("for_seq") < seq,
         (1...40).contains(step), v.flag("evidence_reviewed"), v.bool("unverified_claims") == false,
         v.bool("escalation") == false, v["technician_stopped"] == nil || v.bool("technician_stopped") == false
     else { return nil }
@@ -75,7 +116,7 @@ func reviewedCard(_ event: Record) -> Record? {
         let refs = card["citations"] as? [Record], refs.count <= 8, kind == "ask" || !refs.isEmpty,
         refs.allSatisfy({
             $0.flag("verified") && ["page", "fix_record"].contains($0.str("source"))
-                && $0.id.range(of: "^[A-Za-z0-9_-]{1,100}$", options: .regularExpression) != nil
+                && $0.id.range(of: #"^[A-Za-z0-9_-]{1,100}\z"#, options: .regularExpression) != nil
                 && $0.validText("claim", 300)
         })
     else { return nil }
@@ -83,10 +124,10 @@ func reviewedCard(_ event: Record) -> Record? {
     let choices = card.strings("choices")
     let hypotheses = card.rows("hypotheses")
     guard card["safety"] == nil || card["safety"] is [String], notes.count <= 5,
-        notes.allSatisfy({ !$0.trimmed.isEmpty && $0.count <= 400 }),
+        notes.allSatisfy({ $0.validCardText(400) }),
         card["choices"] == nil || card["choices"] is [String], choices.count <= 6,
         Set(choices).count == choices.count,
-        choices.allSatisfy({ !$0.trimmed.isEmpty && $0.count <= 200 }), kind != "ask" || choices.count != 1,
+        choices.allSatisfy({ $0.validCardText(200) }), kind != "ask" || choices.count != 1,
         card["hypotheses"] == nil || card["hypotheses"] is [Record], hypotheses.count <= 5,
         hypotheses.allSatisfy({
             $0.validText("cause", 200) && (0...1).contains($0.number("likelihood")?.doubleValue ?? -1)
@@ -96,17 +137,18 @@ func reviewedCard(_ event: Record) -> Record? {
     switch kind {
     case "test":
         let expected = card.obj("expected")
-        guard choices.isEmpty, measurementUnits.contains(expected.str("unit")),
-            expected.number("value")?.doubleValue.isFinite == true
+        let source = expected.str("unit")
+        let metric = preferredUnit(source, "metric")
+        let imperial = preferredUnit(source, "imperial")
+        guard choices.isEmpty, let value = expected.number("value")?.doubleValue,
+            targetLimits[source]?.contains(value) == true,
+            meterScale(expected, metric, nil) != nil,
+            imperial == metric || meterScale(expected, imperial, nil) != nil
         else { return nil }
-        if expected["tolerance"] != nil {
-            guard let tolerance = expected.number("tolerance")?.doubleValue, tolerance.isFinite, tolerance >= 0
-            else { return nil }
-        }
     case "conclude":
         let result = card.obj("conclusion")
         guard choices.isEmpty, result.validText("cause", 500), result.validText("action", 2000),
-            (0...1).contains(result.number("confidence")?.doubleValue ?? -1), result.rows("parts").count <= 10
+            (0...1).contains(result.number("confidence")?.doubleValue ?? -1), result.validParts(refs)
         else { return nil }
     case "ask", "inspect": break
     default: return nil
@@ -129,7 +171,7 @@ func currentCard(_ session: Record) -> Record? {
         previous = seq
         let payload = event.obj("payload")
         switch event.str("kind") {
-        case "step_card": current = payload.int("for_seq") == trigger ? reviewedCard(event) : nil
+        case "step_card": current = payload.int("for_seq") == trigger ? event : nil
         case "note": continue
         case "audio": continue
         case "photo", "transcript", "feedback":
@@ -142,8 +184,9 @@ func currentCard(_ session: Record) -> Record? {
             trigger = triggersCheck(event, events) ? seq : 0
         }
     }
-    guard let current, current.int("step") >= session.int("step_count") else { return nil }
-    return current
+    guard let current, let card = reviewedCard(current), card.int("step") >= session.int("step_count")
+    else { return nil }
+    return card
 }
 
 struct UnitSpec: Decodable {

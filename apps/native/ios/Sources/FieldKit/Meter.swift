@@ -135,6 +135,9 @@ func meterScale(_ expected: Record, _ unit: String, _ reading: Double?) -> Meter
         let target = convertReading(original, source, unit)
     else { return nil }
     let originalTolerance = expected.number("tolerance")?.doubleValue
+    if expected["tolerance"] != nil {
+        guard let originalTolerance, originalTolerance.isFinite, originalTolerance >= 0 else { return nil }
+    }
     // Adding a narrow tolerance to a large target can erase it before subtraction.
     let tolerance = originalTolerance.flatMap { delta -> Double? in
         switch (source, unit) {
@@ -147,5 +150,8 @@ func meterScale(_ expected: Record, _ unit: String, _ reading: Double?) -> Meter
     if let reading, let measured = convertReading(reading, unit, source), let originalTolerance {
         outside = abs(measured - original) > originalTolerance + 1e-9
     }
-    return MeterScale(target: target, tolerance: tolerance, reading: reading, outside: outside)
+    let scale = MeterScale(target: target, tolerance: tolerance, reading: reading, outside: outside)
+    // A finite offset can still overflow when converted or expanded into a dial.
+    guard (scale.maximum - scale.minimum).isFinite, reading?.isFinite != false else { return nil }
+    return scale
 }
