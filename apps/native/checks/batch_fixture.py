@@ -114,3 +114,79 @@ class Batch(DeviceHandler):
             return
         sleep(delay(n))
         return self.respond(reply)
+
+# Restrict the TLS fixture to this job's emulator alias for host loopback.
+import ssl
+import threading
+
+
+class HandoffLab(QueueLab):
+    def __init__(self, identity, port=8787):
+        super().__init__(port)
+        self.RequestHandlerClass = HandoffHandler
+        self.start_count = self.initial_size
+        self.expected = ["Filter", "Damper", "Pump", "Panel", "Coil"]
+        self.hold = None
+        self.waiting = threading.Event()
+        self.drop = threading.Event()
+        self.attempts = []
+        self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.context.load_cert_chain(identity/"server.crt", identity/"server.key")
+        self.accepted = 0
+        self.reused = 0
+
+    def finish_request(self, request, address):
+        request.settimeout(160)
+        with self.context.wrap_socket(request,server_side=True) as stream:
+            super().finish_request(stream, address)
+
+    def handle_error(self, request, address):
+        import sys
+        issue = sys.exc_info()[1]
+        if isinstance(issue, (BrokenPipeError, ConnectionResetError, ssl.SSLEOFError)):
+            return
+        self.failures.append(str(issue)[:60])
+        super().handle_error(request, address)
+
+
+class HandoffHandler(DeviceHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *_):
+        pass
+
+    def setup(self):
+        super().setup()
+        with self.server.lock:
+            self.server.accepted += 1
+            self.number = self.server.accepted
+            self.requests = 0
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        self.requests += 1
+        if self.requests == 2:
+            with self.server.lock:
+                self.server.reused += 1
+        return True
+
+    def sync(self, body):
+        lab = self.server
+        with lab.lock:
+            row, = body['mutations']
+            result, replayed = lab.commit(row)
+            value = row["body"]["payload"]["text"]
+            hold = lab.hold == value and not replayed
+            attempt = dict(text=value, replayed=replayed, held=hold,
+                           socket=self.number, when=monotonic())
+            print("Recorded",attempt,flush=True)
+            lab.attempts.append(attempt)
+            if hold:
+                lab.waiting.set()
+        if hold:
+            if not lab.drop.wait(timeout=35):
+                lab.failures.append("network change did not arrive")
+            self.close_connection = True
+            return
+        self.respond(dict(results=[result]))
