@@ -632,26 +632,35 @@ private fun FieldModel.rememberEvidence(entry: PhotoEntry): EvidencePreview {
 @Composable
 private fun EvidencePage(page: EvidencePreview, close: () -> Unit) {
     val picture = page.image
-    if (picture != null) PhotoViewer(picture, close)
-    else
-        Column(
-            Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            TextButton(close, Modifier.align(androidx.compose.ui.Alignment.End)) {
-                Copy(CommonStrings.done, White, 16, true)
-            }
-            Spacer(Modifier.weight(1f))
-            if (page.failure.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else {
-                Copy(page.failure, White)
-                Action(
-                    if (page.wait > 0) CommonStrings.retryIn(page.wait) else CommonStrings.tryAgain,
-                    false,
-                    enabled = page.wait == 0,
-                    onClick = page.retry,
-                )
-            }
-            Spacer(Modifier.weight(1f))
+    if (picture != null) {
+        PhotoViewer(picture, close)
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        TextButton(close, Modifier.align(Alignment.End)) {
+            Copy(CommonStrings.done, White, 16, true)
         }
+        Box(
+            Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (page.failure.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Reserve the whole action before measuring the message. On a
+                    // short display the explanation can scroll without moving Retry.
+                    Copy(
+                        page.failure,
+                        White,
+                        modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    )
+                    Action(
+                        if (page.wait > 0) CommonStrings.retryIn(page.wait) else CommonStrings.tryAgain,
+                        false,
+                        enabled = page.wait == 0,
+                        onClick = page.retry,
+                    )
+                }
+        }
+    }
 }

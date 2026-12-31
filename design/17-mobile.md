@@ -1304,6 +1304,8 @@ viewer closes, the selected photo changes or the login ends. A longer
 limit counts down on the retry button. Leave navigation and closing
 available and wait for a new tap before retrying. On failure, clear the previous image,
 explain when a connection is needed and offer retry.
+On a short screen, keep Done, the photo arrows and the full retry label
+in view. Let a longer explanation scroll above the action.
 Unit details offer View nameplate beside the serial when the unit has a
 confirmed scan. Retrieve it only on request, by unit ID, with the same zoom,
 retry and cache rules. A saved unit can still show its serial offline.

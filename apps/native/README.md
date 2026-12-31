@@ -223,6 +223,11 @@ iPhone text size and on the 320 dp Android issue form at 200%. Both
 buttons should fill their own row, camera first, with whole words. Compare
 with the same actions at standard size in capture 21.
 
+In capture 129 the Android 15 tour switches to a different private
+photo while disconnected. At 200% text on a 568 × 320 dp screen, check
+the text inside Try again as well as its touch target. After reconnecting,
+one tap must open the selected photo. Check both arrows and Done.
+
 During the offline restart both walkthroughs open the saved Specifications
 and Fault codes rows, follow Next page between the two warnings, and
 check that Back restores the selected row without scrolling. Captures 90
