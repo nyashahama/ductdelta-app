@@ -13,8 +13,12 @@ extension FieldScreen {
         return HStack(spacing: 8) {
             if m.dayCheck != nil {
                 if icons {
-                    ProgressView().accessibilityLabel(DayStrings.checkingSaved)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        kicker(CommonStrings.saved)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(DayStrings.checkingSaved)
                 } else {
                     kicker(DayStrings.checkingSaved)
                 }
