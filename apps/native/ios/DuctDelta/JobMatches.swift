@@ -71,11 +71,16 @@ extension FieldScreen {
 
     private func jobMatch(_ job: Record, _ date: String, _ opened: String = "") -> some View {
         let unit = job.obj("asset")
+        let identity = visitUnit(unit)
         let history = route.page == .history
         let status = jobStatus(job, offline: workspace.offline)
         let simple = history && !date.isEmpty && date.hasPrefix(status + " ")
+        let order = [job.str("external_ref"), simple ? "" : status, assignedToLabel(job, m.user.id)]
+            .joinedNonEmpty()
+        let correction = workspace.corrections(for: job.id).first
         return VStack(alignment: .leading, spacing: 8) {
             Button {
+                dismissKeyboard()
                 let target =
                     history ? workspace.historyTarget(job, saved: m.results.flag("saved")) : Route(.job, job.id)
                 m.go(target.page, target.id, target.context)
@@ -83,33 +88,31 @@ extension FieldScreen {
                 VStack(alignment: .leading, spacing: 5) {
                     if !date.isEmpty { copy(date, .onSecondary, 14, true) }
                     HStack {
-                        heading(unit.site, 21)
+                        heading(identity.title, 21)
                         Image(systemName: "chevron.right").foregroundStyle(Color.ink).accessibilityHidden(true)
                     }
-                    if history {
-                        let identity = visitUnit(unit)
-                        if !identity.serial.isEmpty {
-                            copy(UnitStrings.shortSerial(identity.serial), .ink, 16, true).accessibilityLabel(
-                                UnitStrings.serialLabel(identity.serial))
-                        }
-                        copy(unit.str("site_address"), .muted, 15)
-                        if identity.equipment != unit.site { copy(identity.equipment, .muted, 15) }
-                        if !opened.isEmpty && date != opened { copy(opened, .muted, 15) }
+                    if !identity.serial.isEmpty {
+                        copy(UnitStrings.shortSerial(identity.serial), .ink, 16, true).accessibilityLabel(
+                            UnitStrings.serialLabel(identity.serial))
                     }
-                    copy(
-                        [job.str("external_ref"), simple ? "" : status, assignedToLabel(job, m.user.id)]
-                            .joinedNonEmpty(), .ink, 15, true)
-                    if !history {
-                        if !unit.str("site_address").isEmpty { copy(unit.str("site_address"), .muted, 15) }
-                        if !unit.equipment.isEmpty { copy(unit.equipment, .muted, 15) }
+                    if !history { copy(order, .ink, 15, true) }
+                    if !unit.str("site_address").isEmpty { copy(unit.str("site_address"), .muted, 15) }
+                    if !identity.equipment.isEmpty && identity.equipment != identity.title {
+                        copy(identity.equipment, .muted, 15)
+                    }
+                    if history {
+                        if !opened.isEmpty && date != opened { copy(opened, .muted, 15) }
+                        copy(order, .ink, 15, true)
                     }
                     copy(String(job.str("reported_fault").prefix(140)), .ink, 16)
-                }.contentShape(Rectangle())
+                }.padding([.top, .horizontal], 14).padding(.bottom, correction == nil ? 14 : 0)
+                    .contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityIdentifier("match-" + job.id)
-            if let item = workspace.corrections(for: job.id).first {
+            if let item = correction {
                 action(ReportStrings.openUnsent) { m.go(.correct, item.id, item.job) }
+                    .padding([.horizontal, .bottom], 14)
             }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(14).background(
+        }.frame(maxWidth: .infinity, alignment: .leading).background(
             Color.mist, in: RoundedRectangle(cornerRadius: 18))
     }
 }

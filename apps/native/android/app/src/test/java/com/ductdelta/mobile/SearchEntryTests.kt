@@ -5,6 +5,28 @@ import org.junit.Test
 
 class SearchEntryTests {
     @Test
+    fun lateKeystrokesCannotUndoClearOrWriteToTheNextSearch() {
+        val edits = InputEdits()
+        var query = ""
+        val typing = edits.onChange { query = it }
+        typing("E")
+        typing("E7")
+        assertEquals("E7", query)
+        edits.reset()
+        query = ""
+        typing("E7")
+        assertEquals("", query)
+        val newSearch = edits.onChange { query = it }
+        newSearch("E9")
+        typing("E7")
+        assertEquals("E9", query)
+        edits.reset()
+        query = ""
+        newSearch("E9")
+        assertEquals("", query)
+    }
+
+    @Test
     fun onlySearchFieldsRetireTheirResults() {
         for ((page, key) in
             listOf(

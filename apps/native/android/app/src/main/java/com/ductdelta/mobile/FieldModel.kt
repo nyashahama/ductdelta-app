@@ -136,7 +136,23 @@ fun Route.resetSearch(name: String): Boolean =
         (page == Page.IDENTIFY && name in listOf("site", "manufacturer", "model", "mode")) ||
         (page == Page.LIBRARY && name in listOf("filter", "kind", "document"))
 
+// Ignore a late IME edit from before a clear, form change or sign-out.
+// Keep the same handler valid for every keystroke within an edit.
+internal class InputEdits {
+    private var generation by mutableIntStateOf(0)
+
+    fun reset() {
+        generation++
+    }
+
+    fun onChange(apply: (String) -> Unit): (String) -> Unit {
+        val opened = generation
+        return { text -> if (opened == generation) apply(text) }
+    }
+}
+
 class FieldModel(app: Application) : AndroidViewModel(app) {
+    internal val inputEdits = InputEdits()
     val origin =
         canonicalOrigin(
                 BuildConfig.ORIGIN.ifEmpty {
@@ -476,6 +492,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         deniedSearch.clear()
         modelOptions = emptyList()
         stack = listOf(Route(Page.DAY))
+        inputEdits.reset()
         route = stack.last()
         pendingSave?.cancel()
         dirty = false
@@ -492,6 +509,13 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun field(key: String) = fields[key].orEmpty().trim()
+
+    fun clearSearchInput(name: String) {
+        if (!route.searchInput(name)) return
+        inputEdits.reset()
+        set(name, "")
+        focusRequest = name
+    }
 
     fun set(name: String, value: String) {
         if (!signedIn && (name == "email" || name == "code") && fields[name].orEmpty() != value)
@@ -557,6 +581,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearForm() {
+        inputEdits.reset()
         reviewDraft = false
         pendingSave?.cancel()
         dirty = false
@@ -915,6 +940,7 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
         if (next.id.isNotEmpty() || next.page !in listOf(Page.DAY, Page.LIBRARY, Page.PROFILE))
             selectDay(obj())
         repairReady = false
+        inputEdits.reset()
         route = next
         devices.review = null
         correction =
@@ -1571,8 +1597,8 @@ class FieldModel(app: Application) : AndroidViewModel(app) {
 
     fun clearManualSearch() {
         if (route.page != Page.LIBRARY) return
-        listOf("q", "kind", "document", "jump").forEach { set(it, "") }
-        focusRequest = "q"
+        clearSearchInput("q")
+        listOf("kind", "document", "jump").forEach { set(it, "") }
     }
 
     fun turnPage(id: String) = perform {

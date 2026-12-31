@@ -330,6 +330,12 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   network check. Open it from Day or History with the current scope.
   Use company time for the opening, closing or cancellation date.
   Show the timestamp at the top of each match, before the fault text.
+  Put the full serial directly under the site, ahead of status and address.
+  Read it as “Serial number” and omit the line when there is no serial.
+  With the keyboard open, the first short site and serial must fit on a
+  320 dp phone with 150% text. Keep the make and model in the result.
+  A single tap on the result, including its padding, opens the job and
+  dismisses the keyboard. Keep an unsent correction as a separate action.
 - History opens in the selected Day scope. Show saved visits during a slow
   check, including jobs from other saved pages. Sort offline by completion
   time, falling back to the opening time. Keep the first page if connectivity
@@ -1424,6 +1430,9 @@ On Android, a second tap on a field must bring the keyboard back after Back or a
 including for codes and search fields. Keep the text and leave a visible
 keyboard alone. The clear button inside a search field erases the
 query and brings back the keyboard so the technician can type again.
+Make the whole clear control tappable, including the padding around the
+symbol. Ignore delayed keyboard edits from before Clear, a form change
+or sign-out. Accept rapid consecutive edits in the current form.
 Back from the code returns to the entered address. Keep the code, the reason for a failed attempt
 and the resend action together on short screens. When space is limited,
 move Check your email into the header and leave out the extra explanation.

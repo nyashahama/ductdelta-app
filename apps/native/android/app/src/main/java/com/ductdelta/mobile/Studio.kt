@@ -315,10 +315,7 @@ fun FieldModel.Input(
     val value = fields[name] ?: initialValue
     val clear: @Composable () -> Unit = {
         IconButton(
-            {
-                set(name, "")
-                focusRequest = name
-            },
+            { clearSearchInput(name) },
             enabled = !busy,
         ) {
             Icon(Icons.Default.Close, CommonStrings.clearSearch)
@@ -377,7 +374,7 @@ fun FieldModel.Input(
             )
         OutlinedTextField(
             value,
-            { input -> if (name == "code") enterCode(input) else set(name, input) },
+            inputEdits.onChange { input -> if (name == "code") enterCode(input) else set(name, input) },
             Modifier.fillMaxWidth()
                 .focusRequester(target)
                 .onFocusChanged { focused = it.isFocused }
