@@ -7,6 +7,38 @@ import org.junit.Test
 
 class UnitReplacementTests {
     @Test
+    fun confirmationRepeatsOnlyTheDifferencesEvenWhenTheSiteNamesMatch() = runBlocking {
+        val s = UnitConflictTestsData()
+        suspend fun checkMatch(site: String, model: String, warning: String?) {
+            val work = ServiceStub().restore()
+            work.store("/jobs/" + s.job, s.order)
+            val existing =
+                s.existing.adding(
+                    obj(
+                        "site_id" to site,
+                        "site_name" to "Market",
+                        "site_address" to "15 Pond",
+                        "model_text" to model,
+                    )
+                )
+            work.enqueue(listOf(s.refused.adding(obj("existing_unit" to existing)), s.selection))
+            val review = requireNotNull(work.unitReplacement(s.job))
+            assertEquals(
+                listOfNotNull(warning, review.destination, UnitStrings.replaceLocal)
+                    .joinToString("\n\n"),
+                review.confirmation,
+            )
+        }
+
+        val same = s.entered.str("site_id")
+        val other = s.existing.str("site_id")
+        checkMatch(same, "a1", null)
+        checkMatch(other, "A1", "The site differs from your entry.")
+        checkMatch(same, "B3", "The model differs from your entry.")
+        checkMatch(other, "B3", "The site and model differ from your entry.")
+    }
+
+    @Test
     fun missingPreviewUsesOnlyTheJobsExactSiteAndStampsTheAddress() = runBlocking {
         val s = UnitConflictTestsData()
         val work = ServiceStub().restore()
