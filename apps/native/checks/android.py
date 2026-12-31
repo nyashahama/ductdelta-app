@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 
 from android_controls import (
     app_nodes, append_report_cause, day_rail, decline_microphone, issue_choices, keyboard_target, launch_timings,
-    library_swipe, move_to_end, package, photo_retry_fits, restored_manual_row, saved_heading, saved_sync_button,
+    library_swipe, move_to_end, package, restored_manual_row, saved_heading, saved_sync_button,
     start_after_theme_change, touch_targets, wait_for_clipboard,
 )
 
@@ -845,6 +845,7 @@ def turn_issue_photo(number, count):
 
 def retry_private_photo():
     """Navigate offline, then recover the selected page with one tap in landscape."""
+    from android_controls import photo_retry_fits
     if shell("getprop ro.build.version.sdk").strip() != "35":
         return
     rotation = shell("wm user-rotation").strip()

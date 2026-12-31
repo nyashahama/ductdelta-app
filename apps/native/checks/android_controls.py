@@ -172,6 +172,8 @@ def photo_retry_fits(nodes, density):
         # Both labels exceed 24 dp at this size, including with nonlinear scaling.
         if not (left <= x < r <= right and top <= y < b <= bottom and b - y >= round(24 * density / 160)):
             return False
+        if label == "Try again" and min(y - top, bottom - b) < round(12 * density / 160):
+            return False
     return True
 
 
