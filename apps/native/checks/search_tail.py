@@ -102,33 +102,49 @@ def exercise():
     shell("input keyevent KEYCODE_WAKEUP")
     shell("wm dismiss-keyguard")
     shell("settings put secure show_ime_with_hard_keyboard 1")
-    broken = []
+    results = []
     for cycle in range(10):
         tag = f"start-{cycle:02d}"
+        dismiss = cycle % 2 == 0
+        info = {"cycle": cycle, "dismiss": dismiss}
         shell("pm clear", package)
         shell("logcat -b crash -b events -c")
-        try:
+        shell("am start -W -n", package + "/com.ductdelta.mobile.MainActivity")
+        launched = shell("pidof", package).strip()
+        assert launched
+        find("Send code")
+        type_field("alex@example.test")
+        tap("Send code", True)
+        find("Verify & sign in")
+        editor = find("android.widget.EditText", action=True)
+        tap_node(editor)
+        shell("input text", "123456")
+        time.sleep(0.6)
+        info["ime"] = keyboard_shown()
+        info["sent"] = bool(dismiss and info["ime"])
+        if info["sent"]:
+            shell("input keyevent KEYCODE_BACK")
+            wait_keyboard(False)
+        time.sleep(1.5)
+        top = [s for s in shell("dumpsys activity activities").splitlines()
+               if "ResumedActivity" in s or "topResumedActivity" in s]
+        info["launcher"] = any("launcher" in s.lower() and package not in s for s in top)
+        info["sameProcess"] = shell("pidof", package).strip() == launched
+        print(tag, info, flush=True)
+        assert trace(tag)
+        assert info["sameProcess"]
+        if info["launcher"]:
+            shot(tag + "-away")
+            assert info["sent"]
             shell("am start -W -n", package + "/com.ductdelta.mobile.MainActivity")
-            launched = shell("pidof", package).strip()
-            assert launched
-            find("Send code")
-            type_field("alex@example.test")
-            tap("Send code", True)
-            find("Verify & sign in")
-            type_field("123456")
-            find("Your day")
-            find("Civic Center")
-            find("Find a job", action=True)
-            capture(tag)
-            assert shell("pidof", package).strip() == launched
-        except Exception as issue:
-            print(tag, type(issue).__name__, str(issue)[:100], flush=True)
-            shot(tag + "-failed")
-            broken.append(tag)
-        if not trace(tag):
-            broken.append(tag)
-    print("Unexpected exits, errors or missing Day", sorted(set(broken)), flush=True)
-    assert not broken
+        find("Your day")
+        find("Civic Center")
+        find("Find a job", action=True)
+        capture(tag)
+        assert shell("pidof", package).strip() == launched
+        results.append(info)
+        (out / "compare-back.json").write_text(json.dumps(results))
+    assert len(results) == 10
     compare("regular", "840x1780", "1.0")
     compare("narrow", "640x1136", "1.5")
     adb("reverse", "--remove", "tcp:8787")
