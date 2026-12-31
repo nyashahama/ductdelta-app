@@ -76,6 +76,18 @@ final class ReportActionTests: XCTestCase {
         XCTAssertEqual(editorLines(3, 155, 24, 60), 1)
     }
 
+    func testWrappedCustomerLabelSharesTheKeyboardViewportWithTheWorkField() {
+        // On iPhone SE at AX5 the short label itself takes two lines.
+        // Two rows placed the border 18 pt under the divider above Save.
+        let line = 47.5 * 1.3
+        let label = 109.5
+        XCTAssertEqual(editorLines(3, 233, line, 0, labelHeight: label), 1)
+        XCTAssertEqual(editorLines(3, 233, line, 0, labelHeight: 54.5), 2)
+        XCTAssertEqual(editorLines(3, 344, line, 0, labelHeight: label), 3)
+        XCTAssertEqual(editorLines(3, 344, line, 55, labelHeight: label), 2)
+        XCTAssertEqual(editorLines(3, 0, line, 0, labelHeight: label), 8)
+    }
+
     func testVisitNoteOutlineCanBeHiddenEvenWithAVisibleCaret() throws {
         // iPhone SE at XXXL. The field ended at 391 pt with another
         // 14 pt of padding. Done started at 359 pt, above suggestions.

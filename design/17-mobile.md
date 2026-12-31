@@ -303,7 +303,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   technology. Keep the name “Work performed” in report summaries.
 - When editing a visit or repair on iPhone, show the label and the whole
   focused field above Done or Save, including its bottom border. Allow for
-  the suggestion bar. Include the correction when one appears. If the group
+  the suggestion bar. Measure wrapped labels at the selected text size
+  before choosing how many lines to show. A short field can scroll within
+  its border. Include the correction when one appears. If the group
   cannot fit, let the technician scroll. Stop centering as soon as they drag.
   Align Done with the trailing edge of the form at every text size.
   Keep the margin tappable so the keyboard can still be dismissed there.
