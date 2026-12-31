@@ -39,6 +39,17 @@ def setup(access=True, inline_only=False):
     find("Your day")
     tap("Continue visit", True)
     find("Enter reading", True)
+    if shell("getprop ro.build.version.sdk").strip()=="35":
+        tap("View issue photo 1 of 2",True)
+        find("Zoom in")
+        tap("Next photo")
+        find("Zoom in")
+        check_issue_photo(2,2)
+        turn_issue_photo(2,2)
+        retry_private_photo()
+        check_issue_photo(2,2)
+        tap("Done")
+        find("Diagnosis")
     if inline_only:
         shell("wm size 640x1136")
         shell("wm density 320")
@@ -227,16 +238,19 @@ def run():
     pid = shell("pidof", package).strip()
     for turn in range(8):
         tag = f"editor-{turn}"
-        if turn in (2,3,5,6):
+        if turn % 2:
             tap(record,True)
             find(cancel,True,action=True)
             tap(cancel,True)
             find(record,action=True)
         # Each path gets both preferences after cancelling a take and on its own.
-        preference = "1" if turn in (0,2,4,6) else "0"
-        shell("settings put secure show_ime_with_hard_keyboard",preference)
+        preference = "1" if turn < 4 else "0"
+        if turn==4:
+            # Wait for Android to propagate the setting before presenting a field.
+            shell("settings put secure show_ime_with_hard_keyboard",preference)
+            time.sleep(14)
         assert shell("settings get secure show_ime_with_hard_keyboard").strip()==preference
-        if turn in (3,4,6,7):
+        if turn % 4 >= 2:
             tap("More actions")
             tap("Add note")
             method = "more"
@@ -265,6 +279,9 @@ def run():
         shown=keyboard_shown()
         row=dict(tag=tag,first=first,initial_focus=initial_focus,settled=settled,shown=shown,
                  focused=focused,method=method,hardware=preference,flags=ime_flags())
+        time.sleep(3)
+        row['after']=ime_flags()
+        shot(tag+"-later")
         print("Editor",row)
         evidence.append(row)
         (out/"editors.json").write_text(json.dumps(evidence))
@@ -291,9 +308,14 @@ def run():
     print("Verified Note input at both hardware keyboard preferences. All digits retained.")
     print("Verified four swipes, a slide away and a fresh recording after the limit")
 
+original = shell("settings get secure show_ime_with_hard_keyboard").strip()
+assert original in ("0","1")
 try:
+    shell("settings put secure show_ime_with_hard_keyboard 1")
     run()
 except Exception:
     shot("swipe-failure")
     print("Test failed. Active count",len(files()))
     raise
+finally:
+    shell("settings put secure show_ime_with_hard_keyboard",original)

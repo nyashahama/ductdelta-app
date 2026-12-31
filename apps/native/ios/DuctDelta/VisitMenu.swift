@@ -5,7 +5,7 @@ private struct VisitNoteSheet: View {
     let m: FieldModel
     @State private var editor: VisitNoteEditor
     @Environment(\.dismiss) private var dismiss
-    @FocusState private var focused: Bool
+    @State private var focused = false
     @ScaledMetric(relativeTo: .body) private var line: CGFloat = 23
 
     init(m: FieldModel, target: VisitTools) {
@@ -40,9 +40,11 @@ private struct VisitNoteSheet: View {
                             .accessibilityLabel(DraftStrings.noSpace)
                     } else {
                         ViewThatFits(in: .horizontal) {
-                            heading(VisitStrings.note).fixedSize(horizontal: true, vertical: false)
-                            heading(VisitStrings.noteTitle).accessibilityLabel(VisitStrings.note)
+                            heading(layout.title, layout.showsNoteInfo ? 23 : 20)
+                                .fixedSize(horizontal: true, vertical: false)
+                            heading(VisitStrings.noteTitle).accessibilityLabel(layout.title)
                         }.frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("visit-note-heading")
                     }
                     if focused {
                         Button {
@@ -58,21 +60,22 @@ private struct VisitNoteSheet: View {
                         toolbarIcon("xmark")
                     }.accessibilityLabel(VisitStrings.closeNote)
                 }
-                TextField(
-                    VisitStrings.observation, text: text,
-                    prompt: Text(VisitStrings.noteHint).foregroundColor(.muted),
-                    axis: .vertical
-                )
-                .lineLimit(layout.lines)
-                .focused($focused)
-                .font(.custom("Geist-Regular", size: 17))
-                .foregroundStyle(Color.ink)
-                .padding(layout.compact ? 10 : 14)
-                .frame(minHeight: 48)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14).stroke(focused ? Color.cobalt : .strongBorder, lineWidth: 2)
-                )
-                .accessibilityIdentifier("visit-note-input")
+                VisitNoteInput(text: text, focused: $focused, lines: layout.lines)
+                    .overlay(alignment: .topLeading) {
+                        if text.wrappedValue.isEmpty {
+                            Text(VisitStrings.noteHint)
+                                .font(.custom("Geist-Regular", size: 17))
+                                .foregroundStyle(Color.muted)
+                                .accessibilityHidden(true)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .padding(layout.compact ? 10 : 14)
+                    .frame(minHeight: 48)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14).stroke(
+                            focused ? Color.cobalt : .strongBorder, lineWidth: 2)
+                    )
                 if !entry.problem.isEmpty { warning(entry.problem, danger: true) }
                 if m.draftWriteFailed {
                     if !focused { warning(DraftStrings.noSpace, danger: true) }
@@ -91,8 +94,10 @@ private struct VisitNoteSheet: View {
                         focused = false
                         m.saveNote(input.target)
                         dismiss()
-                    }.accessibilityIdentifier("visit-note-save")
-                    copy(VisitStrings.noteInfo, .muted, 15)
+                    }
+                    .accessibilityIdentifier("visit-note-save")
+                    .accessibilityHint(layout.showsNoteInfo ? "" : VisitStrings.noteInfo)
+                    if layout.showsNoteInfo { copy(VisitStrings.noteInfo, .muted, 15) }
                 }
             }
             .padding(.horizontal, layout.compact ? 16 : 20)
@@ -100,7 +105,8 @@ private struct VisitNoteSheet: View {
         }.scrollDismissesKeyboard(.interactively)
             .task {
                 await Task.yield()
-                if !Task.isCancelled, input.accepts(m.visitTarget) { focused = true }
+                guard !Task.isCancelled, input.accepts(m.visitTarget) else { return }
+                focused = true
             }
             .onDisappear(perform: keepDraft)
     }

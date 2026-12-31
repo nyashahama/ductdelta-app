@@ -55,7 +55,8 @@ extension UnitSpec {
         if raw.filter(\.isNumber).count > 15 {
             return MeterCorrection(hint: ReadingStrings.deleteExtra, explanation: ReadingStrings.digitLimit)
         }
-        let message = decimalValue(raw) == nil
+        let message =
+            decimalValue(raw) == nil
             ? ReadingStrings.decimalFormat
             : ReadingStrings.entryLimits(formatReading(hard[0]), formatReading(hard[1]), label)
         return MeterCorrection(hint: ReadingStrings.checkValue, explanation: message)

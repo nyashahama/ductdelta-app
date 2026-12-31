@@ -59,6 +59,7 @@ enum CommonStrings {
     static let tooLarge = "This response is too large to open on the phone."
     static let invalidUpload = "Invalid upload details."
     static let retrySecond = "Try again in 1 second."
+    static let actionPaused = "Try again when the countdown ends."
     static let serverAddress = "Check the server address in this build."
     static let unexpected = "Unexpected server response."
     static let mediaAddress = "Invalid media address."

@@ -14,7 +14,8 @@ struct RepairAxis {
         } else {
             limits = nil
         }
-        maximum = max(abs(before), abs(after ?? 0), abs(limits?.lowerBound ?? 0), abs(limits?.upperBound ?? 0), 0.001)
+        maximum = max(
+            abs(before), abs(after ?? 0), abs(limits?.lowerBound ?? 0), abs(limits?.upperBound ?? 0), 0.001)
         origin = min(before, after ?? 0, limits?.lowerBound ?? 0) < 0 ? 0.5 : 0
     }
 

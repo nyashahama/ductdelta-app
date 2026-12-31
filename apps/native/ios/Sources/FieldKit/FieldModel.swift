@@ -118,7 +118,7 @@ final class FieldModel {
     var transferProgress = ""
     private var operation: Task<Void, Never>?
     var devices = DevicePrompt()
-    private var actionRetryUntil = 0
+    private var actionDelay: ActionDelay?
     private(set) var actionWait = 0
     var showLeaveIssue = false
     func stopTransfer() {
@@ -254,6 +254,7 @@ final class FieldModel {
     private(set) var draftWriteFailed = false
     var draftExit: DraftExit?
     private let draftFailureMessage = DraftStrings.noSpace
+    private let saveWindow = DraftSaveWindow()
     private var pendingSave: Task<Void, Never>?
 
     init(workspace: Workspace, specs: [String: UnitSpec]) {
@@ -307,9 +308,11 @@ final class FieldModel {
             do { try await action() } catch is CancellationError { return } catch let issue as ServiceError {
                 if issue.retryAfter > 0 && [.start, .edit, .identify].contains(route.page) {
                     actionWait = issue.retryAfter
-                    actionRetryUntil = Int(Date().timeIntervalSince1970) + actionWait
+                    actionDelay = ActionDelay(seconds: actionWait, start: .now)
+                    error = CommonStrings.actionPaused
+                } else {
+                    error = issue.message
                 }
-                error = issue.message
             } catch is URLError { error = CommonStrings.connection } catch {
                 self.error = CommonStrings.actionFailed
             }
@@ -343,7 +346,7 @@ final class FieldModel {
         editFailure = ""
         editDeadline = nil
         actionWait = 0
-        actionRetryUntil = 0
+        actionDelay = nil
         devices = DevicePrompt()
         stopTransfer()
         preparing?.cancel()
@@ -380,6 +383,7 @@ final class FieldModel {
         let opened = inputGeneration
         return { [self] text in
             guard opened == inputGeneration else { return }
+            if busy && (name == "email" || name == "code") { return }
             if name == "code" { enterCode(text) } else { set(name, text) }
         }
     }
@@ -423,15 +427,21 @@ final class FieldModel {
         if name.hasPrefix("remove") { focusRequest = "" }
         if signedIn && !route.draft.isEmpty {
             dirty = true
+            // Only an outstanding timer can extend an existing burst of edits.
+            if pendingSave?.isCancelled != false { saveWindow.reset() }
+            guard let due = saveWindow.edit(at: .now) else { return }
             pendingSave?.cancel()
             pendingSave = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(250))
-                if !Task.isCancelled { self?.flush() }
+                try? await Task.sleep(until: due, clock: .continuous)
+                guard !Task.isCancelled, let self else { return }
+                pendingSave = nil
+                flush()
             }
         }
     }
 
     @discardableResult func flush() -> Bool {
+        pendingSave?.cancel()
         guard dirty, !route.draft.isEmpty, workspace.signedIn else { return true }
         do {
             let clear =
@@ -464,6 +474,14 @@ final class FieldModel {
         reviewDraft = false
     }
 
+    func loginSubmit() -> () -> Void {
+        let opened = inputGeneration
+        return { [self] in
+            guard opened == inputGeneration else { return }
+            login()
+        }
+    }
+
     func login(resend: Bool = false) {
         perform { [self] in
             let email = field("email").lowercased()
@@ -478,6 +496,7 @@ final class FieldModel {
                 let failure = LoginFailure(issue, verifying: !code.isEmpty)
                 if failure.seconds > 0 { cooldown(email, failure.seconds, verifying: !code.isEmpty) }
                 if failure.rejected {
+                    inputGeneration += 1
                     fields["code"] = nil
                     focusRequest = "code"
                 }
@@ -486,6 +505,8 @@ final class FieldModel {
             }
             codeSent = code.isEmpty
             if codeSent {
+                // Sending or resending starts a new code entry, even for the same address.
+                inputGeneration += 1
                 cooldown(email, 30)
                 fields = ["email": email]
             } else {
@@ -594,7 +615,13 @@ final class FieldModel {
             revision += 1
         }
         if devices.wait > 0 { devices.tick() }
-        if actionWait > 0 { actionWait = max(0, actionRetryUntil - Int(Date().timeIntervalSince1970)) }
+        if let actionDelay {
+            actionWait = actionDelay.remaining(at: .now)
+            if actionWait == 0 {
+                self.actionDelay = nil
+                if error == CommonStrings.actionPaused { error = "" }
+            }
+        }
         retrySeconds = workspace.retryIn()
     }
 
@@ -889,6 +916,7 @@ final class FieldModel {
             return
         }
         if codeSent {
+            inputGeneration += 1
             codeSent = false
             fields = ["email": field("email")]
             focusRequest = ""
