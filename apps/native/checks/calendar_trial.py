@@ -40,12 +40,48 @@ def capture(tag):
 
 
 def existing():
-    data = find('input-update_by', True, action=True)
-    return data.get("text","")
+    # Display density can recreate the activity, unlike an in-window rotation.
+    # Verify the restored draft before returning to the field.
+    for attempt in range(24):
+        if keyboard_shown():
+            shell("input keyevent KEYCODE_BACK")
+            wait_keyboard(False)
+        try:
+            root=list(screen().iter("node"))
+        except (ET.ParseError,subprocess.CalledProcessError):
+            time.sleep(.5)
+            continue
+        rows=[q for q in root if q.get("package")==package]
+        seen=[q.get("text","")for q in rows]
+        if "Continue draft" in seen:
+            assert "Update by 202" in seen,seen
+            capture("draft-summary")
+            tap("Continue draft", True)
+            print("Verified and resumed partial draft",flush=True)
+            continue
+        if not rows:
+            time.sleep(.6)
+            continue
+        data=[q for q in rows if q.get("resource-id")=="input-update_by"]
+        icon=[q for q in rows if q.get("content-desc")=="Choose update date"]
+        width,height=map(int,re.findall(r"(\d+)x(\d+)",shell("wm size"))[-1])
+        if data and icon:
+            l,t,r,b=map(int,re.findall(r"-?\d+",icon[0].get("bounds")))
+            if b-t>=32 and r-l>=35 and t>=height*.11:
+                return data[0].get("text","")
+        # The keyboard can move the viewport even on cancel, and large text
+        # reflows the form. Seek the accessory from either direction.
+        reverse=any(s in seen for s in ("Tomorrow","Today","Save draft","Save follow-up")) and "Update customer by" not in seen
+        beg,end=(39,65) if reverse else (69,40)
+        shell("input swipe", width//11, height*beg//100, width//11, height*end//100,490)
+        time.sleep(.47)
+    print("Could not locate field", str(seen)[-257:],flush=True)
+    raise AssertionError("Date field out of reach")
 
 
 def calendar(tag):
-    assert existing()=='202'
+    before=existing()
+    assert before=='202',before
     tap("Choose update date", True)
     time.sleep(1.2)
     snap=capture(tag)
@@ -63,7 +99,8 @@ def resize(w,h,font):
 def exit_date():
     shell("input keyevent KEYCODE_BACK")
     time.sleep(0.7)
-    assert existing()=="202", "Cancel changed the partial date"
+    restored=existing()
+    assert restored=="202", ("Cancel changed the partial date",restored)
     assert shell("pidof",package).strip()==pid
 
 
@@ -84,6 +121,7 @@ try:
     open_visit()
     tap(label,True)
     assert plan()==pid
+    existing()
     tap("input-update_by",True)
     shell("input text", "202")
     time.sleep(1)
