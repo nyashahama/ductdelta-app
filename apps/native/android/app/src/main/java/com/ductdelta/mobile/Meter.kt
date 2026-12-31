@@ -44,17 +44,20 @@ fun formatReading(value: Double): String {
     return (if (rounded.signum() == 0) decimal else rounded).stripTrailingZeros().toPlainString()
 }
 
-internal enum class MeterCorrection(val hint: String, val explanation: String) {
-    EXTRA_DIGIT(ReadingStrings.deleteExtra, ReadingStrings.digitLimit),
-    INVALID(ReadingStrings.checkValue, CorrectionStrings.checkValue),
-}
+internal data class MeterCorrection(val hint: String, val explanation: String)
 
-internal fun meterCorrection(raw: String, value: Double?): MeterCorrection? =
-    when {
-        value != null || raw.isEmpty() || raw == "-" -> null
-        raw.count(Char::isDigit) > 15 -> MeterCorrection.EXTRA_DIGIT
-        else -> MeterCorrection.INVALID
-    }
+internal fun UnitSpec.meterCorrection(raw: String, value: Double?): MeterCorrection? =
+    if (value != null || raw.isEmpty() || raw == "-") null else invalidEntry(raw)
+
+// Called after parse rejects an entry. An unusual but valid value has its own confirmation.
+internal fun UnitSpec.invalidEntry(raw: String): MeterCorrection {
+    if (raw.count(Char::isDigit) > 15)
+        return MeterCorrection(ReadingStrings.deleteExtra, ReadingStrings.digitLimit)
+    val message =
+        if (decimalValue(raw) == null) ReadingStrings.decimalFormat
+        else ReadingStrings.entryLimits(formatReading(hard.start), formatReading(hard.endInclusive), label)
+    return MeterCorrection(ReadingStrings.checkValue, message)
+}
 
 fun pressMeterKey(text: String, key: Char): String =
     when {

@@ -225,7 +225,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 
 - Use the same target and tolerance scale on the check and keypad.
   Draw a continuous band between the range limits, even if no tick falls
-  inside. Use blue for a reference, mint for a reading within tolerance,
+  inside. Keep the needle clear when it meets the target by hiding just the
+  overlapping target dot. Keep the band, scale ticks and expected value.
+  Use blue for a reference, mint for a reading within tolerance,
   and amber for one outside. Pair the reading with text and use the same
   verdict for the follow-up bar. Never infer a pass from a missing tolerance.
   Use a backspace key labeled “Delete last digit” for a one-digit correction.
@@ -373,7 +375,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   Show only the fields intended for the event. Never show internal metadata.
 - For a reading, show the expected range, unit and exact entered digits.
   On a compact screen use the linear scale and keep the sign, decimal,
-  correction and save controls in reach. When the value cannot be saved,
+  correction and save controls in reach. On Android at standard type,
+  keep the full 60 dp Save reading button and all twelve 64 dp keys
+  visible together for an ordinary reading at 320 × 568 and 360 × 640 dp.
+  Bring back the full readout and spacing before the separate toolbar.
+  When the value cannot be saved,
   show the correction beside the reading as well as above Save reading.
   Use light red (#FFACA8) on the navy meter and keep the keys in place.
   Show the first digit beyond the 15-digit limit so it can be deleted.
@@ -2467,8 +2473,15 @@ Twelve keys occupy four fixed rows of three, with at least 64 dp per key. Proces
 even rapid sequences of digits in order. Allow 15 digits, enough for the
 full resistance range and small decimals. Keep the first excess digit
 visible, including in a reopened draft. Explain the limit and block
-recording until the technician corrects the value. A change by one dial
-increment must retain the reading’s decimal precision.
+recording until the technician corrects the value. For a number beyond the
+selected unit’s hard limits, show both limits and the unit. Explain a
+malformed decimal separately. Use the same guidance on the instrument,
+a correction and the repair check. Keep the digits and update the limits
+in place when changing units. Give the expected range and the comparison
+separate lines in both units. Keep the keypad in the same position even
+when the converted tolerance needs more digits. An unusual but allowed reading still needs
+confirmation. A change by one dial increment must retain the reading’s
+decimal precision.
 Apply every plus or minus press in order, including several presses before
 the next frame, on both a new reading and a correction. If a technician
 presses Record or Save before the adjusted number appears, keep editing.

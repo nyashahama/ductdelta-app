@@ -30,9 +30,11 @@ object ReadingStrings {
     const val after = "After"
     const val optional = "Optional follow-up reading"
     const val unusualFollowUp = "This reading is unusual. Check the value and unit."
-    const val limits = "Enter a reading within the physical limits for this unit."
+    const val decimalFormat = "Use digits and at most one decimal point or comma."
     const val remove = "Remove reading"
     const val restore = "Restore reading"
+
+    fun entryLimits(low: String, high: String, unit: String) = "Entry limits are $low to $high $unit."
 
     fun unusualQuestion(value: String, unit: String) =
         "Record $value $unit outside the usual range?"

@@ -9,7 +9,8 @@ from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
 from android_controls import (
-    app_nodes, append_report_cause, day_rail, decline_microphone, issue_choices, keyboard_target, launch_timings,
+    app_nodes, append_report_cause, prepend_work_email,
+    day_rail, decline_microphone, issue_choices, keyboard_target, launch_timings,
     library_swipe, move_to_end, package, restored_manual_row, saved_heading, saved_sync_button,
     start_after_theme_change, wait_for_clipboard,
 )
@@ -371,13 +372,18 @@ def compact_sign_in():
             find("Send code",action=True)
             shot(name)
         # Moving through a longer address should preserve all of the text.
-        shell("input keyevent KEYCODE_MOVE_HOME")
         prefix = "regional.service."
-        shell("input text",prefix)
-        for key, name in (("HOME","43-long-email"),("END","44-long-email-end")):
-            shell("input keyevent KEYCODE_MOVE_"+key)
-            assert find("android.widget.EditText",action=True).get("text") == prefix+address
-            shot(name)
+        try:
+            prepend_work_email(lambda: find("android.widget.EditText", action=True), shell, address, prefix)
+            for key, name in (("HOME","43-long-email"),("END","44-long-email-end")):
+                shell("input keyevent KEYCODE_MOVE_"+key)
+                editor = find("android.widget.EditText", action=True)
+                assert editor.get("focused") == "true", f"Work email lost focus after {key}"
+                assert editor.get("text") == prefix + address, f"Work email changed after {key}"
+                shot(name)
+        except AssertionError:
+            shot("failed-email")
+            raise
     finally:
         shell("am force-stop",package)
         shell("wm size reset")
@@ -500,21 +506,54 @@ def check_saved_pages():
             time.sleep(2)
 
 
+def check_meter_targets(nodes):
+    # Both display profiles below use 320 dpi, two pixels per dp. A partially
+    # clipped Save button can still expose its complete label and accept taps.
+    required = {key: 64 for key in "123456789±0."}
+    required["Save reading"] = 60
+    for node in app_nodes(nodes):
+        if node.get("clickable") != "true":
+            continue
+        for child in node.iter("node"):
+            label = child.get("text")
+            if label in required:
+                left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
+                visible = min(right - left, bottom - top)
+                assert visible >= 2 * required[label], f"{label}: only {visible / 2} dp visible"
+                del required[label]
+    assert not required, f"Missing meter controls: {list(required)}"
+
+
 def compact_meter():
-    # 320 × 568 dp including the system bars. Check the actual visible
+    # 320 × 568 and 360 × 640 dp including the bars. Check the visible
     # accessibility tree before any swipe can hide the readout.
+    def capture(name):
+        find("54")
+        nodes = find("Save reading", action=True, snapshot=True)
+        shot(name)
+        check_meter_targets(nodes)
+        assert any(n.get("text") == "54" for n in nodes)
+        assert any(n.get("content-desc") == "Back" for n in nodes)
+
     try:
         shell("wm size 640x1136")
         shell("wm density 320")
         time.sleep(2)
-        find("54")
-        find("Save reading",action=True)
-        nodes = list(screen().iter("node"))
-        shot("40-compact-meter")
-        visible = {n.get("text") for n in nodes}
-        missing = {"54", "Save reading", *"123456789±0."} - visible
-        assert not missing, f"Keypad clipped on compact Android: {missing}"
-        assert any(n.get("content-desc") == "Back" for n in nodes)
+        capture("40-compact-meter")
+        key = find("4", action=True).get("bounds")
+        tap("°C")
+        find("Expected 12.778 ± 1.667 °C")
+        assert find("4", action=True).get("bounds") == key
+        find("Save reading", action=True)
+        shot("41-compact-celsius")
+        tap("°F")
+        find("Expected 55 ± 3 °F")
+        assert find("4", action=True).get("bounds") == key
+
+        # This intermediate size used to restore the toolbar too soon.
+        shell("wm size 720x1280")
+        time.sleep(2)
+        capture("112-meter-360")
     finally:
         shell("wm size reset")
         shell("wm density reset")
@@ -1049,12 +1088,25 @@ tap("4")
 tap("4")
 over_limit = find("5444", snapshot=True)
 assert any("Check value and unit" in n.get("content-desc","") for n in over_limit)
+fahrenheit_limits = "Entry limits are -459.67 to 2500 °F."
+find(fahrenheit_limits)
+key_bounds = find("4", action=True).get("bounds")
 shot("96-meter-correction")
+tap("°C")
+celsius = find("Entry limits are -273.15 to 1370 °C.", snapshot=True)
+assert any(n.get("text") == "5444" for n in celsius)
+assert not any(n.get("text") == fahrenheit_limits for n in celsius)
+assert find("4", action=True).get("bounds") == key_bounds
+shot("111-meter-celsius")
+tap("°F")
+find(fahrenheit_limits)
 tap("Delete last digit")
 find("544")
 tap("Delete last digit")
 corrected = find("54", snapshot=True)
 assert not any("Check value and unit" in n.get("content-desc","") for n in corrected)
+assert not any(n.get("text") == fahrenheit_limits for n in corrected)
+assert find("4", action=True).get("bounds") == key_bounds
 find("Save reading",True)
 shot("05-reading")
 if int(shell("getprop ro.build.version.sdk").strip()) == 35:

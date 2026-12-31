@@ -45,7 +45,7 @@ class RepairValidation(
             val after = evidence?.spec?.parse(value)
             when {
                 evidence == null -> warn("after", ReportStrings.checkUnit)
-                after == null -> warn("after", ReadingStrings.limits)
+                after == null -> warn("after", evidence.spec.invalidEntry(value).explanation)
                 after !in evidence.spec.normal && field("confirmAfter") != value ->
                     warn("after", ReportStrings.confirmUnusual)
                 else -> reading = evidence.line(after, old)

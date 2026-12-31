@@ -44,14 +44,22 @@ struct MeterCorrection: Equatable {
     let explanation: String
 }
 
-func meterCorrection(_ raw: String, _ value: Double?) -> MeterCorrection? {
-    guard value == nil, !raw.isEmpty, raw != "-" else { return nil }
-    if raw.filter(\.isNumber).count > 15 {
-        return MeterCorrection(
-            hint: ReadingStrings.deleteExtra,
-            explanation: ReadingStrings.digitLimit)
+extension UnitSpec {
+    func meterCorrection(_ raw: String, _ value: Double?) -> MeterCorrection? {
+        guard value == nil, !raw.isEmpty, raw != "-" else { return nil }
+        return invalidEntry(raw)
     }
-    return MeterCorrection(hint: ReadingStrings.checkValue, explanation: CorrectionStrings.checkValue)
+
+    // Called after parse rejects an entry. An unusual but valid value has its own confirmation.
+    func invalidEntry(_ raw: String) -> MeterCorrection {
+        if raw.filter(\.isNumber).count > 15 {
+            return MeterCorrection(hint: ReadingStrings.deleteExtra, explanation: ReadingStrings.digitLimit)
+        }
+        let message = decimalValue(raw) == nil
+            ? ReadingStrings.decimalFormat
+            : ReadingStrings.entryLimits(formatReading(hard[0]), formatReading(hard[1]), label)
+        return MeterCorrection(hint: ReadingStrings.checkValue, explanation: message)
+    }
 }
 
 func pressMeterKey(_ text: String, _ key: Character) -> String {

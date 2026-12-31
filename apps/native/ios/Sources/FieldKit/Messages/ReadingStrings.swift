@@ -27,9 +27,13 @@ enum ReadingStrings {
     static let after = "After"
     static let optional = "Optional follow-up reading"
     static let unusualFollowUp = "This reading is unusual. Check the value and unit."
-    static let limits = "Enter a reading within the physical limits for this unit."
+    static let decimalFormat = "Use digits and at most one decimal point or comma."
     static let remove = "Remove reading"
     static let restore = "Restore reading"
+
+    static func entryLimits(_ low: String, _ high: String, _ unit: String) -> String {
+        "Entry limits are \(low) to \(high) \(unit)."
+    }
 
     static func unusualQuestion(_ value: String, _ unit: String) -> String {
         "Record \(value) \(unit) outside the usual range?"
