@@ -213,6 +213,28 @@ final class FieldUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 30), .completed, "Obscured correction for " + title)
     }
 
+    private func checkFocusedEditor(_ input: XCUIElement, _ title: String) {
+        let label = app.staticTexts[title].firstMatch
+        let body = app.scrollViews.firstMatch
+        let settled = ProcessInfo.processInfo.systemUptime + 0.4
+        let visible = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                guard ProcessInfo.processInfo.systemUptime >= settled, label.isHittable, input.isHittable else {
+                    return false
+                }
+                let viewport = body.frame
+                let heading = label.frame
+                let entry = input.frame
+                // The field's accessibility frame excludes its padding.
+                // The keyboard frame can exclude the suggestions and Done.
+                let bottom = entry.maxY + 14
+                let clearance: CGFloat = viewport.height - (bottom - heading.minY) >= 16 ? 6 : 0
+                return heading.minY >= viewport.minY - 0.5 && heading.maxY <= entry.minY
+                    && bottom + clearance <= viewport.maxY + 0.5
+            }, object: input)
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 30), .completed, "Obscured editor for " + title)
+    }
+
     private func checkFaultCodes() {
         let disclosure = reveal("Fault codes")
         ready(disclosure, "Fault codes")
@@ -426,7 +448,7 @@ final class FieldUITests: XCTestCase {
         focus(reveal(inline), team)
         expectText(inline, "Vent")
         XCTAssertEqual(inline.label, team)
-        XCTAssertTrue(app.staticTexts[team].firstMatch.isHittable)
+        checkFocusedEditor(inline, team)
         tap("dismiss-keyboard")
         tap("More actions")
         XCTAssertTrue(app.buttons["Close actions"].waitForExistence(timeout: 10))
@@ -600,7 +622,7 @@ final class FieldUITests: XCTestCase {
             let label = "Work performed · Customer update"
             focus(reveal(work), label)
             XCTAssertEqual(work.label, label)
-            XCTAssertTrue(app.staticTexts[label].firstMatch.isHittable)
+            checkFocusedEditor(work, label)
             XCTAssertTrue(save.isHittable)
             tap("dismiss-keyboard")
             tap("Cancel")
