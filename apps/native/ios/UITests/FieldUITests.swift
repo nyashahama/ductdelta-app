@@ -9,6 +9,21 @@ final class FieldUITests: XCTestCase {
     private let currentJobButton = "job-0199d809-a273-7d9d-84f7-110e64672001"
     private let previousVisitButton = "match-0199d809-a273-7d9d-84f7-110e64672004"
     private let bakeryMatchButton = "match-0199d809-a273-7d9d-84f7-110e64672010"
+    private let pendingNoteBanner = "Offline · 1 waiting"
+
+    // Some controls wait for the next scheduled poll. Keep XCTest responsive
+    // while the app talks to the server and read a fresh response every time.
+    private func fixture(
+        _ path: String, _ expected: [String: Bool], file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        let url = URL(string: "http://127.0.0.1:8787" + path)!
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode
+        XCTAssertEqual(status, 200, path, file: file, line: line)
+        let actual = try JSONDecoder().decode([String: Bool].self, from: data)
+        XCTAssertEqual(actual, expected, path, file: file, line: line)
+    }
 
     private func capture(_ name: String) {
         let shot = XCUIScreen.main.screenshot()
@@ -529,7 +544,7 @@ final class FieldUITests: XCTestCase {
         ready(directSave, "Save note")
         XCTAssertEqual(directSave.label, "Save note")
         directSave.tap()
-        let banner = "Offline · 1 waiting"
+        let banner = pendingNoteBanner
         XCTAssertTrue(app.buttons[banner].firstMatch.waitForExistence(timeout: 30))
         app.terminate()
         app.launch()
@@ -570,23 +585,22 @@ final class FieldUITests: XCTestCase {
         capture("34-saved-page")
         tap("Back")
         XCTAssertTrue(app.buttons["Open manual"].firstMatch.waitForExistence(timeout: 30))
-        try checkSavedPages()
-        tap(banner)
+    }
+
+    @MainActor
+    private func replayPendingNote() async throws {
+        try await checkSavedPages()
+        tap(pendingNoteBanner)
         XCTAssertTrue(reveal(app.staticTexts["AWAITING CONFIRMATION"].firstMatch).waitForExistence(timeout: 30))
         XCTAssertTrue(reveal(app.staticTexts["Vent checked"].firstMatch).waitForExistence(timeout: 30))
-        let host = URL(string: "http://127.0.0.1:8787/__field/")!
-        let poll = try Data(contentsOf: host.appendingPathComponent("await-offline-poll"))
-        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: poll)["checked"], true)
+        try await fixture("/__field/await-offline-poll", ["checked": true])
         let sync = touchTarget("Sync now")
         XCTAssertTrue(app.staticTexts["Vent checked"].firstMatch.exists)
         capture("35-pending-note")
-        let ready = try Data(contentsOf: host.appendingPathComponent("sync-on-refresh"))
-        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: ready)["ready"], true)
+        try await fixture("/__field/sync-on-refresh", ["ready": true])
         sync.tap()
         XCTAssertTrue(app.staticTexts["All changes sent"].firstMatch.waitForExistence(timeout: 30))
-        let data = try Data(contentsOf: host.appendingPathComponent("result"))
-        let result = try JSONDecoder().decode([String: Bool].self, from: data)
-        XCTAssertEqual(result["replayed"], true)
+        try await fixture("/__field/result", ["replayed": true])
         XCTAssertFalse(app.buttons["Saved drafts"].firstMatch.exists, "Sent note returned as a draft")
         capture("36-replayed")
         tap("Back")
@@ -610,24 +624,21 @@ final class FieldUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Outdated notification"].firstMatch.exists)
     }
 
-    private func checkSavedPages() throws {
-        func poll(_ control: String) throws {
-            let host = URL(string: "http://127.0.0.1:8787/__field/")!
-            let data = try Data(contentsOf: host.appendingPathComponent(control))
-            XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: data)["held"], true)
-        }
+    @MainActor
+    private func checkSavedPages() async throws {
         for (id, title, number) in [("page", "Specifications", 3), ("fault", "Fault codes", 4)] {
-            let row = reveal("reference-" + id)
+            let identifier = "reference-" + id
+            let row = reveal(identifier)
             ready(row, title)
             XCTAssertTrue(row.label.contains(title))
             XCTAssertTrue(row.label.contains("Page \(number)"))
             XCTAssertTrue(row.label.contains("AR-48 Service Manual"))
             XCTAssertTrue(row.label.contains("Text saved"))
             // The phone must accept one tap while the account check waits.
-            if number == 4 { try poll("hold-offline-poll") }
+            if number == 4 { try await fixture("/__field/hold-offline-poll", ["held": true]) }
             row.tap()
             XCTAssertTrue(app.staticTexts["Manual page"].firstMatch.waitForExistence(timeout: 15))
-            if number == 4 { try poll("resume-offline-poll") }
+            if number == 4 { try await fixture("/__field/resume-offline-poll", ["held": true]) }
             if number == 3 {
                 let warning = app.staticTexts["Follow the manufacturer’s safety procedures."].firstMatch
                 XCTAssertTrue(warning.waitForExistence(timeout: 15))
@@ -639,17 +650,26 @@ final class FieldUITests: XCTestCase {
             XCTAssertTrue(caution.waitForExistence(timeout: 15))
             tap("Back")
             // No swipe on return. Even after Next page, restore the row originally chosen.
+            // Read both frames from the same instant. Five separate queries can
+            // exhaust the wait on a busy simulator even when the row is visible.
             let list = app.scrollViews.firstMatch
             let returned = XCTNSPredicateExpectation(
                 predicate: NSPredicate { object, _ in
-                    guard let row = object as? XCUIElement, row.exists, row.isHittable, list.exists else {
+                    guard let scroll = object as? XCUIElement, let view = try? scroll.snapshot() else {
                         return false
                     }
-                    let frame = row.frame
-                    let viewport = list.frame
-                    return frame.minY >= viewport.minY - 1 && frame.maxY <= viewport.maxY + 1
-                }, object: app.buttons["reference-" + id].firstMatch)
-            XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 15), .completed, title)
+                    var pending = view.children
+                    while let item = pending.popLast() {
+                        if item.elementType == .button && item.identifier == identifier {
+                            let frame = item.frame
+                            return !frame.isEmpty && frame.minY >= view.frame.minY - 1
+                                && frame.maxY <= view.frame.maxY + 1 && row.isHittable
+                        }
+                        pending.append(contentsOf: item.children)
+                    }
+                    return false
+                }, object: list)
+            await fulfillment(of: [returned], timeout: 15)
             capture(number == 3 ? "90-specifications" : "91-fault-codes")
         }
     }
@@ -797,7 +817,8 @@ final class FieldUITests: XCTestCase {
         try control("safety-result", "recorded", true)
     }
 
-    func testFieldScreens() throws {
+    @MainActor
+    func testFieldScreens() async throws {
         continueAfterFailure = false
         app.resetAuthorizationStatus(for: .microphone)
         app.launch()
@@ -904,6 +925,7 @@ final class FieldUITests: XCTestCase {
         capture("07-help")
         tap("Back")
         try lostNoteReceipt()
+        try await replayPendingNote()
         tap("Leave a follow-up")
         XCTAssertTrue(app.staticTexts["Why is this open?"].waitForExistence(timeout: 30))
         capture("08-follow-up")
