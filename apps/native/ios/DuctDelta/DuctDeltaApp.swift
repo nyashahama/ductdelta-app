@@ -95,14 +95,16 @@ struct FieldScreen: View {
     @Environment(\.openURL) var openURL
     @FocusState var focus: String?
     @ScaledMetric(relativeTo: .body) private var fieldSize: CGFloat = 17
-    @State private var reportHeight: CGFloat = 0
-    @State private var reportScroll = ReportScroll()
+    @State private var formHeight: CGFloat = 0
+    @State private var editorScroll = EditorScroll()
     @State private var warningHeights = [String: CGFloat]()
-    private var isReport: Bool { route.page == .repair || route.page == .edit }
+    private var tracksEditor: Bool {
+        route.page == .repair || route.page == .edit || route.page == .visit
+    }
     private var focusTarget: String {
         guard let focus else { return "" }
-        guard isReport else { return focus }
-        return [route.draft, focus, String(Int(reportHeight)), String(Int(warningHeights[focus] ?? 0))].joined(
+        guard tracksEditor else { return focus }
+        return [route.draft, focus, String(Int(formHeight)), String(Int(warningHeights[focus] ?? 0))].joined(
             separator: "|")
     }
     @State private var signInHelp = false
@@ -182,29 +184,29 @@ struct FieldScreen: View {
         ScrollView {
             fieldPage(size, inList: inList)
         }
-            .coordinateSpace(.named("field-form"))
-            .scrollDismissesKeyboard(.interactively)
-            .modifier(
-                UserScrollObserver(enabled: isReport || route.page == .library) {
-                    if isReport { reportScroll.movedByHand = true } else { m.stopManualReturn() }
-                }
-            )
-            .onChange(of: focus) { _, _ in reportScroll.movedByHand = false }
-            .onGeometryChange(for: CGFloat.self) {
-                $0.size.height
-            } action: { height in
-                reportHeight = height
+        .coordinateSpace(.named("field-form"))
+        .scrollDismissesKeyboard(.interactively)
+        .modifier(
+            UserScrollObserver(enabled: tracksEditor || route.page == .library) {
+                if tracksEditor { editorScroll.movedByHand = true } else { m.stopManualReturn() }
             }
-            .onChange(of: route.page == .start ? issuePhotos(m.fields).count : 0) { old, count in
-                guard count > old else { return }
-                issueImage = count - 1
-                proxy.scrollTo("issue-photos", anchor: .center)
-            }
-            .onChange(of: route.page == .new && field("siteMode") == "find") { _, searching in
-                guard route.page == .new else { return }
-                focus = nil
-                if searching { proxy.scrollTo("start", anchor: .top) }
-            }
+        )
+        .onChange(of: focus) { _, _ in editorScroll.movedByHand = false }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+        } action: { height in
+            formHeight = height
+        }
+        .onChange(of: route.page == .start ? issuePhotos(m.fields).count : 0) { old, count in
+            guard count > old else { return }
+            issueImage = count - 1
+            proxy.scrollTo("issue-photos", anchor: .center)
+        }
+        .onChange(of: route.page == .new && field("siteMode") == "find") { _, searching in
+            guard route.page == .new else { return }
+            focus = nil
+            if searching { proxy.scrollTo("start", anchor: .top) }
+        }
     }
 
     private func feedbackScroll(_ size: CGSize, inList: Bool, proxy: ScrollViewProxy) -> some View {
@@ -267,12 +269,12 @@ struct FieldScreen: View {
     }
 
     private func focusedForm(_ size: CGSize, inList: Bool, proxy: ScrollViewProxy) -> some View {
-        let adjustment = isReport ? reportScroll.adjustment(for: focus) : nil
+        let adjustment = tracksEditor ? editorScroll.adjustment(for: focus) : nil
         return fieldScroll(size, inList: inList, proxy: proxy)
             .task(id: focusTarget) {
                 guard let value = focus else { return }
                 try? await Task.sleep(for: .milliseconds(280))
-                guard !Task.isCancelled, focus == value, !isReport || !reportScroll.movedByHand else { return }
+                guard !Task.isCancelled, focus == value, !tracksEditor || !editorScroll.movedByHand else { return }
                 proxy.scrollTo(value, anchor: .center)
             }
             .task(id: adjustment) {
@@ -280,9 +282,9 @@ struct FieldScreen: View {
                 // A caret reveal can consume a scroll request without changing
                 // the measured offset. In that case SwiftUI won't restart this
                 // task. Retry only while the same group is still clipped.
-                for delay in ReportScroll.settleDelays {
+                for delay in EditorScroll.settleDelays {
                     try? await Task.sleep(for: delay)
-                    guard !Task.isCancelled, reportScroll.adjustment(for: focus) == adjustment else { return }
+                    guard !Task.isCancelled, editorScroll.adjustment(for: focus) == adjustment else { return }
                     proxy.scrollTo(adjustment.field, anchor: .center)
                 }
             }
@@ -314,7 +316,7 @@ struct FieldScreen: View {
                     let group =
                         ["result", "parts", "gas"].contains(request)
                         || (request == "after" && m.evidence == nil)
-                    if isReport { reportScroll.movedByHand = false }
+                    if tracksEditor { editorScroll.movedByHand = false }
                     focus = group ? nil : request
                     m.focusRequest = ""
                     proxy.scrollTo(request, anchor: .center)
@@ -349,7 +351,10 @@ struct FieldScreen: View {
                 Button {
                     focus = nil
                 } label: {
-                    Text(CommonStrings.done).frame(minWidth: 70, minHeight: 48).contentShape(Rectangle())
+                    Text(CommonStrings.done)
+                        .frame(minWidth: 70, minHeight: 48, alignment: .trailing)
+                        .padding(.trailing, 18)
+                        .contentShape(Rectangle())
                 }.accessibilityIdentifier("dismiss-keyboard")
             }.background(Color.mist)
         } else if m.signedIn && !nested && !workspace.updateRequired {
@@ -456,6 +461,13 @@ struct FieldScreen: View {
         }
     }
 
+    private func pageTitle(short: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            copy(route.page.title, .ink, 18, true).fixedSize(horizontal: true, vertical: true)
+            copy(short, .ink, 18, true)
+        }.frame(maxWidth: .infinity, alignment: .leading).accessibilityLabel(route.page.title)
+    }
+
     @ViewBuilder var formKeyboardButton: some View {
         if focus != nil {
             Button {
@@ -481,7 +493,8 @@ struct FieldScreen: View {
 
     // Both the toolbar and the scrollable list use the same safe-area measurement.
     private func compactDay(_ size: CGSize) -> Bool {
-        route.page == .day && !nested && !data.isEmpty && size.width < size.height && size.height < 700
+        route.page == .day && !nested && !data.isEmpty
+            && (textSize.isAccessibilitySize || (size.width < size.height && size.height < 700))
     }
 
     @ViewBuilder func topBar(compactDay: Bool) -> some View {
@@ -500,16 +513,17 @@ struct FieldScreen: View {
                     SyncStrip(status: workspace.counts.status(workspace.offline), saved: "") { m.go(.sync) }
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                 } else if m.visitTarget != nil {
-                    ViewThatFits(in: .horizontal) {
-                        copy(Page.visit.title, .ink, 18, true).fixedSize(horizontal: true, vertical: true)
-                        copy(CommonStrings.visit, .ink, 18, true)
-                    }.frame(maxWidth: .infinity, alignment: .leading).accessibilityLabel(Page.visit.title)
+                    pageTitle(short: CommonStrings.visit)
+                } else if route.page == .repair || route.page == .edit {
+                    pageTitle(short: ReportStrings.shortTitle)
                 } else {
                     copy(route.page.title, .ink, 18, true)
                 }
                 if route.page == .job && !data.id.isEmpty && data.id == route.id { JobMenu(m: m) }
             } else if compactDay {
-                brandMark.padding(.leading, 10)
+                if !textSize.isAccessibilitySize || m.dayCheck == nil {
+                    brandMark.padding(.leading, 10)
+                }
                 dayTools(inToolbar: true)
             } else {
                 logo.padding(.leading, 10)
@@ -572,16 +586,28 @@ struct FieldScreen: View {
 
     func input(
         _ name: String, _ label: String, _ hint: String = "", lines: Int = 1,
-        next: String? = nil, inlineWarning: String? = nil, initialValue: String = "", done: (() -> Void)? = nil
+        next: String? = nil, inlineWarning: String? = nil, initialValue: String = "",
+        shortLabel: String? = nil, done: (() -> Void)? = nil
     ) -> some View {
         let value = Binding(get: { m.fields[name] ?? initialValue }, set: m.inputChange(name))
         let problem = inlineWarning ?? m.reportWarnings.first(where: { $0.field == name })?.message
-        let viewport = isReport && focus == name ? reportHeight : 0
+        let viewport = tracksEditor && focus == name ? formHeight : 0
         let correction = problem == nil ? 0 : warningHeights[name, default: 0]
-        let checkPosition = viewport > 0 && problem != nil && !reportScroll.movedByHand
-        let rows = repairLines(lines, viewport, fieldSize * 1.3, correction)
+        // Showing the caret can leave the field outline behind the controls
+        // above the keyboard, even before there is a validation error.
+        let checkPosition = viewport > 0 && !editorScroll.movedByHand
+        let rows = editorLines(lines, viewport, fieldSize * 1.3, correction)
         return VStack(alignment: .leading, spacing: 6) {
-            if route.page != .find { copy(label, .ink, 15, true) }
+            if route.page != .find {
+                if let shortLabel {
+                    ViewThatFits(in: .horizontal) {
+                        copy(label, .ink, 15, true).fixedSize(horizontal: true, vertical: false)
+                        copy(shortLabel, .ink, 15, true)
+                    }
+                } else {
+                    copy(label, .ink, 15, true)
+                }
+            }
             HStack(spacing: 0) {
                 TextField(
                     label, text: value, prompt: Text(hint).foregroundColor(.muted),
@@ -627,7 +653,8 @@ struct FieldScreen: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 14).stroke(
                     problem != nil ? Color.danger : focus == name ? Color.cobalt : .strongBorder,
-                    lineWidth: focus == name ? 2 : 1).allowsHitTesting(false))
+                    lineWidth: focus == name ? 2 : 1
+                ).allowsHitTesting(false))
             if let problem {
                 copy(problem, .danger, 15, true)
                     .onGeometryChange(for: CGFloat.self) {
@@ -638,12 +665,12 @@ struct FieldScreen: View {
                     .onDisappear { warningHeights[name] = nil }
             }
         }
-        .onGeometryChange(for: ReportScroll.Adjustment?.self) { geometry in
+        .onGeometryChange(for: EditorScroll.Adjustment?.self) { geometry in
             guard checkPosition else { return nil }
             let frame = geometry.frame(in: .named("field-form"))
-            return ReportScroll.Adjustment(name, top: frame.minY, height: frame.height, viewport: viewport)
+            return EditorScroll.Adjustment(name, top: frame.minY, height: frame.height, viewport: viewport)
         } action: { adjustment in
-            reportScroll.measure(adjustment, for: name, focus: focus)
+            editorScroll.measure(adjustment, for: name, focus: focus)
         }
         .id(name)
     }

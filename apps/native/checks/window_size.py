@@ -72,6 +72,10 @@ def check_layout(frames, safe):
         assert min(a[2],b[2]) <= max(a[0],b[0]) or min(a[3],b[3]) <= max(a[1],b[1]), (t,u,a,b)
 
 
+def size():
+    return struct.unpack(">II", adb("exec-out", "screencap", "-p")[16:24])
+
+
 def screen_at(key):
     image = adb("exec-out", "screencap", "-p")
     assert image.startswith(b"\x89PNG") and len(image) > 5000
@@ -149,8 +153,10 @@ record("backward", 0, (720,1280), 1)
 tap("Next photo")
 find("Zoom in")
 record("forward", 0, (720,1280), 2)
-# A new protected page requires a connection. Keep the failed page
-# open through resizing and check Try again after reconnecting.
+# Repeat a failed page on the compact landscape as well as in portrait.
+from android_controls import photo_retry_fits
+
+errors=[]
 check_control("disconnect", connected=False)
 try:
     tap("Previous photo")
@@ -159,8 +165,13 @@ try:
     for scale in (1.0, 1.3, 1.75, 2.0):
         shell("settings put system font_scale", scale)
         assert float(shell("settings get system font_scale")) == scale
-        for w, h in ((640, 1136), (720, 1280)):
+        for w, h in ((720,1280), (640, 1136)):
             shell("wm size", f"{w}x{h}")
+            # Switching size and rotation in the same frame can leave
+            # WindowManager upright on Android 14. Start from a known size.
+            time.sleep(2)
+            find("Try again")
+            assert size() == (w,h)
             for turn in (1, 0):
                 shell(rotate + " lock", turn)
                 key = f"retry-{scale}-{w}-{turn}"
@@ -169,16 +180,36 @@ try:
                 find("Issue photo 1 of 2")
                 data = adb("exec-out", "cat", "/sdcard/field.xml")
                 (out / (key + ".xml")).write_bytes(data)
-                print(key, before, bounds(ET.fromstring(data)[0]), screen_at(key))
+                xml=ET.fromstring(data)
+                after=screen_at(key)
+                print(key, before, bounds(xml[0]), after)
+                try:
+                    assert before==after==((h,w) if turn else (w,h))
+                    assert xml.get("rotation")==str(turn)
+                    check_issue_photo(1,2)
+                    assert any(n.get("text")=="Connect to the internet to open this photo." for n in xml.iter("node"))
+                    if scale==2.0:
+                        assert photo_retry_fits(xml.iter("node"),320), key
+                except AssertionError as exc:
+                    errors.append([key,repr(exc)])
+    shell(rotate+" lock 1")
+    time.sleep(4)
+    find("Try again")
+    assert screen_at("repeat-compact")== (1136,640)
+    check_issue_photo(1,2)
 finally:
     check_control("reconnect", connected=True)
 tap("Try again")
 find("Zoom in")
 check_issue_photo(1, 2)
 shot("restored")
+tap("Next photo")
+find("Zoom in")
+check_issue_photo(2, 2)
 tap("Done")
 find("Diagnosis")
 verify_process(pid)
 assert len(evidence) == 52, len(evidence)
 assert len(report) == 26, len(report)
-print("Verified all six actions, caption and image over 24 offline views, then both directions online")
+assert not errors, errors
+print("Verified 24 offline layouts, 2 online, 16 offline error layouts and recovery at 200% in landscape")

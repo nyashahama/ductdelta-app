@@ -8,8 +8,8 @@ assert marker
 exec(compile(setup, "android.py", "exec"))
 assert os.getenv("GITHUB_ACTIONS") == "true"
 system=int(shell("getprop ro.build.version.sdk").strip())
-assert system in (30,34)
-rotate="wm set-user-rotation" if system==30 else "wm user-rotation"
+assert system in (30,31,34)
+rotate="wm set-user-rotation" if "set-user-rotation" in shell("wm help") else "wm user-rotation"
 assert shell("getprop ro.product.cpu.abi").strip() == "x86_64"
 assert package == "com.ductdelta.mobile.nativepreview"
 print("Device", shell("getprop ro.build.fingerprint").strip(), flush=True)

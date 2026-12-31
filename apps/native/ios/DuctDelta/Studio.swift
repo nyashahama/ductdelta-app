@@ -73,6 +73,7 @@ func toolbarIcon(_ name: String) -> some View {
 
 private struct ActionButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.controlSize) private var size
     let primary: Bool
     let danger: Bool
     let compact: Bool
@@ -81,6 +82,7 @@ private struct ActionButtonStyle: ButtonStyle {
         let foreground: Color = primary || danger ? .white : .onSecondary
         let fill: Color = danger ? .danger : primary ? .cobalt : .sky
         return configuration.label
+            .frame(minHeight: size == .large ? 60 : nil)
             .frame(maxWidth: .infinity, minHeight: compact ? 48 : primary || danger ? 60 : 50)
             .contentShape(Rectangle())
             .foregroundStyle(enabled ? foreground : .muted)
@@ -155,8 +157,12 @@ func link(
 }
 
 func warning(_ message: String, danger: Bool = false) -> some View {
-    HStack(alignment: .top, spacing: 10) {
-        Image(systemName: "exclamationmark.triangle.fill").accessibilityHidden(true)
+    HStack(alignment: .firstTextBaseline, spacing: 10) {
+        // Leave room for long words at the largest text sizes. Only the
+        // decorative symbol stops growing, never the warning itself.
+        Image(systemName: "exclamationmark.triangle.fill")
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .accessibilityHidden(true)
         copy(message, danger ? .danger : .safetyText, 16, true)
     }.padding(14).foregroundStyle(danger ? Color.danger : .safetyText)
         .background(danger ? Color.dangerSurface : .safetySurface, in: RoundedRectangle(cornerRadius: 16))

@@ -1,43 +1,83 @@
 name: Native mobile
 on:
   workflow_dispatch:
+
 permissions:
-  actions: read
   contents: read
 
 jobs:
-  captures:
+  android-build:
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: queue-android-build-${{ github.ref }}
+      cancel-in-progress: false
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@d9d69bd53b82c40a04b07db222e699e178d0a04e # v6.5.0
+        with:
+          cache-read-only: true
+      - name: Check helper scripts, package settings and theme
+        run: python3 -m unittest discover -s apps/native/checks
+      - name: Install the Android compile platform
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2"
+      - working-directory: apps/native/android
+        run: ./gradlew testDebugUnitTest assembleDebug lintDebug
+      - name: Check the unsigned Android release
+        run: apps/native/checks/android_release.sh
+      - name: Share one debug package across emulator versions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ductdelta-debug
+          path: apps/native/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+  android:
+    needs: android-build
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { api: 30, id: 18311266854, sha: '86c66c4314a1720c5154f41f7de6c11655cca8094ffc0fdae5a30fe2ee3cb969' }
-          - { api: 34, id: 18309579455, sha: 'cd20d617a4008a6532396e6394d9d6e4bf385cf4a87501d42dac1698754579a7' }
+        api: [30, 31, 34]
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    concurrency:
+      group: queue-android-${{ matrix.api }}-${{ github.ref }}
+      cancel-in-progress: false
+    timeout-minutes: 45
     steps:
-      - name: Verify the private photo captures before splitting the archive
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CAPTURES: ${{ matrix.id }}
-          CHECKSUM: ${{ matrix.sha }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ductdelta-debug
+          path: apps/native/android/app/build/outputs/apk/debug
+      - name: Enable hardware acceleration
         run: |
-          set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$CAPTURES/zip" > photos.zip
-          echo "$CHECKSUM  photos.zip" | sha256sum --check
-          split --bytes=26M photos.zip part-
-          test -e part-aa && test -e part-ab && test ! -e part-ac
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@c9c93e6ba9c4194322e114c40970d5983d9a07cc # v2.38.0
         with:
-          name: photo-${{ matrix.api }}-first
-          path: part-aa
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 2
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          profile: pixel_4
+          disable-animations: true
+          script: bash apps/native/checks/note_recovery.sh
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: photo-${{ matrix.api }}-last
-          path: part-ab
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 2
+          name: android-screens-${{ matrix.api }}
+          path: |
+            apps/native/android-shots
+            !apps/native/android-shots/*-early*.png
+          retention-days: 7
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-timing-${{ matrix.api }}
+          path: apps/native/android-shots/*-early*.png
+          retention-days: 7

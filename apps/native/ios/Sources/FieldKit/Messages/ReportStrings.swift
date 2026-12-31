@@ -1,4 +1,5 @@
 enum ReportStrings {
+    static let shortTitle = "Report"
     static let example = "R-410A"
     static let job = "Job report"
     static let diagnosis = "Diagnosis report"
@@ -145,6 +146,7 @@ enum ReportStrings {
     static let cause = "Confirmed cause"
     static let causeHint = "What did you find?"
     static let work = "Work performed"
+    static let workEntry = work + " · " + PlanStrings.customerUpdate
     static let workHint = "What did you do?"
     static let workWarning =
         "Customers may see this. Keep internal details in private notes."

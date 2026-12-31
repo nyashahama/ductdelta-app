@@ -115,7 +115,9 @@ extension FieldScreen {
             }
             reportSection("01", ReportStrings.repairWork)
             input("root_cause", ReportStrings.cause, ReportStrings.causeHint, lines: 2)
-            input("action", ReportStrings.work, ReportStrings.workHint, lines: 3)
+            input(
+                "action", ReportStrings.workEntry, ReportStrings.workHint, lines: 3,
+                shortLabel: PlanStrings.customerUpdate)
             copy(
                 ReportStrings.workWarning, .muted,
                 15)
@@ -171,10 +173,15 @@ extension FieldScreen {
             let confirmation =
                 choice == .close
                 ? m.repairPrompt.confirmation : ReportStrings.checkBeforeSending
+            let showCancel = focus == nil && (choice == .save || choice == .waiting)
+            // Preserve the open confirmation as the keyboard dismisses.
+            let controls =
+                showCancel && textSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
             Divider()
-            HStack(spacing: 8) {
-                if focus == nil && (choice == .save || choice == .waiting) {
-                    action(CommonStrings.cancel, primary: false) { m.back() }
+            controls {
+                if showCancel {
+                    action(CommonStrings.cancel, primary: false) { m.back() }.controlSize(.large)
                 }
                 if choice == .done && focus == nil {
                     action(CommonStrings.done) { m.leaveEditor() }
