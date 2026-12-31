@@ -215,7 +215,12 @@ def run():
     tap(cancel,True)
     assert not verify_after("09-cancel")
     strategy = shell("settings get secure show_ime_with_hard_keyboard").strip()
-    print("Hardware keyboard setting", strategy)
+    print("Initial keyboard preference", strategy, shell("am get-config").splitlines()[0])
+    assert strategy in ("0", "1")
+    def ime_flags():
+        state = shell("dumpsys input_method")
+        # Read only the visibility and input-view flags, never any field data.
+        return dict(re.findall(r"\b(m(?:DecorViewVisible|IsInputViewShown|InputShown|InputViewShown|ShowInputRequested|WindowVisible|ShowImeWithHardKeyboard|ImeWindowVis))=(true|false|\d+)\b",state))
     evidence = []
     issues = []
     text = "Vent"
@@ -227,6 +232,10 @@ def run():
             find(cancel,True,action=True)
             tap(cancel,True)
             find(record,action=True)
+        # Each path gets both preferences after cancelling a take and on its own.
+        preference = "1" if turn in (0,2,4,6) else "0"
+        shell("settings put secure show_ime_with_hard_keyboard",preference)
+        assert shell("settings get secure show_ime_with_hard_keyboard").strip()==preference
         if turn in (3,4,6,7):
             tap("More actions")
             tap("Add note")
@@ -255,7 +264,7 @@ def run():
         shot(tag+"-settled")
         shown=keyboard_shown()
         row=dict(tag=tag,first=first,initial_focus=initial_focus,settled=settled,shown=shown,
-                 focused=focused,method=method,hardware=strategy)
+                 focused=focused,method=method,hardware=preference,flags=ime_flags())
         print("Editor",row)
         evidence.append(row)
         (out/"editors.json").write_text(json.dumps(evidence))
@@ -275,10 +284,11 @@ def run():
         find("Diagnosis")
         assert not files()
         assert shell("pidof", package).strip()==pid
+    shell("settings put secure show_ime_with_hard_keyboard",strategy)
     assert text=="Vent12345678"
     assert not issues,issues
     assert package not in adb("logcat","-b","crash","-d").decode(errors="replace")
-    print("Verified Note focus and software keyboard on eight reopens. All digits retained.")
+    print("Verified Note input at both hardware keyboard preferences. All digits retained.")
     print("Verified four swipes, a slide away and a fresh recording after the limit")
 
 try:
