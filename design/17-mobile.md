@@ -400,6 +400,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   skip or feedback reason from a typed explanation for rejecting a diagnosis.
   Preserve equipment codes, capitalization and line breaks in comments.
   Show only the fields intended for the event. Never show internal metadata.
+- On a measurement step, keep the title and instruction together. Give
+  Enter reading and Skip or report a concern room on the first screen of
+  a short check. Show the expected value beside its label if both fit.
+  Let it wrap beneath the label for a long range or larger type. Scroll
+  longer instructions and warnings without shortening the safety text.
 - For a reading, show the expected range, unit and exact entered digits.
   On a compact screen use the linear scale and keep the sign, decimal,
   correction and save controls in reach. On Android at standard type,

@@ -37,6 +37,27 @@ val MeterVerdict.tint: Color
         MeterVerdict.OUTSIDE -> MeterAmber
     }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ExpectedReading(scale: MeterScale, unitLabel: String) {
+    Column(
+        Modifier.fillMaxWidth()
+            .background(Navy, rounded)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Kicker(VisitStrings.expected, Mint)
+            Heading(scale.expected(unitLabel), 24, White)
+        }
+        ScaleMarks(scale, dial = false)
+    }
+}
+
 @Composable
 fun ScaleMarks(scale: MeterScale, dial: Boolean) {
     val low = scale.position(scale.target - (scale.tolerance ?: 0.0))

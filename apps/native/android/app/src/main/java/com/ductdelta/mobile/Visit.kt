@@ -425,15 +425,13 @@ private fun FieldModel.Step(card: Record) {
     val seq = card.int("seq")
     val kind = card.str("kind")
     val expected = card.obj("expected")
-    Kicker(VisitStrings.stepTitle(card.int("step"), VisitStrings.stepKind(kind)))
-    Heading(card.str("title"), 28)
-    Copy(card.str("instruction"), Ink, 18)
-    val unit = preferredUnit(expected.str("unit"), company.str("unit_system"))
-    meterScale(expected, unit, null)?.let { scale ->
-        Panel(Navy) {
-            Kicker(VisitStrings.expected, Mint)
-            Heading(scale.expected(displayUnit(unit)), 24, White)
-            ScaleMarks(scale, dial = false)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Kicker(VisitStrings.stepTitle(card.int("step"), VisitStrings.stepKind(kind)))
+        Heading(card.str("title"), 28)
+        Copy(card.str("instruction"), Ink, 18)
+        val unit = preferredUnit(expected.str("unit"), company.str("unit_system"))
+        meterScale(expected, unit, null)?.let { scale ->
+            ExpectedReading(scale, displayUnit(unit))
         }
     }
     if (kind == "conclude") {
