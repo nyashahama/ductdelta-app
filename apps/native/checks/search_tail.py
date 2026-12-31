@@ -74,20 +74,61 @@ def compare(tag, size, scale, saved=False):
     assert all(result["code"]) and not result["old"]
 
 
+def trace(tag):
+    import re
+    # This is a new, disposable emulator. Only collect our own app's diagnostics.
+    def sanitize(s):
+        return re.sub(r"(?i)(authorization|token|bearer)\S*.+", "[redacted]", s)[:1000]
+    crash = shell("logcat -b crash -d -t 180")
+    lines = crash.splitlines()
+    if package in crash:
+        (out / (tag + "-crash.log")).write_text("\n".join(sanitize(s) for s in lines))
+        for s in lines:
+            if any(x in s for x in ("Exception", "Error", package, "FATAL", "Caused by:")):
+                print(tag, sanitize(s), flush=True)
+    events = shell("logcat -b events -d -t 450")
+    our_events = [sanitize(s) for s in events.splitlines() if package in s]
+    state = shell("dumpsys activity exit-info " + package)
+    report = [sanitize(s) for s in state.splitlines() if any(k in s for k in ("exit-info", "reason", "status=", "description=", "timestamp="))]
+    resumed = [sanitize(s) for s in shell("dumpsys activity activities").splitlines()
+               if "ResumedActivity" in s or "topResumedActivity" in s]
+    print(tag, resumed[:2], report[:6], flush=True)
+    (out / (tag + "-process.log")).write_text("\n".join(resumed + report + our_events))
+    return package not in crash and not any("am_crash" in s for s in our_events)
+
+
 def exercise():
     adb("reverse", "tcp:8787", "tcp:8787")
     shell("input keyevent KEYCODE_WAKEUP")
     shell("wm dismiss-keyguard")
     shell("settings put secure show_ime_with_hard_keyboard 1")
-    shell("pm clear", package)
-    shell("am start -W -n", package + "/com.ductdelta.mobile.MainActivity")
-    find("Send code")
-    type_field("alex@example.test")
-    tap("Send code", True)
-    find("Verify & sign in")
-    type_field("123456")
-    find("Your day")
-    find("Civic Center")
+    broken = []
+    for cycle in range(10):
+        tag = f"start-{cycle:02d}"
+        shell("pm clear", package)
+        shell("logcat -b crash -b events -c")
+        try:
+            shell("am start -W -n", package + "/com.ductdelta.mobile.MainActivity")
+            launched = shell("pidof", package).strip()
+            assert launched
+            find("Send code")
+            type_field("alex@example.test")
+            tap("Send code", True)
+            find("Verify & sign in")
+            type_field("123456")
+            find("Your day")
+            find("Civic Center")
+            find("Find a job", action=True)
+            capture(tag)
+            assert shell("pidof", package).strip() == launched
+        except Exception as issue:
+            print(tag, type(issue).__name__, str(issue)[:100], flush=True)
+            shot(tag + "-failed")
+            broken.append(tag)
+        if not trace(tag):
+            broken.append(tag)
+    print("Unexpected exits, errors or missing Day", sorted(set(broken)), flush=True)
+    assert not broken
     compare("regular", "840x1780", "1.0")
     compare("narrow", "640x1136", "1.5")
     adb("reverse", "--remove", "tcp:8787")
@@ -99,6 +140,7 @@ with ThreadingHTTPServer(("127.0.0.1", 8787), Handler) as host:
     try:
         exercise()
     except Exception:
+        trace("end")
         shot("failed")
         raise
     finally:
