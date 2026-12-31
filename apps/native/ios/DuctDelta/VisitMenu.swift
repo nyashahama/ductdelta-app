@@ -4,15 +4,13 @@ import SwiftUI
 private struct VisitNoteSheet: View {
     let m: FieldModel
     @State private var editor: VisitNoteEditor
-    @State private var openingDraft: Bool
     @Environment(\.dismiss) private var dismiss
-    @FocusState private var focused: Bool
+    @State private var focused = false
     @ScaledMetric(relativeTo: .body) private var line: CGFloat = 23
 
     init(m: FieldModel, target: VisitTools) {
         self.m = m
         _editor = State(initialValue: VisitNoteEditor(target))
-        _openingDraft = State(initialValue: !(m.fields["note"] ?? "").isEmpty)
     }
 
     var body: some View {
@@ -62,24 +60,22 @@ private struct VisitNoteSheet: View {
                         toolbarIcon("xmark")
                     }.accessibilityLabel(VisitStrings.closeNote)
                 }
-                // If a long field shrinks after gaining focus, the caret can
-                // stay on the last line with only the first lines in view.
-                // Grow from a single line instead. Leave selection to iOS.
-                TextField(
-                    VisitStrings.observation, text: text,
-                    prompt: Text(VisitStrings.noteHint).foregroundColor(.muted),
-                    axis: .vertical
-                )
-                .lineLimit(openingDraft ? 1...1 : layout.lines)
-                .focused($focused)
-                .font(.custom("Geist-Regular", size: 17))
-                .foregroundStyle(Color.ink)
-                .padding(layout.compact ? 10 : 14)
-                .frame(minHeight: 48)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14).stroke(focused ? Color.cobalt : .strongBorder, lineWidth: 2)
-                )
-                .accessibilityIdentifier("visit-note-input")
+                VisitNoteInput(text: text, focused: $focused, lines: layout.lines)
+                    .overlay(alignment: .topLeading) {
+                        if text.wrappedValue.isEmpty {
+                            Text(VisitStrings.noteHint)
+                                .font(.custom("Geist-Regular", size: 17))
+                                .foregroundStyle(Color.muted)
+                                .accessibilityHidden(true)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .padding(layout.compact ? 10 : 14)
+                    .frame(minHeight: 48)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14).stroke(
+                            focused ? Color.cobalt : .strongBorder, lineWidth: 2)
+                    )
                 if !entry.problem.isEmpty { warning(entry.problem, danger: true) }
                 if m.draftWriteFailed {
                     if !focused { warning(DraftStrings.noSpace, danger: true) }
@@ -107,20 +103,10 @@ private struct VisitNoteSheet: View {
             .padding(.horizontal, layout.compact ? 16 : 20)
             .padding(.vertical, layout.compact ? 12 : 20)
         }.scrollDismissesKeyboard(.interactively)
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-                openingDraft = false
-            }
-            .onChange(of: focused) { _, active in
-                if !active { openingDraft = false }
-            }
             .task {
                 await Task.yield()
                 guard !Task.isCancelled, input.accepts(m.visitTarget) else { return }
                 focused = true
-                // A hardware keyboard may never send a did-show notification.
-                guard openingDraft else { return }
-                try? await Task.sleep(for: .seconds(1))
-                if !Task.isCancelled { openingDraft = false }
             }
             .onDisappear(perform: keepDraft)
     }
