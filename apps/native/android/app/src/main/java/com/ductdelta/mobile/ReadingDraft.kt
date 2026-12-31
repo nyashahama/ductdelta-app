@@ -106,22 +106,27 @@ fun confirmsReadingDraft(row: Record, body: Record): Boolean {
     return target.context == body.obj("session").str("job_id")
 }
 
-// Discard operates on one visit. A later answer or a newer editable
-// draft takes precedence over the earlier entry on the same card.
+// Discard operates on one visit. A saved answer from another phone
+// is a comparison for this draft, never a receipt for it.
 fun Workspace.restoringReadings(removed: List<Record>, edits: Record): Record {
     val row = removed.firstOrNull { it.has("reading_draft") } ?: return edits
     val visit = cached("/sessions/" + row.str("resource_id"))
-    val answered =
-        visit
-            .rows("events")
-            .filter { it.str("kind") in listOf("reading", "skip") }
-            .mapTo(mutableSetOf()) { it.obj("payload").int("for_card_seq") }
+    val events = visit.rows("events")
+    val handled = mutableSetOf<Int>()
     for (change in removed.asReversed()) {
         val card = meterCard(change) ?: continue
-        if (!answered.add(card)) continue
+        if (!handled.add(card)) continue
         val target = submittedReading(change) ?: continue
-        if (!edits.has(target.draft) && change.obj("reading_draft").str("reading").isNotBlank())
-            edits.put(target.draft, change.obj("reading_draft"))
+        if (edits.has(target.draft) || change.obj("reading_draft").str("reading").isBlank()) continue
+        // A refresh can prove the write after a response was lost.
+        val id = change.obj("body").id
+        val event = events.firstOrNull { it.id == id && !it.flag("pending") }
+        if (event != null) {
+            val receipt = obj("session" to visit, "event" to event)
+            if (validReceipt(change, receipt, profile.obj("user").id) && confirmsReadingDraft(change, receipt))
+                continue
+        }
+        edits.put(target.draft, change.obj("reading_draft"))
     }
     return edits
 }

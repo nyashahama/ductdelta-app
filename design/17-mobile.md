@@ -2713,10 +2713,14 @@ visit is open twice, show the latest saved edit or deletion in both views.
 Clearing a resumed value keeps the keypad open for the next entry. While a
 reading or skip for that card is in the outbox, count it once as a change,
 including during retry or review. Keep the draft recoverable if the change
-is refused and discarded. Confirmation retires that copy.
+is refused and discarded. Only the matching event and values from that
+technician retire the recovery copy. A different answer to the same
+check cannot confirm it. When the queue includes a recovery copy, tell
+the technician during discard where to find the unsent reading.
 When a different phone completes the step, allow review of the earlier
 draft beside the recorded response. Only the owner may remove it after
-confirmation. Check that the draft has not changed before deleting it.
+confirmation. Recheck the draft, assignment and recorded result against
+the saved visit when confirming deletion, even with the review still open.
 A compact phone uses a horizontal scale
 in place of the dial. Only an explicit record action submits the value.
 The keypad, instrument and correction editor require a unit compatible with

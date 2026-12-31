@@ -128,6 +128,13 @@ class SavedStepsTests {
         val changed = extended(corrected)
         val updated = requireNotNull(work.earlierReading(one, job, changed))
         assertEquals("24.5", updated.recorded)
+        work.store("/jobs/" + b, job)
+        work.store(one.path, changed)
+        // The confirmation is still showing 24 when a background refresh saves 24.5.
+        assertThrows(ServiceError::class.java) {
+            work.discardEarlierReading(previous, one, job, visit())
+        }
+        assertEquals("23.", work.drafts.obj(one.draft).str("reading"))
         assertThrows(ServiceError::class.java) {
             work.discardEarlierReading(previous, one, job, changed)
         }

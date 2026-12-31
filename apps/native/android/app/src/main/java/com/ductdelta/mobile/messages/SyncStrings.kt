@@ -39,6 +39,7 @@ object SyncStrings {
     const val serverWarning =
         "Removing the local copy cannot undo work the server may already have received."
     const val irreversible = "This cannot be undone."
+    const val keepReading = "Unsent readings return to Saved drafts."
     const val removeSite = "The new job’s saved site choice will also be removed."
     const val changed = "The saved changes have moved. Review Sync again."
     const val checkAssignment =

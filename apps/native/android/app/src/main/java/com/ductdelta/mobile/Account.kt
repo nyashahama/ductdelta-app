@@ -537,6 +537,7 @@ fun FieldModel.Profile() {
                                                     ending?.reason,
                                                     file,
                                                     stop,
+                                                    if (row.has("reading_draft")) SyncStrings.keepReading else null,
                                                     SyncStrings.keepOthers,
                                                 )
                                                 .joinToString("\n")

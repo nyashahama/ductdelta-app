@@ -37,6 +37,7 @@ enum SyncStrings {
     static let related = "Related changes"
     static let serverWarning = "Removing the local copy cannot undo work the server may already have received."
     static let irreversible = "This cannot be undone."
+    static let keepReading = "Unsent readings return to Saved drafts."
     static let removeSite = "The new job’s saved site choice will also be removed."
     static let changed = "The saved changes have moved. Review Sync again."
     static let checkAssignment =

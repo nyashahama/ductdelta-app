@@ -7,7 +7,7 @@ struct QueueReview: Hashable {
     let retryID: String
     let heldReport: String
     let releases: Set<String>
-    let hasSite, unconfirmed: Bool
+    let hasSite, hasReading, unconfirmed: Bool
     let count: Int
     fileprivate let owner, snapshot: String
     fileprivate let epoch: Int
@@ -26,7 +26,8 @@ struct QueueReview: Hashable {
             : SyncStrings.irreversible
         return [
             count == 1 ? "" : SyncStrings.removeAll(count),
-            hasSite ? SyncStrings.removeSite : "", warning,
+            hasSite ? SyncStrings.removeSite : "",
+            hasReading ? SyncStrings.keepReading : "", warning,
         ].joinedNonEmpty("\n")
     }
 }
@@ -76,6 +77,7 @@ extension Workspace {
         return QueueReview(
             resource: resource, retryID: retry, heldReport: heldUnitReport(group), releases: releases,
             hasSite: site != nil || sitePreview,
+            hasReading: group.contains { $0["reading_draft"] != nil },
             unconfirmed: group.contains { $0.flag("awaiting_confirmation") }, count: group.count,
             owner: owner, snapshot: localStamp(bytes), epoch: epoch, site: site)
     }
