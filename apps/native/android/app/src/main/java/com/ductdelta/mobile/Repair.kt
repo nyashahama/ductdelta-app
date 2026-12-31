@@ -286,7 +286,7 @@ fun FieldModel.Repair() {
     }
     ReportSection("01", ReportStrings.repairWork)
     Input("root_cause", ReportStrings.cause, ReportStrings.causeHint, 2)
-    Input("action", ReportStrings.work, ReportStrings.workHint, 3)
+    Input("action", ReportStrings.workEntry, ReportStrings.workHint, 3)
     Copy(ReportStrings.workWarning, size = 15)
     ReportSection("02", ReportStrings.service)
     val source = evidence
