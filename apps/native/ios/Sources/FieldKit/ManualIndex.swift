@@ -1,20 +1,5 @@
 import Foundation
 
-private func manualSnippet(_ text: String, _ query: String) -> String {
-    let flat = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    let term = query.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    guard let match = flat.range(of: term, options: .caseInsensitive) else { return String(flat.prefix(140)) }
-    // Prefer a nearby sentence or word boundary to keep a part number intact.
-    let prefix = flat[..<match.lowerBound]
-    let sentence =
-        [". ", "? ", "! "].compactMap { prefix.range(of: $0, options: .backwards)?.upperBound }.max()
-        ?? flat.startIndex
-    let word = prefix.lastIndex(of: " ").map { flat.index(after: $0) } ?? flat.startIndex
-    let start = prefix[sentence...].count <= 18 ? sentence : prefix[word...].count <= 18 ? word : match.lowerBound
-    let end = flat.index(match.upperBound, offsetBy: 70, limitedBy: flat.endIndex) ?? flat.endIndex
-    return (start > sentence ? "…" : "") + String(flat[start..<end]) + (end < flat.endIndex ? "…" : "")
-}
-
 // Pages can be shared by several equipment models. Keep one copy of each
 // page and replace the model's membership, codes and parts as one snapshot.
 struct ManualIndex {
@@ -90,7 +75,7 @@ struct ManualIndex {
             guard contains(body) || contains(page.str("document_title")) else { return nil }
             var hit = page
             hit["text"] = nil
-            hit["snippet"] = manualSnippet(body, query)
+            hit["snippet"] = searchExcerpt(body, matching: query)
             return hit
         }
         // Keep pages visible even when a long code or parts list spans several batches.

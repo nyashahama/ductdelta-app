@@ -356,7 +356,7 @@ extension FieldScreen {
         let label = ManualReference(item, inBook: inBook, status: shelf.state.pageStatus(id))
         let detail = [
             item.str("meaning"), item.str("description"), item.str("snippet"),
-            String(item.str("text").prefix(140)),
+            searchPreview(item.str("text")),
         ].joinedNonEmpty()
         let causes = item.strings("probable_causes")
         let spoken = [label.title, label.locator, item.str("document_title"), detail] + causes

@@ -467,7 +467,7 @@ private fun FieldModel.ReferenceRows(rows: List<Record>, model: String, inBook: 
                         item.str("meaning"),
                         item.str("description"),
                         item.str("snippet"),
-                        item.str("text").take(140),
+                        searchPreview(item.str("text")),
                     )
                 )
                 item.strings("probable_causes").forEach { Copy(it) }

@@ -3,31 +3,6 @@ package com.ductdelta.mobile
 import java.time.Instant
 import org.json.JSONArray
 
-private val manualWhitespace = Regex("""[\s\p{Z}]+""")
-
-private fun manualSnippet(text: String, query: String): String {
-    val flat = text.trim().replace(manualWhitespace, " ")
-    val term = query.replace(manualWhitespace, " ")
-    val at = flat.indexOf(term, ignoreCase = true)
-    if (at < 0) return flat.take(140)
-    // Prefer a nearby sentence or word boundary to keep a part number intact.
-    val prefix = flat.substring(0, at)
-    val stop = maxOf(prefix.lastIndexOf(". "), prefix.lastIndexOf("? "), prefix.lastIndexOf("! "))
-    val sentence = if (stop < 0) 0 else stop + 2
-    val word = prefix.lastIndexOf(' ') + 1
-    val start =
-        when {
-            at - sentence <= 18 -> sentence
-            at - word <= 18 -> word
-            else -> at
-        }
-    var end = minOf(flat.length, at + term.length + 70)
-    if (end < flat.length && flat[end].isLowSurrogate()) end--
-    return (if (start > sentence) "…" else "") +
-        flat.substring(start, end) +
-        (if (end < flat.length) "…" else "")
-}
-
 /**
  * One copy of each shared page. Replacing a model replaces its parts, codes and page membership
  * together. Expiring storage URLs stay in memory only.
@@ -130,7 +105,7 @@ class ManualIndex(saved: Record = obj()) {
                 )
                     return@mapNotNull null
                 Record(page, arrayOf("id", "number", "kind", "document_id", "document_title"))
-                    .put("snippet", manualSnippet(body, query))
+                    .put("snippet", searchExcerpt(body, query))
             }
         // Keep pages visible even when a long code or parts list spans several batches.
         val limit = 20
