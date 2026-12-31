@@ -76,14 +76,13 @@ def verify(label, size, scale=1, offline=False):
     assert "Expected 55 ± 3 °F" in values
     assert (status in values) == offline, (tag, values[:8])
     xml = ET.Element("hierarchy")
-    for n in nodes:
-        if n.get("clickable")=="true":
-            xml.append(n)
+    for n in app_nodes(nodes):
+        xml.append(ET.Element("node", dict(n.attrib)))
     ET.ElementTree(xml).write(out / (tag + ".xml"), encoding="utf-8")
     try:
-        controls = check_meter_targets(
-            nodes, status if offline else None, beside="°F" if size == "640x1136" and scale==2 else None
-        )
+        controls = check_meter_targets(nodes, status if offline else None)
+        if controls["3"][2] < expected[0] - 160:
+            controls = check_meter_targets(nodes, status if offline else None, beside="°F")
         for left, top, right, bottom in controls.values():
             assert 0 <= left < right <= expected[0] and 0 <= top < bottom <= expected[1]
         for (x, y, r, b), (w, t, s, h) in combinations(controls.values(), 2):
@@ -98,22 +97,33 @@ def verify(label, size, scale=1, offline=False):
     (out/"windows.json").write_text(json.dumps(dict(measurements=report, errors=issues), indent=1))
 
 small, large = "640x1136", "720x1280"
-verify("04-baseline", large)
-for i, (offline, scale) in enumerate(((False,1), (False,2), (True,2), (True,1))):
-    if i==2:
+index = 4
+expected_views = set()
+scales = [1, 1.1, 1.15, 1.16, 1.2, 1.21, 1.3, 1.5, 2.0]
+for offline in (False, True):
+    if offline:
         check_control("disconnect", connected=False)
         shell("input keyevent 4")
         tap("Enter reading", True)
         find(status, action=True)
         find("54.")
-    if i in (1,3):
+    for scale in (reversed(scales) if offline else scales):
         shell("settings put system font_scale", str(float(scale)))
-        time.sleep(2)
-    for n, size in enumerate((small, large, small, large)):
-        shell("wm size", size)
-        verify(f"{5+4*i+n:02d}", size, scale, offline)
-assert len(seen)==4 and not issues, issues
-assert len(report)==17
+        time.sleep(1.5)
+        sizes = (small, large)
+        if scale in (1, 1.15, 1.2, 1.21, 2.0):
+            transition = (565,600,660,725) if scale <= 1.2 else (520,568,613,708)
+            offset = {30:78,34:72}[int(shell("getprop ro.build.version.sdk").strip())]
+            sizes = (small, large, *(f"720x{(h+offset)*2}" for h in transition))
+        for size in sizes:
+            expected_views.add((size, scale))
+            shell("wm size", size)
+            verify(f"{index:02d}", size, scale, offline)
+            index += 1
+    shell("wm size", large)
+    time.sleep(2)
+assert set(seen)==expected_views and not issues, issues
+assert len(report)==76
 find("54.")
 check_control("reconnect", connected=True)
-print("Verified live resize, restored draft, 17 views, 2 font scales, online and offline")
+print("Verified live resize, restored draft, 76 views, 9 font scales, online and offline")
