@@ -1736,6 +1736,9 @@ shot("08-follow-up")
 tap("Choose update date", True)
 find("android:id/button1")
 shot("109-update-date")
+if int(shell("getprop ro.build.version.sdk").strip()) == 36:
+    from android_calendar import turn_calendar
+    turn_calendar(shell, find)
 shell("input keyevent 4")
 find("Choose update date", action=True)
 assert not re.search(r"\d", find("input-update_by").get("text", "")), "Cancel changed the date"

@@ -2989,7 +2989,10 @@ that owner's commitment from any unsent edit, including for screen readers.
 Use the company calendar for Today, Tomorrow and the native date picker even
 if the phone is in another time zone. Start the picker on the draft date
 or the first eligible day, whichever is later. An overdue office commitment
-requires a later date. Cancelling must preserve even a partial draft.
+requires a later date. On Android, switch from the month grid to the system
+date wheels when a short or narrow window or enlarged text would clip the
+calendar. Preserve the tentative selection when the layout changes. Apply it
+only on confirmation. Cancelling must preserve even a partial draft.
 Accept eight digits in year, month, day order or a
 YYYY-MM-DD date. Keep incomplete input in the local draft and prevent
 submission of impossible dates. Check for a past date in company time on

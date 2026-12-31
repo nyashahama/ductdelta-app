@@ -10,10 +10,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.input.KeyboardType
 import java.time.LocalDate
 import java.time.ZoneId
+
+// Allow for seven day columns, six weeks, the month header and the dialog
+// actions. On short windows Android can clip the grid without letting it scroll.
+internal fun useDateWheels(widthDp: Float, heightDp: Float, fontScale: Float) =
+    widthDp < 352 || heightDp < 600 || fontScale > 1.3f
 
 @Composable
 private fun FieldModel.PlanDateField(plan: Record) {
@@ -35,10 +42,18 @@ private fun FieldModel.PlanDateField(plan: Record) {
         onDone = {},
     )
     calendar?.let { dates ->
-        val calendarDialog = remember(context, dates) {
-            val initial = dates.selection
+        val window = LocalWindowInfo.current.containerSize
+        val display = LocalDensity.current
+        val wheels = useDateWheels(
+            window.width / display.density, window.height / display.density, display.fontScale,
+        )
+        // A change of picker must keep the tentative selection separate from
+        // the typed draft. Only the dialog's OK action can change the field.
+        var selection by remember(dates) { mutableStateOf(dates.selection) }
+        val calendarDialog = remember(context, dates, wheels, display.fontScale) {
+            val initial = selection
             val dialog = DatePickerDialog(
-                context, R.style.FieldCalendar,
+                context, if (wheels) R.style.FieldDateWheels else R.style.FieldCalendar,
                 { _, year, month, day ->
                     if (!busy) set("update_by", LocalDate.of(year, month + 1, day).toString())
                 },
@@ -52,6 +67,9 @@ private fun FieldModel.PlanDateField(plan: Record) {
             if (initialMillis > picker.maxDate) picker.maxDate = initialMillis
             picker.minDate = dates.minimum.atStartOfDay(device).toInstant().toEpochMilli()
             picker.updateDate(initial.year, initial.monthValue - 1, initial.dayOfMonth)
+            picker.setOnDateChangedListener { _, year, month, day ->
+                selection = LocalDate.of(year, month + 1, day)
+            }
             dialog
         }
         DisposableEffect(calendarDialog) {
