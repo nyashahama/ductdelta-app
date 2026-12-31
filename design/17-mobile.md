@@ -373,7 +373,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 - On the meter, convert the tolerance directly as a difference, without
   adding it to the target. Compare in the original unit before rounding.
   Round display labels to three decimal places with ties away from zero.
-  Keep a nonzero target or tolerance that would round to zero. For an
+  Keep a nonzero target or tolerance that would round to zero. If both
+  limits would display as the same number, show the target and tolerance
+  with ±. Keep an absent tolerance distinct from zero. For an
   out-of-range difference that would round to zero, say Less than 0.001
   with the selected unit and direction. Preserve the entered reading.
 - In an active visit, give the read-only log, note entry and More actions
@@ -2627,6 +2629,9 @@ boundary as the server. Keep the entered precision and unit in the visit log
 and transcript, including small nonzero readings. Show the rounded company
 equivalent alongside it when the units differ. Keep a recheck in the first
 reading’s unit.
+Reopen saved quantities as plain decimal digits with a point when needed.
+Avoid grouping, exponent notation and added zeros. A small nonzero reading
+must stay nonzero even when the device formatter limits fractional digits.
 
 A technician can correct the last reading or typed answer even after a
 conclusion. Require a change to the current number, unit or answer before

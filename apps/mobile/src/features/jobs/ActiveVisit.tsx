@@ -7,7 +7,7 @@ import { ProfileAvatar } from '@/features/me/ProfileAvatar';
 import { visitPreview } from '@/features/session/model';
 import { readoutStyle } from '@/features/session/ReadingInstrument';
 import { useReadingDraft } from '@/features/session/readingDraft';
-import { formatNumber, parseReading, readingGauge, unitLabel } from '@/features/session/units';
+import { expectedRange, parseReading, readingGauge, unitLabel } from '@/features/session/units';
 import { SafetyNote } from '@/features/session/StepCardView';
 import { usePendingStep } from '@/features/session/useSessionLive';
 import { SyncBanner } from '@/features/sync/SyncBanner';
@@ -25,8 +25,6 @@ function Scale({ gauge }: { gauge: ReturnType<typeof readingGauge> }) {
   if (!gauge || gauge.marker === null) return null;
   const { expected } = gauge;
   const [start, end] = gauge.expectedBand;
-  const low = formatNumber(expected.value - (expected.tolerance ?? 0));
-  const high = formatNumber(expected.value + (expected.tolerance ?? 0));
   return (
     <View style={styles.scale} aria-hidden>
       <View style={styles.ticks}>
@@ -37,11 +35,9 @@ function Scale({ gauge }: { gauge: ReturnType<typeof readingGauge> }) {
       </View>
       <View style={[styles.band, { left: `${100 * start}%`, width: `${100 * (end - start)}%` }]} />
       <View style={[styles.needle, { left: `${100 * gauge.marker}%` }]}><View style={styles.dot} /></View>
-      {[[start, end - start < 0.21 && high !== low ? low + '–' + high : low], [end, high]].map(([at, label], index) => (
-        index === 1 && end - start < 0.21 ? null :
-          <Text key={index} variant="footnote" tone="secondary" align="center" numberOfLines={1}
-            style={[styles.tickLabel, { left: `${100 * Number(at)}%` }]}>{label}</Text>
-      ))}
+      <Text variant="footnote" tone="secondary" align="center" style={styles.rangeLabel}>
+        {expectedRange(expected)}
+      </Text>
     </View>
   );
 }
@@ -218,12 +214,12 @@ const styles = StyleSheet.create({
   task: { padding: 17, borderRadius: 22, backgroundColor: color.info.bg, gap: 8 },
   badge: { flexDirection: 'row', gap: 5, backgroundColor: palette.white, borderRadius: 9, minHeight: 28, paddingHorizontal: 10, alignItems: 'center' },
   reading: { flexDirection: 'row', gap: 7, alignItems: 'center', minHeight: 58 },
-  scale: { flex: 1, minWidth: 96, maxWidth: 178, marginLeft: 26, marginRight: 12, height: 54 },
+  scale: { flex: 1, minWidth: 96, maxWidth: 178, marginLeft: 26, marginRight: 12, minHeight: 54 },
   ticks: { flexDirection: 'row', height: 28, alignItems: 'flex-end', justifyContent: 'space-between' },
   band: { position: 'absolute', height: 6, top: 22, backgroundColor: color.verified.text },
   needle: { position: 'absolute', width: 4, height: 24, marginLeft: -2, top: 5, backgroundColor: color.action.primary },
   dot: { width: 10, height: 10, borderRadius: 5, marginLeft: -3, marginTop: -4, backgroundColor: color.action.primary },
-  tickLabel: { position: 'absolute', width: 76, top: 32, marginLeft: -38 },
+  rangeLabel: { marginTop: 4, marginHorizontal: -12 },
   line: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 8, rowGap: 4, justifyContent: 'space-between', alignItems: 'center' },
   row: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 9 },
   grow: { flex: 1 },

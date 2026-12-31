@@ -5,7 +5,7 @@ import { useSignedIn } from '@/auth/session';
 import { draftText, readingText } from '@/messages';
 import { color, Icon, Text } from '@/ui';
 
-import { expectedIn, formatNumber, gaugeMark, preferredUnit, readingGauge, readingInputText, unitLabel } from './units';
+import { expectedIn, expectedRange, gaugeMark, preferredUnit, readingGauge, readingInputText, unitLabel } from './units';
 
 const dial = {
   aqua: '#91F5D0',
@@ -24,10 +24,7 @@ export function readoutStyle(value: string, space: number, maxSize: number, font
 }
 
 export function rangeText(expected: NonNullable<StoredStepCard['expected']>) {
-  const range = expected.tolerance === undefined
-    ? formatNumber(expected.value)
-    : `${formatNumber(expected.value - expected.tolerance)}–${formatNumber(expected.value + expected.tolerance)}`;
-  return `${range} ${unitLabel(expected.unit)}`;
+  return `${expectedRange(expected)} ${unitLabel(expected.unit)}`;
 }
 
 function CompactScale({ gauge }: { gauge: NonNullable<ReturnType<typeof readingGauge>> }) {

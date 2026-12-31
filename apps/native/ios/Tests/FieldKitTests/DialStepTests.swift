@@ -25,6 +25,21 @@ final class DialStepTests: XCTestCase {
         XCTAssertEqual(meterScale(range, "degC", 14)?.verdict, .outside)
     }
 
+    func testResistanceToleranceIncludesTheEndsWithoutWideningTheBand() throws {
+        func verdict(_ target: Double, _ tolerance: Double, _ input: String) throws -> MeterVerdict {
+            let expected: Record = ["value": target, "unit": "ohm", "tolerance": tolerance]
+            let reading = try XCTUnwrap(specs["ohm"]?.parse(input))
+            return try XCTUnwrap(meterScale(expected, "ohm", reading)?.verdict)
+        }
+        XCTAssertEqual(try verdict(9_000_000.01, 0.12, "9000000.13"), .within)
+        XCTAssertEqual(try verdict(9_000_000.01, 0.12, "9000000.13000001"), .outside)
+        XCTAssertEqual(try verdict(9_000_000.05, 0.01, "9000000,04"), .within)
+        XCTAssertEqual(try verdict(1e12, 0.01, "999999999999.99"), .within)
+        XCTAssertEqual(try verdict(1e12, 0.119999, "999999999999.88"), .outside)
+        XCTAssertEqual(try verdict(0.1, 0.000999999, "0.101"), .within)
+        XCTAssertEqual(try verdict(0.1, 0.000999998, "0.101"), .outside)
+    }
+
     func testReadoutShowsTheCorrectionForTheDigitsOnScreen() throws {
         let spec = try XCTUnwrap(specs["degF"])
         func issue(_ raw: String) -> MeterCorrection? {

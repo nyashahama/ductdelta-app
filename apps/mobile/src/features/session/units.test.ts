@@ -1,4 +1,4 @@
-import { adjustReading, checkReading, compareToExpected, compatibleUnits, expectedIn, formatNumber, gaugeMark, preferredUnit, parseReading, pressKey, readingGauge } from './units';
+import { adjustReading, checkReading, compareToExpected, compatibleUnits, expectedIn, expectedRange, formatNumber, gaugeMark, preferredUnit, parseReading, pressKey, readingGauge, readingInputText } from './units';
 
 describe('reading checks mirror internal/domain/reading.go', () => {
   it.each([
@@ -65,10 +65,29 @@ describe('expected value comparison', () => {
     expect(compareToExpected(26.1, 'VAC', expected)).toBe('above');
   });
 
+  it.each([
+    [9_000_000.01, 0.12, 9_000_000.13, 'within'],
+    [9_000_000.01, 0.12, 9_000_000.13000001, 'above'],
+    [9_000_000.05, 0.01, 9_000_000.04, 'within'],
+    [1e12, 0.01, 999_999_999_999.99, 'within'],
+    [1e12, 0.119999, 999_999_999_999.88, 'below'],
+    [0.1, 0.000999999, 0.101, 'within'],
+    [0.1, 0.000999998, 0.101, 'above'],
+  ] as const)('checks %s ± %s Ω against %s Ω', (value, tolerance, reading, status) => {
+    expect(compareToExpected(reading, 'ohm', { value, unit: 'ohm', tolerance })).toBe(status);
+  });
+
   it('says nothing without a tolerance or for another unit', () => {
     expect(compareToExpected(24, 'VAC', { value: 24, unit: 'VAC' })).toBeNull();
     expect(compareToExpected(24, 'VDC', expected)).toBeNull();
     expect(compareToExpected(24, 'VAC', null)).toBeNull();
+  });
+
+  it('withholds a verdict for an invalid comparison', () => {
+    expect(compareToExpected(NaN, 'VAC', expected)).toBeNull();
+    expect(compareToExpected(24, 'VAC', { ...expected, value: Infinity })).toBeNull();
+    expect(compareToExpected(24, 'VAC', { ...expected, tolerance: Infinity })).toBeNull();
+    expect(compareToExpected(24, 'VAC', { ...expected, tolerance: -1 })).toBeNull();
   });
 });
 
@@ -109,6 +128,32 @@ describe('reading pad keys', () => {
     expect(type(['1', '2', 'back'])).toBe('1');
     expect(type(['back'])).toBe('');
     expect(type(['x'])).toBe('');
+  });
+});
+
+describe('plain meter text', () => {
+  it.each([
+    '0', '-0', '0.000001', '0.0000001', '-0.00000001234567',
+    '0.00000000000001', '1.000000000001', '999999999999.99', '1000000000000',
+  ])('reopens %s without grouping, padding or scientific notation', (entered) => {
+    const value = Number(entered);
+    const text = readingInputText(value);
+    expect(text).toBe(entered);
+    expect(parseReading(text)).toBe(value);
+  });
+
+  it('preserves a signed tiny target in the label and the editable value', () => {
+    expect(formatNumber(-1e-12)).toBe('-0.000000000001');
+    expect(expectedRange({ value: -1e-12, tolerance: 1e-14, unit: 'VDC' }))
+      .toBe('-0.000000000001 ± 0.00000000000001');
+  });
+
+  it('uses the missing reading symbol for nonfinite values', () => {
+    for (const value of [NaN, Infinity, -Infinity]) {
+      expect(readingInputText(value)).toBe('—');
+      expect(parseReading(readingInputText(value))).toBeNull();
+      expect(adjustReading({ value, unit: 'VDC' }, 1)).toBeNull();
+    }
   });
 });
 
@@ -198,6 +243,30 @@ describe('the company display units', () => {
     expect(expectedIn(expected, 'VAC')).toBeNull();
     expect(expected).toEqual({ value: 68, unit: 'degF', tolerance: 9 });
     expect(expectedIn({ value: 1, tolerance: 0.1, unit: 'inWC' }, 'Pa')?.tolerance).toBeCloseTo(24.908891);
+  });
+
+  it('retains narrow tolerances without adding them to the target before conversion', () => {
+    const fahrenheit = { unit: 'degF' as const, value: 68, tolerance: 9e-16 };
+    expect(expectedIn(fahrenheit, 'degC')?.tolerance).toBe(9e-16 * 5 / 9);
+    const celsius = { unit: 'degC' as const, value: -40, tolerance: 1e-16 };
+    expect(expectedIn(celsius, 'degF')?.tolerance).toBe(1e-16 * 9 / 5);
+    const pressure = { unit: 'kPa' as const, value: 10_000, tolerance: 1e-13 };
+    expect(expectedIn(pressure, 'psig')?.tolerance).toBe(1e-13 / 6.894757293168);
+  });
+
+  it('distinguishes zero tolerance, no tolerance and a band narrower than the display increment', () => {
+    const reference = { value: 1e12, unit: 'ohm' as const };
+    expect(expectedRange(reference)).toBe('1000000000000');
+    expect(expectedRange({ ...reference, tolerance: 0 })).toBe('1000000000000 ± 0');
+    expect(expectedRange({ ...reference, tolerance: 0.00001 })).toBe('1000000000000 ± 0.00001');
+    const temperature = expectedIn({ value: 68, unit: 'degF', tolerance: 0.00018 }, 'degC');
+    expect(temperature && expectedRange(temperature)).toBe('20 ± 0.0001');
+  });
+
+  it('rounds decimal labels away from zero on either side of the scale', () => {
+    expect(formatNumber(-1.2345)).toBe('-1.235');
+    expect(formatNumber(0.5005)).toBe('0.501');
+    expect(formatNumber(-0.0005)).toBe('-0.001');
   });
 
   it('puts the dial and delta in meter units but applies the original server boundary', () => {

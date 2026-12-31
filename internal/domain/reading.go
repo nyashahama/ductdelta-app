@@ -1,6 +1,11 @@
 package domain
 
-import "math"
+import (
+	"math"
+	"math/big"
+	"strconv"
+	"strings"
+)
 
 // Unit is the unit in which a quantity was measured.
 type Unit string
@@ -189,6 +194,19 @@ func WithinExpected(reading Quantity, expected Expected) (*bool, error) {
 	if !finite(tolerance) || tolerance < 0 {
 		return nil, invalidField("expected.tolerance", "Tolerance must be finite and non-negative")
 	}
-	within := math.Abs(converted.Value-expected.Value) <= tolerance+1e-9
+	// Compare the decimals carried by the JSON numbers. Binary subtraction
+	// can put a reading exactly on the limit outside the band, or vice versa.
+	gap := new(big.Rat).Sub(readingDecimal(converted.Value), readingDecimal(expected.Value))
+	limit := new(big.Rat).Add(readingDecimal(tolerance), big.NewRat(1, 1_000_000_000))
+	within := gap.Abs(gap).Cmp(limit) <= 0
 	return &within, nil
+}
+
+// The caller only passes finite numbers. Fixed notation bounds the fraction
+// to 324 places even for the smallest nonzero float64.
+func readingDecimal(value float64) *big.Rat {
+	whole, fraction, _ := strings.Cut(strconv.FormatFloat(value, 'f', -1, 64), ".")
+	digits, _ := new(big.Int).SetString(whole+fraction, 10)
+	scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(len(fraction))), nil)
+	return new(big.Rat).SetFrac(digits, scale)
 }

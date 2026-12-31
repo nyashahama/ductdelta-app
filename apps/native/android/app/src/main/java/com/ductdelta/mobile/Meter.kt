@@ -120,6 +120,14 @@ data class MeterScale(
     }
 }
 
+// Binary subtraction can move a reading across either end of a narrow band.
+// Compare the same decimal values as the server, before display rounding.
+private fun outsideTolerance(reading: Double, target: Double, tolerance: Double): Boolean {
+    if (!reading.isFinite()) return true
+    val gap = (BigDecimal.valueOf(reading) - BigDecimal.valueOf(target)).abs()
+    return gap > BigDecimal.valueOf(tolerance) + BigDecimal("1e-9")
+}
+
 /** Compare on the original scale. An offset, unlike a temperature, has no zero-point shift. */
 fun meterScale(expected: Record, unit: String, reading: Double?): MeterScale? {
     val source = expected.str("unit")
@@ -142,7 +150,7 @@ fun meterScale(expected: Record, unit: String, reading: Double?): MeterScale? {
     val outside =
         measured != null &&
             originalTolerance != null &&
-            abs(measured - original) > originalTolerance + 1e-9
+            outsideTolerance(measured, original, originalTolerance)
     // A finite offset can still overflow when converted or expanded into a dial.
     return MeterScale(target, tolerance, reading, outside).takeIf {
         (it.maximum - it.minimum).isFinite() && reading?.isFinite() != false

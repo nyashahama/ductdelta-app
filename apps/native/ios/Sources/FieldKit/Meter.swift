@@ -128,6 +128,20 @@ struct MeterScale {
     }
 }
 
+// Binary subtraction can move a reading across either end of a narrow band.
+// Compare the same decimal values as the server, before display rounding.
+private func outsideTolerance(_ reading: Double, _ target: Double, _ tolerance: Double) -> Bool {
+    func decimal(_ value: Double) -> Decimal? {
+        Decimal(string: String(value), locale: Locale(identifier: "en_US_POSIX"))
+    }
+    guard let measured = decimal(reading), let expected = decimal(target), let limit = decimal(tolerance) else {
+        // Decimal has a smaller exponent range than Double.
+        return abs(reading - target) > tolerance + 1e-9
+    }
+    let allowance = Decimal(sign: .plus, exponent: -9, significand: 1)
+    return abs(measured - expected) > limit + allowance
+}
+
 /// Compare on the original scale. An offset, unlike a temperature, has no zero-point shift.
 func meterScale(_ expected: Record, _ unit: String, _ reading: Double?) -> MeterScale? {
     let source = expected.str("unit")
@@ -148,7 +162,7 @@ func meterScale(_ expected: Record, _ unit: String, _ reading: Double?) -> Meter
     }
     var outside = false
     if let reading, let measured = convertReading(reading, unit, source), let originalTolerance {
-        outside = abs(measured - original) > originalTolerance + 1e-9
+        outside = outsideTolerance(measured, original, originalTolerance)
     }
     let scale = MeterScale(target: target, tolerance: tolerance, reading: reading, outside: outside)
     // A finite offset can still overflow when converted or expanded into a dial.
