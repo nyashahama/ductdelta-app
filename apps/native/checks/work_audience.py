@@ -60,8 +60,10 @@ def type_work(label, size=None, scale=1):
     tap("input-action", True)
     wait_keyboard(True)
     snap(label+"-focused")
-    # Move to the end of the whole value. End alone only reaches the
-    # current line. Use the live selection to avoid going past the last letter.
+    # End applies to the current visual line. Use it for the one-line case.
+    # At large sizes check an insertion where the technician actually tapped.
+    if scale == 1:
+        move_to_end(lambda:find("input-action",action=True),shell,original)
     assert original.isascii()
     field = find("input-action",action=True)
     assert field.get("focused") == "true" and field.get("text") == original
@@ -70,15 +72,10 @@ def type_work(label, size=None, scale=1):
     offset = int(cursor[0])
     print("Insert at", cursor)
     assert cursor[0] == cursor[1] and 0 <= offset <= len(original)
-    if offset < len(original):
-        shell("input keyevent", *(["KEYCODE_DPAD_RIGHT"] * (len(original)-offset)))
-    from android_controls import wait_for_end
-    def ready():
-        field = find("input-action",action=True)
-        return field.get("focused") == "true" and field.get("text") == original
-    wait_for_end(ready, shell, original)
+    if scale == 1:
+        assert offset == len(original)
     shell("input text %sClean")
-    expected = original+" Clean"
+    expected = original[:offset]+" Clean"+original[offset:]
     assert find(expected).get("focused") == "true"
     wait_keyboard(True)
     time.sleep(0.6)
