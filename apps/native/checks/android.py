@@ -579,7 +579,18 @@ def enlarged_meter(status):
             tap("°C")
             tap("°F")
             find(fahrenheit)
-        return keys, small
+        # With a 24 dp status bar, remove another 6 dp to match the
+        # 490 dp left by a taller bar and three-button navigation.
+        # Exercise both sides of the transition to larger range labels.
+        shell("wm size 640x1124")
+        short = []
+        for setting in ("1.0", "1.15", "1.2"):
+            shell("settings put system font_scale", setting)
+            time.sleep(2)
+            nodes = find(fahrenheit, snapshot=True)
+            assert any(n.get("text") == "54" for n in nodes)
+            short.append(check_meter_targets(nodes, status))
+        return keys, small, short
     finally:
         if scale == "null":
             shell("settings delete system font_scale")
