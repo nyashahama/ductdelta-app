@@ -1,23 +1,23 @@
 package com.ductdelta.inspect;
 
-import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
-import android.content.Context;
 import android.graphics.Rect;
 import android.os.Bundle;
-import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.ArrayDeque;
 
-/** Probe only the follow-up link in a synthetic Android visit. */
+/** Exercise accessibility focus and Show on screen on the independent test APK. */
 public final class Scroll extends Instrumentation {
     private static final String PHONE = "com.ductdelta.mobile.nativepreview";
-    private static final String LABEL = "Plan a follow-up";
+    private Rect target;
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        String[] raw = args.getString("target", "").split(",");
+        if (raw.length == 4) target = new Rect(Integer.parseInt(raw[0]), Integer.parseInt(raw[1]),
+                Integer.parseInt(raw[2]), Integer.parseInt(raw[3]));
         start();
     }
 
@@ -25,23 +25,14 @@ public final class Scroll extends Instrumentation {
         Bundle out = new Bundle();
         try {
             UiAutomation service = getUiAutomation();
-            AccessibilityServiceInfo info = service.getServiceInfo();
-            AccessibilityManager manager = (AccessibilityManager) getContext()
-                    .getSystemService(Context.ACCESSIBILITY_SERVICE);
-            int saved = info.flags;
-            try {
-                info.flags |= AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE;
-                service.setServiceInfo(info);
-                for (int i = 0; i < 15 && !manager.isTouchExplorationEnabled(); i++) {
-                    Thread.sleep(100);
-                }
-                service.waitForIdle(200, 5000);
-                out.putString("touch", Boolean.toString(manager.isTouchExplorationEnabled()));
-                out.putString("capabilities", Integer.toString(info.getCapabilities()));
-                out.putString("state", reveal(service, out));
-            } finally {
-                info.flags = saved;
-                service.setServiceInfo(info);
+            service.waitForIdle(200, 5000);
+            AccessibilityNodeInfo page = service.getRootInActiveWindow();
+            if (page == null || !PHONE.contentEquals(page.getPackageName())) {
+                out.putString("state", "wrong-window");
+            } else if (target == null || target.isEmpty()) {
+                out.putString("state", "empty");
+            } else {
+                out.putString("state", reveal(service, page, out));
             }
             finish(Activity.RESULT_OK, out);
         } catch (Exception e) {
@@ -50,54 +41,52 @@ public final class Scroll extends Instrumentation {
         }
     }
 
-    private String reveal(UiAutomation service, Bundle out) throws Exception {
-        AccessibilityNodeInfo root = service.getRootInActiveWindow();
-        if (root == null || !PHONE.contentEquals(root.getPackageName())) return "wrong-window";
-        AccessibilityNodeInfo row = null;
+    private String reveal(UiAutomation service, AccessibilityNodeInfo root, Bundle out) throws Exception {
+        Rect frame = new Rect();
+        AccessibilityNodeInfo selected = null;
+        double best = 0;
         ArrayDeque<AccessibilityNodeInfo> nodes = new ArrayDeque<>();
         nodes.add(root);
         while (!nodes.isEmpty()) {
-            AccessibilityNodeInfo node = nodes.removeFirst();
-            if (!PHONE.contentEquals(node.getPackageName())) continue;
-            if (LABEL.contentEquals(String.valueOf(node.getText())) ||
-                    LABEL.contentEquals(String.valueOf(node.getContentDescription()))) {
-                row = node;
-                while (row != null && !row.isClickable()) row = row.getParent();
-                break;
+            AccessibilityNodeInfo current = nodes.removeFirst();
+            if (!PHONE.contentEquals(current.getPackageName())) continue;
+            if (current.isEnabled() && (current.isClickable() || current.isLongClickable())) {
+                current.getBoundsInScreen(frame);
+                Rect part = new Rect(frame);
+                if (part.intersect(target)) {
+                    double coverage = (double)part.height() * part.width() / target.height() / target.width();
+                    double similarity = (double)part.height() * part.width() / frame.height() / frame.width();
+                    double score = coverage + similarity;
+                    if (coverage >= 0.9 && score > best) {
+                        selected = current;
+                        best = score;
+                    }
+                }
             }
-            for (int i = 0; i < node.getChildCount(); i++) {
-                AccessibilityNodeInfo child = node.getChild(i);
+            for (int i = 0; i < current.getChildCount(); i++) {
+                AccessibilityNodeInfo child = current.getChild(i);
                 if (child != null) nodes.add(child);
             }
         }
-        if (row == null || !row.isEnabled() || !PHONE.contentEquals(row.getPackageName())) {
-            return "missing";
-        }
-        Rect frame = new Rect();
-        row.getBoundsInScreen(frame);
+        if (selected == null) return "no-target";
+        selected.getBoundsInScreen(frame);
         out.putString("before", frame.flattenToString());
-        boolean focused = row.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS);
-        out.putString("focus", Boolean.toString(focused));
-        Thread.sleep(750);
-        service.waitForIdle(150, 4000);
-        if (!row.refresh()) return "stale";
-        out.putString("ownsFocus", Boolean.toString(row.isAccessibilityFocused()));
-        row.getBoundsInScreen(frame);
-        out.putString("after", frame.flattenToString());
         int show = AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId();
         boolean offered = false;
-        for (AccessibilityNodeInfo.AccessibilityAction action : row.getActionList()) {
+        for (AccessibilityNodeInfo.AccessibilityAction action : selected.getActionList()) {
             if (action.getId() == show) offered = true;
         }
-        out.putString("show", Boolean.toString(offered));
-        if (offered) {
-            out.putString("revealed", Boolean.toString(row.performAction(show)));
-            Thread.sleep(700);
-            service.waitForIdle(150, 4000);
-            if (!row.refresh()) return "stale";
-            row.getBoundsInScreen(frame);
-            out.putString("afterShow",frame.flattenToString());
+        boolean focused = selected.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS);
+        out.putString("focused", Boolean.toString(focused));
+        boolean revealed = offered && selected.performAction(show);
+        Thread.sleep(850);
+        service.waitForIdle(150, 4000);
+        if (selected.refresh()) {
+            selected.getBoundsInScreen(frame);
+            out.putString("after", frame.flattenToString());
         }
-        return row.performAction(AccessibilityNodeInfo.ACTION_CLICK) ? "opened" : "declined";
+        if (focused) selected.performAction(AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS);
+        if (!offered) return "not-offered";
+        return revealed ? "shown" : "declined";
     }
 }
