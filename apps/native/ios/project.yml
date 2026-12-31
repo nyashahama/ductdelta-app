@@ -18,9 +18,9 @@ targets:
       - Sources/FieldKit
       - ../shared/units.json
       - ../shared/data-use.txt
-      - ../../mobile/assets/studio.png
-      - ../../mobile/assets/icon.png
-      - ../../mobile/assets/fonts
+      - ../shared/assets/studio.png
+      - ../shared/assets/icon.png
+      - ../shared/assets/fonts
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1"

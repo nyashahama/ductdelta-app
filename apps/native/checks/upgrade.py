@@ -1,7 +1,6 @@
 """Seed the Debug preview sandbox with synthetic Expo upgrade data."""
 import json
 import pathlib
-import re
 import sqlite3
 import subprocess
 import tempfile
@@ -20,7 +19,6 @@ def photo_body(key):
                 payload=dict(v=1, key=key, caption="Service panel before inspection"))
 
 
-old = pathlib.Path(__file__).resolve().parents[2] / "mobile/src/offline/migrations.ts"
 primary = "#http%3A%2F%2F127.0.0.1%3A8787#tech"
 other_user = "#http%3A%2F%2F127.0.0.1%3A8787#another"
 other_server = "#https%3A%2F%2Ffield.example.test#tech"
@@ -59,12 +57,8 @@ def add_duplicate(db):
 
 
 def seed(path):
-    migrations = re.findall(r"^\s*\x60(.*?)\x60,", old.read_text(), re.MULTILINE | re.DOTALL)
-    assert len(migrations) == 5, "Review the native upgrade for a new on-device schema"
     with sqlite3.connect(path) as db:
-        for version, script in enumerate(migrations, start=1):
-            db.executescript(script)
-            db.execute(f"PRAGMA user_version={version}")
+        db.executescript(pathlib.Path(__file__).with_name("legacy.sql").read_text())
         for owner in (primary, other_user, other_server):
             job = str(uuid.uuid4())
             fault = "Earlier compressor note" if owner == primary else "Private unrelated note"

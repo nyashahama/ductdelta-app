@@ -81,18 +81,18 @@ dependencies {
 // Package the same Studio art and typefaces as the web client.
 val brandDirectory = layout.buildDirectory.dir("generated/brand").get().asFile
 val brand = tasks.register<Sync>("prepareBrand") {
-    from("../../../mobile/assets") {
+    from("../../shared/assets") {
         include("studio.png", "icon.png","android-icon-background.png","android-icon-foreground.png")
         rename { it.replace("-", "_") }
         rename("icon.png", "launcher.png")
         into("drawable-nodpi")
     }
-    from("../../../mobile/assets/fonts") {
+    from("../../shared/assets/fonts") {
         include("*.ttf")
         rename { it.lowercase().replace("-", "_") }
         into("font")
     }
-    from("../../../mobile/assets/fonts/LICENSE.txt") {
+    from("../../shared/assets/fonts/LICENSE.txt") {
         rename { "geist_license.txt" }
         into("raw")
     }

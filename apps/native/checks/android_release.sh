@@ -42,7 +42,7 @@ if not aapt:
 outputs = Path("app/build/outputs")
 apk = outputs / "apk/release/app-release-unsigned.apk"
 bundle = outputs / "bundle/release/app-release.aab"
-license_text = Path("../../mobile/assets/fonts/LICENSE.txt").read_bytes()
+license_text = Path("../shared/assets/fonts/LICENSE.txt").read_bytes()
 number = os.environ["DUCTDELTA_BUILD_NUMBER"]
 origin = sys.argv[1].encode() + b"\0"
 

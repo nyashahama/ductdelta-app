@@ -83,53 +83,6 @@ builds to check the merged manifests and network destinations.
   cross-app tracking or third-party analytics. Recheck if the deployment
   adds other processing, diagnostics, analytics or retained search terms.
 
-## Build and server for the earlier Expo app
-
-1. Release the matching API first. In particular the phone uses the detailed
-   jobs list and search, in-progress jobs first on Day, history by completion
-   date, site addresses and revisions, unit lookup by make and serial, manual
-   model IDs on downloads and search results, offline part references,
-   scoped nameplate and visit photo previews, missing upload receipts, history access
-   flags, the ended diagnosis index, original unit labels and end receipts,
-   voice symptom preview, equipment checks at start and close, and
-   the expected result and proposal checks during replay. Check the same
-   server for manual ownership, lead requests, visit follow-ups, reviewed
-   evidence and explicit service results. Keep supporting the prior
-   app while its users update. See [08 Interfaces](../design/08-interfaces.md).
-2. Use `com.ductdelta.mobile` for both the Android package and iOS bundle.
-   The EAS `production` profile reads the production environment. Supply
-   `EXPO_PUBLIC_API_URL` at build time as an HTTPS origin without a path,
-   credentials or query. Keep the same origin for updates. Work waiting
-   on a phone stays tied to the server that recorded it. Before changing
-   the address, sync outstanding work on the original build. For the first
-   upgrade from a version that did not record its address, preserve the
-   existing address. The app adds `/v1`. Public build variables ship in
-   the app. Remove `EXPO_PUBLIC_PREVIEW_EMAIL`. Set `EXPO_PUBLIC_UPDATE_URL`
-   when there is an HTTPS store link for this build. Without a link the
-   update screen directs users to their app store.
-3. From `apps/mobile`, with the intended origin exported, run
-   `DUCTDELTA_RELEASE=1 pnpm exec expo config --type public` and
-   `pnpm exec expo install --check`. Check the app ID, version and permission
-   descriptions. Inspect the final merged Android manifest and iOS permissions.
-   Check for camera and microphone access. Use `aapt dump badging` on
-   the release APK. Camera, autofocus, microphone and Wi-Fi must be
-   optional. Test typing, choosing a saved photo and syncing over mobile
-   data with capture unavailable. Verify that the app does not ask for
-   location, biometric access or broad device storage. Native libraries
-   can add permissions during packaging. Use an in-place upgrade to keep local data.
-4. From the repository root, run `just check`, `just mobile-check` and
-   `just mobile-e2e`. The [CI job](../.github/workflows/ci.yml) lists the
-   PostgreSQL 18, pgvector, Playwright, Pillow, Chromium and axe requirements.
-   Set `MOBILE_E2E_SHOTS` to a private temporary directory. Repeat at
-   `MOBILE_E2E_WIDTH=320 MOBILE_E2E_HEIGHT=568` for the compact layout.
-   The exported web app uses its own origin. This test has a scripted model,
-   fake camera, local code inbox and in-memory object store.
-5. In the phone browser, save a new job with a site and issue. Reload
-   immediately, then repeat while reconnecting. Delay the new document
-   by 170 ms on the test service. Confirm the site survives on the phone,
-   the server has one copy of the job and no sync starts in the departing
-   page after navigation begins. Check the browser error log.
-
 ## Office and field handoff
 
 Run the [file exchange](field-pilot.md) with two phones and an office

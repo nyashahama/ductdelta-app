@@ -41,7 +41,7 @@ for key, value in expected.items():
 fonts = ["Geist-Regular.ttf", "Geist-Medium.ttf", "Geist-SemiBold.ttf", "GeistMono-Medium.ttf"]
 if sorted(info.get("UIAppFonts", [])) != sorted(fonts):
     sys.exit(f"{app} unexpected UIAppFonts: {info.get('UIAppFonts')!r}")
-assets = Path("../../mobile/assets/fonts")
+assets = Path("../shared/assets/fonts")
 for name in fonts + ["LICENSE.txt"]:
     if not (app / name).is_file() or (app / name).read_bytes() != (assets / name).read_bytes():
         sys.exit(f"{app} missing or mismatched {name}")

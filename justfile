@@ -85,19 +85,6 @@ rollout-drill $previous $candidate="ductdelta-backend:local":
 fmt:
     gofmt -w .
 
-# Start the Expo dev server.
-mobile:
-    cd apps/mobile && pnpm start
-
-# The required checks for mobile changes.
-mobile-check:
-    cd apps/mobile && pnpm install --frozen-lockfile && pnpm typecheck && pnpm lint && pnpm test
-
-# Drive a field day through the mobile web build with Chromium, Playwright, Pillow and AXE_CORE_JS.
-mobile-e2e:
-    cd apps/mobile && pnpm exec expo export --platform web --output-dir dist
-    MOBILE_WEB_DIST="$PWD/apps/mobile/dist" DUCTDELTA_REQUIRE_POSTGRES=1 go test -tags browser ./cmd/server -run '^Test(MobileFieldFlow|FieldToOfficeFlow)$' -count=1 -v -timeout 18m
-
 # Run native Python, Swift and Android tests, build the debug APK and run Android lint.
 native-check:
     python3 -m unittest discover -s apps/native/checks

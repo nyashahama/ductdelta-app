@@ -19,7 +19,7 @@ class PackagingTests(unittest.TestCase):
         self.assertIn('      TARGETED_DEVICE_FAMILY: "1"', tests.split("\nschemes:", 1)[0])
 
     def test_android_packages_geist_license(self):
-        license_path = "../../../mobile/assets/fonts/LICENSE.txt"
+        license_path = "../../shared/assets/fonts/LICENSE.txt"
         license_text = (NATIVE / "android/app" / license_path).read_text()
         self.assertIn("SIL OPEN FONT LICENSE", license_text)
         copy = ANDROID.split(f'from("{license_path}") {{', 1)
