@@ -60,14 +60,19 @@ def type_work(label, size=None, scale=1):
     tap("input-action", True)
     wait_keyboard(True)
     snap(label+"-focused")
-    # End by itself can stop at a soft wrap. Move to the end of the whole field.
-    def send(command):
-        if command == "input keyevent KEYCODE_MOVE_END":
-            return shell("input keycombination -t 100 KEYCODE_CTRL_LEFT KEYCODE_MOVE_END")
-        return shell(command)
-    move_to_end(lambda: find("input-action", action=True), send, original)
+    # Use the user's tap. End moves only to the line wrap and Ctrl+End can
+    # leave selection unchanged on this IME. The sample here is all ASCII.
+    assert original.isascii()
+    field = find("input-action",action=True)
+    assert field.get("focused") == "true" and field.get("text") == original
+    state = shell("dumpsys input_method")
+    cursor, = set(re.findall(r"\bmCursorSelStart=(-?\d+)\s+mCursorSelEnd=(-?\d+)\b", state))
+    offset = int(cursor[0])
+    print("Insert at", cursor)
+    assert cursor[0] == cursor[1] and 0 <= offset <= len(original)
     shell("input text %sClean")
-    assert find(original+" Clean").get("focused") == "true"
+    expected = original[:offset]+" Clean"+original[offset:]
+    assert find(expected).get("focused") == "true"
     wait_keyboard(True)
     time.sleep(0.6)
     snap(label+"-typing")
