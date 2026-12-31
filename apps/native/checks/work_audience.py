@@ -60,8 +60,8 @@ def type_work(label, size=None, scale=1):
     tap("input-action", True)
     wait_keyboard(True)
     snap(label+"-focused")
-    # Use the user's tap. End moves only to the line wrap and Ctrl+End can
-    # leave selection unchanged on this IME. The sample here is all ASCII.
+    # Move to the end of the whole value. End alone only reaches the
+    # current line. Use the live selection to avoid going past the last letter.
     assert original.isascii()
     field = find("input-action",action=True)
     assert field.get("focused") == "true" and field.get("text") == original
@@ -70,8 +70,15 @@ def type_work(label, size=None, scale=1):
     offset = int(cursor[0])
     print("Insert at", cursor)
     assert cursor[0] == cursor[1] and 0 <= offset <= len(original)
+    if offset < len(original):
+        shell("input keyevent", *(["KEYCODE_DPAD_RIGHT"] * (len(original)-offset)))
+    from android_controls import wait_for_end
+    def ready():
+        field = find("input-action",action=True)
+        return field.get("focused") == "true" and field.get("text") == original
+    wait_for_end(ready, shell, original)
     shell("input text %sClean")
-    expected = original[:offset]+" Clean"+original[offset:]
+    expected = original+" Clean"
     assert find(expected).get("focused") == "true"
     wait_keyboard(True)
     time.sleep(0.6)
@@ -109,9 +116,13 @@ def type_work(label, size=None, scale=1):
 
 try:
     adb("reverse","tcp:8787","tcp:8787")
-    for width in (316,317,318,339,343,352):
+    type_work("01-normal")
+    type_work("02-small","640x1136")
+    type_work("03-large","640x1136",1.5)
+    assert "PATCH /v1/fix-records" not in Path("fixture.log").read_text()
+    for width in (280,316,317,318,320,339,343,352,360):
         type_work(f"{width}-edge",f"{width*2}x1136",2)
-    assert Path("fixture.log").read_text().count("PATCH /v1/fix-records") == 6
+    assert Path("fixture.log").read_text().count("PATCH /v1/fix-records") == 9
 except Exception:
     snap("failed-work")
     raise
