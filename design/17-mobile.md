@@ -350,6 +350,17 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   the reminder about private notes. Where the full label would wrap,
   show “Customer update” and keep the full field name for assistive
   technology. Keep the name “Work performed” in report summaries.
+- When editing a visit or repair on iPhone, show the label and the whole
+  focused field above Done or Save, including its bottom border. Allow for
+  the suggestion bar. Measure wrapped labels at the selected text size
+  before choosing how many lines to show. A short field can scroll within
+  its border. Include the correction when one appears. If the group
+  cannot fit, let the technician scroll. Stop centering as soon as they drag.
+  Align Done with the trailing edge of the form at every text size.
+  Keep the margin tappable so the keyboard can still be dismissed there.
+  Use “Report” when the repair or edit heading would need a second line.
+  Keep the full title for VoiceOver. Let warning text grow to the selected
+  size while limiting the decorative triangle to XXXL.
 - Keep Cancel and Save edits the same height. Leave 8 pt between the
   targets on iPhone and 8 dp on Android. Stack the actions at accessibility
   text sizes on iPhone or when the two labels cannot fit side by side on
