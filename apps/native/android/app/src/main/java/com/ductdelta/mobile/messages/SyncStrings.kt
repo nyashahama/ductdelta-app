@@ -7,6 +7,8 @@ object SyncStrings {
     const val drafts = "Drafts"
     const val recordings = "Saved recordings"
     const val sent = "All changes sent"
+    const val noneWaiting = "No changes waiting"
+    const val onlyHere = "Only on this phone"
     const val offline = "Offline · Changes are saved on this phone."
     const val now = "Sync now"
     const val awaiting = "Awaiting confirmation"
@@ -83,6 +85,8 @@ object SyncStrings {
     fun attachments(count: Int) = if (count == 1) "1 attachment" else "$count attachments"
 
     fun issues(count: Int) = if (count == 1) "1 needs attention" else "$count need attention"
+
+    fun toReview(count: Int) = "$count to review"
 
     fun waitingCount(count: Int) = "$count waiting"
 

@@ -169,7 +169,9 @@ private fun FieldModel.SyncStatus() {
                 when {
                     problem -> Icons.Default.Warning
                     waiting -> Icons.Default.Refresh
-                    else -> Icons.Default.CheckCircle
+                    counts.drafts > 0 -> Icons.Default.Edit
+                    counts.allSent -> Icons.Default.CheckCircle
+                    else -> Icons.Default.Refresh
                 },
                 null,
                 tint = if (problem) Red else OnSecondary,
@@ -180,7 +182,7 @@ private fun FieldModel.SyncStatus() {
                     if (problem) Red else OnSecondary,
                 )
                 Copy(counts.status(workspace.offline), if (problem) Red else Ink, 16, true)
-                if (counts.drafts > 0) Copy(joined(SyncStrings.draftsCount(counts.drafts), NewJobStrings.draftsLocal), Muted, 15)
+                if (counts.drafts > 0) Copy(counts.draftDetail, Muted, 15)
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Ink)
         }
@@ -375,18 +377,10 @@ fun FieldModel.Profile() {
         Page.SYNC -> {
             val labels = workspace.queueLabels(zone)
             PreviousWork()
-            val failed = changes.count { it.has("error") }
-            if (workspace.earlierClear || changes.isNotEmpty())
-                Heading(
-                    if (failed > 0) SyncStrings.issues(failed)
-                    else if (workspace.waitingOnSpeech) SyncStrings.recordings
-                    else if (changes.isEmpty()) SyncStrings.sent
-                    else SyncStrings.waitingCount(changes.size)
-                )
+            val counts = workspace.counts
+            counts.heading(workspace.offline, workspace.waitingOnSpeech)?.let { Heading(it) }
             if (drafts.isNotEmpty())
-                Link(Page.DRAFTS.title, Icons.Default.Edit, drafts.size.toString()) {
-                    go(Page.DRAFTS)
-                }
+                Link(Page.DRAFTS.title, Icons.Default.Edit, counts.draftDetail) { go(Page.DRAFTS) }
             Copy(
                 if (workspace.offline) SyncStrings.offline
                 else SyncStrings.connected(company.str("name"))
@@ -394,7 +388,7 @@ fun FieldModel.Profile() {
             if (workspace.lastSync.isNotEmpty())
                 Copy(SyncStrings.sentAt(format(workspace.lastSync)), Muted, 15)
             if (retrySeconds > 0) Alert(SyncStrings.retryAfter(retrySeconds))
-            if (workspace.counts.waiting > 0)
+            if (counts.waiting > 0)
                 Action(SyncStrings.now, icon = Icons.Default.Refresh, enabled = retrySeconds == 0) {
                     perform {
                         workspace.retrySpeech()

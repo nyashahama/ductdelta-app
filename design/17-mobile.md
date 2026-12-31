@@ -129,6 +129,10 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   changing the API body. An interrupted send stays unconfirmed after
   restart or upgrade. An explicit dependency hold returns to Waiting to
   send. Only show Sync now while work remains to send or confirm.
+  In Profile and Sync, reserve All changes sent for a connected phone
+  with a recorded send, no queued changes or drafts and earlier work
+  accounted for. Label drafts Only on this phone. With a draft and an
+  empty queue, keep No changes waiting in Sync across reconnection.
   Match a queued visit to just one current job before showing its site
   and serial. Use saved company time and the original queue order to
   distinguish entries. Keep voice answers separate from voice notes.
@@ -417,6 +421,12 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   keep the full 60 dp Save reading button and all twelve 64 dp keys
   visible together for an ordinary reading at 320 × 568 and 360 × 640 dp.
   Bring back the full readout and spacing before the separate toolbar.
+  At standard text size, keep the number keys in place when the connection
+  drops or changes start waiting. Use the meter toolbar for the Sync button.
+  Where Android shows Back inside the display, put Sync next to the scale
+  so the reading keeps its full width. Show the network state and pending
+  count, keep a 48 pt or dp touch target and read the full status aloud.
+  Opening Sync and returning must preserve the reading and its unit.
   When the value cannot be saved,
   show the correction beside the reading as well as above Save reading.
   Use light red (#FFACA8) on the navy meter and keep the keys in place.

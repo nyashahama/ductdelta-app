@@ -439,6 +439,45 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
     }
 
+    private func offlineMeter(keyY: CGFloat) throws {
+        let host = URL(string: "http://127.0.0.1:8787/__field/")!
+        let down = try Data(contentsOf: host.appendingPathComponent("disconnect"))
+        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: down), ["connected": false])
+        tap("Back")
+        tap("Enter reading")
+        let banner = app.buttons["Offline · Viewing saved work"].firstMatch
+        XCTAssertTrue(banner.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["54 °F"].firstMatch.waitForExistence(timeout: 10))
+        // Inspect before using a helper that can scroll to a clipped button.
+        let save = app.buttons["Save reading"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        XCTAssertTrue(save.isEnabled && save.isHittable)
+        XCTAssertLessThanOrEqual(save.frame.maxY, app.frame.maxY - 4)
+        XCTAssertEqual(app.buttons["4"].firstMatch.frame.midY, keyY, accuracy: 1)
+        XCTAssertTrue(banner.isHittable)
+        XCTAssertGreaterThanOrEqual(banner.frame.height, minimumTouchExtent)
+        capture("113-offline-meter")
+        banner.tap()
+        let offline = app.staticTexts["Offline · Changes are saved on this phone."].firstMatch
+        func checkLocalDraft(_ captureName: String) {
+            XCTAssertTrue(app.staticTexts["No changes waiting"].exists)
+            XCTAssertEqual(app.buttons["Saved drafts"].firstMatch.value as? String, "1 draft · Only on this phone")
+            XCTAssertFalse(app.staticTexts["All changes sent"].exists)
+            XCTAssertFalse(app.buttons["Sync now"].exists)
+            capture(captureName)
+        }
+        XCTAssertTrue(offline.waitForExistence(timeout: 15))
+        checkLocalDraft("116-local-reading")
+        let up = try Data(contentsOf: host.appendingPathComponent("reconnect"))
+        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: up), ["connected": true])
+        tap("Refresh")
+        let connected = app.staticTexts["Connected to Brightline Mechanical"].firstMatch
+        XCTAssertTrue(connected.waitForExistence(timeout: 15))
+        checkLocalDraft("117-connected-draft")
+        tap("Back")
+        XCTAssertTrue(app.staticTexts["54 °F"].firstMatch.waitForExistence(timeout: 10))
+    }
+
     private func lostNoteReceipt() throws {
         // Simulate a lost acknowledgement and an offline cold start.
         tap("Note")
@@ -893,8 +932,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertFalse(limits.exists)
         XCTAssertEqual(key.frame.midY, keyY, accuracy: 1)
         capture("05-reading")
-        tap("Back")
-        tap("Enter reading")
+        try offlineMeter(keyY: keyY)
         tap("Save reading")
         XCTAssertTrue(app.staticTexts["Is the fan running?"].waitForExistence(timeout: 30))
         capture("06-next-step")
