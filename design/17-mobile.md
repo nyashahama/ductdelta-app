@@ -301,6 +301,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   the reminder about private notes. Where the full label would wrap,
   show “Customer update” and keep the full field name for assistive
   technology. Keep the name “Work performed” in report summaries.
+- Keep Cancel and Save edits the same height. Leave 8 pt between the
+  targets on iPhone and 8 dp on Android. Stack the actions at accessibility
+  text sizes on iPhone or when the two labels cannot fit side by side on
+  Android. Keep the countdown readable when the server asks the phone
+  to wait.
 - Submitting a manuals search dismisses the keyboard, including after clearing and
   retyping a query on Android 8. Move focus to the results heading after
   an explicit search. Leave focus in the field while typing for local matches.

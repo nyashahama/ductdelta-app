@@ -600,6 +600,11 @@ final class FieldUITests: XCTestCase {
             XCTAssertTrue(discard.waitForExistence(timeout: 10))
             discard.buttons["Keep editing"].tap()
             XCTAssertTrue(save.isHittable)
+            let cancel = app.buttons["Cancel"].firstMatch
+            XCTAssertTrue(cancel.isHittable)
+            XCTAssertEqual(cancel.frame.height, save.frame.height, accuracy: 1)
+            let gap = max(save.frame.minX - cancel.frame.maxX, save.frame.minY - cancel.frame.maxY)
+            XCTAssertGreaterThanOrEqual(gap, 7.5)
             capture("46-report-actions")
         }
         // The second edit opens the confirmation while the field is focused.

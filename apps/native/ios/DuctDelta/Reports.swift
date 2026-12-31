@@ -173,10 +173,15 @@ extension FieldScreen {
             let confirmation =
                 choice == .close
                 ? m.repairPrompt.confirmation : ReportStrings.checkBeforeSending
+            let showCancel = focus == nil && (choice == .save || choice == .waiting)
+            // Preserve the open confirmation as the keyboard dismisses.
+            let controls =
+                showCancel && textSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
             Divider()
-            HStack(spacing: 8) {
-                if focus == nil && (choice == .save || choice == .waiting) {
-                    action(CommonStrings.cancel, primary: false) { m.back() }
+            controls {
+                if showCancel {
+                    action(CommonStrings.cancel, primary: false) { m.back() }.controlSize(.large)
                 }
                 if choice == .done && focus == nil {
                     action(CommonStrings.done) { m.leaveEditor() }

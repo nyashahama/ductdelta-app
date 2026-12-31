@@ -64,6 +64,7 @@ func toolbarIcon(_ name: String) -> some View {
 
 private struct ActionButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.controlSize) private var size
     let primary: Bool
     let danger: Bool
     let compact: Bool
@@ -72,6 +73,7 @@ private struct ActionButtonStyle: ButtonStyle {
         let foreground: Color = primary || danger ? .white : .onSecondary
         let fill: Color = danger ? .danger : primary ? .cobalt : .sky
         return configuration.label
+            .frame(minHeight: size == .large ? 60 : nil)
             .frame(maxWidth: .infinity, minHeight: compact ? 48 : primary || danger ? 60 : 50)
             .foregroundStyle(enabled ? foreground : .muted)
             .background(enabled ? fill : .sunken, in: RoundedRectangle(cornerRadius: 16))
