@@ -15,7 +15,7 @@ jobs:
             artifact: ios-compact-screens
     runs-on: ${{ matrix.runner }}
     concurrency:
-      group: native-ios-audience-fit-${{ matrix.device }}-${{ github.ref }}
+      group: native-ios-note-control-${{ matrix.device }}-${{ github.ref }}
       cancel-in-progress: false
     timeout-minutes: 75
     steps:

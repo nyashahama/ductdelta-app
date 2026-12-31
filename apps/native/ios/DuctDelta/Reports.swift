@@ -115,9 +115,7 @@ extension FieldScreen {
             }
             reportSection("01", ReportStrings.repairWork)
             input("root_cause", ReportStrings.cause, ReportStrings.causeHint, lines: 2)
-            input(
-                "action", ReportStrings.workEntry, ReportStrings.workHint, lines: 3,
-                shortLabel: PlanStrings.customerUpdate)
+            input("action", ReportStrings.work, ReportStrings.workHint, lines: 3)
             copy(
                 ReportStrings.workWarning, .muted,
                 15)
