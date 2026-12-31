@@ -794,7 +794,10 @@ src/app/
     stop action and Cancel into view together. Keep the button still
     during a hold. Never scroll on each timer tick.
     At the limit, show both the matching action and Discard before
-    sending anything. Leaving the step, backgrounding the app or an
+    sending anything. If review or a permission warning replaces Record
+    during a hold, releasing must leave that choice intact. After Discard
+    or Continue without voice, respond to the next tap on Record.
+    Leaving the step, backgrounding the app or an
     interruption stops recording without sending. When the app loses
     focus during a recording or the microphone stops, tell the technician
     beside the record button that no audio was sent. Offer another take
