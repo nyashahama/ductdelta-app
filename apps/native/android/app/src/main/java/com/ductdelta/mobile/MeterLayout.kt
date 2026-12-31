@@ -18,24 +18,47 @@ internal class MeterLayout(height: Float, fontScale: Float, width: Float = 0f) {
 
     // Restore the full readout before opening up the gaps. The separate
     // 56 dp toolbar is the last thing to return, once Save still fits.
-    // With a wrapping title and enlarged labels, the full linear display
-    // grows from 168 to 216 dp. Reserve that space at both transitions.
-    private val enlarged = fontScale > 1.2f
-    private val extra = if (enlarged) 48f else 0f
-    val shortDisplay = height < 565f + extra
+    // At 115% a two-line title and the two range labels need another
+    // 12 dp. Above that preset the full readout grows from 168 to 216 dp.
+    // Never change the label layout without reserving the same space.
+    private val enlarged = fontScale > 1.15f
+    private val extra =
+        when {
+            enlarged -> 48
+            fontScale > 1f -> 12
+            else -> 0
+        }
+    val shortDisplay = height < (if (enlarged) 613 else 565)
+    val shortRange = shortDisplay && !enlarged
     val inlineBack = height < 660f + extra
-    private val narrowGaps = height < 600f || (inlineBack && enlarged)
-    val compact = height < 725f || enlarged
-    val titleLines = if (narrowGaps && !enlarged) 1 else 2
-    val toolsBesideKeys = enlarged && width >= 320 && width < height && height < 568
-    private val lowClearance = toolsBesideKeys && height < 496
-    // The status bar can be 30 dp high on a 568 dp screen. Recover five
-    // dp from leading and the two gaps around the keypad before cutting
-    // into the label, key sizes or bottom clearance.
+    private val narrowGaps = height < 600f + extra || (inlineBack && enlarged)
+    val compact = height < 725f + extra || enlarged
+    // With three-button navigation a 568 dp phone can leave just 490 dp.
+    // The regular readout, tools, digits and Save need 496 dp even after
+    // tightening the gaps. Reuse the tool column below that height.
+    private val stackedHeight =
+        when {
+            enlarged -> 568
+            fontScale > 1f -> 500
+            else -> 496
+        }
+    val toolsBesideKeys = width >= 320 && width < height && height < stackedHeight
+    val titleLines = if (height < 600 && !enlarged && !toolsBesideKeys) 1 else 2
+    private val lowClearance = !sideBySide && height < 504
     val promptHeight = 50
     val sectionGap = if (spread) 8 else if (lowClearance) 2 else if (narrowGaps) 3 else 7
     val bottom = if (inlineBack) 3 else 24
     val rangeLine = 15
+    val controlScale = fontScale.coerceAtMost(1.5f)
+    // The expected value can change font size when Sync takes some width.
+    // A fixed minimum keeps the same baseline for the keypad. Leave room
+    // for two lines of a long converted target in the narrowest readout.
+    val targetHeight =
+        when {
+            shortRange -> rangeLine.toFloat()
+            toolsBesideKeys -> 35f
+            else -> 21 * controlScale
+        }
     // The full landscape column needs 286 dp at normal type. The panel
     // takes 155, units 48, Save 60, the two gaps 16 and the outer insets 7.
     // Tighten its four internal gaps without shrinking the digits or buttons.
@@ -55,5 +78,5 @@ internal class MeterLayout(height: Float, fontScale: Float, width: Float = 0f) {
 
     // A 178 dp readout, 262 dp grid, 64 dp action and 13 dp of spacing
     // need 517 dp. Keep the exact values and move the 21 dp scale to Help.
-    val showMarks = !toolsBesideKeys || height >= 520
+    val showMarks = !toolsBesideKeys || shortRange || height >= 520
 }

@@ -133,17 +133,23 @@ private fun FieldModel.ReportFeedback() {
 
 @Composable
 private fun FieldModel.FieldApp() {
+    // Window metrics can lag a resize. Measure before system insets so the
+    // header and the keypad use the same bounds on the very first frame.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        FieldScreen(IntSize(constraints.maxWidth, constraints.maxHeight))
+    }
+}
+
+@Composable
+private fun FieldModel.FieldScreen(window: IntSize) {
     LaunchedEffect(workspace.signedIn) {
         if (signedIn && !workspace.signedIn) streamFailed(ServiceError(401, refusal(401, obj())))
     }
     val page = route.page
     val nested = signedIn && (canBack || page !in listOf(Page.DAY, Page.PROFILE, Page.LIBRARY))
     val tabs = signedIn && !nested && !workspace.updateRequired
-    val compact =
-        LocalWindowInfo.current.containerSize.width <
-            with(LocalDensity.current) { 360.dp.roundToPx() }
+    val compact = window.width < with(LocalDensity.current) { 360.dp.roundToPx() }
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val window = LocalWindowInfo.current.containerSize
     val bars = WindowInsets.systemBars
     val inList =
         tabs &&
@@ -160,7 +166,7 @@ private fun FieldModel.FieldApp() {
                 compact || fontScale >= 1.3f,
             )
         }
-    val meter = if (signedIn && page == Page.READING) meterLayout() else null
+    val meter = if (signedIn && page == Page.READING) meterLayout(window) else null
     val showSync = page != Page.SYNC && (workspace.offline || workspace.queue.isNotEmpty())
     // An extra banner would move the keypad while the technician is tapping.
     val meterStatus =
@@ -474,7 +480,12 @@ private fun FieldModel.FieldApp() {
                                 LocalTypingHeight provides if (typing) viewport else 0,
                             ) {
                                 if (inList) DayDock(inList = true)
-                                Content(page, revision, meterStatus?.takeIf { meter?.inlineBack == true })
+                                Content(
+                                    page,
+                                    revision,
+                                    meter,
+                                    meterStatus?.takeIf { meter?.inlineBack == true },
+                                )
                             }
                     }
                 }
@@ -707,7 +718,12 @@ private fun LoadingDetail(workspace: Workspace, route: Route) {
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
-private fun FieldModel.Content(page: Page, revision: Int, inlineSync: MeterStatus?) {
+private fun FieldModel.Content(
+    page: Page,
+    revision: Int,
+    meter: MeterLayout?,
+    inlineSync: MeterStatus?,
+) {
     if (route.path.isNotEmpty() && record.length() == 0) {
         if (busy && page in listOf(Page.JOB, Page.REPORT, Page.VISIT, Page.LOG))
             LoadingDetail(workspace, route)
@@ -743,7 +759,7 @@ private fun FieldModel.Content(page: Page, revision: Int, inlineSync: MeterStatu
         Page.VISIT,
         Page.READING,
         Page.EVIDENCE,
-        Page.LOG -> Visit(inlineSync)
+        Page.LOG -> Visit(meter, inlineSync)
         Page.REPORT,
         Page.REPAIR,
         Page.EDIT -> Repair()
