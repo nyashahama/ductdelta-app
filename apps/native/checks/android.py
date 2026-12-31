@@ -1300,7 +1300,16 @@ else:
     tap("Enter reading",True)
 find("54")
 tap("Save reading",True)
-find("Is the fan running?",True)
+find("Is the fan running?")
+# The first screen must include two equal choices and a full safety action.
+concern = "Skip or report a concern"
+answers = find(concern, action=True, snapshot=True)
+density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
+targets = touch_targets(answers, density, ("Yes", "No", concern))
+assert len(targets) == 3, targets
+yes, no, report = (targets[label] for label in ("Yes", "No", concern))
+assert abs((yes[2] - yes[0]) - (no[2] - no[0])) <= 1 and yes[2] < no[0], targets
+assert yes[1] == no[1] and yes[3] == no[3] < report[1], targets
 shot("06-next-step")
 tap("Ask a lead",True)
 find("Choose a lead")

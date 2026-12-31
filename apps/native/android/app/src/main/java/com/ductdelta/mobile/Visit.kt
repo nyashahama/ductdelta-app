@@ -15,17 +15,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private fun FieldModel.displayUnit(unit: String) = specs[unit]?.label ?: unit
-
-private fun FieldModel.observation(kind: String, payload: Record) =
-    submit(event(route.id, kind, payload), Route(Page.VISIT, route.id, route.context))
 
 private fun FieldModel.addMedia(bytes: ByteArray, kind: String, details: Record) = perform {
     workspace.attach(route.id, bytes, kind, details, route.draft, fields)
@@ -240,7 +241,7 @@ internal fun FieldModel.Visit(meter: MeterLayout?, inlineSync: MeterStatus?) {
         else if (active) {
             Alert(VisitStrings.paused)
             if (events.lastOrNull()?.str("kind") == "error")
-                Action(VisitStrings.tryAgain, false) { observation("resumed", obj()) }
+                Action(VisitStrings.tryAgain, false) { submit(event(route.id, "resumed", obj())) }
         }
     }
     val proposal = if (active && !correcting) proposalFeedback(view) else null
@@ -409,7 +410,11 @@ private fun StepOption(
 private fun FieldModel.StepConcern(seq: Int) {
     val draft = StepDraft(seq)
     var selected by remember(seq) { mutableStateOf<StepAction?>(null) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
     Link(VisitStrings.skipOrReport, Icons.Default.Warning, expanded = selected != null) {
+        keyboard?.hide()
+        focus.clearFocus()
         selected = if (selected == null) draft.firstAction(fields) else null
     }
     val mode = selected ?: return
@@ -424,6 +429,38 @@ private fun FieldModel.StepConcern(seq: Int) {
     if (unsafe) Alert(VisitStrings.stopDetail, true)
     Action(mode.button(report), false, danger = unsafe, enabled = report != null) {
         if (report != null) sendStepReport(report, generation)
+    }
+}
+
+@Composable
+private fun QuickAnswers(choices: List<String>, submit: (String) -> Unit) {
+    if (choices.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Copy(VisitStrings.quickAnswer, Ink, 15, true)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val density = LocalDensity.current
+            val measure = rememberTextMeasurer()
+            val style = TextStyle(fontFamily = Face, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+            // Each half reserves the same horizontal insets as Action.
+            val room = with(density) { ((maxWidth - 12.dp) / 2 - 28.dp).roundToPx() }
+            if (
+                choices.size == 2 && density.fontScale < 1.3f &&
+                    choices.all {
+                        val text = measure.measure(it, style)
+                        text.lineCount == 1 && text.size.width <= room
+                    }
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for (choice in choices) Box(Modifier.weight(1f)) {
+                        Action(choice, false) { submit(choice) }
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (choice in choices) Action(choice, false) { submit(choice) }
+                }
+            }
+        }
     }
 }
 
@@ -462,18 +499,20 @@ private fun FieldModel.Step(card: Record) {
     } else {
         if (kind == "test")
             Action(VisitStrings.reading) { go(Page.READING, id, route.context, seq) }
-        for (choice in card.strings("choices")) Action(choice, false) {
-            observation("answer", obj("for_card_seq" to seq, "choice" to choice))
-        }
+        val entry = StepEntry(route, workspace.epoch, record, seq)
+        val choices = card.strings("choices")
+        QuickAnswers(choices) { submitStep(entry, StepEntry.Choice(it)) }
+        StepConcern(seq)
         if (kind != "test") {
             val name = "answer-$seq"
             val waiting = waitingForSpeech(workspace.displayVisit(record), seq)
             if (waiting) Alert(VisitStrings.voiceSaved)
-            Input(name, if (waiting) VisitStrings.type else VisitStrings.answer, lines = 2)
+            val label = if (waiting || choices.isNotEmpty()) VisitStrings.type else VisitStrings.answer
+            Input(name, label, lines = 2)
             val answer = VisitText(field(name))
             if (answer.problem.isNotEmpty()) Alert(answer.problem, true)
             Action(VisitStrings.submit, enabled = answer.enabled) {
-                observation("answer", obj("for_card_seq" to seq, "text" to field(name)))
+                submitStep(entry, StepEntry.Text(answer.text))
             }
             if (!waiting)
                 key(seq) {
@@ -490,7 +529,6 @@ private fun FieldModel.Step(card: Record) {
                 key(seq) { Photo(PhotoPurpose.Inspect(seq)) }
             }
         }
-        StepConcern(seq)
     }
     for (ref in card.rows("citations")) Link(
         ref.str("label").ifBlank { VisitStrings.reference },

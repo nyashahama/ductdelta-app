@@ -131,6 +131,14 @@ fun visitWritable(job: Record, session: Record, user: String, changes: List<Reco
             asset.isNotEmpty() && asset != job.str("asset_id")
     )
         return false
+    // A later check can reopen a diagnosis. An older active log cannot
+    // override a conclusion already known from the work order.
+    if (
+        link.str("status") == "concluded" &&
+            session.str("status") == "active" &&
+            link.int("step_count") >= session.int("step_count")
+    )
+        return false
     val pending =
         changes.filter { change ->
             val target = change.str("resource_id")

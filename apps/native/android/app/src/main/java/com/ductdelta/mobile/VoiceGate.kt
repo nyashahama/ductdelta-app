@@ -60,7 +60,10 @@ fun remainingVisitFields(fields: Map<String, String>, row: Record): Map<String, 
         "audio" -> Unit
         "photo" -> if (payload.str("caption").isNotBlank()) next.remove("note")
         "note" -> next.remove(row.str("input").ifEmpty { "note" })
-        "answer" -> next.remove("answer-" + payload.int("for_card_seq"))
+        "answer" -> {
+            val key = "answer-" + payload.int("for_card_seq")
+            if (next[key]?.trim() == payload.str("text")) next.remove(key)
+        }
         "feedback",
         "skip" -> {
             val draft = StepDraft(payload.int("for_card_seq"))

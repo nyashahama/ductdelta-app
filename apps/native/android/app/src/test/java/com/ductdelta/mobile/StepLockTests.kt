@@ -146,4 +146,64 @@ class StepLockTests {
             assertTrue(screen.record.int("step_count") < 5)
         }
     }
+
+    @Test
+    fun saveRechecksTheActiveStepBeforeConsumingDigits() = runBlocking {
+        val units = json(java.io.File("../../shared/units.json").readText())
+        val specs = units.keys().asSequence().associateWith { UnitSpec(units.obj(it)) }
+        val screen = Screen(Page.READING)
+        screen.open()
+        val work = screen.work
+        val shown = StepEntry(screen.route, work.epoch, screen.record, 2)
+        val input = StepEntry.Reading("20.00", "degC", false)
+        val values = mapOf("unit" to "degC", "reading" to "20.00")
+        val visit = Route(Page.VISIT, "visit", "job")
+        fun response(fields: Map<String, String> = values): Record? {
+            val current = work.currentDecision(visit, screen.currentWork)
+            return shown.response(input, current.visit, fields, specs)
+        }
+        val payload = response()!!.obj("body").obj("payload")
+        assertEquals(2, payload.int("for_card_seq"))
+        assertEquals("degC", payload.obj("quantity").str("unit"))
+        assertEquals(20, payload.obj("quantity").int("value"))
+        assertNull(response(values + ("reading" to "20.01")))
+        assertNull(response(values + ("unit" to "degF")))
+        val ended = job.adding(obj("session" to summary.adding(obj("status" to "concluded"))))
+        work.store("/jobs/job", ended)
+        assertThrows(ServiceError::class.java) { response() }
+        assertTrue(visitWritable(ended, visit(2), "tech", emptyList()))
+        work.store("/jobs/job", job.adding(obj("session" to summary.adding(obj("step_count" to 2)))))
+        assertNull(response())
+        work.store("/jobs/job", job)
+        work.store(visit.path, visit(2))
+        assertNull(response())
+        work.store(visit.path, visit(1))
+        work.rememberSafetyHold("visit", obj("technician_stopped" to true))
+        assertNull(response())
+        work.store("/jobs/job", job.adding(obj("version" to 2, "assigned_to" to "other")))
+        assertThrows(ServiceError::class.java) { response() }
+        assertTrue(work.queue.isEmpty())
+    }
+
+    @Test
+    fun answerRequiresTheDisplayedCheckAndInput() {
+        val current = visit(1)
+        val step = current.rows("events").last()
+        step.obj("payload").obj("card").apply {
+            put("kind", "ask")
+            remove("expected")
+            put("choices", JSONArray(listOf("Yes", "No")))
+        }
+        val shown = StepEntry(Route(Page.VISIT, "visit", "job"), 1, current, 2)
+        val fields = mapOf("answer-2" to "  Fan hums  ")
+        fun send(input: StepEntry.Value) = shown.response(input, current, fields, emptyMap())
+        val payload = send(StepEntry.Choice("No"))!!.obj("body").obj("payload")
+        assertEquals("No", payload.str("choice"))
+        assertFalse(payload.has("text"))
+        assertNotNull(send(StepEntry.Text("Fan hums")))
+        assertNull(send(StepEntry.Text("Fan runs")))
+        assertNull(send(StepEntry.Choice("Unknown")))
+        step.put("id", "other")
+        assertNull(send(StepEntry.Choice("No")))
+    }
 }

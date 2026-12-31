@@ -177,7 +177,9 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   labels without losing their distinguishing details.
 - Use the current authenticated visit and verified evidence for a step.
   Preserve local safety stops even after a failed send or discard. Keep
-  unsent observations out of read-only logs. Bind corrections to the
+  unsent observations out of read-only logs. Choosing a preset answer
+  keeps any typed observation with its original check for review. Send
+  that text only when the technician saves it. Bind corrections to the
   original result. Recheck accepted causes when a delayed decision lands
   and before the technician closes a repair.
 - Keep Start diagnosis accessible above the keyboard. Hide it while
@@ -394,6 +396,10 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   In the read-only log, distinguish **At diagnosis** from **Current unit**.
   With no snapshot, show the linked unit only for the assigned, matching active
   visit. An ended visit never inherits today's unit.
+- Explain that tapping a preset answer submits it immediately. Give two
+  short answers equal space on one row and stack longer options or larger
+  type. Keep Skip or report a concern ahead of typing, voice and photo
+  entry. Opening the reasons dismisses the keyboard and preserves the draft.
 - Offer Skip this check and Report a concern together. Mark the selected
   task with a check and border, separately from the reason choices. Give
   both tasks equal space. Stack them when larger type or a narrow screen
@@ -1529,6 +1535,10 @@ Back returns to the same check. Keep safety warnings above the step
 and within view on small phones.
 Start each new card or conclusion at the top, even if the previous answer
 was at the bottom. Keep the technician’s place when refreshing the same card.
+Before saving a reading, choice or typed answer, recheck the current
+sign-in, assignment, check event, safety state and displayed input against
+the local visit. An older active log cannot override a conclusion in the
+work order. Keep the draft intact if the check or input changed.
 If another phone advances the visit, close answer controls for the earlier
 step. Keep unsent readings tied to their own check and never apply a value,
 inspection photo, skip or reason to a different one. Notes and evidence

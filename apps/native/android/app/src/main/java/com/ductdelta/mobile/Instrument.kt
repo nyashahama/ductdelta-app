@@ -623,26 +623,9 @@ private fun FieldModel.ReadingAction(
         correction != null -> Alert(correction.explanation, true)
     }
     if (draftWriteFailed) return
+    val entry = StepEntry(route, workspace.epoch, record, card.int("seq"))
     val saveReading = {
-        if (
-            !draftWriteFailed &&
-                raw == field("reading") &&
-                unit == field("unit").ifBlank { preferred } &&
-                number != null
-        ) {
-            submit(
-                event(
-                    route.id,
-                    "reading",
-                    obj(
-                        "for_card_seq" to route.version,
-                        "quantity" to obj("unit" to unit, "value" to number),
-                        "confirmed_out_of_range" to unusual,
-                    ),
-                ),
-                Route(Page.VISIT, route.id, route.context),
-            )
-        }
+        if (number != null) submitStep(entry, StepEntry.Reading(raw, unit, unusual))
     }
     if (unusual)
         key(raw, unit) {
