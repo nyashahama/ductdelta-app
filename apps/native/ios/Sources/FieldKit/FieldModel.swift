@@ -254,6 +254,7 @@ final class FieldModel {
     private(set) var draftWriteFailed = false
     var draftExit: DraftExit?
     private let draftFailureMessage = DraftStrings.noSpace
+    private let saveWindow = DraftSaveWindow()
     private var pendingSave: Task<Void, Never>?
 
     init(workspace: Workspace, specs: [String: UnitSpec]) {
@@ -424,15 +425,21 @@ final class FieldModel {
         if name.hasPrefix("remove") { focusRequest = "" }
         if signedIn && !route.draft.isEmpty {
             dirty = true
+            // Only an outstanding timer can extend an existing burst of edits.
+            if pendingSave?.isCancelled != false { saveWindow.reset() }
+            guard let due = saveWindow.edit(at: .now) else { return }
             pendingSave?.cancel()
             pendingSave = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(250))
-                if !Task.isCancelled { self?.flush() }
+                try? await Task.sleep(until: due, clock: .continuous)
+                guard !Task.isCancelled, let self else { return }
+                pendingSave = nil
+                flush()
             }
         }
     }
 
     @discardableResult func flush() -> Bool {
+        pendingSave?.cancel()
         guard dirty, !route.draft.isEmpty, workspace.signedIn else { return true }
         do {
             let clear =

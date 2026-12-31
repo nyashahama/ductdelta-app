@@ -505,6 +505,15 @@ final class FieldUITests: XCTestCase {
     }
 
     private func lostNoteReceipt() throws {
+        // On a busy SE simulator, resolving the field and then asking for
+        // its value can keep returning a stale prefix. Find both together
+        // in one accessibility snapshot, including after reopening.
+        func expectNote(_ text: String, line: UInt = #line) {
+            let match = NSPredicate(format: "identifier == %@ AND value == %@", "visit-note-input", text)
+            let field = app.descendants(matching: .any).matching(match).firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 30), "Expected note " + text, line: line)
+        }
+
         // Simulate a lost acknowledgement and an offline cold start.
         tap("Note")
         XCTAssertTrue(app.buttons["Close note"].waitForExistence(timeout: 15))
@@ -512,7 +521,7 @@ final class FieldUITests: XCTestCase {
         ready(draft, "Observation")
         XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 10))
         draft.typeText("Vent")
-        expectText(draft, "Vent")
+        expectNote("Vent")
         tap("Close note")
         tap("More actions")
         XCTAssertTrue(app.buttons["Close actions"].waitForExistence(timeout: 10))
@@ -533,9 +542,9 @@ final class FieldUITests: XCTestCase {
         XCTAssertLessThanOrEqual(observation.frame.maxY, frame.minY + 0.5)
         XCTAssertLessThanOrEqual(frame.maxY, (panel.isEmpty ? window.maxY : panel.minY) + 0.5)
         XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 10))
-        expectText(observation, "Vent")
+        expectNote("Vent")
         observation.typeText(" checked")
-        expectText(observation, "Vent checked")
+        expectNote("Vent checked")
         tap("Hide keyboard")
         let dismissed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
