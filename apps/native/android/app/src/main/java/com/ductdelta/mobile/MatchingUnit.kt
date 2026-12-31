@@ -69,10 +69,10 @@ fun FieldModel.MatchingUnit(review: UnitReplacement) {
         Copy(if (workspace.offline) UnitStrings.reconnect else UnitStrings.wait)
     else {
         Confirm(
-            UnitStrings.useExisting,
+            review.actionLabel,
             review.confirmation,
             dangerous = review.hasPhoto,
-            pinActions = true,
+            pinActions = !review.hasPhoto,
         ) {
             perform {
                 val patch = workspace.replaceUnit(review.approval)

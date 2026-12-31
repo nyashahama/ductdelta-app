@@ -62,6 +62,7 @@ object UnitStrings {
     const val reconnect = "Connect to verify and link this unit."
     const val wait = "Wait for sync before linking this unit."
     const val useExisting = "Use existing unit"
+    const val linkAndRemovePhoto = "Link unit and remove photo"
     const val confirmDifferentSite = "The site differs from your entry."
     const val confirmDifferentModel = "The model differs from your entry."
     const val confirmDifferentSiteAndModel = "The site and model differ from your entry."
