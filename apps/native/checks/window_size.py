@@ -38,14 +38,28 @@ shell("settings put system font_scale 1.0")
 shell("wm size 720x1280")
 time.sleep(2)
 check_issue_photo(2, 2)
-for turn, label in ((1,"02-turned"), (0,"03-upright")):
+turn_errors = []
+def check_turn(turn, label):
     shell(rotate+" lock", str(turn))
     time.sleep(2)
-    check_issue_photo(2, 2)
+    try:
+        check_issue_photo(2, 2)
+    except AssertionError as failure:
+        turn_errors.append((label, str(failure)))
+        print("After turn", turn_errors[-1])
+    (out / (label + ".xml")).write_bytes(adb("exec-out","cat","/sdcard/field.xml"))
     shot(label)
     assert struct.unpack(">II", (out / (label + ".png")).read_bytes()[16:24]) == (
         (1280,720) if turn else (720,1280)
     )
+    if turn_errors and turn_errors[-1][0]==label:
+        time.sleep(3)
+        check_issue_photo(2, 2)
+        shot(label + "-later")
+        (out / (label + "-later.xml")).write_bytes(adb("exec-out","cat","/sdcard/field.xml"))
+for rep in range(5):
+    for turn, label in ((1,"02-turned"), (0,"03-upright")):
+        check_turn(turn, label + ("" if not rep else "-" + str(rep)))
 tap("Done")
 find("Diagnosis")
 tap("Back")
@@ -135,6 +149,7 @@ for offline in (False, True):
     time.sleep(2)
 assert set(seen)==expected_views and not issues, issues
 assert len(report)==120
+assert not turn_errors, turn_errors
 find("54.")
 check_control("reconnect", connected=True)
 print("Verified live resize, restored draft, 120 views, 9 font scales, online and offline")
