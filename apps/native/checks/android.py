@@ -1153,6 +1153,17 @@ def check_microphone_denial():
     assert find("android.widget.EditText").get("text") == "Freezer temperature rising"
 
 
+def check_photo_zoom(nodes, zoomed):
+    # The label is a child of the actionable Compose button.
+    for label in ("Reset", "Zoom out"):
+        buttons = [
+            n for n in nodes if n.get("clickable") == "true"
+            and any(label in (child.get("text"), child.get("content-desc")) for child in n.iter("node"))
+        ]
+        assert len(buttons) == 1, label
+        assert buttons[0].get("enabled") == str(zoomed).lower(), label
+
+
 def check_issue_photo(number, count):
     nodes = find(f"Issue photo {number} of {count}", snapshot=True)
     density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
@@ -1165,6 +1176,66 @@ def check_issue_photo(number, count):
             assert arrow.get("clickable") == "true", label
         x, y, right, bottom = map(int, re.findall(r"-?\d+", arrow.get("bounds")))
         assert min(right - x, bottom - y) >= round(48 * density / 160), label
+
+
+def turn_issue_photo(number, count):
+    """An open private image must still work if the connection drops."""
+    if shell("getprop ro.build.version.sdk").strip() != "35":
+        return
+    rotation = shell("wm user-rotation").strip()
+    assert re.fullmatch(r"free|lock [0-3]", rotation), rotation
+    scale = shell("settings get system font_scale").strip()
+    check_control("disconnect", connected=False)
+    try:
+        for turn in (1, 0):
+            shell("wm user-rotation lock", turn)
+            time.sleep(2)
+            find("Zoom in", action=True)
+            assert screen().get("rotation") == str(turn)
+            check_issue_photo(number, count)
+            if turn == 1:
+                shot("123-landscape-photo")
+        # Updating font size can replace the dialog window. Do not lose
+        # the loaded image or need another authenticated read.
+        shell("settings put system font_scale 2.0")
+        time.sleep(2)
+        find("Zoom in", action=True)
+        check_issue_photo(number, count)
+    finally:
+        check_control("reconnect", connected=True)
+        shell("wm user-rotation", rotation)
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale", scale)
+        time.sleep(2)
+    find("Zoom in", action=True)
+    check_issue_photo(number, count)
+
+
+def enlarge_issue_photo(number, count):
+    """A draft can open on a different thumbnail from the page under review."""
+    scale = shell("settings get system font_scale").strip()
+    try:
+        shell("settings put system font_scale 2.0")
+        time.sleep(2)
+        nodes = find("Zoom in", action=True, snapshot=True)
+        check_issue_photo(number, count)
+        shot("124-enlarged-photo")
+        check_photo_zoom(nodes, zoomed=False)
+        # At 320 dpi the 22 sp line is at most 88 pixels tall, even on
+        # Android versions that scale all text linearly.
+        for label in ("Reset", "Done"):
+            text, = [n for n in nodes if n.get("text") == label]
+            left, top, right, bottom = map(int, re.findall(r"-?\d+", text.get("bounds")))
+            assert 0 <= left < right <= 640 and 44 < bottom - top <= 88, (label, text.get("bounds"))
+    finally:
+        if scale == "null":
+            shell("settings delete system font_scale")
+        else:
+            shell("settings put system font_scale", scale)
+        time.sleep(2)
+    check_issue_photo(number, count)
 
 
 def compact_issue_photos():
@@ -1193,6 +1264,7 @@ def compact_issue_photos():
         tap("Previous photo")
         check_issue_photo(2, 3)
         find("Zoom in")
+        enlarge_issue_photo(2, 3)
         tap("Next photo")
         check_issue_photo(3, 3)
         tap("Done")
@@ -1424,6 +1496,7 @@ tap("Next photo")
 check_issue_photo(2, 2)
 find("Zoom in")
 shot("24-evidence")
+turn_issue_photo(2, 2)
 tap("Previous photo")
 check_issue_photo(1, 2)
 find("Zoom in")
@@ -1533,8 +1606,10 @@ find("View nameplate",True)
 shot("09-equipment")
 tap("View nameplate")
 tap("Zoom in")
+check_photo_zoom(find("Reset", action=True, snapshot=True), zoomed=True)
 shot("23-zoom")
 tap("Reset")
+check_photo_zoom(find("Zoom in", action=True, snapshot=True), zoomed=False)
 tap("Done")
 tap("Unit manuals",True)
 find("Aero AR-48")

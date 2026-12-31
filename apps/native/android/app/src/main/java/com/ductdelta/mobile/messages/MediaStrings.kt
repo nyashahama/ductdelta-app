@@ -54,5 +54,5 @@ object MediaStrings {
 
     fun open(title: String) = "Open $title"
 
-    fun title(title: String, index: Int, total: Int) = "$title $index of $total"
+    fun title(title: String, index: Int, total: Int) = "$title $index\u00a0of\u00a0$total"
 }

@@ -437,9 +437,17 @@ private struct PhotoBackdrop: ViewModifier {
     }
 }
 
+extension View {
+    fileprivate func photoControlEnabled(_ enabled: Bool) -> some View {
+        // PhotoBackdrop's white foreground also applies to disabled controls.
+        disabled(!enabled).opacity(enabled ? 1 : 0.5)
+    }
+}
+
 private struct ImageViewer: View {
     let image: UIImage
     let close: () -> Void
+    private let maximumZoom: CGFloat = 6
     @State private var zoom: CGFloat = 1
     @State private var initialZoom: CGFloat = 1
     @State private var offset = CGSize.zero
@@ -452,7 +460,7 @@ private struct ImageViewer: View {
     }
 
     private func changeZoom(_ value: CGFloat) {
-        zoom = max(1, min(value, 6))
+        zoom = max(1, min(value, maximumZoom))
         initialZoom = zoom
         offset = .zero
         initialOffset = .zero
@@ -466,22 +474,28 @@ private struct ImageViewer: View {
                 } label: {
                     Text(MediaStrings.reset).fieldTapTarget(minWidth: 64)
                 }
-                Spacer()
+                .photoControlEnabled(zoom > 1)
+                Spacer(minLength: 0)
                 Button {
                     changeZoom(zoom / 1.5)
                 } label: {
                     Image(systemName: "minus.magnifyingglass").fieldTapTarget()
                 }
                 .accessibilityLabel(MediaStrings.zoomOut)
+                .photoControlEnabled(zoom > 1)
                 Button {
                     changeZoom(zoom * 1.5)
                 } label: {
                     Image(systemName: "plus.magnifyingglass").fieldTapTarget()
                 }
                 .accessibilityLabel(MediaStrings.zoomIn)
-                Spacer()
+                .photoControlEnabled(zoom < maximumZoom)
+                Spacer(minLength: 0)
                 Button(action: close) { Text(CommonStrings.done).fieldTapTarget(minWidth: 64) }
-            }.padding(.horizontal, 12).foregroundStyle(.white)
+            }
+            .lineLimit(1).minimumScaleFactor(0.75)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+            .padding(.horizontal, 12).foregroundStyle(.white)
             GeometryReader { proxy in
                 let view = proxy.size
                 Image(uiImage: image).resizable().scaledToFit()
@@ -491,7 +505,7 @@ private struct ImageViewer: View {
                     .accessibilityLabel(MediaStrings.zoomHint)
                     .gesture(
                         MagnifyGesture().onChanged { event in
-                            zoom = min(6, max(1, initialZoom * event.magnification))
+                            zoom = min(maximumZoom, max(1, initialZoom * event.magnification))
                             offset = bounded(offset, zoom, view)
                         }.onEnded { _ in
                             initialZoom = zoom
@@ -535,9 +549,7 @@ struct EvidenceViewer: View {
             Image(systemName: symbol).frame(width: 52, height: 52)
         }
         .accessibilityLabel(label)
-        .disabled(!enabled)
-        // PhotoBackdrop's white foreground also applies to disabled symbols.
-        .opacity(enabled ? 1 : 0.5)
+        .photoControlEnabled(enabled)
     }
 
     var body: some View {
@@ -555,16 +567,24 @@ struct EvidenceViewer: View {
                 let label =
                     source.entries.count > 1
                     ? MediaStrings.title(source.title, index + 1, source.entries.count) : source.title
-                Text(label).font(.headline).frame(maxWidth: .infinity).multilineTextAlignment(.center)
-                    .onChange(of: index) { _, _ in
-                        UIAccessibility.post(notification: .pageScrolled, argument: label)
+                ViewThatFits(in: .horizontal) {
+                    Text(label).fixedSize()
+                    if source.entries.count > 1 {
+                        Text(MediaStrings.title(source.title, index + 1, source.entries.count, stacked: true))
+                            .lineLimit(2).minimumScaleFactor(0.75)
+                            .accessibilityLabel(label)
                     }
+                }
+                .font(.headline).frame(maxWidth: .infinity).multilineTextAlignment(.center)
+                .onChange(of: index) { _, _ in
+                    UIAccessibility.post(notification: .pageScrolled, argument: label)
+                }
                 if source.entries.count > 1 {
                     arrow("chevron.right", label: MediaStrings.next, enabled: index + 1 < source.entries.count) {
                         move(from: index, by: 1)
                     }
                 }
-            }.padding(8)
+            }.dynamicTypeSize(...DynamicTypeSize.accessibility3).padding(8)
         }.modifier(PhotoBackdrop())
     }
 }

@@ -1442,7 +1442,15 @@ and move between photos without losing their place in the log. Group
 fault photos together and visit photos separately. If there are several
 visit photos, number them in recording order on the buttons and in the
 viewer. Open at the selected photo. Hold that order while the viewer is
-open, including during sync. Previous and Next move one photo at a time.
+open, including during sync. On Android keep the viewer on the same
+photo when the phone turns or the text size changes. Refit the image to
+the available space. Apply this to draft photos too. Keep private previews
+in memory only for the open page. Keep the four controls in one row at
+large text sizes. Dim and disable Reset and Zoom out when the whole
+photo is fitted, and Zoom in at maximum magnification. Keep their
+positions fixed. When the caption needs a second line, keep the position
+together below the photo title. Announce the whole caption as one label.
+Previous and Next move one photo at a time.
 Ignore repeated taps from an earlier page. Stop at the first and last
 photos without wrapping. Keep the position centered between the two
 arrows. Dim the unavailable arrow at either end and expose its disabled

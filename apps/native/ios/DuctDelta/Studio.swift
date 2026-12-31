@@ -59,7 +59,16 @@ func panel<Content: View>(_ color: Color = .mist, @ViewBuilder content: () -> Co
 }
 
 func toolbarIcon(_ name: String) -> some View {
-    Image(systemName: name).frame(width: 48, height: 48).contentShape(Rectangle())
+    // Keep the symbol's preferred size until it would crowd the next
+    // command. Only the artwork shrinks, never its target or the title.
+    let symbol = Image(systemName: name)
+    return ViewThatFits {
+        symbol.fixedSize()
+        symbol.resizable().scaledToFit()
+    }
+    .frame(width: 40, height: 40)
+    .frame(width: 48, height: 48)
+    .contentShape(Rectangle())
 }
 
 private struct ActionButtonStyle: ButtonStyle {

@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 final class FieldUITests: XCTestCase {
@@ -408,6 +409,67 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Open in Maps"].firstMatch.waitForExistence(timeout: 10))
         tap("Back")
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 15))
+    }
+
+    private func checkEnlargedPhoto() {
+        let original = app.launchArguments
+        defer { app.launchArguments = original }
+        app.terminate()
+        app.launchArguments = [
+            "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
+        ]
+        app.launch()
+        tap("Continue visit")
+        // At AX5, swipes in the answer editor can leave the log offscreen.
+        // Use the toolbar shortcut. The standard-size tour opens the same
+        // evidence from the diagnosis itself.
+        let log = touchTarget("Visit log")
+        capture("125-enlarged-visit")
+        for button in [log, touchTarget("Note"), touchTarget("More actions")] {
+            checkVisitSymbol(button)
+        }
+        log.tap()
+        XCTAssertTrue(app.staticTexts["Visit log"].firstMatch.waitForExistence(timeout: 30))
+        tap("View issue photo 1 of 2")
+        XCTAssertTrue(app.buttons["Zoom in"].firstMatch.waitForExistence(timeout: 30))
+        tap("Next photo")
+        let position = app.staticTexts["Issue photo 2 of 2"].firstMatch
+        XCTAssertTrue(position.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["Zoom in"].firstMatch.waitForExistence(timeout: 30))
+        capture("124-enlarged-photo")
+        let screen = app.frame
+        // At AX5 a split "Done" still has a large, hittable frame. Reserve
+        // one row for the commands and up to two lines for the position.
+        XCTAssertLessThanOrEqual(position.frame.height, 104)
+        XCTAssertEqual(position.frame.midX, screen.midX, accuracy: 1)
+        let previous = app.buttons["Previous photo"].firstMatch
+        let next = app.buttons["Next photo"].firstMatch
+        XCTAssertGreaterThanOrEqual(position.frame.minX, previous.frame.maxX)
+        XCTAssertLessThanOrEqual(position.frame.maxX, next.frame.minX)
+        checkPhotoArrow(previous, enabled: true)
+        checkPhotoArrow(next, enabled: false)
+        var edge = screen.minX
+        for label in ["Reset", "Zoom out", "Zoom in", "Done"] {
+            let button = app.buttons[label].firstMatch
+            let enabled = label == "Zoom in" || label == "Done"
+            XCTAssertEqual(button.isEnabled, enabled, label)
+            if enabled { XCTAssertTrue(button.isHittable, label) }
+            let frame = button.frame
+            XCTAssertTrue(screen.contains(frame), label)
+            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), minimumTouchExtent, label)
+            XCTAssertLessThanOrEqual(frame.height, 64, label)
+            XCTAssertGreaterThanOrEqual(frame.minX, edge - 0.000_001, label)
+            edge = frame.maxX
+        }
+        for _ in 0..<5 { tap("Zoom in") }
+        XCTAssertFalse(app.buttons["Zoom in"].firstMatch.isEnabled)
+        tap("Zoom out")
+        XCTAssertTrue(app.buttons["Zoom in"].firstMatch.isEnabled)
+        tap("Reset")
+        XCTAssertFalse(app.buttons["Zoom out"].firstMatch.isEnabled)
+        XCTAssertFalse(app.buttons["Reset"].firstMatch.isEnabled)
+        tap("Done")
+        tap("Back")
     }
 
     private func findJob() {
@@ -1334,6 +1396,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(license.waitForExistence(timeout: 10))
         tap("Back")
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
+        checkEnlargedPhoto()
         app.terminate()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
         app.launch()

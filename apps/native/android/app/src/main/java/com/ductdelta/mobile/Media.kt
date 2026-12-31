@@ -27,9 +27,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -108,6 +111,7 @@ private fun FieldModel.currentPhotoScope(scope: PhotoScope) =
         scope.route == route
 
 private const val photoError = MediaStrings.chooseAnother
+private const val maximumPhotoZoom = 6f
 
 private fun FieldModel.readPhoto(
     context: Context,
@@ -446,7 +450,7 @@ private fun PhotoViewer(picture: ImageBitmap, close: () -> Unit) {
     var scale by remember(viewport) { mutableFloatStateOf(1f) }
     var offset by remember(viewport) { mutableStateOf(Offset.Zero) }
     fun adjust(next: Float, pan: Offset = Offset.Zero, anchor: Offset = Offset.Zero) {
-        val zoom = next.coerceIn(1f, 6f)
+        val zoom = next.coerceIn(1f, maximumPhotoZoom)
         val x = photoPanLimit(picture.width, picture.height, viewport.width, viewport.height, zoom)
         val y = photoPanLimit(picture.height, picture.width, viewport.height, viewport.width, zoom)
         val shifted = (offset - anchor) * (zoom / scale) + anchor + pan
@@ -459,18 +463,25 @@ private fun PhotoViewer(picture: ImageBitmap, close: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            TextButton({ adjust(1f) }) { Copy(MediaStrings.reset, White, 16, true) }
+            val zoomed = scale > 1f
+            val canEnlarge = scale < maximumPhotoZoom
+            val dimmed = White.copy(alpha = 0.5f)
+            TextButton({ adjust(1f) }, enabled = zoomed) {
+                Copy(MediaStrings.reset, if (zoomed) White else dimmed, 16, true)
+            }
             TextButton(
                 { adjust(scale / 1.5f) },
                 Modifier.semantics { contentDescription = MediaStrings.zoomOut },
+                enabled = zoomed,
             ) {
-                Copy("−", White, 23, true)
+                Copy("−", if (zoomed) White else dimmed, 23, true)
             }
             TextButton(
                 { adjust(scale * 1.5f) },
                 Modifier.semantics { contentDescription = MediaStrings.zoomIn },
+                enabled = canEnlarge,
             ) {
-                Copy("+", White, 23, true)
+                Copy("+", if (canEnlarge) White else dimmed, 23, true)
             }
             TextButton(close) { Copy(CommonStrings.done, White, 16, true) }
         }
@@ -516,10 +527,13 @@ fun FieldModel.EvidenceViewer(source: PhotoGallery, close: () -> Unit) {
     var current by remember(source) { mutableStateOf(source) }
     val selection = current
     val entry = selection.entries[selection.index]
+    // Density changes can replace the dialog window. The selected page
+    // owns the in-flight request, private bitmap and retry countdown.
+    val page = key(entry.key) { rememberEvidence(entry) }
     FieldDialog(close, properties = viewerProperties) {
         Column(Modifier.fillMaxSize().background(Navy).safeDrawingPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                key(entry.key) { EvidencePage(entry, close) }
+                key(entry.key) { EvidencePage(page, close) }
             }
             Row(
                 Modifier.fillMaxWidth().padding(8.dp),
@@ -541,11 +555,14 @@ fun FieldModel.EvidenceViewer(source: PhotoGallery, close: () -> Unit) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, Modifier.size(28.dp))
                     }
                 Copy(
-                    selection.label,
+                    selection.caption,
                     White,
                     16,
                     true,
-                    Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                    Modifier.weight(1f).clearAndSetSemantics {
+                        text = AnnotatedString(selection.label)
+                        liveRegion = LiveRegionMode.Polite
+                    },
                     textAlign = TextAlign.Center,
                 )
                 if (selection.entries.size > 1)
@@ -562,8 +579,15 @@ fun FieldModel.EvidenceViewer(source: PhotoGallery, close: () -> Unit) {
     }
 }
 
+private class EvidencePreview(
+    val image: ImageBitmap?,
+    val failure: String,
+    val wait: Int,
+    val retry: () -> Unit,
+)
+
 @Composable
-private fun FieldModel.EvidencePage(entry: PhotoEntry, close: () -> Unit) {
+private fun FieldModel.rememberEvidence(entry: PhotoEntry): EvidencePreview {
     var image by remember { mutableStateOf<ImageBitmap?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     var failure by remember { mutableStateOf("") }
@@ -606,7 +630,17 @@ private fun FieldModel.EvidencePage(entry: PhotoEntry, close: () -> Unit) {
             }
         }
     }
-    val picture = image
+    return EvidencePreview(image, failure, wait) {
+        if (wait == 0 && failure.isNotEmpty()) {
+            failure = ""
+            attempt++
+        }
+    }
+}
+
+@Composable
+private fun EvidencePage(page: EvidencePreview, close: () -> Unit) {
+    val picture = page.image
     if (picture != null) PhotoViewer(picture, close)
     else
         Column(
@@ -617,17 +651,15 @@ private fun FieldModel.EvidencePage(entry: PhotoEntry, close: () -> Unit) {
                 Copy(CommonStrings.done, White, 16, true)
             }
             Spacer(Modifier.weight(1f))
-            if (failure.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (page.failure.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
             else {
-                Copy(failure, White)
+                Copy(page.failure, White)
                 Action(
-                    if (wait > 0) CommonStrings.retryIn(wait) else CommonStrings.tryAgain,
+                    if (page.wait > 0) CommonStrings.retryIn(page.wait) else CommonStrings.tryAgain,
                     false,
-                    enabled = wait == 0,
-                ) {
-                    failure = ""
-                    attempt++
-                }
+                    enabled = page.wait == 0,
+                    onClick = page.retry,
+                )
             }
             Spacer(Modifier.weight(1f))
         }
