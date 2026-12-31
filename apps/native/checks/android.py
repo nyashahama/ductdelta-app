@@ -249,45 +249,59 @@ def shot(name):
     data=adb("exec-out","screencap","-p")
     assert data.startswith(b"\x89PNG") and len(data)>5000
     (out/(name+".png")).write_bytes(data)
-    # On the lab branch, ask the platform to scroll without injecting a touch.
-    # Record each viewport, including a return trip before the normal tour.
+    # Lab only. Exercise the same target Android exposes at the top or bottom of
+    # the list, without swiping by hand or activating the underlying action.
+    if name in {"failed", "82-starting", "89-saved-preview", "103-waiting-lead"}:
+        return
+    before = capture_window(name)
     if name.split("-")[0] not in {
         "04", "06", "14", "22", "33", "48", "52", "53", "54", "56",
-        "68", "71", "72", "90", "91", "94", "99", "100", "107", "126",
-    }:
+        "68", "71", "72", "90", "91", "92", "94", "99", "100", "107", "126",
+    } or before is None:
         return
-
-    capture_window(name)
-    forward, reverse = ("next", "previous")
-    if name.startswith(("68-", "91-")):
-        forward, reverse = reverse, forward
-    steps = []
-    for direction in (forward, reverse):
-        result = scroll_window(direction)
-        steps.append((direction, result))
-        if result != "boundary":
-            break
-    if result == "scrolled":
-        capture_window(name + "-moved", True)
-        back = "previous" if direction == "next" else "next"
-        steps.append((back, scroll_window(back)))
-        capture_window(name + "-returned", True)
-    print(name, steps, flush=True)
-    (out / (name + ".json")).write_text(json.dumps(steps))
+    targets = clipped_controls(before)
+    result = {"targets": targets}
+    if targets:
+        target = targets[0]
+        response = shell("am", "instrument", "-w", "-r", "-e", "target",
+                         ",".join(map(str, target)), "com.ductdelta.inspect/.Scroll")
+        record = dict(re.findall(r"^INSTRUMENTATION_RESULT: (\w+)=(.*?)\r?$", response, re.M))
+        if "state" not in record:
+            raise AssertionError(response[-180:])
+        result.update(record)
+        capture_window(name + "-focused", True)
+    print(name, result, flush=True)
+    (out / (name + ".json")).write_text(json.dumps(result))
 
 
-def scroll_window(direction):
-    response = shell("am", "instrument", "-w", "-r", "-e", "direction", direction,
-                     "com.ductdelta.inspect/.Scroll")
-    state = re.search(r"^INSTRUMENTATION_RESULT: state=([a-zA-Z-]+)", response, re.M)
-    if not state:
-        raise AssertionError(response[-180:])
-    return state.group(1)
+def clipped_controls(page):
+    density = int(page.get("density")) / 160
+    def box(element):
+        return list(map(int, re.findall(r"-?\d+", element.get("bounds"))))
+    parents = {n: p for p in page.iter("node") for n in p}
+    result = []
+    for node in page.iter("node"):
+        if node.get("enabled") != "true" or node.get("clickable") != "true":
+            continue
+        bounds = box(node)
+        left, top, right, bottom = bounds
+        ancestor = parents.get(node)
+        clipped = False
+        while ancestor is not None:
+            if ancestor.get("scrollable") == "true":
+                _, start, _, end = box(ancestor)
+                top, bottom = max(top, start), min(bottom, end)
+                if top <= start+1 or bottom >= end-1:
+                    clipped = True
+            ancestor = parents.get(ancestor)
+        if clipped and 0 < bottom-top < 48*density-0.51:
+            result.append(bounds)
+    return result
 
 
 def capture_window(name, snapshot=False):
     if snapshot:
-        time.sleep(1.0)
+        time.sleep(0.6)
         data = adb("exec-out", "screencap", "-p")
         assert data.startswith(b"\x89PNG") and len(data) > 5000
         (out / (name + ".png")).write_bytes(data)
@@ -306,6 +320,7 @@ def capture_window(name, snapshot=False):
         nodes.set("font", shell("settings get system font_scale").strip())
         nodes.set("elapsed", str(round(time.monotonic() - stamp, 3)))
         ET.ElementTree(nodes).write(out / (name + ".xml"), encoding="utf-8")
+        return nodes
     except (ET.ParseError, subprocess.CalledProcessError) as error:
         print("No hierarchy", name, type(error).__name__, flush=True)
 
@@ -1827,6 +1842,7 @@ find("FL-12 · Quantity 1",True)
 handoff = reveal_copy_action(find, shell, "Copy customer update", 60)
 assert not any("Copy office notes" in (node.get("text"), node.get("content-desc")) for node in handoff)
 shot("107-customer-update")
+reveal_copy_action(find, shell, "Copy customer update", 60)
 tap("Copy customer update")
 find("Customer update copied", True)
 wait_for_clipboard(shell, time.sleep)
@@ -2037,6 +2053,7 @@ tap("End and discard drafts")
 find("View visit log",True,action=True)
 find("Contacted a lead · 1 step",True,contains=True)
 shot("68-ended-job")
+find("View visit log",True,action=True)
 tap("View visit log")
 find("DIAGNOSIS ENDED · READ ONLY",True)
 find("A1850",True,contains=True)
@@ -2198,6 +2215,7 @@ if int(shell("getprop ro.build.version.sdk").strip()) >= 36:
     tap("Review visit photo",True)
     find("Open full image",True,action=True)
     shot("72-review-upload")
+    find("Open full image",True,action=True)
     tap("Open full image")
     tap("Zoom in")
     shot("73-zoom-upload")
