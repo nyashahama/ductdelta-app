@@ -42,10 +42,8 @@ trap 'kill "$server" || true; cat ../fixture.log' EXIT
 xcodebuild -project DuctDelta.xcodeproj -scheme DuctDelta -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath build/DerivedData -resultBundlePath build/Field.xcresult \
   -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance "$walkthrough_seconds" \
-  -only-testing:FieldUITests/FieldUITests/testVoicePause test
+  -only-testing:FieldUITests/FieldUITests/testWorkField test
 grep -F "GET /v1/jobs" ../fixture.log
 if grep -F 'POST /v1/sync' ../fixture.log; then exit 1; fi
-test "$(grep -c 'Voice temporary files 1' ../fixture.log)" = '3'
-test "$(grep -c 'Voice temporary files 0' ../fixture.log)" = '3'
-if grep -E '(POST|PUT|PATCH) .*[/](events|transcrib|recordings|uploads|attac)' ../fixture.log; then exit 1; fi
-echo "Verified recording controls, interruption, cancel, time limit and discard. No audio sent."
+if grep -F 'PATCH /v1/fix-records' ../fixture.log; then exit 1; fi
+echo "Verified the field while editing. No report was submitted."

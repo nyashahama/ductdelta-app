@@ -892,6 +892,52 @@ final class FieldUITests: XCTestCase {
     }
 
     @MainActor
+    func testWorkField() async throws {
+        continueAfterFailure = false
+        app.launch()
+        type("email", "alex@example.test")
+        tap("Send code")
+        let code = app.textFields["code"].firstMatch
+        focus(code, "Email code")
+        code.typeText("123456")
+
+        for category in ["01-normal", "02-large"] {
+            if category == "02-large" {
+                app.terminate()
+                app.launchArguments = [
+                    "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.extraExtraExtraLarge.rawValue,
+                ]
+                app.launch()
+            }
+            XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
+            tap(currentJobButton)
+            XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 30))
+            let equipment = reveal("Aero · AR-48 · A1452")
+            ready(equipment, "Equipment")
+            equipment.tap()
+            tap("View report")
+            XCTAssertTrue(app.staticTexts["Service report"].waitForExistence(timeout: 30))
+            tap("Edit report")
+            let editor = app.descendants(matching: .any).matching(identifier: "action").firstMatch
+            _ = reveal(editor)
+            ready(editor, "Work performed")
+            capture(category + "-start")
+            focus(editor, "Work performed", at: true)
+            editor.typeText(" Clean")
+            let save = app.buttons["Save edits"].firstMatch
+            XCTAssertTrue(save.waitForExistence(timeout: 10))
+            XCTAssertTrue(save.isHittable)
+            let keyboard = app.keyboards.firstMatch
+            let warning = app.staticTexts["Customers may see this. Keep internal details in private notes."].firstMatch
+            let note = warning.exists ? String(describing: warning.frame) : "missing"
+            print("DDPanel", category, "editor", editor.frame, "keyboard", keyboard.exists ? keyboard.frame : CGRect.zero,
+                "action", save.frame, "warning", note)
+            capture(category + "-typing")
+            tap("dismiss-keyboard")
+            capture(category + "-done")
+        }
+    }
+
     func testVoicePause() async throws {
         continueAfterFailure = false
         app.launch()
