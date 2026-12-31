@@ -1,39 +1,4 @@
 import SwiftUI
-import UIKit
-
-@MainActor
-private final class InitialNotePosition {
-    weak var view: UITextView?
-    var restored: String?
-
-    func detach() {
-        view = nil
-        restored = nil
-    }
-
-    func position() -> String {
-        guard let view else { return "no view" }
-        let y = view.selectedTextRange.map { view.caretRect(for: $0.end).minY } ?? -1
-        return "\(view.selectedRange) y=\(y) offset=\(view.contentOffset.y) content=\(view.contentSize.height) frame=\(view.frame.height)"
-    }
-
-    func reveal() -> String {
-        guard let view, let restored, view.isFirstResponder, view.text == restored,
-              view.markedTextRange == nil, !view.isTracking, !view.isDecelerating,
-              view.selectedRange == NSRange(location: restored.utf16.count, length: 0)
-        else {
-            let current = position()
-            detach()
-            return "skip " + current
-        }
-        view.layoutIfNeeded()
-        let before = position()
-        UIView.performWithoutAnimation {
-            view.scrollRangeToVisible(view.selectedRange)
-        }
-        return "reveal " + before + " -> " + position()
-    }
-}
 
 /// Both entry points edit the same visit draft. Focus belongs only to this sheet.
 private struct VisitNoteSheet: View {
@@ -41,8 +6,6 @@ private struct VisitNoteSheet: View {
     @State private var editor: VisitNoteEditor
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
-    @State private var position = InitialNotePosition()
-    @State private var measurement = "empty"
     @ScaledMetric(relativeTo: .body) private var line: CGFloat = 23
 
     init(m: FieldModel, target: VisitTools) {
@@ -88,7 +51,6 @@ private struct VisitNoteSheet: View {
                         } label: {
                             toolbarIcon("keyboard.chevron.compact.down")
                         }.accessibilityLabel(CommonStrings.hideKeyboard)
-                            .accessibilityValue(measurement)
                     }
                     Button {
                         keepDraft()
@@ -106,41 +68,12 @@ private struct VisitNoteSheet: View {
                 .focused($focused)
                 .font(.custom("Geist-Regular", size: 17))
                 .foregroundStyle(Color.ink)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    guard position.view != nil else { return }
-                    Task { @MainActor in
-                        await Task.yield()
-                        measurement += " geom \(height) " + position.reveal()
-                    }
-                }
-                .onChange(of: text.wrappedValue) { _, _ in position.detach() }
-                .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in position.detach() })
                 .padding(layout.compact ? 10 : 14)
                 .frame(minHeight: 48)
                 .overlay(
                     RoundedRectangle(cornerRadius: 14).stroke(focused ? Color.cobalt : .strongBorder, lineWidth: 2)
                 )
                 .accessibilityIdentifier("visit-note-input")
-                .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)) { note in
-                    measurement += " began "
-                    guard let view = note.object as? UITextView, let restored = position.restored, view.text == restored
-                    else { return }
-                    position.view = view
-                    measurement += position.position()
-                }
-                .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in
-                    measurement += " began UITextField"
-                }
-                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-                    measurement += " show "
-                    Task { @MainActor in
-                        await Task.yield()
-                        measurement += position.position()
-                    }
-                }
-                .onChange(of: focused) { _, editing in
-                    if !editing { position.detach() }
-                }
                 if !entry.problem.isEmpty { warning(entry.problem, danger: true) }
                 if m.draftWriteFailed {
                     if !focused { warning(DraftStrings.noSpace, danger: true) }
@@ -170,10 +103,7 @@ private struct VisitNoteSheet: View {
         }.scrollDismissesKeyboard(.interactively)
             .task {
                 await Task.yield()
-                if !Task.isCancelled, input.accepts(m.visitTarget) {
-                    if !text.wrappedValue.isEmpty { position.restored = text.wrappedValue }
-                    focused = true
-                }
+                if !Task.isCancelled, input.accepts(m.visitTarget) { focused = true }
             }
             .onDisappear(perform: keepDraft)
     }
