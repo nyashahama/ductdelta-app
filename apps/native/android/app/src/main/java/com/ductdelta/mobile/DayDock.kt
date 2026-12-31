@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,6 +87,24 @@ fun FieldModel.DayDock(inList: Boolean = false) {
                     ),
             ) {
                 Copy(next.title, LocalContentColor.current, 17, true, textAlign = TextAlign.Center)
+                // The list can scroll a different work order directly above this button.
+                // Keep the full action first, then a complete reference, then the arrow.
+                resume.orderReference?.let { order ->
+                    BoxWithConstraints {
+                        val text = " · $order"
+                        val style =
+                            LocalTextStyle.current.copy(
+                                fontFamily = Mono,
+                                fontSize = 14.sp,
+                                letterSpacing = 0.sp,
+                                lineHeight = 20.sp,
+                            )
+                        if (rememberTextMeasurer().measure(text, style).size.width <= constraints.maxWidth) {
+                            // stateDescription already includes the reference and site.
+                            Text(text, Modifier.clearAndSetSemantics {}, style = style, softWrap = false)
+                        }
+                    }
+                }
                 BoxWithConstraints {
                     if (showDayArrow(maxWidth.value)) {
                         Icon(forward, null, Modifier.padding(start = 10.dp).size(24.dp))
@@ -137,25 +156,25 @@ fun FieldModel.ActiveDay(job: Record, label: WorkLabel?) {
             },
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
+            // Give the order and status their full line. At larger sizes
+            // the chevron used to push just "progress" onto another row.
+            Kicker(joined(job.str("external_ref"), DayStrings.inProgress), Mint)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    Kicker(joined(job.str("external_ref"), DayStrings.inProgress), Mint)
-                }
+                val size = if (identity.title.length > 32) 21 else 26
+                Text(
+                    identity.title,
+                    Modifier.weight(1f).semantics { heading() },
+                    color = White,
+                    fontSize = size.sp,
+                    fontFamily = Face,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = (size + 5).sp,
+                    letterSpacing = (-0.8).sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = White)
             }
-            val size = if (identity.title.length > 32) 21 else 26
-            Text(
-                identity.title,
-                Modifier.semantics { heading() },
-                color = White,
-                fontSize = size.sp,
-                fontFamily = Face,
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = (size + 5).sp,
-                letterSpacing = (-0.8).sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
             val context = dayContext(job, label, includeAddress = false)
             if (context.isNotEmpty()) {
                 val spoken = dayContext(job, label, includeAddress = false, spoken = true)
@@ -171,7 +190,9 @@ fun FieldModel.ActiveDay(job: Record, label: WorkLabel?) {
                         .clickable(role = Role.Button, onClickLabel = DayStrings.openDiagnosis) {
                             go(Page.VISIT, overview.visit.id, job.id)
                         }
-                        .heightIn(min = 48.dp),
+                        .heightIn(min = 48.dp)
+                        // Keep space inside the target when the step wraps.
+                        .padding(vertical = 6.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     Copy(overview.preview, Mint, 17, true)

@@ -10,7 +10,7 @@ enum SignInStrings {
         "Keep this app installed. Ask your lead to restore the original server connection to finish earlier work."
     static let needsOriginal = "Server changed. Earlier work needs the original server."
     static let welcome = "Welcome back"
-    static let instructions = "Enter your work email to receive a sign-in code."
+    static let instructions = "We’ll email you a six-digit code."
     static let email = "Work email"
     static let compactExample = "me@work.test"
     static let example = "you@company.com"

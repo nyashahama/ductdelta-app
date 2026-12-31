@@ -10,7 +10,9 @@ struct DayDock: View {
                 let next = resume.action
                 let draft = model.dayDetails(next, resume.visit)
                 if model.route.page == .day {
-                    action(next.title, symbol: "arrow.right", danger: resume.stopped) {
+                    action(
+                        next.title, symbol: "arrow.right", danger: resume.stopped, reference: resume.orderReference
+                    ) {
                         model.perform { try await model.open(next.route) }
                     }
                     .accessibilityValue([resume.title, resume.preview, draft].joinedNonEmpty())

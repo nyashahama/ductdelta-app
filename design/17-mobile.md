@@ -9,6 +9,14 @@ unit catalog, data use explanation and branded artwork. The [API contract](opena
 rules and field workflows below apply to both targets. The Expo-specific
 source paths, schema and web checks describe the earlier client.
 
+Use the same rounded mark and visual size in the phone headers. Keep the
+system launcher artwork separate. On sign-in explain that a six-digit code
+comes by email. On a 375 × 667 point iPhone at standard text size, fit help
+and Data & privacy below the primary action without scrolling. On Android
+measure the email form and both help actions inside the system bars before
+sizing the photo. Omit the photo if it would clip a control. Keep the
+editor mounted while the keyboard opens and closes.
+
 ### English messages
 
 Use the corresponding message groups in
@@ -329,9 +337,25 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   first page to a server cursor or bring back a reopened visit.
   Keep the serial on its own line. A tap opens the matching current report
   or, when unavailable, the work order. Back returns to the same scope.
+- On short portrait phones put the company-local date and History beside
+  the app mark, ahead of Search and Refresh. Give the active visit the
+  extra row. Keep the full date available to screen readers when the
+  displayed date needs to use an abbreviated month or omit the weekday.
+  Leave the existing active-site header on short landscape windows.
+  Give the active work order and status a full line on Android, with the
+  chevron beside the site. Keep the current step clear of Continue visit
+  even on a 320 dp phone with 150% text. Preserve vertical padding when
+  the step wraps so its tap target stays distinct from the saved time.
 - Day highlights one active visit and gives the technician a job picker.
   Distinguish similar calls with equipment, serial, site and precise opening
   time. Keep the continuation action available from the top-level screens.
+  On iPhone the whole action, including its side padding, responds to
+  one tap. The pressed outline is decorative.
+  On Day, another job can scroll directly above the pinned action. Put
+  the active work order beside the action when the complete reference
+  fits on one line. Never shorten the action or the work order to make it
+  fit. Keep the site and work order in the accessible description. Leave
+  the general Sync action without a work order.
   Maps and Copy address act on the displayed site only after a tap.
   On iPhone give History, both address actions and the photo controls
   at least 48 points of touch height. Include the space above and below

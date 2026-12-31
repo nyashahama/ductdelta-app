@@ -716,6 +716,12 @@ final class FieldUITests: XCTestCase {
         capture("01-login")
         if !login { print("Initial screen", app.debugDescription) }
         XCTAssertTrue(login, "A fresh simulator must show the sign-in form")
+        XCTAssertTrue(app.staticTexts["We’ll email you a six-digit code."].firstMatch.exists)
+        if app.frame.height >= 667 {
+            let privacy = app.buttons["Data & privacy"].firstMatch
+            XCTAssertTrue(privacy.isHittable)
+            XCTAssertLessThanOrEqual(privacy.frame.maxY, app.frame.maxY - 4)
+        }
         type("email", "alex@example.test")
         tap("Send code")
         let code = app.textFields["code"].firstMatch
@@ -737,13 +743,26 @@ final class FieldUITests: XCTestCase {
         capture("31-code-rejected")
         code.typeText("123456")
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
-        XCTAssertTrue(app.buttons["Continue visit"].waitForExistence(timeout: 30))
+        let visitAction = touchTarget("Continue visit")
+        XCTAssertGreaterThanOrEqual(visitAction.frame.height, 60 - 0.000_001)
+        XCTAssertTrue((visitAction.value as? String)?.contains("WO-1042 · Civic Center") == true)
         XCTAssertTrue(app.buttons["Open profile"].firstMatch.waitForExistence(timeout: 10))
-        _ = touchTarget("History")
+        let history = touchTarget("History")
+        if app.frame.height == 667 {
+            XCTAssertEqual(history.frame.midY, touchTarget("Find a job").frame.midY, accuracy: 2)
+        }
         capture("02-day")
         try checkRestoredDay()
         findJob()
         tap("Continue visit")
+        XCTAssertTrue(app.buttons["Enter reading"].waitForExistence(timeout: 30))
+        // Return to the same assignment. A single tap in the empty trailing
+        // padding must work just as the first tap in the center did.
+        tap("Back")
+        XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 30))
+        let resume = touchTarget("Continue visit")
+        XCTAssertTrue((resume.value as? String)?.contains("WO-1042 · Civic Center") == true)
+        resume.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.8)).tap()
         XCTAssertTrue(app.buttons["Enter reading"].waitForExistence(timeout: 30))
         tap("View issue photo 1 of 2")
         XCTAssertTrue(app.buttons["Zoom in"].firstMatch.waitForExistence(timeout: 30))

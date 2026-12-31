@@ -12,7 +12,7 @@ from android_controls import (
     app_nodes, append_report_cause, prepend_work_email,
     day_rail, decline_microphone, issue_choices, keyboard_target, launch_timings,
     library_swipe, move_to_end, package, restored_manual_row, saved_heading, saved_sync_button,
-    start_after_theme_change, wait_for_clipboard,
+    start_after_theme_change, touch_targets, wait_for_clipboard,
 )
 
 out = pathlib.Path("android-shots")
@@ -1019,7 +1019,17 @@ shell("am start -W -n",package+"/com.ductdelta.mobile.MainActivity")
 find("Send code")
 find("Welcome back")
 find("DuctDelta")
+find("We’ll email you a six-digit code.")
+# A partially clipped privacy link can still expose its entire label.
+# Dismiss the keyboard if it opened on launch. Never scroll to the links.
+if keyboard_shown():
+    shell("input keyevent KEYCODE_BACK")
+    wait_keyboard(False)
+actions = ("No invite or code?", "Data & privacy")
+density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1])
+targets = touch_targets(find(actions[1], action=True, snapshot=True), density, actions)
 shot("01-login")
+assert set(targets) == set(actions), targets
 reopen_field("alex")
 type_field("@example.test",append=True)
 tap("Send code",True)
@@ -1442,6 +1452,26 @@ shot("15-compact")
 shell("settings put system font_scale 1.5")
 time.sleep(2)
 find("Your day")
+# On the small portrait phone, History shares the toolbar at 150% text.
+history = find("History", action=True)
+search = find("Find a job", action=True)
+_, h_top, _, h_bottom = map(int, re.findall(r"-?\d+", history.get("bounds")))
+_, s_top, _, s_bottom = map(int, re.findall(r"-?\d+", search.get("bounds")))
+assert s_top <= (h_top + h_bottom) // 2 <= s_bottom
+# The complete current step must clear the pinned action, including at
+# 150% text. At this 320 dpi override, 16 pixels are 8 dp.
+preview = find("Is the fan running?", action=True, contains=True)
+resume = find("Continue visit", action=True)
+_, _, _, preview_bottom = map(int, re.findall(r"-?\d+", preview.get("bounds")))
+_, action_top, _, _ = map(int, re.findall(r"-?\d+", resume.get("bounds")))
+assert preview_bottom + 16 <= action_top, (preview.attrib, resume.attrib)
+# The saved time can scroll into view. Do not show a slice of its first line
+# between the question and the pinned action on first arrival.
+for row in find("Continue visit", action=True, snapshot=True):
+    if row.get("text", "").startswith("Saved "):
+        _, top, _, bottom = map(int, re.findall(r"-?\d+", row.get("bounds")))
+        if preview_bottom <= top < action_top and bottom > top:
+            assert min(bottom, action_top) - top >= 28, row.attrib
 shot("16-large-text")
 tap("History")
 find("1 visit")

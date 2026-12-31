@@ -12,7 +12,7 @@ object SignInStrings {
         "Keep this app installed. Ask your lead to restore the original server connection to finish earlier work."
     const val needsOriginal = "Server changed. Earlier work needs the original server."
     const val welcome = "Welcome back"
-    const val instructions = "Enter your work email to receive a sign-in code."
+    const val instructions = "We’ll email you a six-digit code."
     const val email = "Work email"
     const val compactExample = "me@work.test"
     const val example = "you@company.com"

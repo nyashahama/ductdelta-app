@@ -9,12 +9,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -262,6 +266,11 @@ private fun FieldModel.FieldApp() {
                         else Copy(page.title, Ink, 18, true, Modifier.weight(1f))
                         if (page == Page.JOB && record.id.isNotEmpty() && record.id == route.id)
                             JobMenu()
+                    } else if (compactDayTools()) {
+                        Spacer(Modifier.width(8.dp))
+                        BrandMark()
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.weight(1f)) { DayTools(inToolbar = true) }
                     } else {
                         // The first job can sit below the fold on a short display.
                         // Reuse the wordmark space without shrinking the safety viewport.
@@ -271,7 +280,7 @@ private fun FieldModel.FieldApp() {
                     }
                     if (!nested || page == Page.HISTORY) {
                         IconButton({ go(Page.FIND, context = field("assigned")) }) {
-                            Icon(Icons.Default.Search, Page.FIND.title, tint = Ink)
+                            Icon(Icons.Default.Search, Page.FIND.title, tint = Blue)
                         }
                     }
                     if (target != null) VisitMenu(target)
@@ -385,22 +394,23 @@ private fun FieldModel.FieldApp() {
                     .verticalScroll(scroll)
             ) {
                 if (scrollHeader) header()
+                val top = if (typing || page == Page.READING) 4.dp else 12.dp
+                val bottom = meter?.bottom?.dp ?: 24.dp
+                val gap =
+                    when {
+                        !signedIn && typing -> 8.dp
+                        meter != null -> meter.sectionGap.dp
+                        compact -> 12.dp
+                        else -> 16.dp
+                    }
                 Column(
                     Modifier.fillMaxWidth()
                         .padding(
                             horizontal =
                                 if (!signedIn) signIn.page.dp else if (compact) 14.dp else 20.dp
                         )
-                        .padding(
-                            top = if (typing || page == Page.READING) 4.dp else 12.dp,
-                            bottom = meter?.bottom?.dp ?: 24.dp,
-                        ),
-                    verticalArrangement =
-                        Arrangement.spacedBy(
-                            if (!signedIn && typing) 8.dp
-                            else if (meter != null) meter.sectionGap.dp
-                            else if (compact) 12.dp else 16.dp
-                        ),
+                        .padding(top = top, bottom = bottom),
+                    verticalArrangement = Arrangement.spacedBy(gap),
                 ) {
                     if (
                         error.isNotEmpty() &&
@@ -445,7 +455,7 @@ private fun FieldModel.FieldApp() {
                             }
                         }
                         locked -> Action(CommonStrings.retry) { start() }
-                        !signedIn -> Login(typing, signIn)
+                        !signedIn -> Login(typing, signIn, available - top - bottom, gap)
                         else ->
                             CompositionLocalProvider(
                                 LocalManualViewport provides manualViewport,
@@ -491,12 +501,22 @@ private fun FieldModel.FieldApp() {
 }
 
 @Composable
+private fun BrandMark() {
+    // The launcher has an extra safe area around the same three strokes.
+    Image(
+        painterResource(R.drawable.launcher),
+        null,
+        Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).scale(1.18f),
+    )
+}
+
+@Composable
 private fun Logo(site: String? = null) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Image(painterResource(R.drawable.launcher), null, Modifier.size(34.dp))
+        BrandMark()
         Text(
             site ?: AccountStrings.appName,
             color = Ink,
@@ -511,27 +531,54 @@ private fun Logo(site: String? = null) {
 }
 
 @Composable
-private fun FieldModel.Login(typing: Boolean, insets: SignInInsets) {
+private fun FieldModel.Login(typing: Boolean, insets: SignInInsets, available: Dp, gap: Dp) {
     val height =
         (LocalWindowInfo.current.containerSize.height / LocalDensity.current.density).toInt()
-    val context = LocalContext.current
-    var help by remember { mutableStateOf(false) }
     val compactCode =
         height - WindowInsets.ime.getBottom(LocalDensity.current) / LocalDensity.current.density <
             470 || LocalDensity.current.fontScale >= 1.3f
-    val layout = CodeLayout(typing, compactCode, field("code").length, verifySeconds)
-    if (!typing || !codeSent && layout.showWelcome) {
-        Logo()
-        if (
-            !typing &&
-                !codeSent &&
-                !workspace.serverChanged &&
-                error.isEmpty() &&
-                height >= 600 &&
-                !compactCode
-        )
-            StudioPhoto(height = (height - 485).coerceIn(128, 300).dp)
+    val codeLayout = CodeLayout(typing, compactCode, field("code").length, verifySeconds)
+    val brand = !typing || !codeSent && codeLayout.showWelcome
+    val photo =
+        !typing && !codeSent && !workspace.serverChanged && error.isEmpty() &&
+            height >= 600 && !compactCode
+    // Measure the live form first. The image only uses space left inside the
+    // system bars, even if instructions wrap or the device has a navigation bar.
+    Layout(
+        content = {
+            if (brand) Logo()
+            if (photo) StudioPhoto(height = 300.dp)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                LoginFields(typing, insets, compactCode, codeLayout)
+            }
+        }
+    ) { items, limits ->
+        val fields = items.last().measure(limits)
+        val logo = if (brand) items.first().measure(limits) else null
+        val spacing = gap.roundToPx()
+        val photoTop = if (logo == null) 0 else logo.height + spacing
+        val room = available.roundToPx() - photoTop - spacing - fields.height
+        val image =
+            if (photo && room >= 112.dp.roundToPx()) items[1].measure(limits.copy(maxHeight = room))
+            else null
+        val fieldsTop = photoTop + if (image == null) 0 else image.height + spacing
+        layout(fields.width, fieldsTop + fields.height) {
+            logo?.placeRelative(0, 0)
+            image?.placeRelative(0, photoTop)
+            fields.placeRelative(0, fieldsTop)
+        }
     }
+}
+
+@Composable
+private fun FieldModel.LoginFields(
+    typing: Boolean,
+    insets: SignInInsets,
+    compactCode: Boolean,
+    layout: CodeLayout,
+) {
+    val context = LocalContext.current
+    var help by remember { mutableStateOf(false) }
     if (!codeSent) {
         if (workspace.serverChanged) {
             if (layout.showWelcome) {
