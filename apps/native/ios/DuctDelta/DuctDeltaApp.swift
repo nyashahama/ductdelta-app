@@ -179,29 +179,29 @@ struct FieldScreen: View {
         ScrollView {
             fieldPage(size, inList: inList)
         }
-            .coordinateSpace(.named("field-form"))
-            .scrollDismissesKeyboard(.interactively)
-            .modifier(
-                UserScrollObserver(enabled: tracksEditor || route.page == .library) {
-                    if tracksEditor { editorScroll.movedByHand = true } else { m.stopManualReturn() }
-                }
-            )
-            .onChange(of: focus) { _, _ in editorScroll.movedByHand = false }
-            .onGeometryChange(for: CGFloat.self) {
-                $0.size.height
-            } action: { height in
-                formHeight = height
+        .coordinateSpace(.named("field-form"))
+        .scrollDismissesKeyboard(.interactively)
+        .modifier(
+            UserScrollObserver(enabled: tracksEditor || route.page == .library) {
+                if tracksEditor { editorScroll.movedByHand = true } else { m.stopManualReturn() }
             }
-            .onChange(of: route.page == .start ? issuePhotos(m.fields).count : 0) { old, count in
-                guard count > old else { return }
-                issueImage = count - 1
-                proxy.scrollTo("issue-photos", anchor: .center)
-            }
-            .onChange(of: route.page == .new && field("siteMode") == "find") { _, searching in
-                guard route.page == .new else { return }
-                focus = nil
-                if searching { proxy.scrollTo("start", anchor: .top) }
-            }
+        )
+        .onChange(of: focus) { _, _ in editorScroll.movedByHand = false }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+        } action: { height in
+            formHeight = height
+        }
+        .onChange(of: route.page == .start ? issuePhotos(m.fields).count : 0) { old, count in
+            guard count > old else { return }
+            issueImage = count - 1
+            proxy.scrollTo("issue-photos", anchor: .center)
+        }
+        .onChange(of: route.page == .new && field("siteMode") == "find") { _, searching in
+            guard route.page == .new else { return }
+            focus = nil
+            if searching { proxy.scrollTo("start", anchor: .top) }
+        }
     }
 
     private func feedbackScroll(_ size: CGSize, inList: Bool, proxy: ScrollViewProxy) -> some View {
