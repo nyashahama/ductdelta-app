@@ -32,8 +32,7 @@ internal fun noteEditorValue(text: String, current: TextFieldValue?): TextFieldV
 private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
     val input = remember(target) { VisitNoteEditor(target) }
     val dismiss = {
-        input.close()
-        close()
+        if (input.finish(VisitNoteEditor.Exit.CLOSE, visitTarget) { flush() }) close()
     }
     DisposableEffect(input) { onDispose { input.close() } }
     FieldDialog(onDismissRequest = dismiss) {
@@ -85,13 +84,20 @@ private fun FieldModel.VisitNoteDialog(target: VisitTools, close: () -> Unit) {
                     TextStyle(color = Ink, fontFamily = Face, fontSize = 17.sp, lineHeight = 23.sp),
             )
             if (entry.problem.isNotEmpty()) Alert(entry.problem, true)
-            Action(VisitStrings.saveNote, enabled = entry.enabled && !busy) {
-                val accepted = input.accepts(visitTarget)
-                input.close()
-                if (accepted) saveNote(target)
-                close()
+            if (draftWriteFailed) {
+                Alert(DraftStrings.noSpace, true)
+                Action(CommonStrings.retryDraft, enabled = !busy) {
+                    if (input.accepts(visitTarget)) flush()
+                }
+            } else {
+                Action(VisitStrings.saveNote, enabled = entry.enabled && !busy) {
+                    if (input.finish(VisitNoteEditor.Exit.SAVE, visitTarget) { flush() }) {
+                        saveNote(target)
+                        close()
+                    }
+                }
+                Copy(VisitStrings.noteInfo, size = 15)
             }
-            Copy(VisitStrings.noteInfo, size = 15)
         }
     }
 }

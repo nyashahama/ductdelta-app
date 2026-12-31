@@ -6,7 +6,7 @@ import org.junit.Test
 class DraftExitTests {
     @Test
     fun onlyTheReviewedUnsavedFormCanBeLeft() {
-        for (page in listOf(Page.NEW, Page.REPAIR, Page.EDIT, Page.READING)) {
+        for (page in listOf(Page.NEW, Page.REPAIR, Page.EDIT, Page.READING, Page.VISIT)) {
             val route = Route(page, "a", "b", 3)
             val fields = mapOf("value" to "3.50")
             val prompt = DraftExit(route, fields, 8)

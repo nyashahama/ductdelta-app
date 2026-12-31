@@ -1,6 +1,6 @@
 extension Route {
     // Diagnosis start and photo review have their own attachment choices.
-    var canReviewFailedDraft: Bool { [.new, .repair, .edit, .reading].contains(page) }
+    var canReviewFailedDraft: Bool { [.new, .repair, .edit, .reading, .visit].contains(page) }
 }
 
 struct DraftExit: Equatable {

@@ -19,6 +19,57 @@ class VisitNoteTests {
         )
 
     @Test
+    fun failedWriteBlocksSaveButCloseCanReturnToTheVisit() {
+        val target = VisitTools("visit", "job", "unit", 7)
+        val editor = VisitNoteEditor(target)
+        var writes = 0
+        fun write(): Boolean {
+            writes++
+            return false
+        }
+        assertFalse(editor.finish(VisitNoteEditor.Exit.SAVE, target, ::write))
+        assertTrue(editor.accepts(target))
+        assertTrue(editor.finish(VisitNoteEditor.Exit.CLOSE, target, ::write))
+        assertFalse(editor.accepts(target))
+        assertFalse(editor.finish(VisitNoteEditor.Exit.CLOSE, target, ::write))
+        val stale = VisitNoteEditor(target)
+        assertFalse(stale.finish(VisitNoteEditor.Exit.CLOSE, target.copy(epoch = 8), ::write))
+        assertFalse(stale.finish(VisitNoteEditor.Exit.SAVE, target, ::write))
+        val next = VisitNoteEditor(target)
+        assertTrue(next.finish(VisitNoteEditor.Exit.SAVE, target) { true })
+        assertFalse(next.finish(VisitNoteEditor.Exit.CLOSE, target, ::write))
+        assertEquals(2, writes)
+    }
+
+    @Test
+    fun localRetryKeepsTheOtherVisitFieldsAndSendsNothing() {
+        val api = ServiceStub()
+        val prior = api.restore()
+        val original = obj("note" to "Vent", "answer-2" to "Ice")
+        prior.saveDraft(route.draft, original)
+        var full = true
+        val storage =
+            object : Storage by api.storage {
+                override fun save(key: String, data: Record) {
+                    if (full && key.endsWith("\nwork")) throw ServiceError(0, "Storage full")
+                    api.storage.save(key, data)
+                }
+            }
+        val work = Workspace(api.origin, api, storage)
+        work.restore()
+        val latest = obj("note" to "Vent clear", "answer-2" to "Ice")
+        assertThrows(ServiceError::class.java) { work.saveDraft(route.draft, latest) }
+        assertEquals("Vent", work.drafts.obj(route.draft).str("note"))
+        assertTrue(work.queue.isEmpty())
+        full = false
+        work.saveDraft(route.draft, latest)
+        val restored = api.restore()
+        assertEquals("Vent clear", restored.drafts.obj(route.draft).str("note"))
+        assertEquals("Ice", restored.drafts.obj(route.draft).str("answer-2"))
+        assertTrue(restored.queue.isEmpty())
+    }
+
+    @Test
     fun continueNoteAtEndAndKeepDeliberateSelections() {
         val raw = "Vent #7\n22 °C 💧  "
         val restored = noteEditorValue(raw, null)
