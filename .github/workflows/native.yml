@@ -37,17 +37,14 @@ jobs:
           compression-level: 0
           retention-days: 7
   android:
-    name: Android ${{ matrix.id }}
     needs: android-build
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { id: audio36, api: '36', target: default, mode: audio }
-          - { id: audio35, api: '35', target: default, mode: audio }
+        api: [26, 35, 36]
     runs-on: ubuntu-24.04
     concurrency:
-      group: native-android-${{ matrix.id }}-${{ github.ref }}
+      group: native-android-${{ matrix.api }}-${{ github.ref }}
       cancel-in-progress: false
     timeout-minutes: 60
     steps:
@@ -64,21 +61,13 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@c9c93e6ba9c4194322e114c40970d5983d9a07cc # v2.38.0
         with:
           api-level: ${{ matrix.api }}
-          target: ${{ matrix.target }}
           arch: x86_64
           profile: pixel_4
-          disk-size: 6144M
-          ram-size: 5120M
-          emulator-build: '17302827'
-          heap-size: 512M
-          # Android 17 GRALLOC5 needs the host read-color-buffer DMA extension.
-          # The SDK offers it when both direct memory and shared slots are enabled.
-          emulator-options: -no-window -gpu swiftshader -feature GLDirectMem -feature HasSharedSlotsHostMemoryAllocator -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: bash apps/native/checks/platform.sh ${{ matrix.mode }}
+          script: apps/native/checks/android.sh
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: platform-${{ matrix.id }}
+          name: android-screens-${{ matrix.api }}
           path: apps/native/android-shots
           retention-days: 7
