@@ -203,22 +203,29 @@ internal fun FieldModel.MeterSync(status: MeterStatus, besideScale: Boolean = fa
         contentAlignment = Alignment.Center,
     ) {
         val label = Modifier.clearAndSetSemantics { contentDescription = status.full }
-        if (besideScale) {
-            BasicText(
-                status.compact,
-                label,
-                style =
-                    TextStyle(
-                        fontFamily = Face,
-                        fontWeight = FontWeight.SemiBold,
-                        color = OnSecondary,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 15.sp,
-                        letterSpacing = (-0.25).sp,
+        // A two-line offline message must fit the toolbar that it replaces.
+        // Keep the full wording, including counts, available to TalkBack.
+        BasicText(
+            if (besideScale) status.compact else status.full,
+            label,
+            style =
+                TextStyle(
+                    fontFamily = Face,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (besideScale) OnSecondary else White,
+                    textAlign = TextAlign.Center,
+                    lineHeight = if (besideScale) 15.sp else TextUnit.Unspecified,
+                    letterSpacing = (-0.25).sp,
+                ),
+            autoSize =
+                if (besideScale) MeterLabelSize(maxSp = 12, lines = 3)
+                else
+                    MeterLabelSize(
+                        maxSp = 15,
+                        lines = 2,
+                        maxHeightPx = with(LocalDensity.current) { 48.dp.roundToPx() },
                     ),
-                autoSize = MeterLabelSize(maxSp = 12, lines = 3),
-            )
-        } else Copy(status.full, White, 15, true, label, textAlign = TextAlign.Center)
+        )
     }
 }
 
@@ -229,7 +236,6 @@ private fun MeterRange(
     correction: MeterCorrection?,
     layout: MeterLayout,
     help: Boolean,
-    besideSync: Boolean,
 ) {
     val range = ReadingStrings.expected(scale.expected(label))
     val comparison = correction?.hint ?:
@@ -251,28 +257,18 @@ private fun MeterRange(
     val brief = if (above) ReadingStrings.high else ReadingStrings.low
     val size = if (tight) 12.sp else 16.sp
     val style = TextStyle(fontFamily = Face, fontSize = size, fontWeight = FontWeight.SemiBold, color = color)
-    if (tight || besideSync || layout.enlarged) {
-        val line =
-            when {
-                tight -> layout.rangeLine.dp
-                // Allow two lines of a long expected value beside the offline status.
-                layout.toolsBesideKeys -> 35.dp
-                else -> with(density) { 21.sp.toDp() }
-            }
-        BasicText(
-            range,
-            Modifier.fillMaxWidth().heightIn(min = line).wrapContentHeight(),
-            style.copy(color = Sky),
-            // With nonlinear font scaling two single-line labels can have
-            // different heights. Fit the reserved row in both dimensions.
-            autoSize =
-                MeterLabelSize(
-                    maxSp = if (tight) 12 else 15,
-                    lines = 1,
-                    maxHeightPx = with(density) { line.roundToPx() },
-                ),
-        )
-    } else Copy(range, Sky, 15)
+    val line = layout.targetHeight.dp
+    BasicText(
+        range,
+        Modifier.fillMaxWidth().heightIn(min = line).wrapContentHeight(),
+        style.copy(color = Sky),
+        autoSize =
+            MeterLabelSize(
+                maxSp = if (tight) 12 else 15,
+                lines = 1,
+                maxHeightPx = with(density) { line.roundToPx() },
+            ),
+    )
     val measure = rememberTextMeasurer()
     val height = if (tight) layout.rangeLine.dp else with(density) { 22.sp.toDp() }
     BoxWithConstraints(
@@ -387,7 +383,7 @@ internal fun FieldModel.Reading(card: Record, layout: MeterLayout, inlineSync: M
         set("reading", text)
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
-    val controls = Density(density.density, density.fontScale.coerceAtMost(1.5f))
+    val controls = Density(density.density, layout.controlScale)
     val display: @Composable () -> Unit = {
         Column(
             Modifier.fillMaxWidth()
@@ -497,7 +493,7 @@ internal fun FieldModel.Reading(card: Record, layout: MeterLayout, inlineSync: M
                         verticalArrangement = Arrangement.spacedBy(layout.readoutGap.dp),
                     ) {
                         if (help || layout.showMarks) ScaleMarks(scale, !compact)
-                        MeterRange(scale, spec.label, correction, layout, help, inlineSync != null)
+                        MeterRange(scale, spec.label, correction, layout, help)
                     }
                     if (inlineSync != null) MeterSync(inlineSync, besideScale = true)
                 }

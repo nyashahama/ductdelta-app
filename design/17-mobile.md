@@ -402,7 +402,10 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   Allow scrolling for warnings and enlarged text. Keep Help full width.
   Bring back the full readout and spacing before the separate toolbar.
   Keep the number keys in place when the connection drops or changes
-  start waiting. On Android, keep the visible keys steady while switching
+  start waiting. On Android, reserve the same space for the expected value
+  online and offline. Fit the status inside the toolbar when it returns.
+  Check intermediate text sizes, including 115%, as well as both ends
+  of the range. Keep the visible keys steady while switching
   between Fahrenheit and Celsius even with 200% system text. Fit the
   adjacent labels first. Allow long quantities and counts to wrap if
   necessary to show every digit. Use the meter toolbar for the Sync button.
