@@ -20,24 +20,33 @@ shell("svc power stayon true")
 print("Transport check",system,flush=True)
 
 
-def connection():
-    route = shell("ip route get 10.0.2.2 2>/dev/null || true")
-    link = re.search(r"\bdev (\w+)", route)
+def describe(route, system_info):
+    link = re.search(r"\bdev ([A-Za-z0-9_.-]+)", route)
     interface = link[1] if link else ""
-    system_info = shell("dumpsys connectivity")
     active = re.search(r"Active default network:\s*(\S+)", system_info, re.I)
     key = active[1] if active else "unknown"
     lines = [line for line in system_info.splitlines()
-             if "NetworkAgentInfo" in line and key.isdigit() and re.search(r'\b'+key+r'\b',line)]
-    if not interface and not key.isdigit():
+             if "NetworkAgentInfo" in line and key.isdigit()
+             and re.search(r"\b"+key+r"\b",line)]
+    def transports(line):
+        found = re.search(r"Transports:\s*(.*?)\s+Capabilities:", line)
+        return set(re.findall("[A-Z_]+",found[1])) if found else set()
+    tags = sorted(set().union(*(transports(line) for line in lines)))
+    if not interface and key.lower() in {"none", "null", "-1"}:
         mode = "none"
-    elif interface.startswith("wlan"):
+    elif interface and tags == ["WIFI"]:
         mode = "wifi"
-    elif interface.startswith(("rmnet","ccmni","radio","v4-rmnet")):
+    elif interface and tags == ["CELLULAR"]:
         mode = "cell"
     else:
         mode = "other"
-    return dict(mode=mode, device=interface, network=key, validated=any("VALIDATED" in s for s in lines))
+    return dict(mode=mode, device=interface, network=key, transports=tags,
+                validated=any("VALIDATED" in line for line in lines))
+
+
+def connection():
+    route = shell("ip route get 10.0.2.2 2>/dev/null || true")
+    return describe(route, shell("dumpsys connectivity"))
 
 
 def wait_route(target):
