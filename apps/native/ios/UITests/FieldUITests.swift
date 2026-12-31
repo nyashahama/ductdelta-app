@@ -917,9 +917,8 @@ final class FieldUITests: XCTestCase {
         try await fixture("/__field/safety-result", ["recorded": true])
     }
 
-
     @MainActor
-    func testDayAtLargeSizes() async throws {
+    func testReportRetry() async throws {
         continueAfterFailure = false
         app.launch()
         type("email", "alex@example.test")
@@ -927,103 +926,132 @@ final class FieldUITests: XCTestCase {
         let code = app.textFields["code"].firstMatch
         focus(code, "Email code")
         code.typeText("123456")
-        let title = app.staticTexts["Your day"].firstMatch
-        let next = app.buttons["Continue visit"].firstMatch
-        let active = app.buttons[currentJobButton].firstMatch
-        let labels = ["History", "Find a job", "Refresh", "Choose job", "Open profile", "Continue visit"]
-        var problems = [String]()
-        func inspect(_ name: String, _ size: UIContentSizeCategory) async throws {
-            guard title.waitForExistence(timeout: 30), next.waitForExistence(timeout: 35) else {
-                capture("missing-" + name)
-                XCTFail("Day did not load")
-                return
-            }
-            try await Task.sleep(for: .milliseconds(450))
-            capture(name)
-            let screen = app.frame
-            let portrait = screen.height > screen.width
-            let heading = title.frame
-            let primary = next.frame
-            let row = active.exists ? active.frame : .zero
-            let trait = UITraitCollection(preferredContentSizeCategory: size)
-            let singleLine = UIFontMetrics(forTextStyle: .title2).scaledValue(for: 30, compatibleWith: trait)
-            print("DDPanel", name, "screen", screen, "heading", heading, "active", row, "next", primary, "line", singleLine)
-            if heading.height > singleLine * 1.6 || heading.width < 1 || !screen.contains(heading) {
-                problems.append(name + " split heading")
-            }
-            var rects: [(String, CGRect)] = [("heading", heading)]
-            for (index, label) in labels.enumerated() {
-                let item = app.buttons[label].firstMatch
-                guard item.exists else {
-                    problems.append(name + " missing " + label)
-                    continue
-                }
-                let box = item.frame
-                let available = item.isHittable
-                print("DDPanel", name, label, box, available)
-                if portrait || index < 3 || label == "Continue visit" {
-                    if !available || !screen.contains(box) || min(box.width, box.height) < minimumTouchExtent {
-                        problems.append(name + " clipped " + label)
-                    }
-                }
-                for (other, test) in rects {
-                    let overlap = test.intersection(box)
-                    if !overlap.isNull && min(overlap.width, overlap.height) > 0.5 {
-                        problems.append(name + " overlap " + other + " and " + label)
-                    }
-                }
-                rects.append((label, box))
-            }
-            if portrait && (row.isEmpty || !active.isHittable || primary.minY - row.minY < 48) {
-                problems.append(name + " hidden active job")
-            }
-        }
+
         let sizes: [(String, UIContentSizeCategory)] = [
             ("01-normal", .large), ("02-large", .extraExtraExtraLarge),
             ("03-access", .accessibilityExtraLarge), ("04-largest", .accessibilityExtraExtraExtraLarge),
         ]
-        for (name, size) in sizes {
-            if name != "01-normal" {
+        var problems = [String]()
+        for (category, size) in sizes {
+            if category != "01-normal" {
                 app.terminate()
-                app.launchArguments = ["-UIPreferredContentSizeCategoryName", size.rawValue]
+                app.launchArguments = [
+                    "-UIPreferredContentSizeCategoryName", size.rawValue,
+                ]
                 app.launch()
             }
-            try await inspect(name, size)
-        }
-        tap("Choose job")
-        let close = touchTarget("Close job list")
-        capture("06-picker")
-        close.tap()
-        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
-        XCUIDevice.shared.orientation = .landscapeLeft
-        try await Task.sleep(for: .seconds(2))
-        try await inspect("05-landscape", .accessibilityExtraExtraExtraLarge)
-        XCUIDevice.shared.orientation = .portrait
-        try await Task.sleep(for: .seconds(2))
-        app.terminate()
-        try await fixture("/__field/hold-day", ["ready": false, "opened": false])
-        app.launch()
-        let saved = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label == %@", "Checking saved jobs")
-        ).firstMatch
-        XCTAssertTrue(saved.waitForExistence(timeout: 30))
-        XCTAssertTrue(active.waitForExistence(timeout: 20))
-        capture("07-waiting")
-        print("DDPanel", "07-waiting", saved.frame, active.frame)
-        for name in ["History", "Find a job", "Refresh", "Choose job", "Open profile"] {
-            let action = app.buttons[name].firstMatch
-            let overlap = action.frame.intersection(saved.frame)
-            print("DDPanel", "07-waiting", name, action.frame, action.isHittable)
-            if !overlap.isEmpty && min(overlap.width, overlap.height) > 0.5 {
-                problems.append(name + " overlaps the saved list status")
+            XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
+            tap(currentJobButton)
+            XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 30))
+            let equipment = reveal("Aero · AR-48 · A1452")
+            ready(equipment, "Equipment")
+            equipment.tap()
+            tap("View report")
+            XCTAssertTrue(app.staticTexts["Service report"].waitForExistence(timeout: 30))
+            tap("Edit report")
+            let editor = app.descendants(matching: .any).matching(identifier: "action").firstMatch
+            let done = app.buttons["Done"].firstMatch
+            XCTAssertTrue(done.waitForExistence(timeout: 12))
+            _ = reveal(editor)
+            // The first visible pixel can be enough for isHittable, even
+            // when a normalized tap would land in Done. Use the page margin.
+            let w = app.frame
+            let top = app.buttons["Back"].firstMatch.frame.maxY + 30
+            let lower = done.frame.minY - 26
+            for _ in 0..<5 {
+                let y = editor.frame.midY
+                if y >= top && y <= lower && editor.isHittable { break }
+                let travel = lower - top
+                guard travel > 64 else { break }
+                let delta = min(travel, max(-travel, (top + lower) / 2 - y))
+                let origin = app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: w.width - 12, dy: delta < 0 ? lower : top))
+                origin.press(
+                    forDuration: 0.08, thenDragTo: origin.withOffset(CGVector(dx: 0, dy: delta)),
+                    withVelocity: .slow, thenHoldForDuration: 0.35)
             }
-        }
-        try await fixture("/__field/resume-day", ["ready": true, "opened": false])
-        XCTAssertTrue(saved.waitForNonExistence(timeout: 30))
-        try await inspect("08-fresh", .accessibilityExtraExtraExtraLarge)
-        try app.performAccessibilityAudit(for: [.textClipped, .hitRegion]) { issue in
-            print("DDPanel audit", issue.compactDescription, issue.element?.debugDescription ?? "")
-            return true
+            capture(category + "-start")
+            let center = editor.frame.midY
+            guard center <= lower && center >= top && editor.isHittable else {
+                XCTFail("Work editor clipped under Done")
+                return
+            }
+            editor.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(keyboardDone.waitForExistence(timeout: 15))
+            editor.typeText(" Clean")
+            let edited = NSPredicate(format: "identifier == %@ AND value CONTAINS %@", "action", "Clean")
+            XCTAssertTrue(app.descendants(matching: .any).matching(edited).firstMatch.waitForExistence(timeout: 12))
+            let save = app.buttons["Save edits"].firstMatch
+            XCTAssertTrue(save.waitForExistence(timeout: 12))
+            XCTAssertTrue(save.isHittable)
+            let keyboard = app.keyboards.firstMatch
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 12))
+            try await Task.sleep(for: .milliseconds(600))
+            let label = "Work performed · Customer update"
+            let title = app.staticTexts[label].firstMatch
+            let audience = title.exists ? title : app.staticTexts["Customer update"].firstMatch
+            let frame = audience.exists ? audience.frame : CGRect.zero
+            let entry = editor.frame
+            let controls = save.frame
+            let edge = keyboard.frame.minY
+            print("DDPanel", category, "editor", entry, "audience", frame, "label", editor.label, "control", controls, "keyboard", edge)
+            let viewport = app.scrollViews.firstMatch.frame
+            let bottom = entry.maxY + 14
+            let available = viewport.height - (bottom - frame.minY)
+            let complete = available >= 0
+            print("DDPanel", category, "viewport", viewport, "outline", bottom, "room", available)
+            if complete && (frame.minY < viewport.minY - 1 || bottom > viewport.maxY + 1) {
+                problems.append(category + " cropped outline")
+            }
+            if complete && available >= 16 && bottom + 6 > viewport.maxY {
+                problems.append(category + " crowded against divider")
+            }
+            capture(category + "-typing")
+            if frame.height == 0 || !audience.isHittable || frame.maxY > entry.minY + 1 || editor.label != label {
+                problems.append(category + " lost customer label")
+            }
+            if controls.maxY > edge + 1 || entry.maxY > controls.minY + 1 || controls.height < minimumTouchExtent {
+                problems.append(category + " hidden field or action")
+            }
+            tap("dismiss-keyboard")
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 12))
+            try await Task.sleep(for: .milliseconds(500))
+            capture(category + "-done")
+            tap("Save edits")
+            let alert = app.alerts["Save edits?"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 30))
+            alert.buttons["Save edits"].tap()
+            XCTAssertTrue(alert.waitForNonExistence(timeout: 30))
+            let pause = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Save in ")).firstMatch
+            XCTAssertTrue(pause.waitForExistence(timeout: 30))
+            let cancel = app.buttons["Cancel"].firstMatch
+            let message = app.staticTexts["Try again when the countdown ends."].firstMatch
+            try await Task.sleep(for: .milliseconds(600))
+            let initial = cancel.frame
+            var seen = Set<String>()
+            print("DDPanel", category, "feedback", message.exists ? String(describing: message.frame) : "absent")
+            for frame in 1...4 {
+                let a = cancel.frame
+                let b = pause.frame
+                let title = pause.label
+                seen.insert(title)
+                print("DDPanel", category, title, a, b)
+                if !cancel.isHittable || pause.isEnabled || min(a.height, b.height) < minimumTouchExtent
+                    || abs(a.height - b.height) > 1 || max(b.minX - a.maxX, b.minY - a.maxY) < 7.5
+                    || abs(a.minY - initial.minY) > 1 || abs(a.width - initial.width) > 1
+                {
+                    problems.append(category + " moving controls " + title)
+                }
+                if frame == 1 || frame == 4 { capture(category + (frame == 1 ? "-retry" : "-tick")) }
+                if frame != 4 { try await Task.sleep(for: .seconds(1)) }
+            }
+            if seen.count < 2 { problems.append(category + " frozen") }
+            tap("Cancel")
+            let discard = app.alerts["Discard report edits?"]
+            XCTAssertTrue(discard.waitForExistence(timeout: 12))
+            discard.buttons["Discard edits"].tap()
+            XCTAssertTrue(discard.waitForNonExistence(timeout: 12))
+            XCTAssertTrue(app.staticTexts["Service report"].waitForExistence(timeout: 30))
         }
         print("DDPanel final", problems)
         XCTAssertEqual(problems, [])

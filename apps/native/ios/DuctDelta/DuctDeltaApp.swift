@@ -580,7 +580,9 @@ struct FieldScreen: View {
         let problem = inlineWarning ?? m.reportWarnings.first(where: { $0.field == name })?.message
         let viewport = isReport && focus == name ? reportHeight : 0
         let correction = problem == nil ? 0 : warningHeights[name, default: 0]
-        let checkPosition = viewport > 0 && problem != nil && !reportScroll.movedByHand
+        // The keyboard can reveal the caret but leave the field outline
+        // behind Save, even before the form reports a validation error.
+        let checkPosition = viewport > 0 && !reportScroll.movedByHand
         let rows = repairLines(lines, viewport, fieldSize * 1.3, correction)
         return VStack(alignment: .leading, spacing: 6) {
             if route.page != .find {
