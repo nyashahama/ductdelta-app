@@ -333,7 +333,7 @@ fun FieldModel.Repair() {
 // A fixed weight can break one label even when the two buttons fit together.
 // Reserve each button's full label and padding before sharing the spare room.
 @Composable
-private fun ReportActions(modifier: Modifier, content: @Composable () -> Unit) {
+private fun ReportButtonLayout(modifier: Modifier, content: @Composable () -> Unit) {
     Layout(content, modifier) { buttons, constraints ->
         val width = constraints.maxWidth
         val gap = 8.dp.roundToPx()
@@ -343,16 +343,17 @@ private fun ReportActions(modifier: Modifier, content: @Composable () -> Unit) {
         val minimum = cancel?.maxIntrinsicWidth(Constraints.Infinity) ?: 0
         val maximum = if (cancel == null) 0 else available - primary.maxIntrinsicWidth(Constraints.Infinity)
         val paired = cancel != null && minimum <= maximum
-        val left = if (paired) (available * 0.42f).toInt().coerceIn(minimum, maximum) else width
-        val right = if (paired) available - left else width
-        val save = primary.measure(constraints.copy(minWidth = right, maxWidth = right))
-        val back = cancel?.measure(
-            constraints.copy(minWidth = left, maxWidth = left, minHeight = save.height)
-        )
+        val cancelWidth = if (paired) (available * 0.42f).toInt().coerceIn(minimum, maximum) else width
+        val saveWidth = if (paired) available - cancelWidth else width
+        val save = primary.measure(constraints.copy(minWidth = saveWidth, maxWidth = saveWidth))
+        val back =
+            cancel?.measure(
+                constraints.copy(minWidth = cancelWidth, maxWidth = cancelWidth, minHeight = save.height)
+            )
         val offset = if (back == null || paired) 0 else back.height + gap
         layout(width, offset + save.height) {
             back?.placeRelative(0, 0)
-            save.placeRelative(width - right, offset)
+            save.placeRelative(width - saveWidth, offset)
         }
     }
 }
@@ -372,7 +373,7 @@ fun FieldModel.ReportFooter(typing: Boolean, brief: Boolean, tight: Boolean) {
         else ReportStrings.checkBeforeSending
     val showCancel = !typing && action in listOf(ReportAction.SAVE, ReportAction.WAITING)
     HorizontalDivider(color = Border)
-    ReportActions(
+    ReportButtonLayout(
         Modifier.widthIn(max = 680.dp)
             .fillMaxWidth()
             .padding(horizontal = if (showCancel) 8.dp else 12.dp, vertical = if (tight) 2.dp else 6.dp),

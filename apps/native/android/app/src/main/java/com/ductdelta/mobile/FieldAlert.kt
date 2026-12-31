@@ -72,17 +72,26 @@ internal fun FieldAlert(
 // A paragraph break can align with the divider and hide the fact that more
 // detail follows. Draw in the side padding without taking space from the text.
 private fun Modifier.alertScroll(scroll: ScrollState) =
-    drawWithContent {
+    this
+        .drawWithContent {
             drawContent()
             val distance = scroll.maxValue
             val inset = 20.dp.toPx()
             val track = size.height - 2 * inset
             if (distance <= 0 || distance == Int.MAX_VALUE || track <= 0f) return@drawWithContent
-            val length = (track * size.height / (size.height + distance)).coerceIn(minOf(24.dp.toPx(), track), track)
+            val length =
+                (track * size.height / (size.height + distance))
+                    .coerceIn(minOf(24.dp.toPx(), track), track)
             val top = inset + (track - length) * scroll.value / distance
             val edge = 7.dp.toPx()
             val x = if (layoutDirection == LayoutDirection.Ltr) size.width - edge else edge
-            drawLine(StrongBorder, Offset(x, top), Offset(x, top + length), 3.dp.toPx(), StrokeCap.Round)
+            drawLine(
+                StrongBorder,
+                Offset(x, top),
+                Offset(x, top + length),
+                3.dp.toPx(),
+                StrokeCap.Round,
+            )
         }
         .verticalScroll(scroll)
 

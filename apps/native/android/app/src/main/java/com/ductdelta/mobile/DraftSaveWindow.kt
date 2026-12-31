@@ -8,7 +8,7 @@ internal class DraftSaveWindow {
 
     fun edit(now: Long): Long? {
         if (scheduled?.let { it <= now } == true) return null
-        val limit = deadline ?: (now + 2_000)
+        val limit = deadline ?: (now + 1_000)
         val due = minOf(limit, now + 250)
         if (due == scheduled) return null
         deadline = limit

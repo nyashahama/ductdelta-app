@@ -368,16 +368,20 @@ fun FieldModel.Input(
             val measureLabel = Modifier.onSizeChanged { labelHeight = it.height }
             val line = if (tight) 17 else 21
             if (shortLabel == null) Copy(label, Ink, 15, true, measureLabel, lineHeight = line)
-            else BoxWithConstraints(measureLabel) {
-                val style = TextStyle(
-                    fontFamily = Face,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                    letterSpacing = (-0.25).sp,
-                )
-                val width = rememberTextMeasurer().measure(label, style, softWrap = false).size.width
-                Copy(if (width <= constraints.maxWidth) label else shortLabel, Ink, 15, true, lineHeight = line)
-            }
+            else
+                BoxWithConstraints(measureLabel) {
+                    val labelStyle =
+                        TextStyle(
+                            fontFamily = Face,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                            letterSpacing = (-0.25).sp,
+                        )
+                    val width =
+                        rememberTextMeasurer().measure(label, labelStyle, softWrap = false).size.width
+                    val visible = if (width <= constraints.maxWidth) label else shortLabel
+                    Copy(visible, Ink, 15, true, lineHeight = line)
+                }
         }
         OutlinedTextField(
             value,
