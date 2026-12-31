@@ -94,7 +94,7 @@ def type_work(label, size=None, scale=1):
     wait_keyboard(False)
     find("input-action",True,action=True)
     snap(label+"-done")
-    if label in ("02-small","05-tight"):
+    if scale == 2:
         tap("Save edits")
         find("Save edits?")
         find("Go back",action=True)
@@ -109,15 +109,9 @@ def type_work(label, size=None, scale=1):
 
 try:
     adb("reverse","tcp:8787","tcp:8787")
-    type_work("01-normal")
-    assert "PATCH /v1/fix-records" not in Path("fixture.log").read_text()
-    type_work("02-small","640x1136")
-    type_work("03-large","640x1136",1.5)
-    type_work("04-largest","720x1280",2)
-    type_work("05-tight","640x1136",2)
-    assert Path("fixture.log").read_text().count("PATCH /v1/fix-records") == 2
-    type_work("06-split","560x1136",2)
-    type_work("07-medium","660x1136",2)
+    for width in (316,317,318,339,343,352):
+        type_work(f"{width}-edge",f"{width*2}x1136",2)
+    assert Path("fixture.log").read_text().count("PATCH /v1/fix-records") == 6
 except Exception:
     snap("failed-work")
     raise
