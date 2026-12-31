@@ -1107,6 +1107,76 @@ final class FieldUITests: XCTestCase {
         let space = window.maxY - button.frame.maxY
         print("Initial room below voice button", space)
 
+        capture("00-near-bottom")
+        XCTAssertTrue(button.isHittable)
+        let contact = button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let outside = contact.withOffset(CGVector(dx: 0, dy: -148))
+        print("DDPanel screen", window, "record", button.frame)
+        try await fixture("/__field/watch-slide", ["watching": true])
+        // Stay on the button for long enough to hear back from the recorder,
+        // then keep the finger down outside it after sliding away.
+        contact.press(forDuration: 4.5, thenDragTo: outside, withVelocity: .slow, thenHoldForDuration: 4.0)
+        try await fixture("/__field/stop-watch", ["ok": true])
+        try await fixture("/__field/voice-state", ["active": false])
+        XCTAssertTrue(button.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons[cancel].exists)
+        XCTAssertFalse(app.buttons[stop].exists)
+        XCTAssertFalse(notice.exists)
+        capture("01-after-slide")
+        ready(button, record)
+        var problems = [String]()
+        let safe = window.insetBy(dx: 10, dy: 30)
+        func scroll(_ stage: String, _ velocity: XCUIGestureVelocity, control: Bool = false, down: Bool) async throws {
+            XCTAssertTrue(button.isHittable)
+            let frame = button.frame
+            let p = CGPoint(x: frame.midX, y: control ? app.staticTexts["Visit notes"].firstMatch.frame.midY : frame.midY)
+            let dy: CGFloat = down ? min(100, safe.maxY - p.y - 5) : -100
+            let q = CGPoint(x: p.x, y: p.y + dy)
+            print("DDPanel proposed", stage, "safe", safe, "button", frame, "from", p, "to", q)
+            guard abs(dy) >= 48, safe.contains(p), safe.contains(q), frame.contains(p) == !control else {
+                return XCTFail("Cannot perform this swipe within the display")
+            }
+            let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: p.x, dy: p.y))
+            let finish = start.withOffset(CGVector(dx: 0, dy: dy))
+            try await fixture("/__field/watch-scroll", ["watching": true])
+            start.press(forDuration: 0.05, thenDragTo: finish, withVelocity: velocity, thenHoldForDuration: 0.35)
+            try await Task.sleep(for: .milliseconds(600))
+            capture(stage)
+            try await fixture("/__field/stop-watch", ["ok": true])
+            try await fixture("/__field/voice-state", ["active": false])
+            let moved = button.frame.minY - frame.minY
+            print("DDPanel checked", stage, "moved", moved)
+            if (dy > 0 ? moved < 20 : moved > -20) { problems.append(stage) }
+            XCTAssertFalse(app.buttons[cancel].exists)
+            XCTAssertFalse(app.buttons[stop].exists)
+            XCTAssertFalse(notice.exists)
+        }
+        // Move the target into the middle of the screen before going down.
+        // Neither the home indicator nor the screen edge is a valid endpoint.
+        try await scroll("02-above", .slow, control: true, down: false)
+        try await scroll("03-on-record", .slow, down: true)
+        try await scroll("04-on-record", .slow, down: false)
+        try await scroll("05-on-record", .fast, down: true)
+        try await scroll("06-on-record", .fast, down: false)
+        try await scroll("07-above", .fast, control: true, down: true)
+        try await Task.sleep(for: .milliseconds(550))
+        tap(record)
+        XCTAssertTrue(app.buttons[cancel].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons[stop].firstMatch.waitForExistence(timeout: 15))
+        try await fixture("/__field/voice-state", ["active": true])
+        capture("08-ordinary-tap")
+        tap(cancel)
+        XCTAssertTrue(button.waitForExistence(timeout: 10))
+        try await fixture("/__field/voice-state", ["active": false])
+        tap("Note")
+        ready(field, "Observation")
+        XCTAssertEqual(field.value as? String, "Vent")
+        capture("09-retained")
+        XCTAssertTrue(problems.isEmpty, "Scroll missed: " + problems.joined(separator: ", "))
+        tap("Close note")
+        XCTAssertTrue(app.buttons["Close note"].waitForNonExistence(timeout: 10))
+        ready(reveal(record), record)
+
         capture("00-before-hold")
         XCTAssertTrue(button.isHittable)
         // Keep the finger on the target until after the hardware cutoff.

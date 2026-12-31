@@ -5,6 +5,7 @@ import UIKit
 /// system. A pan can win before the hold starts, with no button action
 /// left to fire when the finger lifts.
 struct VoiceContact: UIViewRepresentable {
+    @Binding var isPressed: Bool
     let tap: () -> Void
     let hold: () -> UUID?
     let finish: (UUID, TakeEnd) -> Void
@@ -53,15 +54,15 @@ struct VoiceContact: UIViewRepresentable {
         }
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-            backgroundColor = UIColor.black.withAlphaComponent(0.08)
+            contact?.isPressed = true
         }
 
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-            backgroundColor = .clear
+            contact?.isPressed = false
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-            backgroundColor = .clear
+            contact?.isPressed = false
         }
     }
 }

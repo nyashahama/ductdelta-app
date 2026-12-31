@@ -22,6 +22,7 @@ struct Voice: View {
     let purpose: VoicePurpose
     let send: (Data, Int) -> Void
     @Environment(\.scenePhase) private var phase
+    @Environment(\.isEnabled) private var enabled
     @Environment(\.openURL) private var openURL
     @State private var gate = VoiceGate()
     @State private var take: UUID?
@@ -34,6 +35,7 @@ struct Voice: View {
     @State private var review: Data?
     @State private var duration = 0
     @State private var elapsed = 0
+    @State private var isPressed = false
 
     private var label: String {
         if audio != nil { return purpose.recording(held: gate.held) }
@@ -66,23 +68,7 @@ struct Voice: View {
                 }
                 action(VoiceStrings.continueWithout, primary: false) { denied = false }
             } else {
-                Label(label, systemImage: audio == nil ? "mic" : "stop.circle.fill")
-                    .font(.custom("Geist-SemiBold", size: 17))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(12)
-                    .frame(maxWidth: .infinity, minHeight: 64)
-                    .foregroundStyle(audio == nil ? Color.onSecondary : .white)
-                    .background(audio == nil ? Color.sky : .cobalt, in: RoundedRectangle(cornerRadius: 16))
-                    .overlay {
-                        VoiceContact(tap: tap, hold: { begin(true) }) { id, reason in
-                            if take == id { finish(reason) }
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
-                    }
-                    .accessibilityRepresentation {
-                        Button(label, action: tap)
-                            .accessibilityHint(audio == nil ? purpose.hint : label)
-                    }
+                recordControl
                 if audio != nil {
                     copy(VoiceStrings.recording(purpose.name, elapsed, label), .ink, 16, true)
                 } else if take == nil && failure == nil {
@@ -119,6 +105,32 @@ struct Voice: View {
             finish(.cancel)
             review = nil
         }
+    }
+
+    private var recordControl: some View {
+        let foreground: Color = audio == nil ? .onSecondary : .white
+        let fill: Color = audio == nil ? .sky : .cobalt
+        return Label(label, systemImage: audio == nil ? "mic" : "stop.circle.fill")
+            .font(.custom("Geist-SemiBold", size: 17))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 64)
+            .foregroundStyle(enabled ? foreground : .muted)
+            .background(enabled ? fill : .sunken, in: RoundedRectangle(cornerRadius: 16))
+            .overlay {
+                VoiceContact(isPressed: $isPressed, tap: tap, hold: { begin(true) }) { id, reason in
+                    if take == id { finish(reason) }
+                }
+                .onDisappear { isPressed = false }
+                if enabled && isPressed {
+                    RoundedRectangle(cornerRadius: 13).strokeBorder(foreground, lineWidth: 2).padding(3)
+                        .allowsHitTesting(false)
+                }
+            }
+            .accessibilityRepresentation {
+                Button(label, action: tap)
+                    .accessibilityHint(audio == nil ? purpose.hint : label)
+            }
     }
 
     private func tap() {
