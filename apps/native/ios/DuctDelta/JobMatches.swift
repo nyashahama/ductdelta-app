@@ -56,7 +56,7 @@ extension FieldScreen {
                     }
                 } else {
                     ForEach(rows, id: \.id) { job in
-                        jobMatch(job, dates[job.id] ?? "")
+                        jobMatch(job, dates[job.id] ?? "", term: key.term)
                     }
                 }
             }
@@ -69,7 +69,7 @@ extension FieldScreen {
         }
     }
 
-    private func jobMatch(_ job: Record, _ date: String, _ opened: String = "") -> some View {
+    private func jobMatch(_ job: Record, _ date: String, _ opened: String = "", term: String = "") -> some View {
         let unit = job.obj("asset")
         let identity = visitUnit(unit)
         let history = route.page == .history
@@ -104,7 +104,7 @@ extension FieldScreen {
                         if !opened.isEmpty && date != opened { copy(opened, .muted, 15) }
                         copy(order, .ink, 15, true)
                     }
-                    copy(String(job.str("reported_fault").prefix(140)), .ink, 16)
+                    copy(searchPreview(job.str("reported_fault"), matching: term), .ink, 16)
                 }.padding([.top, .horizontal], 14).padding(.bottom, correction == nil ? 14 : 0)
                     .contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityIdentifier("match-" + job.id)
