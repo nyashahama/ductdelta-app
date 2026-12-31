@@ -48,10 +48,33 @@ def reboot_trial():
     adb("reverse","tcp:8787","tcp:8787")
     shell("input keyevent KEYCODE_WAKEUP")
     shell("wm dismiss-keyguard")
+    # Android 11 discards the WindowManager override at reboot.
+    print("After boot", shell("wm size").strip(), shell("wm density").strip())
+    shell("wm size 720x1280")
+    shell("wm density 320")
     shell("settings put secure show_ime_with_hard_keyboard 1")
+    time.sleep(5)
     assert shell("wm density").strip().endswith("320")
     assert shell("wm size").strip().endswith("720x1280")
     print("Verified reboot", system, flush=True)
+
+
+def open_after_boot(tag):
+    # The system can recreate the first Activity during boot. Record
+    # every draw for this launch. The ordinary cold starts before and
+    # after this round still require a single unambiguous ready time.
+    shell("am force-stop", package)
+    started = shell("am start -W -n", activity)
+    assert "Status: ok" in started and "LaunchState: COLD" in started, started
+    find("Your day")
+    find("Civic Center", action=True)
+    pid = shell("pidof", package).strip()
+    assert pid.isdigit()
+    raw = shell("logcat", "-d", "-b", "main", "-v", "raw", "--pid=" + pid, "-s", "DuctDeltaStart:I")
+    clocks = [int(s.strip().split("=")[1])for s in raw.splitlines()if s.startswith("ready-ms=")]
+    assert clocks and min(clocks)>0
+    print(tag, "first app launch after reboot", clocks)
+    (out / (tag+"-after-boot.txt")).write_text(started + raw)
 
 
 def enter(text, index):
@@ -83,7 +106,7 @@ def round_trip(lab, tag, lose):
             capture(tag+f"-queued-{index:02}")
     reboot_trial()
     assert lab.offline
-    cold_day(tag+"-offline")
+    open_after_boot(tag)
     banner = "Offline · 20 waiting"
     find(banner)
     capture(tag+"-restored")
