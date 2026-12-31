@@ -30,15 +30,15 @@ internal fun FieldAlert(
     text: @Composable () -> Unit,
     confirmButton: @Composable () -> Unit,
     dismissButton: (@Composable () -> Unit)? = null,
-    review: Boolean = false,
+    pinActions: Boolean = false,
 ) {
     BasicAlertDialog(onDismissRequest = onDismissRequest) {
         DimWorkspace()
         BoxWithConstraints(Modifier.fillMaxWidth().clip(AlertDialogDefaults.shape).background(White)) {
-            // Reserve room for the two wrapping report choices and several lines
+            // Reserve room for two wrapping choices and several lines
             // of detail. In a very short window the whole decision scrolls.
             val line = with(LocalDensity.current) { 22.sp.toDp() }
-            val pin = review && maxWidth >= 240.dp && maxHeight >= 112.dp + line * 8
+            val pin = pinActions && maxWidth >= 240.dp && maxHeight >= 112.dp + line * 8
             val scroll = rememberScrollState()
             Column(if (pin) Modifier else Modifier.verticalScroll(scroll)) {
                 val body = if (pin) Modifier.weight(1f, fill = false).verticalScroll(scroll) else Modifier

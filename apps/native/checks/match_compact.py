@@ -105,6 +105,12 @@ def examine():
         scroll()
     else:
         raise AssertionError(("Incomplete choices", received))
+    assert n == 0, "The site difference and both actions must be visible at first presentation"
+    shell("input swipe 320 630 320 194 430")
+    time.sleep(0.7)
+    second = snapshot("11-scrolled")
+    assert touch_targets(second, 320, names) == targets
+    find("The report will stay in Drafts for review.",contains=True)
     tap(names[0])
     find(names[1],action=True)
     nodes = snapshot("12-cancelled")

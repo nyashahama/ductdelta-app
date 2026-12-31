@@ -547,6 +547,7 @@ fun Confirm(
     removalContext: String? = null,
     primary: Boolean = true,
     review: List<Pair<String, String>> = emptyList(),
+    pinActions: Boolean = false,
     confirm: () -> Unit,
 ) {
     var visible by remember { mutableStateOf(false) }
@@ -591,7 +592,7 @@ fun Confirm(
         FieldAlert(
             onDismissRequest = { visible = false },
             title = { Heading(label + "?") },
-            review = review.isNotEmpty(),
+            pinActions = pinActions || review.isNotEmpty(),
             text = {
                 Copy(if (removalContext != null) removalContext + "\n\n" + detail else detail)
                 for ((heading, value) in review) {
