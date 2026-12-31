@@ -265,14 +265,14 @@ private fun MeterRange(
     val density = LocalDensity.current
     // Reserve both rows in every unit. A longer converted target must never
     // displace the keypad, even with a difference or correction beside it.
-    val tight = layout.shortDisplay && density.fontScale <= 1.15f
+    val tight = layout.shortRange
     val full = comparison.ifEmpty { ReadingStrings.enter }
     val above = (scale.reading ?: scale.target) > scale.target
     val status = if (above) ReadingStrings.above else ReadingStrings.below
     val brief = if (above) ReadingStrings.high else ReadingStrings.low
     val size = if (tight) 12.sp else 16.sp
     val style = TextStyle(fontFamily = Face, fontSize = size, fontWeight = FontWeight.SemiBold, color = color)
-    if (tight || besideSync || density.fontScale > 1.15f) {
+    if (tight || besideSync || layout.enlarged) {
         val line =
             when {
                 tight -> layout.rangeLine.dp

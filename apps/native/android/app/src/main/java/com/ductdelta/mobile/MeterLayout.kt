@@ -20,18 +20,21 @@ internal class MeterLayout(height: Float, fontScale: Float, width: Float = 0f) {
     // 56 dp toolbar is the last thing to return, once Save still fits.
     // With a wrapping title and enlarged labels, the full linear display
     // grows from 168 to 216 dp. Reserve that space at both transitions.
-    private val enlarged = fontScale > 1.2f
+    // Switch both the range labels and the space reserved for them together.
+    val enlarged = fontScale > 1.15f
     private val extra = if (enlarged) 48f else 0f
     val shortDisplay = height < 565f + extra
+    val shortRange = shortDisplay && !enlarged
     val inlineBack = height < 660f + extra
     private val narrowGaps = height < 600f || (inlineBack && enlarged)
     val compact = height < 725f || enlarged
-    val titleLines = if (narrowGaps && !enlarged) 1 else 2
-    val toolsBesideKeys = enlarged && width >= 320 && width < height && height < 568
-    private val lowClearance = toolsBesideKeys && height < 496
-    // The status bar can be 30 dp high on a 568 dp screen. Recover five
-    // dp from leading and the two gaps around the keypad before cutting
-    // into the label, key sizes or bottom clearance.
+    // With three-button navigation a 568 dp phone can leave just 490 dp.
+    // The regular readout, tools, digits and Save need 496 dp even after
+    // tightening the gaps. Reuse the tool column below that height.
+    private val stackedHeight = if (enlarged) 568 else 496
+    val toolsBesideKeys = width >= 320 && width < height && height < stackedHeight
+    val titleLines = if (narrowGaps && !enlarged && !toolsBesideKeys) 1 else 2
+    private val lowClearance = !sideBySide && height < 500
     val promptHeight = 50
     val sectionGap = if (spread) 8 else if (lowClearance) 2 else if (narrowGaps) 3 else 7
     val bottom = if (inlineBack) 3 else 24
@@ -55,5 +58,5 @@ internal class MeterLayout(height: Float, fontScale: Float, width: Float = 0f) {
 
     // A 178 dp readout, 262 dp grid, 64 dp action and 13 dp of spacing
     // need 517 dp. Keep the exact values and move the 21 dp scale to Help.
-    val showMarks = !toolsBesideKeys || height >= 520
+    val showMarks = !toolsBesideKeys || shortRange || height >= 520
 }
