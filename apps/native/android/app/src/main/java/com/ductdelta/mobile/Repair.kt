@@ -330,6 +330,7 @@ fun FieldModel.Repair() {
 
 // Place the confirmation outside the scroll view, including while the IME
 // resizes it. The dialog must survive the keyboard closing on the first tap.
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FieldModel.ReportFooter(typing: Boolean, brief: Boolean, tight: Boolean) {
     val action = reportAction(route, record, repairReady, editProblem, editChanged, actionWait)
@@ -342,19 +343,26 @@ fun FieldModel.ReportFooter(typing: Boolean, brief: Boolean, tight: Boolean) {
     val confirmation =
         if (action == ReportAction.CLOSE) repairPrompt.confirmation
         else ReportStrings.checkBeforeSending
+    val paired = !typing && action in listOf(ReportAction.SAVE, ReportAction.WAITING)
     HorizontalDivider(color = Border)
-    Row(
+    FlowRow(
         Modifier.widthIn(max = 680.dp)
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = if (tight) 2.dp else 6.dp),
+            .padding(horizontal = if (paired) 8.dp else 12.dp, vertical = if (tight) 2.dp else 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (!typing && action in listOf(ReportAction.SAVE, ReportAction.WAITING)) {
-            Box(Modifier.weight(1f)) {
+        // Wrap whole buttons, never a single letter of Cancel. Preserve the
+        // confirmation when the keyboard closes and the second action appears.
+        if (paired) {
+            Box(
+                Modifier.weight(1f).width(IntrinsicSize.Max).heightIn(min = 60.dp),
+                propagateMinConstraints = true,
+            ) {
                 Action(CommonStrings.cancel, primary = false, enabled = !busy) { back() }
             }
         }
-        Box(Modifier.weight(1.45f)) {
+        Box(Modifier.weight(1.35f).width(IntrinsicSize.Max)) {
             when {
                 action == ReportAction.DONE && !typing ->
                     Action(CommonStrings.done, enabled = !busy) { leaveEditor() }
