@@ -917,9 +917,8 @@ final class FieldUITests: XCTestCase {
         try await fixture("/__field/safety-result", ["recorded": true])
     }
 
-
     @MainActor
-    func testInlineTeam() async throws {
+    func testReportRetry() async throws {
         continueAfterFailure = false
         app.launch()
         type("email", "alex@example.test")
@@ -927,6 +926,7 @@ final class FieldUITests: XCTestCase {
         let code = app.textFields["code"].firstMatch
         focus(code, "Email code")
         code.typeText("123456")
+
         let sizes: [(String, UIContentSizeCategory)] = [
             ("01-normal", .large), ("02-large", .extraExtraExtraLarge),
             ("03-access", .accessibilityExtraLarge), ("04-largest", .accessibilityExtraExtraExtraLarge),
@@ -941,39 +941,64 @@ final class FieldUITests: XCTestCase {
                 app.launch()
             }
             XCTAssertTrue(app.staticTexts["Your day"].firstMatch.waitForExistence(timeout: 30))
-            tap("Continue visit")
-            tap("Note")
-            let draft = app.descendants(matching: .any).matching(identifier: "visit-note-input").firstMatch
-            ready(draft, "Observation")
-            if category == "01-normal" { draft.typeText("Vent") }
-            XCTAssertEqual(draft.value as? String, "Vent")
-            tap("Close note")
-            XCTAssertTrue(app.buttons["Close note"].waitForNonExistence(timeout: 10))
-            let inline = app.descendants(matching: .any).matching(identifier: "note").firstMatch
-            let team = "Observation · Team note"
-            focus(reveal(inline), team)
-            XCTAssertEqual(inline.value as? String, "Vent")
+            tap(currentJobButton)
+            XCTAssertTrue(app.buttons["Continue diagnosis"].firstMatch.waitForExistence(timeout: 30))
+            let equipment = reveal("Aero · AR-48 · A1452")
+            ready(equipment, "Equipment")
+            equipment.tap()
+            tap("View report")
+            XCTAssertTrue(app.staticTexts["Service report"].waitForExistence(timeout: 30))
+            tap("Edit report")
+            let editor = app.descendants(matching: .any).matching(identifier: "action").firstMatch
+            _ = reveal(editor)
+            ready(editor, "Work performed")
+            capture(category + "-start")
+            focus(editor, "Work performed", at: true)
+            editor.typeText(" Clean")
+            let save = app.buttons["Save edits"].firstMatch
+            XCTAssertTrue(save.waitForExistence(timeout: 10))
+            XCTAssertTrue(save.isHittable)
+
             let keyboard = app.keyboards.firstMatch
-            _ = keyboard.waitForExistence(timeout: 5)
-            try await Task.sleep(for: .milliseconds(400))
-            capture(category + "-typing")
-            let full = app.staticTexts[team].firstMatch
-            let cue = full.exists ? full : app.staticTexts["Team note"].firstMatch
-            if !cue.exists || !cue.isHittable { problems.append(category + " cue hidden behind keyboard or title") }
-            if inline.label != team { problems.append(category + " wrong field name " + inline.label) }
-            if !inline.isHittable { problems.append(category + " missing field") }
-            print("DDPanel", category, "keyboard", keyboard.exists ? keyboard.frame : CGRect.zero,
-                "field", inline.frame, "name", inline.label, "cue", cue.exists ? cue.label : "missing",
-                "position", cue.exists ? cue.frame : CGRect.zero)
             tap("dismiss-keyboard")
-            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 10))
-            try await Task.sleep(for: .milliseconds(450))
-            capture(category + "-rest")
-            tap("More actions")
-            tap("Add note")
-            ready(draft, "Observation")
-            XCTAssertEqual(draft.value as? String, "Vent")
-            tap("Close note")
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 12))
+            try await Task.sleep(for: .milliseconds(500))
+            capture(category + "-done")
+            tap("Save edits")
+            let alert = app.alerts["Save edits?"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 30))
+            alert.buttons["Save edits"].tap()
+            XCTAssertTrue(alert.waitForNonExistence(timeout: 30))
+            let pause = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Save in ")).firstMatch
+            XCTAssertTrue(pause.waitForExistence(timeout: 30))
+            let cancel = app.buttons["Cancel"].firstMatch
+            let message = app.staticTexts["Try again when the countdown ends."].firstMatch
+            try await Task.sleep(for: .milliseconds(600))
+            let initial = cancel.frame
+            var seen = Set<String>()
+            print("DDPanel", category, "feedback", message.exists ? String(describing: message.frame) : "absent")
+            for frame in 1...4 {
+                let a = cancel.frame
+                let b = pause.frame
+                let title = pause.label
+                seen.insert(title)
+                print("DDPanel", category, title, a, b)
+                if !cancel.isHittable || pause.isEnabled || min(a.height, b.height) < minimumTouchExtent
+                    || abs(a.height - b.height) > 1 || max(b.minX - a.maxX, b.minY - a.maxY) < 7.5
+                    || abs(a.minY - initial.minY) > 1 || abs(a.width - initial.width) > 1
+                {
+                    problems.append(category + " moving controls " + title)
+                }
+                if frame == 1 || frame == 4 { capture(category + (frame == 1 ? "-retry" : "-tick")) }
+                if frame != 4 { try await Task.sleep(for: .seconds(1)) }
+            }
+            if seen.count < 2 { problems.append(category + " frozen") }
+            tap("Cancel")
+            let discard = app.alerts["Discard report edits?"]
+            XCTAssertTrue(discard.waitForExistence(timeout: 12))
+            discard.buttons["Discard edits"].tap()
+            XCTAssertTrue(discard.waitForNonExistence(timeout: 12))
+            XCTAssertTrue(app.staticTexts["Service report"].waitForExistence(timeout: 30))
         }
         print("DDPanel final", problems)
         XCTAssertEqual(problems, [])
