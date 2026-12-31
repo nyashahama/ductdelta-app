@@ -58,6 +58,50 @@ final class FieldUITests: XCTestCase {
         button.tap()
     }
 
+    private func checkLargestDay() {
+        let previous = app.launchArguments
+        let size = UIContentSizeCategory.accessibilityExtraExtraExtraLarge
+        app.terminate()
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", size.rawValue]
+        app.launch()
+
+        let title = app.staticTexts["Your day"].firstMatch
+        let visit = app.buttons["Continue visit"].firstMatch
+        let active = app.buttons[currentJobButton].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 30))
+        XCTAssertTrue(visit.waitForExistence(timeout: 30))
+        XCTAssertTrue(active.waitForExistence(timeout: 10))
+        capture("127-largest-day")
+
+        // Inspect the original viewport. Scrolling to a button hides overlap
+        // with the pinned action and lets a broken layout pass.
+        let screen = app.frame
+        let font = UIFontMetrics(forTextStyle: .title2)
+        let traits = UITraitCollection(preferredContentSizeCategory: size)
+        XCTAssertLessThan(title.frame.height, font.scaledValue(for: 30, compatibleWith: traits) * 1.6)
+        var seen = ["Your day": title.frame]
+        for label in ["History", "Find a job", "Refresh", "Choose job", "Open profile", "Continue visit"] {
+            let button = app.buttons[label].firstMatch
+            XCTAssertTrue(button.isHittable, label)
+            let frame = button.frame
+            XCTAssertTrue(screen.contains(frame), label)
+            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), minimumTouchExtent, label)
+            for (name, other) in seen {
+                let overlap = frame.intersection(other)
+                XCTAssertTrue(
+                    overlap.isEmpty || min(overlap.width, overlap.height) < 0.5, label + " overlaps " + name)
+            }
+            seen[label] = frame
+        }
+        XCTAssertTrue(active.isHittable)
+        XCTAssertGreaterThanOrEqual(visit.frame.minY - active.frame.minY, minimumTouchExtent)
+
+        app.terminate()
+        app.launchArguments = previous
+        app.launch()
+        XCTAssertTrue(visit.waitForExistence(timeout: 30))
+    }
+
     private func touchTarget(_ label: String) -> XCUIElement {
         let button = app.buttons[label].firstMatch
         ready(button, label)
@@ -380,6 +424,7 @@ final class FieldUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Open in Maps"].firstMatch.waitForExistence(timeout: 10))
         tap("Back")
         XCTAssertTrue(app.staticTexts["Your day"].waitForExistence(timeout: 15))
+        checkLargestDay()
     }
 
     private func findJob() {
