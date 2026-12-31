@@ -434,11 +434,12 @@ final class Workspace {
 
     // Removing an unsent mutation cannot make the disputed instruction safe again.
     func displayVisit(_ record: Record, readOnly: Bool = false) -> Record {
-        let view = readOnly ? record : sessionView(record, queue)
+        let view = sessionView(record, readOnly ? [] : queue)
+        guard holds.contains(record.id) else { return view }
         var log = view.rows("events")
-        if holds.contains(record.id), !log.contains(where: safetyStop) {
+        if !log.contains(where: safetyStop) {
             log.append([
-                "kind": "local_safety_stop", "seq": (log.last?.int("seq") ?? 0) + 1,
+                "kind": "local_safety_stop", "seq": localSequence(after: log.last?.int("seq") ?? 0),
                 "payload": ["validation": ["technician_stopped": true]],
             ])
             return view.adding(["events": log])

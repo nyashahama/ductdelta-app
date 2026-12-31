@@ -192,12 +192,23 @@ func canonicalOrigin(_ raw: String, debug: Bool) -> String? {
 
 func allowedOrigin(_ origin: String, debug: Bool) -> Bool { canonicalOrigin(origin, debug: debug) == origin }
 
+// Zero marks a broken sequence. A damaged high-water mark cannot prevent
+// the technician from reading pending work and safety warnings.
+func localSequence(after previous: Int) -> Int {
+    previous == Int.max ? 0 : previous + 1
+}
+
 func sessionView(_ session: Record, _ queue: [Record]) -> Record {
-    var events = session.rows("events")
-    var seq = events.map { $0.int("seq") }.max() ?? 0
-    for row in queue where row.str("resource_id") == session.id {
+    let changes = queue.filter { $0.str("resource_id") == session.id }
+    // A broken row invalidates the sequence. Preserve safety stops on either
+    // side of it when displaying local changes over the saved log.
+    let saved = session["events"] as? [Record]
+    if changes.isEmpty, saved != nil || session["events"] == nil { return session }
+    var events = saved ?? (session["events"] as? [Any] ?? []).map { $0 as? Record ?? [:] }
+    var seq = events.lazy.map { $0.int("seq") }.max() ?? 0
+    for row in changes {
         let body = row.obj("body")
-        seq += 1
+        seq = localSequence(after: seq)
         if row.str("path").hasSuffix("/events") {
             if !events.contains(where: { $0.id == body.id }) {
                 events.append(body.adding(["seq": seq, "pending": true]))

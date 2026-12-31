@@ -438,6 +438,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   Save note queues one observation. Ignore late keyboard changes from a
   dismissed editor, even if the same technician has reopened the same
   visit. Keep other drafts on the visit intact through a retry or restart.
+  Check the current assignment, login and pending changes on each edit
+  without rebuilding the event log. When merging unsent work with the log,
+  keep all readable safety stops. A broken row or a decision out of order
+  invalidates the instruction, accepted proposal and repair comparison,
+  even after replay. Use a correction only after its source reading.
   Name the dedicated log once in the navigation bar. Pair Read only
   with the diagnosis status. Ending a diagnosis leaves the job open,
   so distinguish it from closing the visit.

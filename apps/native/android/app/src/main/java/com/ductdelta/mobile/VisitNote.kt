@@ -99,6 +99,8 @@ fun visitTools(
     return VisitTools(route.id, job.id, job.str("asset_id"), epoch)
 }
 
+// Called on every edit. Visit permissions depend on the assignment and
+// pending changes, never on a replay of the visit's event history.
 val FieldModel.visitTarget: VisitTools?
     get() {
         if (
@@ -113,7 +115,7 @@ val FieldModel.visitTarget: VisitTools?
         return visitTools(
             route,
             currentWork,
-            workspace.displayVisit(record),
+            record,
             user.id,
             workspace.queue,
             workspace.epoch,
@@ -138,7 +140,7 @@ fun FieldModel.visitDestination(page: Page, target: VisitTools) {
                 visitTools(
                     route,
                     job,
-                    workspace.displayVisit(record),
+                    record,
                     user.id,
                     workspace.queue,
                     workspace.epoch,
