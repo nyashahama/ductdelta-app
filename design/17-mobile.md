@@ -247,11 +247,14 @@ must leave saved work, the meaning of a chart and its scroll target intact.
 - On an empty Day, offer New job even offline. Only suggest Refresh when
   connected. A saved list with no rows says nothing about live assignments.
 
-- Keep Android status and navigation icons dark on the white field
-  workspace, including when the phone uses its dark theme. On Android 15
-  dim only the workspace behind a dialog. Keep the status and navigation
-  bars on their original background. Leave the dialog in its own window
-  so Back, the keyboard and screen reader focus work as usual. The keyboard
+- Keep Android status icons dark on the white field workspace. Use dark
+  navigation icons on white except in Android 15 night mode, where the
+  system can leave pale buttons on white. Give those buttons a navy
+  background. Each button needs at least 3:1 contrast against the bar.
+  On Android 15 and later, dim only the workspace behind a dialog, including
+  the date picker. Keep the status and navigation bars on their original
+  background. Leave the dialog in its own window so Back, the keyboard
+  and screen reader focus work as usual. The keyboard
   and photo picker follow the phone's own settings. On iPhone use light
   system indicators over the navy full-screen photo viewer. Restore dark
   indicators on white when the viewer closes. Cover the standalone photo

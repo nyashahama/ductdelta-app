@@ -27,8 +27,11 @@ fi
 # CI uses the three-button Pixel 4 emulator. A local device may use gestures.
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
     shots=(android-shots/{03,23,24,28,39,51,59,67,80,85,109}-*.png)
-    if [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') == 35 ]]; then
+    sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+    if [[ $sdk == 35 ]]; then
         shots+=(android-shots/{94,95}-*.png)
+        # The dark launch deliberately uses a navy navigation bar.
+        java -Djava.awt.headless=true checks/AndroidBars.java android-shots/83-dark-system.png
     fi
-    java -Djava.awt.headless=true checks/AndroidBars.java "${shots[@]}"
+    java -Djava.awt.headless=true -Dandroid.api="$sdk" checks/AndroidBars.java "${shots[@]}"
 fi
