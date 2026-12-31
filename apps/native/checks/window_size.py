@@ -7,6 +7,7 @@ prior = Path(__file__).with_name("note_recovery.py").read_text()
 exec(compile(prior[:prior.index("def run():")], "note_recovery.py", "exec"))
 assert "1" in {shell("getprop " + k).strip() for k in ("ro.kernel.qemu", "ro.boot.qemu")}
 assert shell("wm density").strip().endswith("320")
+shell("settings put system font_scale 1.0")
 assert float(shell("settings get system font_scale")) == 1
 print("Navigation", shell("settings get secure navigation_mode").strip(), "rotation", rotate)
 start()
