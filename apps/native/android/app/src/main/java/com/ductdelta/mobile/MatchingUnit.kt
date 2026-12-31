@@ -68,16 +68,7 @@ fun FieldModel.MatchingUnit(review: UnitReplacement) {
     if (workspace.offline || retrySeconds > 0)
         Copy(if (workspace.offline) UnitStrings.reconnect else UnitStrings.wait)
     else {
-        val confirmation =
-            listOf(
-                    review.destination,
-                    UnitStrings.replaceLocal,
-                    if (review.hasPhoto) UnitStrings.removeLocalPhoto else "",
-                    if (review.fields == null) "" else UnitStrings.keepReport,
-                )
-                .filter(String::isNotEmpty)
-                .joinToString("\n\n")
-        Confirm(UnitStrings.useExisting, confirmation) {
+        Confirm(UnitStrings.useExisting, review.confirmation, dangerous = review.hasPhoto) {
             perform {
                 val patch = workspace.replaceUnit(review.approval)
                 finishSave(listOf(patch), Route(Page.JOB, review.target.id))

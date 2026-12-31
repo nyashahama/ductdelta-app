@@ -458,11 +458,15 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   in Saved drafts. A second draft or queued report blocks the copy.
   If an older selection has no preview, show the saved site only
   when its site ID and job both match. Bind the confirmation to that
-  address. Repeat the destination model, serial, site and available
-  street in the confirmation to distinguish sites with the same name.
+  address. If the site, model or both differ, name those differences at
+  the start of the confirmation. Use the same checks as the comparison
+  above the report, including site IDs when the names match. Repeat the
+  destination model, serial, site and available street in the confirmation.
   On confirmation recheck the equipment and assignment online. Replace
   the failed group with one new selection in the same local write that
-  preserves the draft. Release the reviewed local photo after that save.
+  preserves the draft. If linking will remove a local nameplate photo,
+  say so and use the destructive action style. Release the reviewed local
+  photo only after that save.
   The technician must check and submit the report again.
   Offer Review matching unit on the job and in Sync. Stack the two sites
   and equipment labels, flag different sites or models, show the full
