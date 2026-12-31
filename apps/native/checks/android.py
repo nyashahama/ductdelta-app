@@ -1526,6 +1526,7 @@ if int(shell("getprop ro.build.version.sdk").strip()) >= 36:
     shot("77-held-repair")
     tap("Use existing unit")
     find("Use existing unit?")
+    find("The site and model differ from your entry.",contains=True)
     find("312 Market Street",contains=True)
     find("S/N T-7021",contains=True)
     shot("79-confirm-equipment")
