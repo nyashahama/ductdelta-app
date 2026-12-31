@@ -317,6 +317,11 @@ must leave saved work, the meaning of a chart and its scroll target intact.
   network check. Open it from Day or History with the current scope.
   Use company time for the opening, closing or cancellation date.
   Show the timestamp at the top of each match, before the fault text.
+  Keep short faults intact. For a fault over 140 characters, show the
+  matching text in context, including the complete query even when it
+  occurs near the end. In History or when another field matched, show
+  the start of the fault. Mark a shortened ending with an ellipsis.
+  Opening the job still shows the full reported fault.
   Put the full serial directly under the site, ahead of status and address.
   Read it as “Serial number” and omit the line when there is no serial.
   With the keyboard open, the first short site and serial must fit on a
@@ -2361,6 +2366,8 @@ when a technician pastes it, including any zeros and punctuation.
 
 In short manual previews, keep the matching term near the start so
 the number of an earlier part does not displace the result.
+When only the title matches, mark a shortened page preview with an
+ellipsis. Keep complete characters at the cutoff.
 Manual results keep page numbers beside the reference. When space is
 tight, omit the decorative icon and move the page number below the title.
 Keep the Open manual action inside the cover.
