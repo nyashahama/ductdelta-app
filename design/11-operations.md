@@ -4,8 +4,8 @@
 
 1. CI on every PR: `gofmt` check, `go vet`, `golangci-lint`, `go test ./...` (with
    disposable clusters), `govulncheck`, site tests and build, axe on key pages.
-2. Pull requests to `main` exercise the packaged server, worker and admin CLI against a private PostgreSQL socket. A push to `main` builds one backend image tagged with the full commit SHA. The Go CI job exercises the packaged server, worker and admin CLI, then saves the tested image as a workflow artifact. Operators use the artifact from a successful run for deployment.
-3. Release step: run goose migrations as `ductdelta_owner` (expand-only, 06).
+2. CI exercises the packaged server, worker and admin CLI against a private PostgreSQL socket. After Go, site, schema and OpenAPI checks pass on `main`, build the shared Fly image tagged with the full commit SHA.
+3. Run the candidate admin CLI as `ductdelta_owner` over a private proxy. For pending reviewed expansions, require a fresh completed volume snapshot, apply transactional migrations and verify history before deployment. Stop on failure or changes that require coordination. See [automatic releases](../ops/deployment.md#automatic-releases-from-main).
 4. Rolling deploy of server and worker; `/readyz` checks **only** PostgreSQL
    reachability and expected migration version (never external AI providers, so
    degraded mode stays serving if Claude/Voyage/Deepgram are down); `/healthz`

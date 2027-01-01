@@ -11,8 +11,7 @@ on:
       - design/openapi.yaml
       - .github/workflows/schema.yml
       - scripts/install-postgres-ci.sh
-  push:
-    branches: [main]
+  workflow_call:
 
 permissions:
   contents: read

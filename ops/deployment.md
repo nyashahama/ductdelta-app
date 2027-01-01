@@ -240,23 +240,41 @@ on this environment for customer records.
 
 ### Automatic releases from main
 
-The CI workflow deploys a push to main after the Go and site jobs pass.
-The deploy job serializes releases, skips commits superseded on main and
-tags the shared image with the full Git commit SHA. It checks the public
-privacy notice and API readiness after Fly's health checks pass.
-To retry the current commit, rerun the failed jobs in its main CI run.
-To roll back, revert the change on main through a pull request.
+Pushes to main must pass Go, site, schema and OpenAPI checks. The serialized
+deploy job skips superseded commits and builds the shared image tagged with
+the full commit SHA. It rejects edits or removals of SQL shipped in the live
+image. Use another migration to correct an existing one.
 
-The GitHub environment `fly-production` allows only the main branch.
-Its FLY_API_TOKEN is scoped to ductdelta-site. Rotate it before expiry
-using the authenticated Fly and GitHub CLIs in this checkout.
+For an automatic expansion, add a new numbered file such as
+`internal/store/migrations/00106_example.sql`. Its first line must be
+`-- ductdelta: expand`, before `-- +goose Up`. Regenerate the schema.
+Reviewers must check that the old server and worker can still read and write
+during rollout and rollback. The marker records that decision. The checks
+for common destructive SQL cannot prove compatibility. Coordinate contract
+changes, nontransactional SQL, large backfills and River upgrades separately.
+
+The candidate's admin CLI checks status over a private Fly proxy. A current
+database needs no writes. For pending expansions the job waits up to 15
+minutes for a new completed snapshot of the attached pgdata volume, runs
+`migrate up` with a 5-second lock timeout and 120-second statement timeout,
+then verifies all versions. Any failure stops rollout. Fly health checks,
+the public privacy notice and API readiness must pass after deployment.
+
+On failure, check status and the run log before retrying the current main CI
+run. Earlier migrations can stay committed if a later migration fails.
+Fix forward. For application rollback revert code while retaining the SQL
+history. Never run down or restore a snapshot as an automatic rollback.
+
+The GitHub environment `fly-production` allows only main. Protect changes to
+release code as privileged. Only the migration step receives DB_OWNER_PASSWORD
+and FLY_DB_TOKEN. The token can manage ductdelta-db. The web app keeps its
+runtime role. Rotate the environment password with the database owner password.
+Rotate both app tokens before their one-year expiry.
 
 ```sh
 set -o pipefail
 flyctl tokens create deploy --app ductdelta-site --expiry 8760h --name 'GitHub Actions ductdelta-app main' |
   gh secret set FLY_API_TOKEN --env fly-production
+flyctl tokens create deploy --app ductdelta-db --expiry 8760h --name 'GitHub Actions DuctDelta migrations' |
+  gh secret set FLY_DB_TOKEN --env fly-production
 ```
-
-This workflow never deploys ductdelta-db or receives its owner password.
-For schema changes, apply compatible migrations before the release as
-described above. Coordinate incompatible changes separately.
