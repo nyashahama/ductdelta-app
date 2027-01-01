@@ -9,3 +9,13 @@
 !scripts/
 !scripts/seed-catalogue.json
 **/*_test.go
+!apps/site/package.json
+!apps/site/pnpm-lock.yaml
+!apps/site/pnpm-workspace.yaml
+!apps/site/astro.config.mjs
+!apps/site/tsconfig.json
+!apps/site/server.mjs
+!apps/site/public/**
+!apps/site/src/**
+!ops/fly/Caddyfile
+!ops/fly/start.sh

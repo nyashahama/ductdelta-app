@@ -1,0 +1,19 @@
+app = "ductdelta-db"
+primary_region = "lhr"
+kill_signal = "SIGINT"
+kill_timeout = "60s"
+
+[build]
+  image = "pgvector/pgvector:0.8.7-pg18-bookworm@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782"
+
+[env]
+  PGDATA = "/var/lib/postgresql/18/docker"
+  POSTGRES_INITDB_ARGS = "--auth-host=scram-sha-256 --data-checksums"
+
+[[mounts]]
+  source = "pgdata"
+  destination = "/var/lib/postgresql"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"

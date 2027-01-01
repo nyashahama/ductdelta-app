@@ -1,0 +1,41 @@
+app = "ductdelta-site"
+primary_region = "lhr"
+kill_signal = "SIGTERM"
+kill_timeout = "40s"
+
+[build]
+  dockerfile = "Dockerfile"
+  build-target = "fly"
+
+[env]
+  BASE_URL = "https://api.ductdelta.com"
+  HTTP_ADDR = "127.0.0.1:8081"
+  TRUSTED_PROXY_CIDRS = "127.0.0.1/32"
+  METRICS_ADDR = "127.0.0.1:9090"
+  EMAIL_PROVIDER = "resend"
+  WORKER_PROFILE = "pilot"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/privacy"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/readyz"
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "20s"
+    [http_service.checks.headers]
+      Host = "api.ductdelta.com"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "2gb"

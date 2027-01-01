@@ -10,12 +10,11 @@ export default defineConfig({
   server: { host: "127.0.0.1", port: 4321 },
   security: {
     checkOrigin: true,
-    // Hosts whose Host / X-Forwarded-* headers are trusted. Production and the Railway staging
-    // domains (docs/capture.md on main), plus loopback for local runs.
+    // Trust only the public site, its Fly hostname and local development.
     allowedDomains: [
       { hostname: "ductdelta.com", protocol: "https" },
       { hostname: "www.ductdelta.com", protocol: "https" },
-      { hostname: "*.up.railway.app", protocol: "https" },
+      { hostname: "ductdelta-site.fly.dev", protocol: "https" },
       { hostname: "localhost" },
       { hostname: "127.0.0.1" },
     ],
