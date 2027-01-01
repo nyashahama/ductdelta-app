@@ -190,3 +190,50 @@ snapshot. The object also records the digest in its `sha256` metadata. A snapsho
 from before the first digest was observed for a legacy photo cannot prove that
 photo's historical digest. Use a digest-bearing snapshot or another original
 for that drill. `scripts/restore-drill.sh dump expected-counts.tsv recovered-object expected-sha256` creates a fresh Unix-socket database, compares all table counts and matches the recovered object to its retained upload and document or photo attachment. Put temporary files on encrypted storage. Run `just restore-drill` and `just pitr-drill` for the local rehearsals. Record the staging backup age, provider identity, restore time and service checks in the [restore log](restore-log.md).
+
+## Fly.io
+
+The root `fly.toml` uses the Dockerfile's `fly` target. The default Docker
+build still packages only the Go backend. Deploy from the repository root.
+The free organization has room for two DuctDelta Machines in London.
+
+| Machine | Responsibilities |
+| --- | --- |
+| ductdelta-site | Caddy listens on 8080 behind Fly TLS. It sends api.ductdelta.com to Go on loopback port 8081 and the public site to Node on 8082. The River worker shares this Machine. |
+| ductdelta-db | PostgreSQL 18 with pgvector on the encrypted pgdata volume. No public ports. |
+
+The web processes and worker restart together. A release can interrupt both
+hosts. The services share a filesystem, memory and CPU budget. This deployment
+has no standby, independent worker scaling or point-in-time recovery.
+Keep volume snapshots enabled and verify a separate restore before relying
+on this environment for customer records.
+
+### Provision and release
+
+1. For a **new** database only, create an encrypted pgdata volume in London,
+   set a generated POSTGRES_PASSWORD on ductdelta-db and deploy with
+   `fly deploy -c ops/fly-db.toml --ha=false`. Provision the owner, runtime
+   login, database and vector extension as described above. Use separate
+   passwords. Keep the owner DSN out of the web app.
+2. Use `fly proxy 15483:5432 -a ductdelta-db` for operator access. Set
+   DATABASE_OWNER_URL in the operator environment for the forwarded port.
+   Run `ductdelta-admin migrate up`, `ductdelta-admin migrate status` and
+   `ductdelta-admin seed-catalogue` from the release checkout. Stop the
+   tunnel when done.
+3. Set DATABASE_URL for ductdelta_app at ductdelta-db.internal:5432,
+   AUTH_CODE_SECRET and the [three site mail settings](../apps/site/README.md#email)
+   via Fly Secrets on ductdelta-site. The launcher reuses the Resend key and
+   sender for the worker. Configure BLOB_* and model provider secrets
+   separately. Use the private network only for the database.
+4. Check `fly certs setup` for each hostname. Keep www redirecting to the
+   apex and preserve mail records. Record the previous image and config
+   with `fly status` and `fly config show` before each deployment.
+5. Run `just site-check`, `fly config validate` and
+   `fly deploy --remote-only --build-target fly --ha=false`. Check
+   `fly checks list`, `just site-privacy-check` and
+   `curl -fsS https://api.ductdelta.com/readyz`. Verify the sign-in page
+   and check worker logs for River startup. Health checks do not prove
+   provider access or email delivery.
+6. For an application rollback, use the prior compatible shared image and
+   matching config with `fly deploy --image IMAGE --ha=false`. Follow the
+   migration restrictions above. Do not replace the database volume.

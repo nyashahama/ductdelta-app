@@ -66,27 +66,10 @@ replacing it. The follow-up timeline is an illustrative calculation.
 
 ## Fly.io
 
-Deploy only this directory. The root Dockerfile builds the Go backend.
-The public site uses one Node machine in London. Keep one machine running
-because the pilot form counts requests in memory. Deployments reset that count.
+The production site shares a Machine with the server and worker.
+Use the [root deployment instructions](../../ops/deployment.md#flyio).
+Deploying this directory alone would remove the API and worker.
 
-Run `just site-check` from the repository root. For the first deployment,
-import the three production email settings above with `fly secrets import
---stage` from a protected input stream in `apps/site`. Never commit the input.
-Without these settings the privacy page works but valid pilot requests return 503.
-
-```sh
-cd apps/site
-fly config validate
-fly deploy --remote-only --ha=false
-fly checks list
-curl -fsS https://ductdelta-site.fly.dev/healthz
-```
-
-Fly checks the server-rendered `/privacy` route on port 8080. Expect `ok`
-from the health endpoint. Verify the certificate with `fly certs check
-ductdelta.com` and use `fly certs setup ductdelta.com` for DNS instructions.
-Preserve the www redirect, API and email records. From the repository root,
-run `just site-privacy-check` against the public domain and confirm
-`https://www.ductdelta.com/privacy` redirects to the same notice. Verify
-pilot delivery separately in the support inbox.
+The pilot form counts requests in memory. Deployments reset that count.
+Without the three mail settings the privacy page still works, but valid
+pilot requests return 503. Check delivery separately in the support inbox.
