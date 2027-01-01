@@ -237,3 +237,26 @@ on this environment for customer records.
 6. For an application rollback, use the prior compatible shared image and
    matching config with `fly deploy --image IMAGE --ha=false`. Follow the
    migration restrictions above. Do not replace the database volume.
+
+### Automatic releases from main
+
+The CI workflow deploys a push to main after the Go and site jobs pass.
+The deploy job serializes releases, skips commits superseded on main and
+tags the shared image with the full Git commit SHA. It checks the public
+privacy notice and API readiness after Fly's health checks pass.
+To retry the current commit, rerun the failed jobs in its main CI run.
+To roll back, revert the change on main through a pull request.
+
+The GitHub environment `fly-production` allows only the main branch.
+Its FLY_API_TOKEN is scoped to ductdelta-site. Rotate it before expiry
+using the authenticated Fly and GitHub CLIs in this checkout.
+
+```sh
+set -o pipefail
+flyctl tokens create deploy --app ductdelta-site --expiry 8760h --name 'GitHub Actions ductdelta-app main' |
+  gh secret set FLY_API_TOKEN --env fly-production
+```
+
+This workflow never deploys ductdelta-db or receives its owner password.
+For schema changes, apply compatible migrations before the release as
+described above. Coordinate incompatible changes separately.

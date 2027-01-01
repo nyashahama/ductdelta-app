@@ -75,3 +75,49 @@ jobs:
       - run: pnpm build
       - run: node scripts/check-privacy.mjs
       - run: pnpm audit --audit-level low
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [go, site]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: fly-production
+    concurrency:
+      group: fly-production
+      queue: max
+    steps:
+      - name: Skip superseded commits and old reruns
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$GITHUB_SHA" == "$head" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Skipping $GITHUB_SHA because main is now $head"
+          fi
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        if: steps.release.outputs.current == 'true'
+        with:
+          persist-credentials: false
+      - name: Install verified flyctl
+        if: steps.release.outputs.current == 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --location --retry 3 --silent --show-error -o flyctl.tar.gz \
+            https://github.com/superfly/flyctl/releases/download/v0.5.32/flyctl_0.5.32_Linux_x86_64.tar.gz
+          echo '02a3265d23692f611ab0273b73626001af8abbd1a29a298a7d325f301b65bc00  flyctl.tar.gz' | sha256sum -c -
+          tar -xzf flyctl.tar.gz flyctl
+      - name: Deploy site, API and worker
+        if: steps.release.outputs.current == 'true'
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          "$RUNNER_TEMP/flyctl" deploy --app ductdelta-site --remote-only \
+            --build-target fly --ha=false --image-label "$GITHUB_SHA"
+      - name: Verify public routes
+        if: steps.release.outputs.current == 'true'
+        run: |
+          node apps/site/scripts/check-privacy.mjs --public
+          curl -fsS --retry 3 --max-time 15 https://api.ductdelta.com/readyz | grep -Fx ok
