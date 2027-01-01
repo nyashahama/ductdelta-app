@@ -64,23 +64,29 @@ Street”, “Example lead”). The screenshots come from `office-assigned-unit`
 `office-replied` and `office-completed`. Review each for private data before
 replacing it. The follow-up timeline is an illustrative calculation.
 
-## Railway
+## Fly.io
 
-The web service and the Go API use separate Dockerfiles. Set the marketing
-service root to `/apps/site` and the config file to `/apps/site/railway.toml`.
-Use the site Dockerfile and the assigned `PORT`. The deployment health check
-requests the server-rendered privacy page, which also works without email
-credentials. Configure the monitored support inbox for production.
+Deploy only this directory. The root Dockerfile builds the Go backend.
+The public site uses one Node machine in London. Keep one machine running
+because the pilot form counts requests in memory. Deployments reset that count.
 
-Run `just site-check` from the repository root to verify the built page.
-Before distributing either app, run `just site-privacy-check` to verify the
-public URL. The public check rejects redirects, generic success pages and
-missing mobile disclosures.
+Run `just site-check` from the repository root. For the first deployment,
+import the three production email settings above with `fly secrets import
+--stage` from a protected input stream in `apps/site`. Never commit the input.
+Without these settings the privacy page works but valid pilot requests return 503.
 
-If the response includes `x-railway-fallback: true` and “Application not found”,
-check the active production deployment and its domain mapping. Attach
-`ductdelta.com` to the site service in the production environment using its
-listening port. Verify Railway’s expected DNS records and certificate status.
-Confirm that `/healthz` returns `ok`, `/privacy` passes the public check and
-`www.ductdelta.com/privacy` points to the same notice. Keep the API domain
-on its existing service.
+```sh
+cd apps/site
+fly config validate
+fly deploy --remote-only --ha=false
+fly checks list
+curl -fsS https://ductdelta-site.fly.dev/healthz
+```
+
+Fly checks the server-rendered `/privacy` route on port 8080. Expect `ok`
+from the health endpoint. Verify the certificate with `fly certs check
+ductdelta.com` and use `fly certs setup ductdelta.com` for DNS instructions.
+Preserve the www redirect, API and email records. From the repository root,
+run `just site-privacy-check` against the public domain and confirm
+`https://www.ductdelta.com/privacy` redirects to the same notice. Verify
+pilot delivery separately in the support inbox.

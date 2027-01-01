@@ -1,5 +1,5 @@
 // Production entry: Astro's standalone handler (static files and server-rendered pages)
-// wrapped with security headers and graceful shutdown. Railway provides PORT.
+// wrapped with security headers and graceful shutdown.
 import http from "node:http";
 
 process.env.ASTRO_NODE_AUTOSTART = "disabled";

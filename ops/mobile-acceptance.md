@@ -66,7 +66,7 @@ Before store submission, compare the Apple privacy report and Play Data
 safety answers with the deployed API, service providers and published
 privacy notice. Run `just site-privacy-check` from
 the repository root against https://ductdelta.com/privacy. Stop distribution
-if it fails. Follow the [site deployment guide](../apps/site/README.md#railway)
+if it fails. Follow the [site deployment guide](../apps/site/README.md#flyio)
 to restore the route and verify the public address again. Use the signed release
 builds to check the merged manifests and network destinations.
 
