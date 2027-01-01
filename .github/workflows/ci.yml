@@ -21,6 +21,8 @@ jobs:
           go-version-file: go.mod
       - name: Install PostgreSQL 18 and certified pgvector (no default cluster)
         run: scripts/install-postgres-ci.sh acl
+      - name: Test release migration safeguards
+        run: python3 -B -m unittest discover -s scripts -p test_fly_migrate.py
       - name: gofmt
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - run: go vet ./...
@@ -76,11 +78,15 @@ jobs:
       - run: node scripts/check-privacy.mjs
       - run: pnpm audit --audit-level low
 
+  schema:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/schema.yml
+
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [go, site]
+    needs: [go, site, schema]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     environment: fly-production
     concurrency:
       group: fly-production
@@ -101,6 +107,7 @@ jobs:
         if: steps.release.outputs.current == 'true'
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Install verified flyctl
         if: steps.release.outputs.current == 'true'
         working-directory: ${{ runner.temp }}
@@ -108,14 +115,35 @@ jobs:
           curl --fail --location --retry 3 --silent --show-error -o flyctl.tar.gz \
             https://github.com/superfly/flyctl/releases/download/v0.5.32/flyctl_0.5.32_Linux_x86_64.tar.gz
           echo '02a3265d23692f611ab0273b73626001af8abbd1a29a298a7d325f301b65bc00  flyctl.tar.gz' | sha256sum -c -
-          tar -xzf flyctl.tar.gz flyctl
-      - name: Deploy site, API and worker
+          mkdir fly-bin
+          tar -xzf flyctl.tar.gz -C fly-bin flyctl
+          echo "$RUNNER_TEMP/fly-bin" >> "$GITHUB_PATH"
+      - name: Build and fetch the candidate before changing the database
         if: steps.release.outputs.current == 'true'
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
-          "$RUNNER_TEMP/flyctl" deploy --app ductdelta-site --remote-only \
-            --build-target fly --ha=false --image-label "$GITHUB_SHA"
+          live=$(flyctl status --app ductdelta-site --json | jq -er '.Machines[].image_ref.tag')
+          [[ "$live" =~ ^[0-9a-f]{40}$ ]]
+          git diff --exit-code --no-renames --diff-filter=a --name-status \
+            "$live" HEAD -- internal/store/migrations
+          flyctl deploy --app ductdelta-site --remote-only --build-target fly \
+            --build-only --push --image-label "$GITHUB_SHA"
+          flyctl auth docker
+          docker pull "registry.fly.io/ductdelta-site:$GITHUB_SHA"
+          docker logout registry.fly.io
+      - name: Back up and migrate pending expansions
+        if: steps.release.outputs.current == 'true'
+        timeout-minutes: 20
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_DB_TOKEN }}
+          DB_OWNER_PASSWORD: ${{ secrets.DB_OWNER_PASSWORD }}
+        run: python3 scripts/fly_migrate.py "registry.fly.io/ductdelta-site:$GITHUB_SHA"
+      - name: Deploy site, API and worker
+        if: steps.release.outputs.current == 'true'
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: flyctl deploy --app ductdelta-site --ha=false --image "registry.fly.io/ductdelta-site:$GITHUB_SHA"
       - name: Verify public routes
         if: steps.release.outputs.current == 'true'
         run: |
